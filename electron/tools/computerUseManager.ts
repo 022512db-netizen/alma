@@ -428,6 +428,19 @@ class ComputerUseManager {
         return this.call('remote_input', args) as Promise<{ ok: boolean; display: { id: number; width: number; height: number } }>;
     }
 
+    /**
+     * Hide or show the Mac's own cursor while the phone draws the pointer
+     * itself (mouse mode). A hide lapses after a few seconds unless renewed.
+     */
+    async remoteCursor(hidden: boolean): Promise<{ ok: boolean }> {
+        return this.call('remote_cursor', { hidden }, 3000) as Promise<{ ok: boolean }>;
+    }
+
+    /** Whether the keyboard focus is in something that takes text (and whether it is a password field). */
+    async remoteFocus(): Promise<{ editable: boolean; secure: boolean }> {
+        return this.call('remote_focus', {}, 3000) as Promise<{ editable: boolean; secure: boolean }>;
+    }
+
     /** Every ordinary on-screen window, front to back, for the phone's window picker. */
     async screenWindows(args: { icons?: boolean; thumb_width?: number } = {}): Promise<{ windows: ScreenWindowRow[] }> {
         return this.call('screen_windows', args, 8000) as Promise<{ windows: ScreenWindowRow[] }>;

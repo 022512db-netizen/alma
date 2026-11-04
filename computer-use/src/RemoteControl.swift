@@ -114,6 +114,7 @@ enum RemoteControl {
         guard let ev = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p,
                                mouseButton: (heldButton ?? .left).cgButton)
         else { throw CUError.internalError("CGEvent creation failed (move)") }
+        ev.flags = []
         if let held = heldButton {
             ev.setIntegerValueField(.mouseEventButtonNumber, value: Int64(held.fieldValue))
             ev.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
@@ -125,6 +126,7 @@ enum RemoteControl {
     private static func press(_ src: CGEventSource, _ b: EventDispatch.MouseButton, at p: CGPoint, clicks: Int) throws {
         guard let ev = CGEvent(mouseEventSource: src, mouseType: b.downType, mouseCursorPosition: p, mouseButton: b.cgButton)
         else { throw CUError.internalError("CGEvent creation failed (down)") }
+        ev.flags = []
         ev.setIntegerValueField(.mouseEventButtonNumber, value: Int64(b.fieldValue))
         ev.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
         post(ev)
@@ -133,6 +135,7 @@ enum RemoteControl {
     private static func release(_ src: CGEventSource, _ b: EventDispatch.MouseButton, at p: CGPoint, clicks: Int) throws {
         guard let ev = CGEvent(mouseEventSource: src, mouseType: b.upType, mouseCursorPosition: p, mouseButton: b.cgButton)
         else { throw CUError.internalError("CGEvent creation failed (up)") }
+        ev.flags = []
         ev.setIntegerValueField(.mouseEventButtonNumber, value: Int64(b.fieldValue))
         ev.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
         post(ev)
@@ -154,6 +157,7 @@ enum RemoteControl {
                                wheel1: Int32(dy.rounded()), wheel2: Int32(dx.rounded()), wheel3: 0)
         else { throw CUError.internalError("CGEvent creation failed (scroll)") }
         ev.location = p
+        ev.flags = []
         // Mark as a continuous (trackpad-style) gesture so apps apply
         // pixel-precise, non-accelerated scrolling.
         ev.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
@@ -183,19 +187,22 @@ enum RemoteControl {
             let down = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: true),
             let up = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: false)
         else { throw CUError.internalError("CGEvent creation failed (key)") }
-        if !parsed.flags.isEmpty {
-            down.flags = parsed.flags
-            up.flags = parsed.flags
-            // The event's characters were worked out when it was created,
-            // with no modifier held: "shift+a" would type "a", "shift+1"
-            // "1". With only shift/option, carry the character they make.
-            if parsed.flags.isDisjoint(with: [.maskCommand, .maskControl]),
-               let ch = KeyboardLayoutTranslator.character(for: parsed.keyCode, flags: parsed.flags) {
-                let utf16 = Array(ch.utf16)
-                utf16.withUnsafeBufferPointer { buf in
-                    down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
-                    up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
-                }
+        // Always stated, never inherited: an event made from the combined
+        // session state carries whatever modifiers that state last saw, and
+        // a Shift from an earlier "A" or "?" turned the next "a" into "A".
+        down.flags = parsed.flags
+        up.flags = parsed.flags
+        // The event's characters were worked out when it was created, from
+        // whatever the session state held: "shift+a" could type "a" and,
+        // with a Shift left over, "a" type "A". Without ⌘/⌃, a key that
+        // makes a printable character carries that character itself.
+        if parsed.flags.isDisjoint(with: [.maskCommand, .maskControl]),
+           let ch = KeyboardLayoutTranslator.character(for: parsed.keyCode, flags: parsed.flags),
+           ch.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
+            let utf16 = Array(ch.utf16)
+            utf16.withUnsafeBufferPointer { buf in
+                down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
             }
         }
         post(down)
@@ -235,17 +242,18 @@ enum RemoteControl {
                     let down = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: true),
                     let up = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: false)
                 else { throw CUError.internalError("CGEvent creation failed (text)") }
-                if !press.flags.isEmpty {
-                    down.flags = press.flags
-                    up.flags = press.flags
-                    // The event's characters were worked out when it was
-                    // created, with no shift held, so "A" would still type
-                    // "a" (Discord: ylorn). Carry the character itself.
-                    let utf16 = Array(String(character).utf16)
-                    utf16.withUnsafeBufferPointer { buf in
-                        down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
-                        up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
-                    }
+                // Stated even when empty: see key(). A lowercase letter
+                // must not pick up a Shift left over from the one before.
+                down.flags = press.flags
+                up.flags = press.flags
+                // The event's characters were worked out when it was created,
+                // from whatever modifiers the session state held then: "A"
+                // could type "a" (Discord: ylorn) and, with a Shift left
+                // over, "a" type "A". Every key carries its character.
+                let utf16 = Array(String(character).utf16)
+                utf16.withUnsafeBufferPointer { buf in
+                    down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                    up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
                 }
                 post(down)
                 post(up)
@@ -262,6 +270,8 @@ enum RemoteControl {
                 let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true),
                 let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false)
             else { throw CUError.internalError("CGEvent creation failed (unicode)") }
+            down.flags = []
+            up.flags = []
             let utf16 = Array(chunk.utf16)
             utf16.withUnsafeBufferPointer { buf in
                 down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)

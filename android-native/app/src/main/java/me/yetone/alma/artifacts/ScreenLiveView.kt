@@ -7,6 +7,12 @@
 
 package me.yetone.alma.artifacts
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import android.content.ClipboardManager
@@ -371,17 +377,29 @@ private val screenKeys = listOf(
     ScreenKey("⌘ space", null, "cmd+space"),
 )
 
-/** A row of keys the software keyboard lacks, then a field whose keys go
- *  straight to whatever has focus on the computer. Shared by the Screen tab
- *  and the full-screen page. */
+/** A row of keys the software keyboard lacks, then the keyboard button: the
+ *  phone's keyboard types straight into whatever has focus on the computer,
+ *  with no box to type into first. It also comes up by itself when a click
+ *  on the Mac lands in a text field, and goes away when the focus leaves.
+ *  Shared by the Screen tab and the full-screen page. */
 @Composable
 fun ScreenKeyboardBar(live: ScreenLiveModel) {
-    val focus = LocalFocusManager.current
     val dictating = live.dictation.state != Dictation.State.Idle
     var moreShown by rememberSaveable { mutableStateOf(false) }
+    // This bar's claim on the keyboard: the frontmost bar holds it.
+    val owner = remember { Any() }
+    DisposableEffect(live, owner) {
+        live.claimKeyboard(owner)
+        onDispose { live.releaseKeyboard(owner) }
+    }
+    val front = live.keyboardOwners.lastOrNull() === owner
+    val typing = live.keyboardShown && front
+    // What the phone's input method is still composing (pinyin, kana):
+    // shown in the button, since the field it lives in is not.
+    var composing by remember { mutableStateOf("") }
 
     LaunchedEffect(live.dictation.isActive) {
-        if (live.dictation.isActive) focus.clearFocus()
+        if (live.dictation.isActive) live.setKeyboard(false)
     }
 
     // `.safeAreaInset(edge: .bottom)`: the bar sits above the home indicator,
@@ -466,14 +484,21 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                     Haptics.selection()
                     live.key("Backspace")
                 }
-                LiveTypingField(
-                    onType = { live.type(it) },
-                    onKey = { live.key(it) },
-                    live = live,
-                    onPaste = { live.pastePhoneClipboard() },
-                    modifier = Modifier.weight(1f).height(36.dp).clip(CircleShape).background(Theme.Surface.composer)
-                        .padding(horizontal = 12.dp),
-                )
+                Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
+                    // The keyboard's way onto the computer, unseen: it only
+                    // has to hold the keyboard up.
+                    LiveTypingField(
+                        onType = { live.type(it) },
+                        onKey = { live.key(it) },
+                        live = live,
+                        onPaste = { live.pastePhoneClipboard() },
+                        focused = typing,
+                        onDismissed = { if (front && live.keyboardShown) live.setKeyboard(false) },
+                        onComposing = { composing = it },
+                        modifier = Modifier.size(1.dp).alpha(0.01f).clearAndSetSemantics {},
+                    )
+                    ScreenKeyboardButton(live, typing, composing)
+                }
                 ScreenMicButton(live)
                 NavGlyph("return") {
                     Haptics.selection()
@@ -491,15 +516,56 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
     }
 }
 
+/** Opens and closes the phone's keyboard by hand. While an input method
+ *  composes, it shows the word being composed. */
+@Composable
+private fun ScreenKeyboardButton(live: ScreenLiveModel, typing: Boolean, composing: String) {
+    val label = when {
+        typing -> if (live.focusSecure) "Typing a password" else "Typing on the computer"
+        else -> "Keyboard"
+    }
+    Row(
+        Modifier.fillMaxSize()
+            .clip(CircleShape)
+            .pressable {
+                Haptics.selection()
+                live.toggleKeyboard()
+            }
+            .background(Theme.Surface.composer)
+            .padding(horizontal = 12.dp)
+            .semantics { contentDescription = if (typing) "Hide Keyboard" else "Show Keyboard" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (typing && composing.isNotEmpty()) {
+            T(composing, IosFont.subheadline, Theme.Text.primary, maxLines = 1)
+        } else {
+            val color = if (typing) Theme.Text.secondary else Theme.Text.primary
+            Sym(if (typing) "keyboard.chevron.compact.down" else if (live.focusSecure) "lock" else "keyboard", IosFont.subheadline, color)
+            T(label, IosFont.subheadline, color, maxLines = 1)
+        }
+    }
+}
+
+/** An invisible zero-width space the field always holds before the caret.
+ *  An empty field reads to the keyboard as the start of a sentence, and
+ *  keyboards (whatever the field asks for) answer with Shift on: letters
+ *  typed after a clear-out came out capitalised on the Mac. With something
+ *  before the caret the keyboard stays lowercase, and Delete always has
+ *  something to delete, so every keyboard sends it. */
+private const val TYPING_SENTINEL = "\u200B"
+private fun freshTyping() = TextFieldValue(TYPING_SENTINEL, TextRange(TYPING_SENTINEL.length))
+
 /**
  * The keyboard's way onto the computer: each character goes over as it is
  * typed, with nothing to send. Only text an input method is still composing
  * (pinyin, kana) stays here, so it is picked on the phone and goes over once
- * chosen. Delete on an empty field is the computer's Backspace, and Return
- * its Enter. A paste (the selection menu's, or Ctrl/⌘V on a hardware
- * keyboard) is the phone's clipboard pasted there, whole, not typed out key
- * by key.
+ * chosen. Delete is the computer's Backspace, and Return its Enter. A paste
+ * (Ctrl/⌘V on a hardware keyboard) is the phone's clipboard pasted there,
+ * whole, not typed out key by key. With `focused` given, the field takes
+ * and lets go of the keyboard as told.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveTypingField(
     onType: (String) -> Unit,
@@ -507,16 +573,54 @@ fun LiveTypingField(
     modifier: Modifier = Modifier,
     onPaste: (() -> Boolean)? = null,
     live: ScreenLiveModel? = null,
+    focused: Boolean? = null,
+    onDismissed: () -> Unit = {},
+    onComposing: (String) -> Unit = {},
 ) {
-    var value by remember { mutableStateOf(TextFieldValue("")) }
+    var value by remember { mutableStateOf(freshTyping()) }
     val style = IosFont.subheadline
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var hasFocus by remember { mutableStateOf(false) }
 
     /** Whatever the field holds once nothing is being composed has been
-     *  typed: it goes over, and the field empties again. */
+     *  typed: it goes over, and the field is back to the placeholder. */
     fun flush(next: TextFieldValue) {
-        if (next.composition != null || next.text.isEmpty()) { value = next; return }
-        value = TextFieldValue("")
-        onType(next.text)
+        val typed = next.text.replace(TYPING_SENTINEL, "")
+        if (next.composition != null) {
+            value = next
+            onComposing(typed)
+            return
+        }
+        onComposing("")
+        value = freshTyping()
+        if (typed.isEmpty()) {
+            // The placeholder itself went: that was a Backspace.
+            if (!next.text.contains(TYPING_SENTINEL)) onKey("Backspace")
+        } else {
+            onType(typed)
+        }
+    }
+
+    if (focused != null) {
+        LaunchedEffect(focused) {
+            if (focused) {
+                value = freshTyping()
+                runCatching { requester.requestFocus() }
+                keyboard?.show()
+            } else if (hasFocus) {
+                keyboard?.hide()
+                focusManager.clearFocus()
+            }
+        }
+        // The keyboard put away with Back or its own button: closed by hand.
+        val imeVisible = WindowInsets.isImeVisible
+        var imeWasVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(imeVisible) {
+            if (imeWasVisible && !imeVisible && focused) onDismissed()
+            imeWasVisible = imeVisible
+        }
     }
 
     // The selection menu's Paste reads the clipboard through this: hand it
@@ -533,20 +637,26 @@ fun LiveTypingField(
     BasicTextField(
         value = value,
         onValueChange = { flush(it) },
-        modifier = modifier.onFocusChanged {
+        modifier = modifier.focusRequester(requester).onFocusChanged {
+            val was = hasFocus
+            hasFocus = it.isFocused
             // Letting go of the field hands a hardware keyboard back to
             // the screen, so it keeps driving the computer.
-            if (!it.isFocused) live?.let { m -> m.keysReclaim++ }
+            if (!it.isFocused) {
+                live?.let { m -> m.keysReclaim++ }
+                if (was) onDismissed()
+            }
         }.onPreviewKeyEvent { e ->
             // A physical key goes straight over (shortcuts, arrows, held
             // repeats), except while an input method is composing on the
             // phone, and except paste, which carries the phone's clipboard.
             val pasteChord = e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && onPaste != null
-            if (live != null && value.composition == null && !pasteChord && value.text.isEmpty() &&
+            val nothingTyped = value.text.replace(TYPING_SENTINEL, "").isEmpty()
+            if (live != null && value.composition == null && !pasteChord && nothingTyped &&
                 forwardHardwareKey(e, live)) return@onPreviewKeyEvent true
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {
-                e.key == Key.Backspace && value.text.isEmpty() -> { onKey("Backspace"); true }
+                e.key == Key.Backspace && nothingTyped && value.composition == null -> { onKey("Backspace"); true }
                 (e.key == Key.Enter || e.key == Key.NumPadEnter) && value.composition == null -> {
                     flush(value)
                     onKey("Enter")
@@ -570,7 +680,6 @@ fun LiveTypingField(
         }),
         decorationBox = { inner ->
             Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                if (value.text.isEmpty()) T("Type on the computer", style, Sys.tertiaryLabel, maxLines = 1)
                 inner()
             }
         },

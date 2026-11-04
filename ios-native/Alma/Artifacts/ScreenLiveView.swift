@@ -3,8 +3,10 @@
 // middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
 // view locally; in mouse mode the fingers drive a pointer instead, as on a
 // trackpad: ScreenPointer.swift), and a keyboard bar at the bottom: a row of keys the
-// software keyboard lacks, then a field whose keys go straight to
-// whatever has focus.
+// software keyboard lacks, then the phone's keyboard, typing straight into
+// whatever has focus on the computer. There is no input box: the keyboard
+// comes up by itself when a click lands in a text field on the Mac (and
+// goes away when the focus leaves), as remote-desktop apps do it.
 
 import SwiftUI
 import UIKit
@@ -373,15 +375,33 @@ struct ComputerSheet: View {
     }
 }
 
-/// A row of keys the software keyboard lacks, then a field whose keys go
-/// straight to whatever has focus on the computer. ⌘ ⌃ ⌥ ⇧ stay held for
-/// the next key (twice: locked), and ⋯ opens the function keys and
-/// shortcuts. Shared by the Screen tab and the full-screen page.
+/// A row of keys the software keyboard lacks, then the keyboard button:
+/// the phone's keyboard types straight into whatever has focus on the
+/// computer, with no box to type into first. ⌘ ⌃ ⌥ ⇧ stay held for the
+/// next key (twice: locked), and ⋯ opens the function keys and shortcuts.
+/// Shared by the Screen tab and the full-screen page.
 struct ScreenKeyboardBar: View {
     let live: ScreenLiveModel
 
-    @State private var typingFocused = false
     @State private var moreShown = false
+    /// What the phone's input method is still composing (pinyin, kana):
+    /// shown in the button, since the field it lives in is not.
+    @State private var composing = ""
+    /// This bar's claim on the keyboard (the frontmost bar holds it).
+    @State private var owner = UUID()
+
+    private var typingFocused: Binding<Bool> {
+        Binding(
+            get: { live.keyboardShown && live.keyboardOwners.last == owner },
+            set: { on in
+                // Only the bar in front speaks for the keyboard: the one
+                // under the full-screen page letting go of it is not the
+                // user closing it.
+                guard live.keyboardOwners.last == owner, on != live.keyboardShown else { return }
+                live.keyboardShown = on
+            }
+        )
+    }
 
     private static let keys: [(label: String, symbol: String?, key: String)] = [
         ("esc", nil, "Escape"),
@@ -466,11 +486,18 @@ struct ScreenKeyboardBar: View {
                     } label: { Image(systemName: "delete.left") }
                         .buttonStyle(.screenGlyph)
 
-                    LiveTypingField(focused: $typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
-                                    onPaste: { live.pastePhoneClipboard() }, onRepeat: { live.rawKey($0) })
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .background(Theme.Surface.composer, in: Capsule())
+                    keyboardButton
+                        .background {
+                            // The keyboard's way onto the computer, unseen:
+                            // it only has to hold the keyboard up.
+                            LiveTypingField(focused: typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
+                                            onPaste: { live.pastePhoneClipboard() }, onRepeat: { live.rawKey($0) },
+                                            onComposing: { composing = $0 })
+                                .frame(width: 1, height: 1)
+                                .opacity(0.02)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
 
                     ScreenMicButton(live: live)
 
@@ -496,18 +523,61 @@ struct ScreenKeyboardBar: View {
         .background(Theme.Surface.background)
         .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
         .onChange(of: live.dictation.isActive) { _, active in
-            if active { typingFocused = false }
+            if active { live.keyboardShown = false }
         }
+        .onAppear { live.claimKeyboard(owner) }
+        .onDisappear { live.releaseKeyboard(owner) }
     }
 
     private var dictating: Bool { live.dictation.state != .idle }
+
+    /// Opens and closes the phone's keyboard by hand; it also comes up by
+    /// itself when a click on the Mac lands in a text field. While an
+    /// input method composes, the button shows the word being composed.
+    private var keyboardButton: some View {
+        let up = typingFocused.wrappedValue
+        return Button {
+            Haptics.selection()
+            live.toggleKeyboard()
+        } label: {
+            HStack(spacing: 6) {
+                if up, !composing.isEmpty {
+                    Text(composing)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                } else {
+                    Image(systemName: up ? "keyboard.chevron.compact.down" : (live.focusSecure ? "lock" : "keyboard"))
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(up ? (live.focusSecure ? "Typing a password" : "Typing on the computer") : "Keyboard")
+                        .lineLimit(1)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(up ? Theme.Text.secondary : Theme.Text.primary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .padding(.horizontal, 12)
+            .background(Theme.Surface.composer, in: Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(up ? "Hide Keyboard" : "Show Keyboard")
+    }
 }
 
 /// The keyboard's way onto the computer: each character goes over as it
 /// is typed, with nothing to send. Only text an input method is still
 /// composing (pinyin, kana) stays here, so it is picked on the phone and
-/// goes over once chosen. Delete on an empty field is the computer's
-/// Backspace, and Return its Enter. A paste (the menu's, or ⌘V on a
+/// goes over once chosen. Delete is the computer's Backspace, and Return
+/// its Enter.
+///
+/// The field is never empty: it holds an invisible zero-width space before
+/// the caret. An empty field reads to the keyboard as the start of a
+/// sentence, and keyboards (third-party ones especially, whatever the
+/// field asks for) answer with Shift on — every letter typed after a
+/// clear-out came out capitalised on the Mac. With something before the
+/// caret the keyboard stays lowercase, and Delete always has something to
+/// delete, so every keyboard sends it. A paste (the menu's, or ⌘V on a
 /// hardware keyboard) is the phone's clipboard pasted there, whole, not
 /// typed out key by key.
 struct LiveTypingField: UIViewRepresentable {
@@ -517,10 +587,14 @@ struct LiveTypingField: UIViewRepresentable {
     var onPaste: (() -> Bool)?
     /// A held hardware key repeating (sent as is, bar modifiers aside).
     var onRepeat: ((String) -> Void)?
+    /// The text an input method is composing, "" when none.
+    var onComposing: ((String) -> Void)?
+
+    static let sentinel = "\u{200B}"
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
-        field.placeholder = String(localized: "Type on the computer")
+        field.text = Self.sentinel
         field.font = .preferredFont(forTextStyle: .subheadline)
         field.adjustsFontForContentSizeCategory = true
         field.autocapitalizationType = .none
@@ -596,7 +670,25 @@ struct LiveTypingField: UIViewRepresentable {
         }
 
         override func deleteBackward() {
-            if (text ?? "").isEmpty { onEmptyDelete?() } else { super.deleteBackward() }
+            // Only the placeholder space left: the delete is the computer's.
+            if markedTextRange == nil, (text ?? "").replacingOccurrences(of: LiveTypingField.sentinel, with: "").isEmpty {
+                onEmptyDelete?()
+                reset()
+            } else {
+                super.deleteBackward()
+            }
+        }
+
+        /// Back to just the placeholder, caret after it.
+        func reset() {
+            if text != LiveTypingField.sentinel { text = LiveTypingField.sentinel }
+            let end = endOfDocument
+            if let range = textRange(from: end, to: end), selectedTextRange != range { selectedTextRange = range }
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            reset()
+            return super.becomeFirstResponder()
         }
 
         override func paste(_ sender: Any?) {
@@ -610,11 +702,24 @@ struct LiveTypingField: UIViewRepresentable {
         init(parent: LiveTypingField) { self.parent = parent }
 
         /// Whatever the field holds once nothing is being composed has
-        /// been typed: it goes over, and the field empties again.
+        /// been typed: it goes over, and the field is back to just the
+        /// placeholder space.
         @objc func changed(_ field: UITextField) {
-            guard field.markedTextRange == nil, let text = field.text, !text.isEmpty else { return }
-            field.text = ""
-            parent.onType(text)
+            let raw = field.text ?? ""
+            let typed = raw.replacingOccurrences(of: LiveTypingField.sentinel, with: "")
+            guard field.markedTextRange == nil else {
+                parent.onComposing?(typed)
+                return
+            }
+            parent.onComposing?("")
+            if typed.isEmpty {
+                // The placeholder itself went (a keyboard that deletes on
+                // its own terms): that was a Backspace.
+                if !raw.contains(LiveTypingField.sentinel) { parent.onKey("Backspace") }
+            } else {
+                parent.onType(typed)
+            }
+            (field as? Field)?.reset()
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
@@ -628,6 +733,7 @@ struct LiveTypingField: UIViewRepresentable {
         }
 
         func textFieldDidEndEditing(_ field: UITextField) {
+            parent.onComposing?("")
             if parent.focused { parent.focused = false }
         }
     }

@@ -90,6 +90,8 @@ internal object ScreenPointerMode {
         Defaults.set(MOUSE_KEY, mouse)
         // The pointer starts in the middle, where the eye already is.
         if (mouse) live.centerCursor()
+        // The Mac hides its own cursor while the phone draws one.
+        live.sendMouseMode()
         if (mouse && !Defaults.bool(HINT_KEY)) {
             Defaults.set(HINT_KEY, true)
             hint = true

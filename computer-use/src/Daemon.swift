@@ -1236,6 +1236,18 @@ final class Daemon {
             }
             return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)]]
 
+        case "remote_cursor":
+            // The phone draws the pointer itself (mouse mode): hide the
+            // Mac's, renewed every few seconds or it comes back on its own.
+            RemoteSession.setCursorHidden(req.args.bool("hidden") ?? false)
+            return ["ok": true]
+
+        case "remote_focus":
+            // Whether the keyboard focus takes text: the phone raises or
+            // lowers its keyboard by it.
+            let f = RemoteSession.focus()
+            return ["editable": f.editable, "secure": f.secure]
+
         case "screen_windows":
             // The phone's window picker: every ordinary on-screen window,
             // front to back, with its app's icon and a small snapshot.

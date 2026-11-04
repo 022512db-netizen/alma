@@ -101,6 +101,8 @@ const VIDEO_MIN_BITRATE = 1_000_000;
 const ERROR_THROTTLE_MS = 2_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
+/** How often the keyboard focus is looked at between the phone's own clicks. */
+const FOCUS_POLL_MS = 1_500;
 /** Clipboard text longer than this stays on the machine it was copied on. */
 const CLIPBOARD_MAX_CHARS = 64 * 1024;
 const CLIPBOARD_POLL_MS = 1000;
@@ -118,6 +120,35 @@ const UNLOCK_COOLDOWN_MS = 60_000;
  */
 const RELOCK_GRACE_MS = 30_000;
 let relockTimer: NodeJS.Timeout | null = null;
+
+// ---- the Mac's own cursor ----
+// In mouse mode the phone draws the pointer itself, at the finger, at once.
+// The Mac's cursor in the picture would be a second one, trailing behind by
+// the video's delay — and it is the one people end up aiming with. So it
+// is hidden while any phone is in mouse mode. The helper lets a hide lapse
+// unless renewed, so a crash never leaves the Mac without a cursor.
+const CURSOR_RENEW_MS = 2_000;
+const cursorHiders = new Set<symbol>();
+let cursorRenewTimer: NodeJS.Timeout | null = null;
+const applyCursorHidden = () => {
+    if (process.platform !== 'darwin' || INPUT_DRY_RUN || !computerUseManager.isAvailable()) return;
+    const hide = cursorHiders.size > 0;
+    if (hide && !cursorRenewTimer) {
+        cursorRenewTimer = setInterval(() => void computerUseManager.remoteCursor(true).catch(() => undefined), CURSOR_RENEW_MS);
+    } else if (!hide && cursorRenewTimer) {
+        clearInterval(cursorRenewTimer);
+        cursorRenewTimer = null;
+    }
+    // An older helper without remote_cursor: the cursor just stays.
+    void computerUseManager.remoteCursor(hide).catch(() => undefined);
+};
+const setCursorHiddenBy = (who: symbol, hidden: boolean) => {
+    const had = cursorHiders.has(who);
+    if (hidden === had) return;
+    if (hidden) cursorHiders.add(who);
+    else cursorHiders.delete(who);
+    applyCursorHidden();
+};
 let liveSockets = 0;
 
 /** A screen socket opened: a pending re-lock now belongs to it. */
@@ -253,6 +284,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let locked = false;
     let lockTimer: NodeJS.Timeout | null = null;
     let lockChecking = false;
+    // This socket's claim on hiding the Mac's cursor (mouse mode on the phone).
+    const cursorClaim = Symbol('screen-cursor');
+    // Where the keyboard focus is: the phone raises its keyboard when a
+    // click (or a key) lands in something that takes text, and puts it away
+    // when the focus leaves — no separate input box to tap first.
+    let focusTimer: NodeJS.Timeout | null = null;
+    let focusChecking = false;
+    let lastFocus: { editable: boolean; secure: boolean } | null = null;
+    const focusFollowups: NodeJS.Timeout[] = [];
+    // The routine look waits while the phone is busy driving: it shares the
+    // helper with the moves, and a pointer must never stutter for it.
+    let lastInputAt = 0;
     // Cancels this socket's own helper requests when the phone leaves; the
     // shared helper connection stays up for everyone else.
     const session = new AbortController();
@@ -494,6 +537,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             console.log('[screen-live] dry-run input', JSON.stringify(args));
             return;
         }
+        lastInputAt = Date.now();
         inputQueue = inputQueue
             .then(async () => {
                 if (linuxScreen) await linuxScreen.input(args);
@@ -548,6 +592,48 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: displayId });
+    };
+
+    // ---- keyboard focus (macOS) ----
+    const focusAvailable = () => !linux && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
+    /**
+     * Ask where the focus is and tell the phone. `after` names what the
+     * phone just did (a click, a key): then the answer goes out even when
+     * unchanged, since clicking a field that already had the focus should
+     * still bring the keyboard up. Otherwise only changes travel.
+     */
+    const checkFocus = async (after?: 'click' | 'key') => {
+        if (closed || !focusAvailable() || locked) return;
+        if (focusChecking) return;
+        focusChecking = true;
+        let f: { editable: boolean; secure: boolean };
+        try {
+            await inputQueue; // after the click itself has landed
+            const r = await computerUseManager.remoteFocus();
+            f = { editable: r.editable === true, secure: r.secure === true };
+        } catch {
+            return; // an older helper without remote_focus
+        } finally {
+            focusChecking = false;
+        }
+        if (closed) return;
+        const changed = !lastFocus || lastFocus.editable !== f.editable || lastFocus.secure !== f.secure;
+        lastFocus = f;
+        if (changed || after) send({ type: 'focus', ...f, ...(after ? { after } : {}) });
+    };
+    /** Apps move the focus a moment after the click: look a few times. */
+    const followFocus = (after: 'click' | 'key') => {
+        if (!focusAvailable()) return;
+        for (const t of focusFollowups.splice(0)) clearTimeout(t);
+        for (const ms of [120, 400, 900]) {
+            focusFollowups.push(setTimeout(() => void checkFocus(after), ms));
+        }
+    };
+    const watchFocus = () => {
+        if (focusTimer || !focusAvailable()) return;
+        focusTimer = setInterval(() => {
+            if (Date.now() - lastInputAt > FOCUS_POLL_MS) void checkFocus();
+        }, FOCUS_POLL_MS);
     };
 
     // ---- lock screen (macOS) ----
@@ -646,6 +732,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
                 remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id, window_id });
+                if (action === 'click' || action === 'double' || action === 'up') followFocus('click');
+                break;
+            }
+            case 'mouse_mode': {
+                // The phone draws its own pointer: hide the Mac's (see above).
+                setCursorHiddenBy(cursorClaim, msg.on === true);
                 break;
             }
             case 'scroll':
@@ -655,7 +747,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id, window_id });
                 break;
             case 'key':
-                if (typeof msg.key === 'string' && msg.key) remote({ kind: 'key', key: msg.key, display_id, window_id });
+                if (typeof msg.key === 'string' && msg.key) {
+                    remote({ kind: 'key', key: msg.key, display_id, window_id });
+                    // Tab, ⌘L, Esc and the like move the focus too.
+                    if (/^(tab|shift\+tab|escape|esc|return|enter)$/i.test(msg.key) || /^(cmd|ctrl)\+/i.test(msg.key)) followFocus('key');
+                }
                 break;
             case 'unlock':
                 if (typeof msg.password === 'string' && msg.password) void unlock(msg.password);
@@ -871,6 +967,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     }
     watchClipboard();
     watchLock();
+    watchFocus();
 
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
@@ -898,6 +995,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             clearInterval(lockTimer);
             lockTimer = null;
         }
+        if (focusTimer) {
+            clearInterval(focusTimer);
+            focusTimer = null;
+        }
+        for (const t of focusFollowups.splice(0)) clearTimeout(t);
+        setCursorHiddenBy(cursorClaim, false);
         liveSockets = Math.max(0, liveSockets - 1);
         // Unlocked from the phone and the phone has gone: lock it again.
         if (unlockedByPhone) scheduleRelock();

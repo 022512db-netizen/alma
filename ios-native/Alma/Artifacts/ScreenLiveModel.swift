@@ -11,6 +11,7 @@
 // anyone holds it (`retain`/`release`) and goes away after the last.
 
 import Foundation
+import GameController
 import Observation
 import QuartzCore
 import SwiftUI
@@ -223,6 +224,9 @@ final class ScreenLiveModel: Identifiable {
         didSet {
             guard mouseMode != oldValue else { return }
             UserDefaults.standard.set(mouseMode, forKey: Self.mouseModeKey)
+            // The phone draws the pointer now (or stops): the Mac hides
+            // its own, so there is one pointer, the one under the finger.
+            sendMouseMode()
             if mouseMode {
                 centerCursor()
                 if !UserDefaults.standard.bool(forKey: Self.mouseHintKey) { showMouseHint() }
@@ -231,6 +235,63 @@ final class ScreenLiveModel: Identifiable {
             }
         }
     }
+    // The phone's keyboard, raised for the computer the way remote-desktop
+    // apps do it: a click that lands in a text field on the Mac brings it
+    // up, and a click that takes the focus elsewhere puts it away again —
+    // no input box to find and tap first. The keyboard button still opens
+    // and closes it by hand.
+
+    /// The phone's keyboard is up, typing on the computer.
+    var keyboardShown = false {
+        didSet { if !keyboardShown { keyboardAuto = false } }
+    }
+    /// It came up on its own (a click into a field), so it goes away on its
+    /// own too. Opened by hand, it stays until closed by hand.
+    @ObservationIgnored private var keyboardAuto = false
+    /// The Mac's keyboard focus is in a password field.
+    private(set) var focusSecure = false
+    /// The keyboard bars on screen, newest last: only the frontmost one
+    /// (the full-screen page over the Screen tab) holds the keyboard.
+    private(set) var keyboardOwners: [UUID] = []
+
+    func claimKeyboard(_ id: UUID) {
+        keyboardOwners.removeAll { $0 == id }
+        keyboardOwners.append(id)
+    }
+
+    func releaseKeyboard(_ id: UUID) {
+        keyboardOwners.removeAll { $0 == id }
+    }
+
+    /// The keyboard button: open or close it by hand.
+    func toggleKeyboard() {
+        keyboardShown.toggle()
+        keyboardAuto = false
+    }
+
+    private func noteFocus(_ json: JSONValue) {
+        let editable = json["editable"]?.bool ?? false
+        focusSecure = editable && (json["secure"]?.bool ?? false)
+        // Only right after the phone's own click or key: the focus moving
+        // by itself (a window coming up) never throws a keyboard over the
+        // picture uninvited.
+        let fromPhone = json["after"]?.string != nil
+        if editable {
+            guard fromPhone, !keyboardShown, !locked, !dictation.isActive,
+                  GCKeyboard.coalesced == nil // a hardware keyboard types already
+            else { return }
+            keyboardShown = true
+            keyboardAuto = true
+        } else if keyboardShown, keyboardAuto {
+            keyboardShown = false
+        }
+    }
+
+    private func sendMouseMode() {
+        guard connected else { return }
+        sendOnSocket(["type": "mouse_mode", "on": .bool(mouseMode)])
+    }
+
     /// The pointer, in display points (the input space); always inside it.
     private(set) var cursor: CGPoint = .zero
     /// The gestures card, the first time mouse mode comes on.
@@ -466,6 +527,8 @@ final class ScreenLiveModel: Identifiable {
         abandonUnlock()
         autoUnlockTried = false
         dictation.cancel()
+        keyboardShown = false
+        focusSecure = false
     }
 
     #if DEBUG
@@ -620,6 +683,7 @@ final class ScreenLiveModel: Identifiable {
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
             if !bound { frame = nil }
             if bound { requestRTC() }
+            if bound { sendMouseMode() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
@@ -644,6 +708,8 @@ final class ScreenLiveModel: Identifiable {
             receiveWindows(json)
         case "unlock_result":
             finishUnlock(json)
+        case "focus":
+            noteFocus(json)
         case "error":
             lastError = json["message"]?.string
         case "clipboard":
