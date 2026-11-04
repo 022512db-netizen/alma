@@ -1101,14 +1101,8 @@ struct ThreadRowSkeleton: View {
 }
 
 struct GeneratingDot: View {
-    @State private var on = false
     var body: some View {
-        Circle()
-            .fill(Theme.accent)
-            .frame(width: 7, height: 7)
-            .opacity(on ? 1 : 0.35)
-            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = true }
+        BreathingDot(color: Theme.accent, size: 7, breathing: true)
     }
 }
 

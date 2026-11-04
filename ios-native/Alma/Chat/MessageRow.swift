@@ -705,18 +705,8 @@ private struct AssistantRow: View {
     /// One quiet chip per session behind the message; nothing when none.
     @ViewBuilder
     private var sessionChips: some View {
-        // A report that names just its run waits for the run list to say
-        // which thread; once it has answered, a run with no thread to open
-        // still gets its (greyed) chip rather than none.
-        let shown = app.map { app in sessionRefs.filter { PersonalSessionChipState.of($0, in: app) != .resolving } } ?? []
-        if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(shown) { PersonalSessionChip(ref: $0) }
-            }
-            // The 36pt hit area already spaces it; pull it up to its bubble.
-            .padding(.top, -10)
-            .padding(.bottom, -6)
-        }
+        let refs = sessionRefs
+        if !refs.isEmpty { SessionChipList(refs: refs) }
     }
 
     @ViewBuilder
@@ -1560,7 +1550,7 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         if active && !reduceMotion {
-            TimelineView(.animation) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
                 let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 content.visualEffect { view, proxy in
                     let width = proxy.size.width
@@ -1580,4 +1570,28 @@ private struct Shimmer: ViewModifier {
 
 extension View {
     func shimmer(active: Bool) -> some View { modifier(Shimmer(active: active)) }
+}
+
+/// The chips under a message, in a view of their own: they read the run
+/// store, which changes with every background-run update from the Mac.
+/// Read in the row's body, each update re-rendered every message with a
+/// chip (markdown and all).
+private struct SessionChipList: View {
+    let refs: [PersonalSessionRef]
+    @Environment(AppModel.self) private var app: AppModel?
+
+    var body: some View {
+        // A report that names just its run waits for the run list to say
+        // which thread; once it has answered, a run with no thread to open
+        // still gets its (greyed) chip rather than none.
+        let shown = app.map { app in refs.filter { PersonalSessionChipState.of($0, in: app) != .resolving } } ?? []
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(shown) { PersonalSessionChip(ref: $0) }
+            }
+            // The 36pt hit area already spaces it; pull it up to its bubble.
+            .padding(.top, -10)
+            .padding(.bottom, -6)
+        }
+    }
 }

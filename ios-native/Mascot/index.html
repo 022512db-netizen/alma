@@ -586,10 +586,14 @@ function outline(fill, stroke, wOut, wIn) {
 }
 function drawFx(t) {
   const k = fx.width / S;
-  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
   const a = P.anger.v, sw = P.sweat.v, sp = P.spark.v, no = P.note.v;
   const hs = P.hearts.v, si = P.sigh.v, so = P.soul.v, pl = P.plaster.v;
-  if (Math.max(a, sw, sp, no, hs, si, so, pl) < 0.02) return;
+  const any = Math.max(a, sw, sp, no, hs, si, so, pl) >= 0.02;
+  // an empty overlay stays empty: no clear, no repaint
+  if (!any && !fxDrawn) return;
+  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
+  fxDrawn = any;
+  if (!any) return;
   const big = embed ? 1.35 : 1;
   const at = (x, y, sc) => { const [hx, hy] = headAt(x, y); fc.setTransform(k * sc, 0, 0, k * sc, hx * k, hy * k); };
   if (a > 0.02) {
@@ -707,8 +711,32 @@ function drawFx(t) {
 let last = now();
 let script = null;
 if (params.has('demo')) { document.body.classList.add('rec'); script = demo(); }
+// Embedded in the app she is a small avatar that is on screen for hours:
+// draw at most 30 times a second while she moves, 12 while she only
+// breathes, and redraw her face texture only when it changed. A full
+// 60 fps loop (2D redraw, GPU readback, upload, mipmaps) kept phones hot.
+const GL_ONLY = new Set(['yaw', 'pitch', 'roll', 'lean', 'trem']);
+let faceSig = '', fxDrawn = true, lastDraw = -1e9;
+function moving() {
+  if (talk || blinkPhase >= 0) return true;
+  for (const s of Object.values(P)) if (Math.abs(s.t - s.v) > 0.003 || Math.abs(s.vel) > 0.02) return true;
+  return Math.abs(hair.v) > 0.05;
+}
+function faceChanged() {
+  // feelings wobble on their own clock: redraw while any shows
+  for (const k of FEEL) if (P[k].v > 0.01) return true;
+  let s = '';
+  for (const k in P) if (!GL_ONLY.has(k)) s += Math.round(P[k].v * 400) + ',';
+  if (s === faceSig) return false;
+  faceSig = s; return true;
+}
 function frame() {
-  const t = now(); const dt = Math.min(1 / 30, t - last); last = t; frameT = t;
+  if (!manual && embed) {
+    const gap = moving() ? 1 / 30 : 1 / 12;
+    if (now() - lastDraw < gap - 0.004) { requestAnimationFrame(frame); return; }
+    lastDraw = now();
+  }
+  const t = now(); const dt = Math.min(embed ? 0.1 : 1 / 30, t - last); last = t; frameT = t;
   if (script) script(t);
   behave(t, dt);
   for (const s of Object.values(P)) s.step(dt);
@@ -719,12 +747,14 @@ function frame() {
   const drive = -yawV * 0.55 - rollV * 1.4 + Math.sin(t * 0.9) * 0.05;
   for (let i = 0, n = Math.ceil(dt * 480), h = dt / n; i < n; i++) { hair.v += (-kH * hair.x - cH * hair.v + drive * 9) * h; hair.x += hair.v * h; }
 
-  const r = compose(false);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  const img = cx.getImageData(r.x, r.y, r.w, r.h);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  if (!embed || faceChanged()) {
+    const r = compose(false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const img = cx.getImageData(r.x, r.y, r.w, r.h);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   // trembling rides on top of the springs: too fast to ease

@@ -18,7 +18,7 @@ struct ThinkingOrb: View {
     private static let start = Date()
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
             Canvas(opaque: false, rendersAsynchronously: false) { gc, canvasSize in
                 // Reduced motion: the same representative frame the desktop
                 // freezes on.

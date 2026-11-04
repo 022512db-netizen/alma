@@ -838,7 +838,9 @@ struct AgentWorkingIndicator: View {
         if let time {
             canvas(time)
         } else {
-            TimelineView(.animation) { context in
+            // 15 fps: three blurs and an alpha cut per frame, for each agent
+            // that works, often for hours.
+            TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
                 canvas(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * (reduceMotion ? 0.35 : 1))
             }
         }

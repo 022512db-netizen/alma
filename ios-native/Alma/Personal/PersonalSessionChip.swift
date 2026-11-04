@@ -274,17 +274,9 @@ struct PersonalSessionChip: View {
 private struct PersonalSessionDot: View {
     let phase: PersonalSessionPhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
-        let breathing = phase == .running && !reduceMotion
-        Circle()
-            .fill(phase.color)
-            .frame(width: 6, height: 6)
-            .opacity(breathing && dim ? 0.3 : 1)
-            .animation(breathing ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default, value: dim)
-            .onAppear { dim = breathing }
-            .onChange(of: breathing) { _, on in dim = on }
+        BreathingDot(color: phase.color, size: 6, breathing: phase == .running && !reduceMotion, low: 0.3)
     }
 }
 
@@ -399,9 +391,11 @@ final class PersonalRunStore {
         }
         if ok, !loaded { loaded = true }
         task = nil
-        if again {
+        // Only while a chip is still on screen to want it.
+        if again, watchers > 0 {
             again = false
             schedule(api, after: .milliseconds(500))
         }
+        again = false
     }
 }

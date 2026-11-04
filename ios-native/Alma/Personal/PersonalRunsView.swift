@@ -114,8 +114,20 @@ enum PersonalRunsGlyph {
     static func image(_ tasks: [PersonalTask], scheme: ColorScheme) -> Image {
         let active = tasks.filter(\.isActive)
         guard !active.isEmpty else { return Image(systemName: symbol) }
-        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let waiting = active.contains { $0.status == .waiting }
+        // Only the dot's color and the appearance change the picture.
+        let key = "\(waiting)-\(scheme == .dark)"
+        if let hit = cache[key] { return hit }
+        let made = draw(waiting: waiting, scheme: scheme)
+        cache[key] = made
+        return made
+    }
+
+    @MainActor private static var cache: [String: Image] = [:]
+
+    @MainActor
+    private static func draw(waiting: Bool, scheme: ColorScheme) -> Image {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let dot = UIColor(waiting ? Theme.Personal.amber : Theme.Personal.teal).resolvedColor(with: traits)
         let ink = UIColor.label.resolvedColor(with: traits)
         let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
@@ -309,7 +321,6 @@ struct PersonalRunsSheet: View {
 /// A run's state at a glance; a running one breathes.
 private struct StatusDot: View {
     let status: BackgroundRun.Status
-    @State private var breathe = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     static func tint(_ s: BackgroundRun.Status) -> Color {
@@ -322,14 +333,7 @@ private struct StatusDot: View {
     }
 
     var body: some View {
-        Circle()
-            .fill(Self.tint(status))
-            .frame(width: 8, height: 8)
-            .opacity(status == .running && breathe ? 0.35 : 1)
-            .onAppear {
-                guard status == .running, !still else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { breathe = true }
-            }
+        BreathingDot(color: Self.tint(status), size: 8, breathing: status == .running && !still)
             .accessibilityHidden(true)
     }
 }

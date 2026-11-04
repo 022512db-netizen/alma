@@ -238,20 +238,8 @@ struct PersonalHomeView: View {
         }
     }
 
-    /// Runs and the herdr chats Alma follows, their status live.
-    private var tasks: [PersonalTask] { runs.tasks(live: app.agents) }
-    private var activeCount: Int { tasks.filter(\.isActive).count }
-
-    /// The current page's button is filled, the other outlined.
     private var runsButton: some View {
-        Button {
-            Haptics.selection()
-            showRuns = true
-        } label: {
-            PersonalRunsGlyph.image(tasks, scheme: colorScheme)
-        }
-        .accessibilityLabel("Running tasks")
-        .accessibilityValue(activeCount == 0 ? Text("None") : Text("\(activeCount) in progress"))
+        PersonalRunsButton(runs: runs, show: $showRuns)
     }
 
     private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
@@ -269,7 +257,7 @@ struct PersonalHomeView: View {
         ZStack(alignment: .top) {
             HStack(spacing: 8) {
                 if let onSearch {
-                    GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                    SearchButton(action: onSearch)
                         .zoomSource(PersonalRoute.threads, in: searchZoom)
                 } else if let columnButton, !rail {
                     // On the rail the bar's own back button does this.
@@ -374,5 +362,39 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+/// The header's buttons that show herdr's live state read it here, in
+/// views of their own. The Mac sends a new snapshot every couple of seconds
+/// while an agent works (its terminal title animates); read in the home
+/// page's body, each one rebuilt the whole page, Alma's face included.
+private struct PersonalRunsButton: View {
+    let runs: PersonalRunsModel
+    @Binding var show: Bool
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        // Runs and the herdr chats Alma follows, their status live.
+        let tasks = runs.tasks(live: app.agents)
+        let activeCount = tasks.filter(\.isActive).count
+        Button {
+            Haptics.selection()
+            show = true
+        } label: {
+            PersonalRunsGlyph.image(tasks, scheme: colorScheme)
+        }
+        .accessibilityLabel("Running tasks")
+        .accessibilityValue(activeCount == 0 ? Text("None") : Text("\(activeCount) in progress"))
+    }
+}
+
+private struct SearchButton: View {
+    let action: () -> Void
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: action)
     }
 }
