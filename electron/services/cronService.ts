@@ -44,6 +44,8 @@ export interface CronJobPayload {
     /** Time limit for one run, in seconds. 0 = no limit; null/absent = the
      * global default (settings `cron.defaultTimeoutSeconds`, else 600). */
     timeoutSeconds?: number | null;
+    /** The personal agent's own check-in routine (personalAgent.syncCheckIn). */
+    personalCheckIn?: boolean;
 }
 
 export interface CronJobRecord {
@@ -248,6 +250,8 @@ export interface RoutineReplyMeta {
     title: string;
     /** The hidden thread the run worked in. */
     threadId: string;
+    /** The personal agent's check-in: Alma texting first, shown as a plain message. */
+    checkIn?: boolean;
 }
 
 /** The reply of a background run that has nothing to say. */
@@ -931,7 +935,14 @@ export class CronService {
             this.recordRun(job.id, text, '[Delivery Failed] The conversation is not reachable');
             return;
         }
-        const meta: RoutineReplyMeta = { type: 'routine', jobId: job.id, runId: active.runId, title: job.name, threadId: active.threadId };
+        const meta: RoutineReplyMeta = {
+            type: 'routine',
+            jobId: job.id,
+            runId: active.runId,
+            title: job.name,
+            threadId: active.threadId,
+            ...(job.payload.personalCheckIn ? { checkIn: true } : {}),
+        };
         const deadline = Date.now() + 10 * 60_000;
         for (;;) {
             if (!stillCurrent()) return;

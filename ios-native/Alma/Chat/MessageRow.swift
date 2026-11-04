@@ -27,6 +27,9 @@ struct MessageRow: View, Equatable {
         if message.metadata.isCompactionSummary {
             // Model-facing context; the indicator row is the reader's view of it.
             EmptyView()
+        } else if message.role == .user, message.metadata.raw["personalNudge"]?.bool == true {
+            // The Mac reminding Alma to keep a promise: not something the user said.
+            EmptyView()
         } else if message.metadata.isCompactionIndicator {
             CompactionRow(message: message)
         } else {
@@ -562,46 +565,41 @@ private struct AssistantRow: View {
         .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
     }
 
-    /// The messenger look: runs of thinking and tool calls fold into one
-    /// line each, and the words she says sit in bubbles.
+    /// The messenger look: she texts, she doesn't show her work. Thinking
+    /// and tool calls never appear; a message appears whole once she has
+    /// finished it (the text before a tool call is finished when the call
+    /// starts), and until the turn ends a typing bubble says she's on it.
     @ViewBuilder
     private func personalBody(_ groups: [Group]) -> some View {
+        let shown = Self.sent(groups, streaming: streaming)
         let answer = answerStart(groups)
-        let runs = Self.workRuns(groups)
         // A routine she made this turn ends the reply as a card, the last
         // bubble stretched to the same width so the two line up.
         let made = streaming ? nil : RoutineMade.find(in: message.parts)
-        let lastText = made == nil ? nil : groups.last { if case .text = $0 { return true }; return false }?.id
-        ForEach(runs, id: \.id) { run in
-            switch run {
-            case .work(let gs):
-                let parts = gs.flatMap { g -> [Part] in
-                    switch g { case .reasoning(let ps), .tools(let ps): return ps; default: return [] }
-                }
-                PersonalWorkRow(parts: parts, running: streaming && run.id == runs.last?.id, since: message.createdAt) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(gs, id: \.id) { g in groupView(g, isLast: false) }
-                    }
-                }
-            case .one(let g):
+        let lastText = made == nil ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
+        SwiftUI.Group {
+            ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
                     switch g {
-                    case .text, .completion: groupView(g, isLast: g.id == groups.last?.id).modifier(PersonalBubble(fill: g.id == lastText))
-                    default: groupView(g, isLast: g.id == groups.last?.id)
+                    case .text, .completion: groupView(g, isLast: false).modifier(PersonalBubble(fill: g.id == lastText))
+                    default: groupView(g, isLast: false)
                     }
                 }
                 .background(alignment: .top) {
                     if g.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
                 }
+                .transition(.asymmetric(insertion: .scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity), removal: .identity))
+            }
+            if streaming {
+                PersonalTyping().transition(.opacity)
             }
         }
-        if streaming, message.parts.isEmpty {
-            ThinkingIndicator()
-        }
+        .animation(Motion.snappy, value: shown.map(\.id))
+        .animation(Motion.snappy, value: streaming)
         if let made {
             PersonalRoutineCard(made: made)
         }
-        if let notice, !streaming {
+        if let notice, notice.hasBar, !streaming {
             PersonalNoticeBar(notice: notice)
         }
         if (message.metadata.versionCount ?? 1) > 1 {
@@ -609,24 +607,22 @@ private struct AssistantRow: View {
         }
     }
 
-    enum Run {
-        case work([Group]), one(Group)
-        var id: String {
-            switch self {
-            case .work(let gs): return "w" + (gs.first?.id ?? "")
-            case .one(let g): return g.id
-            }
-        }
-    }
-
-    static func workRuns(_ groups: [Group]) -> [Run] {
-        var out: [Run] = []
-        for g in groups {
+    /// What she has sent so far. Her words once finished; what she shows or
+    /// asks (images, widgets, a question); a step only when it waits on the
+    /// user's OK. The last group of a streaming turn is still being written.
+    static func sent(_ groups: [Group], streaming: Bool) -> [Group] {
+        var out: [Group] = []
+        for (i, g) in groups.enumerated() {
+            let writing = streaming && i == groups.count - 1
             switch g {
-            case .reasoning, .tools:
-                if case .work(var gs) = out.last { gs.append(g); out[out.count - 1] = .work(gs) } else { out.append(.work([g])) }
-            default:
-                out.append(.one(g))
+            case .reasoning:
+                continue
+            case .tools(let ps):
+                if ps.contains(where: { $0.state == "approval-requested" }) { out.append(g) }
+            case .text, .completion, .widget:
+                if !writing { out.append(g) }
+            case .image, .question:
+                out.append(g)
             }
         }
         return out
@@ -646,7 +642,7 @@ private struct AssistantRow: View {
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
-            if let notice, !streaming {
+            if let notice, notice.hasBar, !streaming {
                 PersonalNoticeBar(notice: notice)
             }
             if (message.metadata.versionCount ?? 1) > 1 {

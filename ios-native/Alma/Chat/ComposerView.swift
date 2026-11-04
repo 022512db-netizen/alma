@@ -21,6 +21,7 @@ struct ComposerView: View {
     @State private var attachError: String?
     @State private var dropTargeted = false
     @FocusState private var focused: Bool
+    @Environment(\.personalChat) private var personalChat
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
 
@@ -154,7 +155,7 @@ struct ComposerView: View {
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Attach")
 
-                if model.isGenerating || canSend {
+                if canSend || (model.isGenerating && !personalChat) {
                     Button(action: primaryAction) {
                         Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                             .font(.system(size: 15, weight: .bold))
@@ -396,8 +397,10 @@ struct ComposerView: View {
     }
 
     /// While a reply streams, an empty field offers Stop; typed text turns
-    /// the button back into Send, which steers the running turn.
-    private var showsStop: Bool { model.isGenerating && !canSend }
+    /// the button back into Send, which steers the running turn. Talking
+    /// with Alma herself there is no Stop: you just keep texting, and what
+    /// you send joins the turn she is on.
+    private var showsStop: Bool { model.isGenerating && !canSend && !personalChat }
 
     private func primaryAction() {
         if showsStop {

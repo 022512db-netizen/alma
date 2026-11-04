@@ -1,8 +1,8 @@
 // The personal conversation reads like a messenger, not a work log:
-// Alma's words sit in left bubbles and the reader's in right ones, a
-// centered time marks where the day picks up again, and the work behind
-// a reply (thinking, tool calls) folds into one quiet line that opens on
-// tap. While she is still working, that line is a live pill with a clock.
+// Alma's words sit in left bubbles and the reader's in right ones, and a
+// centered time marks where the day picks up again. Like a person texting,
+// she shows no work and no half-written words: a typing bubble while she's
+// at it, then each message whole.
 
 import SwiftUI
 
@@ -65,77 +65,30 @@ struct PersonalBubble: ViewModifier {
     }
 }
 
-/// The work behind a reply, folded into one line: what she did, how many
-/// steps. While a step is still running it is a pill with a spinner and the
-/// time since the turn began; tapped, the full thinking and tool rows open.
-struct PersonalWorkRow<Detail: View>: View {
-    let parts: [Part]
-    let running: Bool
-    let since: Date
-    @ViewBuilder let detail: () -> Detail
-    @State private var expanded = DevFlags.expandAll
-
-    private var tools: [Part] { parts.filter { $0.kind == .tool } }
-
-    private var current: String {
-        if let p = tools.last(where: { $0.state?.hasPrefix("input") == true }) ?? tools.last {
-            return Self.phrase(ToolRowLabel.from(p))
-        }
-        return String(localized: "Thinking")
-    }
-
-    private var summary: String {
-        guard let first = tools.first else { return String(localized: "Thought it over") }
-        let head = Self.phrase(ToolRowLabel.from(first))
-        let more = tools.count - 1
-        return more > 0 ? String(localized: "\(head) and \(more) more") : head
-    }
+/// She's typing: three dots in her bubble while a turn is under way.
+struct PersonalTyping: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                Haptics.selection()
-                withAnimation(Motion.snappy) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 7) {
-                    if running {
-                        ProgressView().controlSize(.mini)
-                        TimelineView(.periodic(from: since, by: 1)) { ctx in
-                            Text("\(current) · \(Self.clock(ctx.date.timeIntervalSince(since)))")
-                                .monospacedDigit()
-                        }
-                    } else {
-                        Text(summary)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                    }
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    // A wave across the dots, one cycle a little over a second.
+                    let phase = reduceMotion ? 0.5 : (sin((t * 5.2) - Double(i) * 0.9) + 1) / 2
+                    Circle()
+                        .fill(Theme.Personal.muted)
+                        .frame(width: 7, height: 7)
+                        .opacity(0.35 + 0.55 * phase)
+                        .offset(y: reduceMotion ? 0 : -2.5 * phase)
                 }
-                .font(.subheadline)
-                .foregroundStyle(Theme.Personal.muted)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .personalGlass(Capsule(), .light, shadow: false)
-                .contentShape(Capsule())
             }
-            .buttonStyle(.pressable)
-            .padding(.trailing, 40)
-            if expanded {
-                detail().transition(.opacity)
-            }
+            .padding(.horizontal, 15)
+            .frame(height: 38)
+            .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// "Check calendar", not "Ran Check calendar": a described command
-    /// reads as its description; a raw command or path only as its verb.
-    static func phrase(_ l: ToolRowLabel) -> String {
-        if l.object.isEmpty || l.mono { return l.verb }
-        return l.verb == "Ran" ? l.object : "\(l.verb) \(l.object)"
-    }
-
-    static func clock(_ s: TimeInterval) -> String {
-        let t = max(0, Int(s))
-        return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Alma is typing")
     }
 }

@@ -9,6 +9,7 @@ struct PersonalRules: Equatable, Sendable {
     static let categories = ["web", "browser", "files", "send", "spend"]
 
     var reportResults: Bool
+    var proactive: Bool
     var permissions: [String: Mode]
     var dailyBudgetUsd: Double?
     var routeEmail: Bool
@@ -19,6 +20,7 @@ struct PersonalRules: Equatable, Sendable {
 
     init(_ j: JSONValue?) {
         reportResults = j?["reportResults"]?.bool ?? true
+        proactive = j?["proactive"]?.bool ?? true
         var p: [String: Mode] = [:]
         for c in Self.categories { p[c] = Mode(rawValue: j?["permissions"]?[c]?.string ?? "") ?? (c == "send" || c == "spend" ? .ask : .allow) }
         permissions = p
@@ -163,6 +165,9 @@ struct PersonalNotice: Equatable, Sendable {
     var isRoutineReply: Bool { type == "routine" }
 
     var isPendingApproval: Bool { type == "approval" && approvalId != nil && (status ?? "pending") == "pending" }
+
+    /// Something under the message to show: a run to open, or an approval.
+    var hasBar: Bool { type == "approval" || (threadId != nil && type != "message") }
 }
 
 enum PersonalMoney {

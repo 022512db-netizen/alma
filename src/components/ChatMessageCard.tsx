@@ -2994,6 +2994,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     // Check for compaction messages
     const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
     const isCompactionSummary = message.metadata?.isCompactionSummary === true;
+    // The personal agent reminding Alma to keep a promise: not something the user said.
+    const isPersonalNudge = message.message.role === 'user' && (message.metadata as Record<string, unknown> | undefined)?.personalNudge === true;
 
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
@@ -3583,7 +3585,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             : null;
 
     // Hide compaction summary messages (they're only for AI context)
-    if (isCompactionSummary) {
+    if (isCompactionSummary || isPersonalNudge) {
         return null;
     }
 

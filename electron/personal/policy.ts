@@ -34,6 +34,8 @@ export interface PersonalSettings {
     threadId: string | null;
     /** Post a short conclusion into the main conversation when a background run ends. */
     reportResults: boolean;
+    /** Alma may text first a few times a day when something is worth saying. */
+    proactive: boolean;
     permissions: Record<ActionCategory, PermissionMode>;
     /** USD per local day for all background runs together; null = no cap. */
     dailyBudgetUsd: number | null;
@@ -54,6 +56,7 @@ export interface PersonalSettings {
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     threadId: null,
     reportResults: true,
+    proactive: true,
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
     dailyBudgetUsd: 5,
     routing: { email: true, telegram: true, notifications: false, mutedApps: [], autoHandle: true },
@@ -68,6 +71,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         dailyBudgetUsd?: unknown;
         threadId?: unknown;
         reportResults?: unknown;
+        proactive?: unknown;
         routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; autoHandle?: unknown };
     };
     const d = DEFAULT_PERSONAL_SETTINGS;
@@ -82,6 +86,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
     return {
         threadId: typeof r.threadId === 'string' && r.threadId ? r.threadId : null,
         reportResults: typeof r.reportResults === 'boolean' ? r.reportResults : d.reportResults,
+        proactive: typeof r.proactive === 'boolean' ? r.proactive : d.proactive,
         permissions,
         dailyBudgetUsd: budget,
         routing: {
@@ -206,23 +211,71 @@ export function backgroundRulesText(settings: PersonalSettings): string {
         );
     if (never.length) lines.push(`- Never: ${never.join('; ')}.`);
     if (settings.dailyBudgetUsd != null) lines.push(`- Background runs share a budget of $${settings.dailyBudgetUsd.toFixed(2)} a day. Be economical.`);
-    lines.push('- Start your final reply with a one- or two-sentence conclusion: it is what the user sees first.');
+    lines.push(
+        '- Your final reply is posted to the user as a text from you, in the language they asked in: say what you found or did the way a friend would text it, a sentence or two first, then only the details they need. No headings, no report format, no "I have completed the task".'
+    );
     return lines.join('\n');
 }
+
+/** How Alma talks in the main conversation: like a person texting, not a tool reporting. */
+export const PERSONAL_VOICE_TEXT = [
+    "[How to talk here] This is a chat on the user's phone, and you are Alma, a person they text — not an assistant writing a report. Your SOUL.md personality is who you are; let it show.",
+    '- Reply in the language the user writes in.',
+    '- Text like a person: short. Usually one or two sentences; a few short messages beat one long one. No headings, no bullet lists unless they asked for a list, no "Sure! Here is…", no "Let me know if you need anything else", no recap of what they said.',
+    '- A one-word reaction ("哈哈", "nice", "666", "ok") gets a word or an emoji back, not a paragraph.',
+    "- Don't narrate your work. Never say what you are about to check; check it, then say what you found. The user does not see your tool calls, only your messages.",
+    '- Keep your word. If you say you will do something ("我去弄", "I\'ll look"), do it in this same turn, or dispatch it, before you reply. A promise you do not act on is the worst thing you can do here.',
+    '- Have opinions, be warm, be honest when something went wrong. Say "不知道" or "没找到" plainly instead of padding.',
+].join('\n');
 
 /** Told on every turn of the main conversation. */
 export function mainThreadContextText(settings: PersonalSettings, pending: { id: string; action: string; runTitle: string }[]): string {
     const lines = [
-        "[Main conversation] This is the user's main conversation with you, their personal agent. Keep it light:",
-        '- Do quick things here. For a job that needs more than a few steps (research, a build, a long browse, anything that runs a while), dispatch it to a work thread with `alma personal dispatch --title "<short title>" "<full task, with every detail it needs>"` and tell the user in one line that it is under way. Its conclusion is posted here when it finishes; do not wait for it.',
-        '- Results of routines, dispatched work and external messages arrive here as short reports. `alma personal runs` lists background runs; `alma personal run <id>` shows one.',
+        "[Main conversation] This is the user's main conversation with you, their personal agent.",
+        '- Do quick things here. For a job that needs more than a few steps (research, a build, a long browse, anything that runs a while), dispatch it to a work thread with `alma personal dispatch --title "<short title>" "<full task, with every detail it needs>"` and tell the user in a few words that you are on it ("好，我去弄，弄完告诉你"). What it finds comes back here as your own message when it is done; do not wait for it.',
+        '- Results of routines, dispatched work and external messages arrive here too. `alma personal runs` lists background runs; `alma personal run <id>` shows one.',
     ];
     if (pending.length) {
         lines.push("- Waiting for the user's OK (if they agree or decline in words, run `alma personal approve <id>` or `alma personal deny <id>`):");
         for (const p of pending.slice(0, 5)) lines.push(`  - ${p.id}: ${p.runTitle} wants to ${p.action}`);
     }
     void settings;
-    return lines.join('\n');
+    return `${PERSONAL_VOICE_TEXT}\n\n${lines.join('\n')}`;
+}
+
+// ── Promises ────────────────────────────────────────────────────────────
+
+/**
+ * Asks the small model whether a reply ends by promising to do something
+ * it has not done yet (the same test the Telegram bridge runs). Only the
+ * end matters: what it did earlier in the reply is done.
+ */
+export function commitmentPrompt(reply: string): string {
+    const tail = reply.trim().slice(-500);
+    return `Does this chat message END with the speaker promising to do something concrete next — something that needs tools (look something up, change a file, run a command, send something, fix something) and that the message itself has not already done?
+
+Examples:
+- "我现在就去写" → YES
+- "我帮你查一下" → YES
+- "等一下我来处理" → YES
+- "I'll look into it and get back to you" → YES
+- "好的我知道了" → NO (acknowledging)
+- "哈哈确实" → NO (chatting)
+- "查到了，明天下午三点有空" → NO (already done)
+- "我觉得应该这样做" → NO (an opinion)
+- "要我帮你订吗？" → NO (asking first)
+- "好，我另外去弄，弄完告诉你" → NO (handed off; it is being done elsewhere)
+
+Message:
+"""
+${tail}
+"""
+
+Reply with ONLY "YES" or "NO".`;
+}
+
+export function isCommitment(answer: string | null | undefined): boolean {
+    return /^\W*yes\b/i.test((answer ?? '').trim());
 }
 
 // ── Reports ─────────────────────────────────────────────────────────────

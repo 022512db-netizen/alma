@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
+import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
 import {
     classifyToolCall,
     conclusionOf,
@@ -104,7 +104,7 @@ interface Posted {
 function makeHost(over: Partial<PersonalHost> = {}) {
     const threads = new Map<string, Record<string, unknown>>([['main', { title: 'Alma' }]]);
     const posted: Posted[] = [];
-    const turns: { threadId: string; text: string; source: string }[] = [];
+    const turns: { threadId: string; text: string; source: string; metadata?: Record<string, unknown> }[] = [];
     const pushes: string[] = [];
     let generating = new Set<string>();
     let n = 0;
@@ -124,20 +124,13 @@ function makeHost(over: Partial<PersonalHost> = {}) {
             const p = posted.find(x => x.id === id);
             if (p) p.meta = meta;
         },
-        updateNotice: (id, text, meta) => {
-            const p = posted.find(x => x.id === id);
-            if (!p) return false;
-            p.text = text;
-            p.meta = meta;
-            return true;
-        },
         createThread: (title, _model, metadata) => {
             const id = `t${++n}`;
             threads.set(id, { title, ...metadata });
             return id;
         },
-        startTurn: async (threadId, _model, text, source) => {
-            turns.push({ threadId, text, source });
+        startTurn: async (threadId, _model, text, source, metadata) => {
+            turns.push({ threadId, text, source, metadata });
         },
         messageText: () => 'Booked nothing; found 3 options.\n\nDetails…',
         pushPhone: (_t, title) => pushes.push(title),
@@ -213,58 +206,127 @@ describe('PersonalAgent', () => {
     it('waits for a busy main conversation before posting', async () => {
         const { agent, posted, setGenerating } = setup();
         const run = await agent.dispatch({ task: 'x' });
+        expect(posted).toHaveLength(0);
         setGenerating(['main']);
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
-        expect(posted.map(p => p.meta.type)).toEqual(['progress']);
-        setGenerating([]);
-        vi.advanceTimersByTime(4100);
-        expect(posted.map(p => p.meta.type)).toEqual(['progress', 'report']);
-    });
-
-    it('keeps one progress card per dispatched job, updated in place', async () => {
-        const { agent, posted } = setup();
-        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
-        const cards = () => posted.filter(p => p.meta.type === 'progress');
-        expect(cards()).toHaveLength(1);
-        expect(cards()[0].text).toMatch(/\*\*Dispatched:\*\* Flights — working…/);
-        expect(cards()[0].text).toContain(`alma://thread/${run.threadId}`);
-
-        await agent.gate('WebSearch', { query: 'SFO HND' }, { threadId: run.threadId, source: 'dispatch' });
-        expect(cards()[0].text).toMatch(/working \(1 step\)/);
-        // Steps within 15 s are folded into one later rewrite.
-        await agent.gate('WebSearch', { query: 'more' }, { threadId: run.threadId, source: 'dispatch' });
-        expect(cards()[0].text).toMatch(/\(1 step\)/);
-        vi.advanceTimersByTime(15_100);
-        expect(cards()[0].text).toMatch(/\(2 steps\)/);
-
-        // A milestone shows at once.
-        agent.reportProgress(run.threadId!, 'Found 12 flights;\n comparing the cheapest 5');
-        expect(cards()[0].text).toContain('Latest: Found 12 flights; comparing the cheapest 5');
-
-        await agent.gate('Bash', { command: 'alma telegram send 1 "hi"' }, { threadId: run.threadId, source: 'dispatch' });
-        expect(cards()[0].text).toMatch(/waiting for your OK/);
-        expect(cards()[0].meta.status).toBe('waiting');
-
-        const [approval] = agent.pendingApprovals();
-        await agent.decideApproval(approval.id, true);
-        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
-        expect(cards()).toHaveLength(1);
-        expect(cards()[0].text).toMatch(/— done after 3 steps\./);
-        expect(cards()[0].meta.status).toBe('done');
-        expect(() => agent.reportProgress(run.threadId!, 'late')).toThrow(/not a running background run/);
-        expect(() => agent.reportProgress('main', 'x')).toThrow();
-    });
-
-    it('a progress card that waited for a busy main conversation shows where the run is now', async () => {
-        const { agent, posted, setGenerating } = setup();
-        setGenerating(['main']);
-        const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
-        agent.reportProgress(run.threadId!, 'Outline done');
         expect(posted).toHaveLength(0);
         setGenerating([]);
         vi.advanceTimersByTime(4100);
-        expect(posted[0].meta.type).toBe('progress');
-        expect(posted[0].text).toContain('Latest: Outline done');
+        expect(posted.map(p => p.meta.type)).toEqual(['report']);
+    });
+
+    it('posts no progress card; a milestone is a short text, now and then', async () => {
+        const { agent, posted, pushes } = setup();
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        await agent.gate('WebSearch', { query: 'SFO HND' }, { threadId: run.threadId, source: 'dispatch' });
+        expect(posted).toHaveLength(0);
+        expect(agent.getRun(run.id)!.steps).toBe(1);
+
+        agent.reportProgress(run.threadId!, '找到 12 个航班，\n 在比最便宜的 5 个');
+        expect(posted).toHaveLength(1);
+        expect(posted[0].text).toBe('找到 12 个航班， 在比最便宜的 5 个');
+        expect(posted[0].meta).toMatchObject({ type: 'message', runId: run.id });
+        expect(pushes).toHaveLength(0);
+        // Not again within a few minutes.
+        agent.reportProgress(run.threadId!, '还在比');
+        expect(posted).toHaveLength(1);
+        expect(() => agent.reportProgress('main', 'x')).toThrow();
+    });
+
+    it('a milestone still queued when the run ends is dropped', async () => {
+        const { agent, posted, setGenerating } = setup();
+        const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
+        setGenerating(['main']);
+        agent.reportProgress(run.threadId!, 'Outline done');
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        setGenerating([]);
+        vi.advanceTimersByTime(4100);
+        expect(posted.map(p => p.meta.type)).toEqual(['report']);
+        expect(() => agent.reportProgress(run.threadId!, 'late')).toThrow(/not a running background run/);
+    });
+
+    it('says the result as a text, in the language the user writes in', async () => {
+        const { agent, posted, pushes } = setup({ messageText: () => '', recentUserText: () => '帮我看看机票' });
+        const run = await agent.dispatch({ title: '机票', task: 'x' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        expect(posted[0].text).toMatch(/^「机票」弄好了。/);
+        expect(posted[0].text).not.toContain('**');
+        expect(pushes).toEqual(['Alma']);
+        const failed = await agent.dispatch({ title: 'Hotel', task: 'y' });
+        agent.onThreadEvent('generation_error', { threadId: failed.threadId!, error: 'rate limited' });
+        expect(posted[1].text).toMatch(/^「Hotel」没弄成：rate limited/);
+    });
+
+    it('acks a message sent while busy in a few words', async () => {
+        const quick = setup({ smallText: async () => '"好嘞，我另外弄，弄完跟你说"' });
+        expect(await quick.agent.busyAck('帮我查下天气')).toBe('好嘞，我另外弄，弄完跟你说');
+        const silent = setup();
+        expect(await silent.agent.busyAck('check the weather')).toMatch(/^On it/);
+        expect(await silent.agent.busyAck('查天气')).toMatch(/^好，/);
+        const rambling = setup({ smallText: async () => 'Sure!\nHere is a long plan…' });
+        expect(await rambling.agent.busyAck('x')).toMatch(/^On it/);
+    });
+
+    it('keeps its word: a reply that promises work gets a follow-up turn', async () => {
+        const { agent, turns } = setup({ smallText: async () => 'YES', messageText: () => '好，我去查一下' });
+        expect(await agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a1' })).toBe(true);
+        expect(turns.at(-1)).toMatchObject({ threadId: 'main', text: FOLLOWUP_TEXT, source: FOLLOWUP_SOURCE, metadata: { personalNudge: true } });
+        // Never a follow-up of a follow-up, nor of a background turn or another thread.
+        expect(await agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a2', source: FOLLOWUP_SOURCE })).toBe(false);
+        expect(await agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a2', source: 'cron' })).toBe(false);
+        expect(await agent.maybeFollowUp({ threadId: 'other', assistantMessageId: 'a2' })).toBe(false);
+    });
+
+    it('does not follow up a promise kept by dispatching, a plain reply, or while the user talks', async () => {
+        const no = setup({ smallText: async () => 'NO' });
+        expect(await no.agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a1' })).toBe(false);
+        const busy = setup({ smallText: async () => 'YES' });
+        busy.setGenerating(['main']);
+        expect(await busy.agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a1' })).toBe(false);
+        busy.setGenerating([]);
+        await busy.agent.dispatch({ task: 'the work' });
+        expect(await busy.agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a1' })).toBe(false);
+        expect(busy.turns.every(t => t.source === 'dispatch')).toBe(true);
+    });
+
+    it('keeps one check-in routine for the main conversation while proactive is on', () => {
+        const { agent } = setup();
+        const jobs: { id: string; enabled: boolean; payload: Record<string, unknown> }[] = [];
+        let n = 0;
+        const cron = {
+            listJobs: () => jobs.map(j => ({ ...j })),
+            addJob: (o: { payload: Record<string, unknown>; enabled: boolean; schedule: string; executionMode: string }) => {
+                const j = { id: `j${++n}`, enabled: o.enabled, payload: { ...o.payload }, schedule: o.schedule, mode: o.executionMode };
+                jobs.push(j);
+                return j;
+            },
+            updateJob: (id: string, patch: { payload: Record<string, unknown> }) => {
+                const j = jobs.find(x => x.id === id)!;
+                j.payload = { ...j.payload, ...patch.payload };
+            },
+            removeJob: (id: string) => {
+                const i = jobs.findIndex(x => x.id === id);
+                if (i >= 0) jobs.splice(i, 1);
+                return i >= 0;
+            },
+        };
+        agent.attachCron(cron);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0]).toMatchObject({ schedule: CHECK_IN_SCHEDULE, mode: 'main', payload: { threadId: 'main', personalCheckIn: true } });
+        expect(String(jobs[0].payload.systemEvent)).toContain('(no output)');
+        agent.attachCron(cron);
+        expect(jobs).toHaveLength(1);
+
+        agent.updateSettings({ proactive: false });
+        expect(jobs).toHaveLength(0);
+        agent.updateSettings({ proactive: true });
+        expect(jobs).toHaveLength(1);
+
+        // Deleted by the user from Routines: she stops texting first.
+        jobs.length = 0;
+        agent.syncCheckIn();
+        expect(jobs).toHaveLength(0);
+        expect(agent.settings().proactive).toBe(false);
     });
 
     it('routes Mac notifications only when switched on, and drops the ignored ones from the list', async () => {
@@ -344,7 +406,7 @@ describe('PersonalAgent', () => {
         expect(obs.beforeRun({ id: 'j', name: 'Daily brief' })).toMatch(/budget/);
         obs.onRunEnd({ id: 'j', name: 'Daily brief' }, 'r1', null, '[Skipped] Daily background budget');
         expect(agent.listRuns(5)[0]).toMatchObject({ kind: 'routine', status: 'skipped' });
-        expect(posted.some(p => p.text.includes('Background budget reached'))).toBe(true);
+        expect(posted.some(p => p.text.includes('background budget is used up'))).toBe(true);
     });
 
     it('reports routines, but not empty ones or ones in the main conversation', () => {
@@ -383,6 +445,8 @@ describe('PersonalAgent', () => {
     it('tells the main conversation its role, and background runs their rules', async () => {
         const { agent } = setup();
         expect(agent.contextFor('main', undefined)).toMatch(/alma personal dispatch/);
+        expect(agent.contextFor('main', undefined)).toMatch(/Text like a person/);
+        expect(agent.contextFor('main', FOLLOWUP_SOURCE)).toMatch(/Text like a person/);
         expect(agent.contextFor('main', 'cron')).toMatch(/Background run rules/);
         expect(agent.contextFor('other', undefined)).toBeNull();
         const run = await agent.dispatch({ task: 'x' });

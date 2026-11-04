@@ -16476,6 +16476,27 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         );
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
         console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
+        // Answered the way a person would: "好，我另外去弄" right away; the
+        // result comes back later as its own message.
+        void agent
+            .busyAck(text)
+            .then(ack => {
+                const now = databaseService.getThreadById(threadId);
+                const path: string[] = Array.isArray(now?.metadata?.activePath) ? (now!.metadata!.activePath as string[]) : [];
+                const [said] = databaseService.addMessage(
+                    threadId,
+                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text: ack }] },
+                    {
+                        parentId: path.length > 0 ? path[path.length - 1] : null,
+                        slotId: null,
+                        depth: path.length,
+                        appendToActivePath: true,
+                        metadata: { personal: { type: 'message', runId: run.id } },
+                    }
+                );
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(said));
+            })
+            .catch(err => console.warn('[Personal] busy ack failed:', err instanceof Error ? err.message : err));
         return true;
     }
 
@@ -32833,17 +32854,6 @@ ${result.logs}
                 const updated = databaseService.updateMessageMetadata(messageId, { personal: meta });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
-            updateNotice: (messageId, text, meta) => {
-                const existing = databaseService.getMessageById(messageId);
-                if (!existing) return false;
-                const updated = databaseService.updateMessageContentAndMetadata(
-                    messageId,
-                    { ...(existing.message as any), id: messageId, role: 'assistant', parts: [{ type: 'text', text }] },
-                    { personal: meta }
-                );
-                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
-                return !!updated;
-            },
             createThread: (title, model, metadata) => {
                 const thread = databaseService.createThread(title, model, databaseService.getOrCreateDefaultWorkspace().id);
                 const updated =
@@ -32911,6 +32921,21 @@ ${result.logs}
                     .map(t => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt ?? undefined }));
             },
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
+            recentUserText: threadId => {
+                const messages = databaseService.getActivePathMessages(threadId);
+                for (let i = messages.length - 1; i >= 0; i--) {
+                    const m = messages[i] as { role?: string; parts?: unknown; metadata?: Record<string, unknown> };
+                    if (m?.role !== 'user' || m.metadata?.personalNudge) continue;
+                    const parts = Array.isArray(m.parts) ? (m.parts as { type?: string; text?: string }[]) : [];
+                    const text = parts
+                        .filter(p => p?.type === 'text' && typeof p.text === 'string')
+                        .map(p => p.text)
+                        .join('\n')
+                        .trim();
+                    if (text) return text;
+                }
+                return null;
+            },
         });
         this.personalAgent = agent;
         setPersonalAgent(agent);
@@ -33020,10 +33045,12 @@ ${result.logs}
                 const thread = databaseService.getThreadById(threadId);
                 if (!thread || thread.isGenerating || this.activeGenerations.has(threadId)) return null;
                 const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                // A check-in is Alma texting first: a plain message, not a routine card.
+                const personal = meta.checkIn ? { type: 'message', jobId: meta.jobId } : meta;
                 const [saved] = databaseService.addMessage(
                     threadId,
                     { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
-                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal: meta } }
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal } }
                 );
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
                 setImmediate(() => fireBackgroundReplyNotification(threadId, saved.id));
@@ -33031,6 +33058,7 @@ ${result.logs}
             });
 
             this.cronService.start();
+            if (this.personalAgent) this.personalAgent.attachCron(this.cronService);
         } catch (err) {
             console.error('[CronService] Init error:', err);
         }

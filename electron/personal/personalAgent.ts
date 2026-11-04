@@ -41,7 +41,9 @@ import {
     fallbackTriage,
     inboundKey,
     isBackgroundSource,
+    isCommitment,
     localDay,
+    commitmentPrompt,
     mainThreadContextText,
     normalizePersonalSettings,
     overBudget,
@@ -74,14 +76,15 @@ export interface BackgroundRun {
     resumed?: boolean;
     /** The report message in the main conversation, once posted. */
     reportMessageId?: string;
-    /** Dispatch only: the progress card in the main conversation, updated in place. */
-    progressMessageId?: string;
     /** Tool calls the run has made so far. */
     steps?: number;
     /** The latest thing it did, and the latest milestone it reported (`alma personal progress`). */
     lastStep?: string;
     milestone?: string;
     milestoneAt?: string;
+    /** Milestones told to the user so far, and when the last one was. */
+    told?: number;
+    toldAt?: number;
 }
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -120,11 +123,14 @@ interface State {
     routes: Record<string, string>;
     grants: Grant[];
     queue: PendingNotice[];
+    /** The "Check in" routine this agent keeps for the main conversation. */
+    checkInJobId?: string;
 }
 
 /** Stored on a report / approval message so clients can draw it as a card. */
 export interface PersonalNoticeMeta {
-    type: 'report' | 'approval' | 'inbound' | 'progress';
+    /** `message`: just something Alma says (an ack, a milestone); no card, no buttons. */
+    type: 'report' | 'approval' | 'inbound' | 'progress' | 'message';
     runId?: string;
     kind?: RunKind;
     status?: string;
@@ -163,8 +169,6 @@ export interface PersonalHost {
     /** Append an assistant notice; null when the thread is mid-turn (try later). */
     postNotice(threadId: string, text: string, meta: PersonalNoticeMeta): string | null;
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
-    /** Rewrite a notice's text and meta (a progress card); false when it is gone. */
-    updateNotice(messageId: string, text: string, meta: PersonalNoticeMeta): boolean;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */
     startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>): Promise<void>;
@@ -174,7 +178,41 @@ export interface PersonalHost {
     smallText(system: string, prompt: string): Promise<string | null>;
     recentThreads(): TriageCandidate[];
     broadcast(type: string, data: unknown): void;
+    /** The user's latest words in a thread (to answer in their language). */
+    recentUserText?(threadId: string): string | null;
 }
+
+/** What the agent needs of the cron service to keep its check-in routine. */
+export interface CheckInCron {
+    listJobs(): { id: string; enabled: boolean; payload?: { personalCheckIn?: boolean; threadId?: string } }[];
+    addJob(opts: {
+        name: string;
+        scheduleType: 'cron';
+        schedule: string;
+        executionMode: 'main';
+        payload: { systemEvent: string; threadId: string; personalCheckIn: boolean };
+        enabled: boolean;
+    }): { id: string };
+    /** Payload fields given are merged into the job's. */
+    updateJob(id: string, patch: { payload: { threadId: string } }): unknown;
+    removeJob(id: string): boolean;
+}
+
+/** A follow-up turn that makes Alma keep a promise she just made. */
+export const FOLLOWUP_SOURCE = 'personal-followup';
+export const FOLLOWUP_TEXT =
+    '[System: Your last message told the user you would do something. Do it now with your tools (or dispatch it with `alma personal dispatch` if it is a long job). Do not send another message about what you are going to do. When it is done, text the user in a sentence or two what you did or found.]';
+
+/** When Alma looks around and decides whether to text first. */
+export const CHECK_IN_SCHEDULE = '30 9,13,17,21 * * *';
+export const CHECK_IN_PROMPT = [
+    "Check in on the user the way a close friend who also handles things for them would. Look at what's going on before deciding:",
+    '- the conversation above: anything you promised to follow up on, a plan or deadline they mentioned, something they were worried about;',
+    '- `alma personal runs` for background work that finished, failed or is waiting for them;',
+    '- their calendar, reminders or anything else you can check that matters today.',
+    'If there is something genuinely worth saying — a reminder at the right moment, a follow-up on what they told you, a heads-up, a result — text them about it in one or two short sentences, in the language you two use.',
+    'Do not text if there is nothing specific to say, if you already texted them in the last few hours and they have not replied, or if it would just be a greeting or small talk. In that case reply exactly "(no output)".',
+].join('\n');
 
 /** Next to the cron store; `devDataDir` is the dev-only ALMA_USER_DATA_DIR override. */
 export function personalStateDir(devDataDir?: string | null): string {
@@ -187,6 +225,12 @@ const GRANT_TTL_MS = 30 * 60_000;
 const APPROVAL_TTL_MS = 24 * 3600_000;
 const INBOUND_PER_HOUR = 30;
 const PROGRESS_EVERY_MS = 15_000;
+/** Milestones of one run told to the user: at most this many, this far apart. */
+const MILESTONES_PER_RUN = 3;
+const MILESTONE_GAP_MS = 3 * 60_000;
+const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const ACK_SYSTEM =
+    "You are Alma, texting the user on their phone. They just sent the message below while you were in the middle of something else, so you will do it separately, on the side. Reply with ONE short casual text (under 15 words), in the same language as their message, saying you'll take care of it and tell them when it's done. Do not answer or start the task itself. No quotes, no preamble.";
 
 export class PersonalAgent {
     private state: State = { runs: [], approvals: [], spend: {}, routes: {}, grants: [], queue: [] };
@@ -197,6 +241,9 @@ export class PersonalAgent {
     private progressTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private progressAt = new Map<string, number>();
     private notificationInfo: { status: string; apps: { bundleId: string; app: string; count: number; lastAt: string }[] } = { status: 'off', apps: [] };
+    private cron: CheckInCron | null = null;
+    /** When the main conversation last handed work to a run (a promise kept by dispatching). */
+    private lastDispatchAt = 0;
 
     constructor(dir: string) {
         this.file = path.join(dir, 'state.json');
@@ -235,6 +282,7 @@ export class PersonalAgent {
         if (!host.threadExists(threadId)) throw new PersonalError(404, 'Thread not found');
         this.state.settings = { ...this.settings(), threadId };
         this.save();
+        this.syncCheckIn();
         this.changed();
     }
 
@@ -249,6 +297,7 @@ export class PersonalAgent {
         });
         this.state.settings = next;
         this.save();
+        this.syncCheckIn();
         this.changed();
         return next;
     }
@@ -521,6 +570,66 @@ export class PersonalAgent {
         );
     }
 
+    /** The cron service, for the check-in routine. */
+    attachCron(cron: CheckInCron): void {
+        this.cron = cron;
+        this.syncCheckIn();
+    }
+
+    /**
+     * 主动开口: while proactive is on, one main-session routine looks around
+     * a few times a day and texts the user only when there is something
+     * worth saying. It follows the main conversation; turning proactive off
+     * removes it, and deleting it from Routines turns proactive off.
+     */
+    syncCheckIn(): void {
+        const cron = this.cron;
+        if (!cron) return;
+        try {
+            const s = this.settings();
+            const main = this.mainThreadId();
+            const ours = cron.listJobs().filter(j => j.payload?.personalCheckIn);
+            if (!s.proactive || !main) {
+                for (const j of ours) cron.removeJob(j.id);
+                if (!s.proactive && this.state.checkInJobId) {
+                    this.state.checkInJobId = undefined;
+                    this.save();
+                }
+                return;
+            }
+            if (this.state.checkInJobId && !ours.some(j => j.id === this.state.checkInJobId)) {
+                // The user deleted it: they don't want her texting first.
+                this.state.checkInJobId = undefined;
+                this.state.settings = { ...s, proactive: false };
+                this.save();
+                this.changed();
+                return;
+            }
+            const [keep, ...extra] = ours;
+            for (const j of extra) cron.removeJob(j.id);
+            if (keep) {
+                if (keep.payload?.threadId !== main) cron.updateJob(keep.id, { payload: { threadId: main } });
+                if (this.state.checkInJobId !== keep.id) {
+                    this.state.checkInJobId = keep.id;
+                    this.save();
+                }
+                return;
+            }
+            const job = cron.addJob({
+                name: 'Check in',
+                scheduleType: 'cron',
+                schedule: CHECK_IN_SCHEDULE,
+                executionMode: 'main',
+                payload: { systemEvent: CHECK_IN_PROMPT, threadId: main, personalCheckIn: true },
+                enabled: true,
+            });
+            this.state.checkInJobId = job.id;
+            this.save();
+        } catch (err) {
+            console.warn('[Personal] check-in routine sync failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
     /** The cron service's view of this agent. */
     cronObserver() {
         return {
@@ -555,14 +664,14 @@ export class PersonalAgent {
             ...(context ? ['', 'The main conversation so far (latest last), for context only:', context] : []),
         ].join('\n');
         try {
-            return await this.dispatch({ title: clip(conclusionOf(ask, 60) || ask, 60), task, sourceThreadId: threadId });
+            return await this.dispatch({ title: clip(conclusionOf(ask, 60) || ask, 60), task, sourceThreadId: threadId, busy: true });
         } catch (err) {
             console.warn('[Personal] busy dispatch failed:', err instanceof Error ? err.message : err);
             return null;
         }
     }
 
-    async dispatch(input: { title?: string; task: string; model?: string; sourceThreadId?: string }): Promise<BackgroundRun> {
+    async dispatch(input: { title?: string; task: string; model?: string; sourceThreadId?: string; busy?: boolean }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();
         if (!task) throw new PersonalError(400, 'task is required');
@@ -583,11 +692,10 @@ export class PersonalAgent {
             task,
             '',
             "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
-            'At each real milestone (found the options, finished a draft, hit a blocker) run `alma personal progress "<one short line>"` so the main conversation can follow along. Not for every step.]',
+            'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]',
         ].join('\n');
-        if (this.settings().reportResults && this.mainThreadId()) {
-            this.notify(this.progressText(run), this.progressMeta(run), undefined, `progress:${run.id}`);
-        }
+        // The main conversation keeping its word by handing the work off.
+        if (!input.busy) this.lastDispatchAt = Date.now();
         host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }).catch(err => {
             this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
         });
@@ -607,8 +715,41 @@ export class PersonalAgent {
         run.milestoneAt = new Date().toISOString();
         this.save();
         this.updateProgress(run, true);
+        this.tellMilestone(run, line);
         this.changed();
         return run;
+    }
+
+    /** A milestone reaches the user as a short text from Alma, now and then — never a card. */
+    private tellMilestone(run: BackgroundRun, line: string): void {
+        if (run.kind !== 'dispatch' || !this.settings().reportResults || !this.mainThreadId()) return;
+        if ((run.told ?? 0) >= MILESTONES_PER_RUN || Date.now() - (run.toldAt ?? 0) < MILESTONE_GAP_MS) return;
+        run.told = (run.told ?? 0) + 1;
+        run.toldAt = Date.now();
+        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind });
+    }
+
+    /**
+     * The words Alma answers with when a message arrives while she is busy:
+     * a short "on it" in the user's language, from the small model if it
+     * answers within 5 s, else a stock line.
+     */
+    async busyAck(text: string): Promise<string> {
+        const fallback = CJK_RE.test(text) ? '好，这个我另外去弄，弄完告诉你。' : "On it — I'll do this one on the side and tell you when it's done.";
+        const host = this.host;
+        if (!host) return fallback;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<null>(resolve => {
+            timer = setTimeout(() => resolve(null), 5000);
+            timer.unref?.();
+        });
+        const said = await Promise.race([host.smallText(ACK_SYSTEM, clip(text, 1000)).catch(() => null), late]);
+        if (timer) clearTimeout(timer);
+        const t = (said ?? '')
+            .trim()
+            .replace(/^["“'「『]+|["”'」』]+$/g, '')
+            .trim();
+        return t && t.length <= 80 && !t.includes('\n') ? t : fallback;
     }
 
     private noteStep(threadId: string, toolName: string, input: unknown): void {
@@ -619,7 +760,7 @@ export class PersonalAgent {
         this.updateProgress(run, false);
     }
 
-    /** Rewrite the progress card now (a milestone) or at most every 15 s (steps). */
+    /** Steps are kept for the runs list; saved now (a milestone) or at most every 15 s. */
     private updateProgress(run: BackgroundRun, now: boolean): void {
         if (run.kind !== 'dispatch') return;
         const due = (this.progressAt.get(run.id) ?? 0) + PROGRESS_EVERY_MS;
@@ -639,30 +780,6 @@ export class PersonalAgent {
         this.progressTimers.delete(run.id);
         this.progressAt.set(run.id, Date.now());
         this.save();
-        if (!run.progressMessageId || !this.host) return;
-        if (!this.host.updateNotice(run.progressMessageId, this.progressText(run), this.progressMeta(run))) run.progressMessageId = undefined;
-    }
-
-    private progressMeta(run: BackgroundRun): PersonalNoticeMeta {
-        return { type: 'progress', runId: run.id, kind: run.kind, status: run.status, threadId: run.threadId, title: run.title };
-    }
-
-    /** The card's text. Short on purpose: it sits in the main conversation's context. */
-    private progressText(run: BackgroundRun): string {
-        const link = run.threadId ? ` @[Open the run](alma://thread/${run.threadId})` : '';
-        const steps = run.steps ? `${run.steps} step${run.steps === 1 ? '' : 's'}` : '';
-        switch (run.status) {
-            case 'done':
-                return `**Dispatched:** ${run.title} — done${steps ? ` after ${steps}` : ''}.${link}`;
-            case 'failed':
-                return `**Dispatched:** ${run.title} — stopped${steps ? ` after ${steps}` : ''}.${link}`;
-            case 'waiting':
-                return `**Dispatched:** ${run.title} — waiting for your OK.${run.milestone ? `\nLatest: ${run.milestone}` : ''}${link}`;
-            default: {
-                const latest = run.milestone ?? run.lastStep;
-                return `**Dispatched:** ${run.title} — working${steps ? ` (${steps})` : ''}…${latest ? `\nLatest: ${latest}` : ''}${link}`;
-            }
-        }
     }
 
     // ── routing ────────────────────────────────────────────────────────
@@ -784,8 +901,10 @@ export class PersonalAgent {
     /** Fed every thread broadcast (cheap: only two event types matter). */
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void {
         if (!this.host || !data?.threadId) return;
-        if (type === 'generation_completed') this.onCompleted(data);
-        else if (type === 'generation_error') this.onError(data);
+        if (type === 'generation_completed') {
+            this.onCompleted(data);
+            this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
+        } else if (type === 'generation_error') this.onError(data);
     }
 
     private onCompleted(data: ThreadEventData): void {
@@ -824,7 +943,31 @@ export class PersonalAgent {
         }
         const text = data.assistantMessageId ? host.messageText(data.assistantMessageId) : null;
         const loud = run.kind !== 'inbound' || !!run.inbound?.interrupt;
-        this.finishRun(run, 'done', conclusionOf(text) || 'Finished', undefined, loud);
+        this.finishRun(run, 'done', conclusionOf(text), undefined, loud);
+    }
+
+    /**
+     * 说到做到: a reply in the main conversation that ends by promising to
+     * do something ("我去查一下") gets a follow-up turn that does it. Only
+     * for the user's own turns, never for a follow-up (one nudge per
+     * promise), and not when the promise was kept by dispatching the work.
+     */
+    async maybeFollowUp(data: ThreadEventData): Promise<boolean> {
+        const host = this.host;
+        const main = this.mainThreadId();
+        if (!host || !main || data.threadId !== main || data.source || !data.assistantMessageId) return false;
+        if (Date.now() - this.lastDispatchAt < 5 * 60_000) return false;
+        const text = host.messageText(data.assistantMessageId);
+        if (!text) return false;
+        const verdict = await host.smallText('Reply with only YES or NO.', commitmentPrompt(text));
+        if (!isCommitment(verdict)) return false;
+        // The user may have said something meanwhile; their turn comes first.
+        if (host.isGenerating(main) || Date.now() - this.lastDispatchAt < 5 * 60_000) return false;
+        const model = host.threadModel(main) || host.defaultModel();
+        if (!model) return false;
+        console.log('[Personal] reply promised work it did not do; following up');
+        await host.startTurn(main, model, FOLLOWUP_TEXT, FOLLOWUP_SOURCE, { personalNudge: true });
+        return true;
     }
 
     private onError(data: ThreadEventData): void {
@@ -863,22 +1006,36 @@ export class PersonalAgent {
         this.save();
         this.updateProgress(run, true);
         this.changed();
+        // A milestone still waiting for the main conversation is old news now.
+        this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
         if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
-        const label = run.kind === 'routine' ? 'Routine' : run.kind === 'dispatch' ? 'Done' : 'Handled';
-        const link = run.threadId ? ` @[Open the run](alma://thread/${run.threadId})` : '';
-        const text =
+        // Told as Alma would text it: what came of it, not a report about a run.
+        const zh = this.speaksCJK(run.title);
+        const link = run.threadId ? ` @[${zh ? '看看过程' : 'Open the run'}](alma://thread/${run.threadId})` : '';
+        const said =
             status === 'failed'
-                ? `**${run.title}** didn't finish: ${clip(error ?? 'unknown error', 300)}${link}`
-                : `**${run.title}** — ${summary || 'finished'}${link}`;
+                ? zh
+                    ? `「${run.title}」没弄成：${clip(error ?? '不知道哪里出了错', 300)}`
+                    : `I couldn't finish “${run.title}”: ${clip(error ?? 'something went wrong', 300)}`
+                : summary || (zh ? `「${run.title}」弄好了。` : `“${run.title}” is done.`);
         this.notify(
-            text,
+            `${said}${link}`,
             { type: 'report', runId: run.id, kind: run.kind, status, threadId: run.threadId, title: run.title },
-            {
-                title: status === 'failed' ? `${run.title} didn't finish` : `${label}: ${run.title}`,
-                body: clip(status === 'failed' ? (error ?? '') : summary || 'Finished', 140),
-            },
+            { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`
         );
+    }
+
+    /** Whether to talk to the user in Chinese/Japanese/Korean: their latest words, else the hint. */
+    private speaksCJK(hint = ''): boolean {
+        const main = this.mainThreadId();
+        let latest: string | null = null;
+        try {
+            latest = main && this.host?.recentUserText ? this.host.recentUserText(main) : null;
+        } catch {
+            latest = null;
+        }
+        return CJK_RE.test(latest || hint);
     }
 
     private budgetDayNoticed: string | null = null;
@@ -887,11 +1044,11 @@ export class PersonalAgent {
         if (this.budgetDayNoticed === day) return;
         this.budgetDayNoticed = day;
         const s = this.settings();
-        this.notify(
-            `**Background budget reached** — today's $${s.dailyBudgetUsd?.toFixed(2)} is used up, so routines and dispatched work are paused until tomorrow. Raise the limit in Rules if they should keep going.`,
-            { type: 'report', status: 'skipped', title: 'Budget' },
-            { title: 'Background budget reached', body: 'Routines are paused until tomorrow' }
-        );
+        const usd = `$${s.dailyBudgetUsd?.toFixed(2)}`;
+        const said = this.speaksCJK()
+            ? `今天 ${usd} 的后台预算用完了，定时任务和另外在弄的活先停到明天。要继续的话去 Rules 里调高一点。`
+            : `Today's ${usd} background budget is used up, so routines and side jobs are paused until tomorrow. Raise it in Rules if they should keep going.`;
+        this.notify(said, { type: 'report', status: 'skipped', title: 'Budget' }, { title: 'Alma', body: clip(said, 140) });
     }
 
     /** Post into the main conversation now, or as soon as its current turn ends. */
@@ -914,13 +1071,6 @@ export class PersonalAgent {
             if (n.onPosted?.startsWith('run:')) {
                 const run = this.getRun(n.onPosted.slice(4));
                 if (run) run.reportMessageId = id;
-            } else if (n.onPosted?.startsWith('progress:')) {
-                const run = this.getRun(n.onPosted.slice(9));
-                if (run) {
-                    run.progressMessageId = id;
-                    // It may have moved on while the card waited for the main thread to go idle.
-                    if (run.steps || run.milestone || run.status !== 'running') host.updateNotice(id, this.progressText(run), this.progressMeta(run));
-                }
             } else if (n.onPosted?.startsWith('approval:')) {
                 const a = this.state.approvals.find(x => x.id === n.onPosted!.slice(9));
                 if (a) a.messageId = id;
@@ -964,7 +1114,9 @@ export class PersonalAgent {
                 spend: raw.spend && typeof raw.spend === 'object' ? raw.spend : {},
                 routes: raw.routes && typeof raw.routes === 'object' ? raw.routes : {},
                 grants: Array.isArray(raw.grants) ? raw.grants : [],
-                queue: Array.isArray(raw.queue) ? raw.queue : [],
+                // Progress cards are gone; one queued by an older version stays unsaid.
+                queue: Array.isArray(raw.queue) ? raw.queue.filter((n: PendingNotice) => n?.meta?.type !== 'progress') : [],
+                checkInJobId: typeof raw.checkInJobId === 'string' ? raw.checkInJobId : undefined,
             };
         } catch {
             // First run, or an unreadable file: start empty.

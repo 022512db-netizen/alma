@@ -344,7 +344,11 @@ struct ChatView: View {
                                                 .id(m.id)
                                         }
                                         if model.isGenerating, model.messages.last?.role != .assistant {
-                                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                                            if personalChat {
+                                                PersonalTyping().padding(.horizontal, Theme.Spacing.gutter)
+                                            } else {
+                                                ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                                            }
                                         }
                                         if let err = model.lastError {
                                             ErrorRow(text: err) { Task { await model.retryLast() } }

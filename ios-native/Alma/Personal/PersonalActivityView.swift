@@ -319,7 +319,11 @@ struct PersonalRulesView: View {
                 }
 
                 card {
-                    toggle("Report results to the chat", "A short conclusion with a link to the run.", isOn: rules.reportResults) {
+                    toggle("Text you first", "A few times a day Alma looks around and texts you when something is worth saying.", isOn: rules.proactive) {
+                        ["proactive": .bool($0)]
+                    }
+                    divider
+                    toggle("Report results to the chat", "What came of work Alma did on the side, as a message from her.", isOn: rules.reportResults) {
                         ["reportResults": .bool($0)]
                     }
                     divider
