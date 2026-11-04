@@ -187,6 +187,38 @@ struct ChatView: View {
         }
     }
 
+    /// The page changed width (an iPhone Duo folding or unfolding, the
+    /// list beside it shown or hidden). Every row re-wraps, and a long
+    /// lazy conversation re-estimates the rows it has not laid out: left
+    /// alone its offset jumped to the top and the follow then flew the
+    /// page down through the whole conversation to the end. A reader at
+    /// the end stays at the end; one reading further up keeps the row
+    /// that was at the top. The move is the resize's, not the reader's
+    /// pull, so it never drops the follow.
+    private func keepPlace(_ proxy: ScrollViewProxy) {
+        scrollMemo.resizedUntil = Date().addingTimeInterval(1.5)
+        scrollMemo.widthRound += 1
+        let round = scrollMemo.widthRound
+        let top: String? = follow ? nil : {
+            let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return scrollMemo.visibleRows.min { (order[$0] ?? .max) < (order[$1] ?? .max) }
+        }()
+        func settle() {
+            guard round == scrollMemo.widthRound, !dragging else { return }
+            if let top { proxy.scrollTo(top, anchor: .top) } else if follow { pin(proxy) }
+        }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { settle() }
+        Task { @MainActor in
+            // Again as the rows re-measure at the new width.
+            for delay in [30, 90, 180, 300, 400] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                withTransaction(t) { settle() }
+            }
+        }
+    }
+
     /// The marker `AssistantRow` puts where a reply's answer begins (the
     /// first text after its last thinking or tool row).
     static func answerAnchor(_ messageId: String) -> String { "answer-\(messageId)" }
@@ -363,6 +395,7 @@ struct ChatView: View {
                                     }
                                 }
                             }
+                            .scrollTargetLayout()
                         Color.clear.frame(height: 1).id("bottom")
                         }
                         // Where the conversation sits in the reading area —
@@ -456,6 +489,7 @@ struct ChatView: View {
                 // anchor; only `rescueBlankRows` ever changes it.
                 .id(rescueGeneration)
                 .onScrollMovement { scrollMemo.scrolling = $0 }
+                .onVisibleRows { scrollMemo.visibleRows = $0 }
                 // The scroll view's own pan often never reaches the drag
                 // gesture above, and then every streamed token pinned the
                 // end back under a reader trying to scroll up. The scroll
@@ -476,11 +510,15 @@ struct ChatView: View {
                 .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width] } action: { v in
                     scrollMemo.insetTop = v[1]
                     scrollMemo.insetBottom = v[2]
-                    if v[3] != paneWidth { paneWidth = v[3] }
+                    if v[3] != paneWidth {
+                        let resized = paneWidth > 0
+                        paneWidth = v[3]
+                        if resized { keepPlace(proxy) }
+                    }
                     if v[0] != viewport {
                         // Covers the keyboard's animation and the lazy rows
                         // re-estimating their heights after it.
-                        if viewport > 0 { scrollMemo.resizedUntil = Date().addingTimeInterval(1.0) }
+                        if viewport > 0 { scrollMemo.resizedUntil = Date().addingTimeInterval(1.5) }
                         viewport = v[0]
                         // Only once the bars are in (the first pass measures
                         // without them), and never while the keyboard is up.
@@ -907,6 +945,11 @@ final class ScrollMemo {
     /// run (iOS 27) can show us what its layout did. Capped per view.
     var jumpLogs = 0
     var quietSince = Date.distantFuture
+    /// The earlier rows on screen (iOS 18+), so a page that changes width
+    /// can put the same row back at the top.
+    var visibleRows: [String] = []
+    /// Bumped on each width change: only the latest one's settling runs.
+    var widthRound = 0
 }
 
 /// Which finished reply each conversation last showed on this phone, so a

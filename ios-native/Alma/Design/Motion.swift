@@ -167,6 +167,17 @@ extension View {
         }
     }
 
+    /// Reports the ids of the scroll targets on screen (rows of a
+    /// `scrollTargetLayout`). Nothing before iOS 18.
+    @ViewBuilder
+    func onVisibleRows(_ action: @escaping ([String]) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.05, action)
+        } else {
+            self
+        }
+    }
+
     /// Reports a finger taking hold of the scroll view (true) and the
     /// scroll coming to rest after it (false). Nothing before iOS 18.
     @ViewBuilder
