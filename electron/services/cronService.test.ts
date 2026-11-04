@@ -440,38 +440,30 @@ describe('one-shot cron lifecycle', () => {
         expect(post).toHaveBeenCalledTimes(2);
         expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Success]');
     });
-    it('queues a busy main-thread reminder with an open receipt, without steering or stopping the user turn', async () => {
+    it('runs a routine for a busy conversation in its side thread at once, without touching the user turn', async () => {
         mocks.busy = true;
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
-        expect(mocks.send).not.toHaveBeenCalled();
-        expect(service.getJobRuns(job.id)[0].completedAt).toBeNull();
-        mocks.busy = false;
-        await vi.advanceTimersByTimeAsync(1000);
         expect(mocks.send).toHaveBeenCalledOnce();
-        complete(job.id);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(service.getJobRuns(job.id)[0].result).toBe('Reminder delivered');
+        const sent = JSON.parse(mocks.send.mock.calls[0][0] as string);
+        expect(sent.data.threadId).not.toBe('current-thread');
+        expect(service.getJobRuns(job.id)[0].completedAt).toBeNull();
     });
-    it('deleting a queued reminder never aborts an unrelated user generation', async () => {
+    it('deleting a running reminder never aborts an unrelated user generation', async () => {
         mocks.busy = true;
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
         service.removeJob(job.id);
-        mocks.busy = false;
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(mocks.send).not.toHaveBeenCalled();
+        expect(mocks.send.mock.calls.map(c => JSON.parse(c[0] as string).data?.threadId)).not.toContain('current-thread');
         expect(service.getJobRuns(job.id)).toHaveLength(1);
         expect(service.getJobRuns(job.id)[0].error).toBe('Job removed while running');
     });
-    it('serializes simultaneous reminders in the same thread before the backend busy flag catches up', async () => {
+    it('runs simultaneous routines for the same conversation side by side, not one after another', async () => {
         const first = add();
         const second = add();
         await vi.advanceTimersByTimeAsync(180_000);
-        expect(mocks.send).toHaveBeenCalledTimes(1);
-        complete(first.id);
-        await vi.advanceTimersByTimeAsync(1000);
         expect(mocks.send).toHaveBeenCalledTimes(2);
+        complete(first.id);
         complete(second.id);
         await vi.advanceTimersByTimeAsync(0);
         expect(service.getJobRuns(first.id)[0].error).toBe('[Delivery Success]');

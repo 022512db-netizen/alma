@@ -1293,14 +1293,13 @@ export class CronService {
         const deadline = Date.now() + 180_000;
         while (Date.now() < deadline) {
             if (this.pendingMainDispatches.get(jobId) !== pending || !this.getJob(jobId) || this.stopped) return null;
-            const thread = databaseService.getThreadById(threadId);
-            if (!thread) break;
-            const claimed =
-                [...this.pendingMainDispatches].some(([id, info]) => id !== jobId && info.threadId === threadId && info.reserved) ||
-                [...this.activeIsolatedGenerations].some(([id, info]) => id !== jobId && (info.deliverThreadId ?? info.threadId) === threadId);
-            if (!thread.isGenerating && !claimed && this.ws?.readyState === WebSocket.OPEN) {
-                // Reserve synchronously: two timers can otherwise both observe
-                // an idle thread before the WS server processes either request.
+            if (!databaseService.getThreadById(threadId)) break;
+            // The run works in its own side thread, so neither the user's
+            // turn nor another routine for this conversation has to finish
+            // first; only its reply waits for the conversation to be idle
+            // (deliverToThread). Waiting here made a routine fail
+            // whenever it shared a slot with a long one.
+            if (this.ws?.readyState === WebSocket.OPEN) {
                 pending.reserved = true;
                 return runId;
             }
@@ -1308,7 +1307,7 @@ export class CronService {
         }
         if (this.pendingMainDispatches.get(jobId) === pending) {
             this.pendingMainDispatches.delete(jobId);
-            this.failRun(jobId, 'Timed out waiting for an idle thread and connected backend', runId);
+            this.failRun(jobId, 'Timed out waiting for a connected backend', runId);
             this.activeIsolatedGenerations.delete(jobId);
             this.consumedOneShots.delete(jobId);
         }
