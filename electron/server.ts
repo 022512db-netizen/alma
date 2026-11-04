@@ -79,7 +79,7 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
-import { handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { followedHerdrChats, handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
@@ -7110,6 +7110,8 @@ export class APIServer {
                 );
                 void agent.herdrStopped(stop, contextFile);
             },
+            // The running-tasks list shows the chats it follows: refetched when they change.
+            onFollowedChange: () => this.personalAgent?.notifyChanged(),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();
@@ -7319,7 +7321,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
         registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
-        registerPersonalRoutes(this.app, () => this.personalAgent);
+        registerPersonalRoutes(this.app, () => this.personalAgent, followedHerdrChats);
         // Routing Mac notifications needs Full Disk Access; this opens that pane.
         this.app.post('/api/personal/notifications/open-access', async (_req, res) => {
             try {

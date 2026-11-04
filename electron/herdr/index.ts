@@ -34,7 +34,19 @@ import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
-import { HerdrTaskWatches, SETTLE_MS, STALL_MS, answerSteps, isStop, lastReply, pendingQuestion, type HerdrTaskStop, type HerdrTaskWatch } from './watch';
+import {
+    HerdrTaskWatches,
+    SETTLE_MS,
+    STALL_MS,
+    answerSteps,
+    followedChats,
+    isStop,
+    lastReply,
+    pendingQuestion,
+    type FollowedHerdrChat,
+    type HerdrTaskStop,
+    type HerdrTaskWatch,
+} from './watch';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import {
     HerdrImageStore,
@@ -211,6 +223,11 @@ export interface HerdrOptions {
     followerOf?: (threadId: string) => string | null;
     /** A followed task's chat stopped: finished, or waiting on an answer. */
     onTaskStopped?: (stop: HerdrTaskStop) => void;
+    /**
+     * The followed chats changed: one was followed or let go, or one's status
+     * moved. Debounced; the running-tasks list refetches on it.
+     */
+    onFollowedChange?: () => void;
 }
 
 export interface HerdrAgentAlert {
@@ -279,6 +296,7 @@ class HerdrService {
     /** Tasks the personal agent handed over, followed until they are over (watch.ts). */
     readonly watches: HerdrTaskWatches;
     private readonly stopTimers = new Map<string, NodeJS.Timeout>();
+    private followedTimer: NodeJS.Timeout | null = null;
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -295,7 +313,9 @@ class HerdrService {
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
-        this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null);
+        this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
+            this.followedChanged()
+        );
         // A followed chat that stops and then sits still is checked on: the
         // follow-up may have expected it to go on, or nobody answered it.
         if (options.onTaskStopped) setInterval(() => void this.checkIdle(), 5 * 60_000).unref();
@@ -429,7 +449,23 @@ class HerdrService {
         }
     }
 
+    /** The chats the personal agent follows, as the running-tasks list shows them (none while herdr is down). */
+    followed(): FollowedHerdrChat[] {
+        return followedChats(this.watches.all(), this.hub.currentSnapshot(), this.hub.isOnline());
+    }
+
+    /** A chat flips through states as it answers: one broadcast for a burst. */
+    private followedChanged(): void {
+        if (!this.options.onFollowedChange || this.followedTimer) return;
+        this.followedTimer = setTimeout(() => {
+            this.followedTimer = null;
+            this.options.onFollowedChange?.();
+        }, 1_000);
+        this.followedTimer.unref?.();
+    }
+
     private statusChanged(change: HerdrStatusChange): void {
+        if (change.from !== change.to && this.watches.get(change.pane_id)) this.followedChanged();
         // A new turn (or one stopped on the user) renames the pane on the Live Activity.
         // Starting work, give the agent a moment to write the user's message down.
         if (change.to === 'working') this.nameTurnForActivity(change.pane_id, 1_500);
@@ -694,6 +730,16 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
 }
 
 let service: HerdrService | null = null;
+
+/** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
+export function followedHerdrChats(): FollowedHerdrChat[] {
+    try {
+        return service?.followed() ?? [];
+    } catch (err) {
+        console.warn('[herdr] listing followed chats failed:', err);
+        return [];
+    }
+}
 
 function clampInt(raw: unknown, fallback: number, lo: number, hi: number): number {
     const n = Number.parseInt(String(raw ?? ''), 10);

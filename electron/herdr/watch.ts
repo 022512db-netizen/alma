@@ -64,7 +64,9 @@ export class HerdrTaskWatches {
 
     constructor(
         private readonly file: string | null,
-        private readonly now: () => number = Date.now
+        private readonly now: () => number = Date.now,
+        /** Which chats are followed (or how far along one is) changed: the running-tasks list refetches. */
+        private readonly onChange?: () => void
     ) {
         if (!file) return;
         try {
@@ -156,10 +158,13 @@ export class HerdrTaskWatches {
 
     private sweep(): void {
         const now = this.now();
-        for (const [id, w] of this.watches) if (now - (w.activeAt ?? w.startedAt) > MAX_AGE_MS) this.watches.delete(id);
+        let changed = false;
+        for (const [id, w] of this.watches) if (now - (w.activeAt ?? w.startedAt) > MAX_AGE_MS) changed = this.watches.delete(id) || changed;
+        if (changed) this.onChange?.();
     }
 
     private save(): void {
+        this.onChange?.();
         if (!this.file) return;
         try {
             fs.writeFileSync(this.file, JSON.stringify([...this.watches.values()]));
@@ -167,6 +172,72 @@ export class HerdrTaskWatches {
             /* a lost watch only means no follow-up */
         }
     }
+}
+
+/** A followed chat as the running-tasks list shows it, with how it is doing now. */
+export interface FollowedHerdrChat {
+    paneId: string;
+    workspace: string;
+    agent: string;
+    /** What it is on now: its latest turn once named, else its terminal title. */
+    title: string | null;
+    /** The first line of what it was asked, for when it has no title yet. */
+    task: string;
+    /** herdr's agent_status: working, blocked, done, idle or unknown. */
+    status: string;
+    cwd: string | null;
+    startedAt: string;
+    activeAt: string;
+}
+
+interface FollowedSnapshot {
+    panes?: {
+        pane_id: string;
+        workspace_id?: string;
+        agent?: string | null;
+        agent_status?: string | null;
+        turn_title?: string | null;
+        terminal_title_stripped?: string | null;
+        cwd?: string | null;
+    }[];
+    workspaces?: { workspace_id: string; label?: string }[];
+}
+
+/**
+ * The followed chats still open, newest activity first. Without a live herdr
+ * (offline, or no snapshot yet) there is nothing to say how they are doing,
+ * so none are listed rather than guessed at; a chat missing from the
+ * snapshot closed.
+ */
+export function followedChats(watches: HerdrTaskWatch[], snapshot: unknown, online: boolean): FollowedHerdrChat[] {
+    const s = snapshot as FollowedSnapshot | null;
+    if (!online || !s?.panes) return [];
+    const panes = new Map(s.panes.map(p => [p.pane_id, p]));
+    const labels = new Map((s.workspaces ?? []).map(w => [w.workspace_id, w.label]));
+    const out: FollowedHerdrChat[] = [];
+    for (const w of watches) {
+        const p = panes.get(w.paneId);
+        if (!p) continue;
+        const title = (p.turn_title || p.terminal_title_stripped || '').trim();
+        out.push({
+            paneId: w.paneId,
+            workspace: (p.workspace_id && labels.get(p.workspace_id)) || w.workspace,
+            agent: p.agent || w.agent,
+            title: title || null,
+            task: clip(
+                w.task
+                    .split('\n')
+                    .find(l => l.trim())
+                    ?.trim() ?? '',
+                140
+            ),
+            status: p.agent_status || 'unknown',
+            cwd: p.cwd || null,
+            startedAt: new Date(w.startedAt).toISOString(),
+            activeAt: new Date(w.activeAt ?? w.startedAt).toISOString(),
+        });
+    }
+    return out.sort((a, b) => b.activeAt.localeCompare(a.activeAt));
 }
 
 function keepTask(task: string): string {

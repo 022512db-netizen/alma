@@ -1237,6 +1237,11 @@ export class PersonalAgent {
         this.host?.broadcast('personal_state_changed', {});
     }
 
+    /** Something it shows beside its runs changed (a herdr chat it follows): clients refetch. */
+    notifyChanged(): void {
+        this.changed();
+    }
+
     private need(): PersonalHost {
         if (!this.host) throw new PersonalError(503, 'Personal agent is not ready');
         return this.host;

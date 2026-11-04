@@ -126,6 +126,40 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A herdr chat the personal agent handed coding work to and follows until
+/// it is over (`herdrChats` beside the runs). It is listed while it works,
+/// long before a follow-up run reports on it.
+struct FollowedHerdrChat: Identifiable, Equatable, Sendable {
+    let paneId: String
+    var workspace: String
+    var agent: String
+    /// Its latest turn once named, else its terminal title.
+    var title: String?
+    /// The first line of what it was asked.
+    var task: String
+    /// As the Mac saw it when the list was fetched; the phone's own herdr
+    /// snapshot, live, takes over when it has the pane.
+    var status: AgentStatus
+    var cwd: String?
+    var startedAt: Date?
+    var activeAt: Date?
+
+    var id: String { paneId }
+
+    init?(_ j: JSONValue) {
+        guard let pane = j["paneId"]?.string else { return nil }
+        paneId = pane
+        workspace = j["workspace"]?.string ?? ""
+        agent = j["agent"]?.string ?? "agent"
+        title = j["title"]?.string
+        task = j["task"]?.string ?? ""
+        status = AgentStatus(j["status"])
+        cwd = j["cwd"]?.string
+        startedAt = j["startedAt"]?.string.flatMap(PersonalDates.parse)
+        activeAt = j["activeAt"]?.string.flatMap(PersonalDates.parse)
+    }
+}
+
 struct PersonalApproval: Identifiable, Equatable, Sendable {
     let id: String
     var threadId: String?
@@ -200,10 +234,12 @@ extension AlmaAPI {
         PersonalOverview(try check(await backend.put("/api/personal/settings", json: patch)).json)
     }
 
-    func personalActivity(limit: Int = 30) async throws -> (runs: [BackgroundRun], approvals: [PersonalApproval]) {
+    /// `herdrChats` is empty when herdr isn't running, or the Mac's Alma predates it.
+    func personalActivity(limit: Int = 30) async throws -> (runs: [BackgroundRun], approvals: [PersonalApproval], herdrChats: [FollowedHerdrChat]) {
         let r = try check(await backend.get("/api/personal/runs" + Self.query([("limit", String(limit))])))
         return ((r.json?["runs"]?.array ?? []).compactMap(BackgroundRun.init),
-                (r.json?["approvals"]?.array ?? []).compactMap(PersonalApproval.init))
+                (r.json?["approvals"]?.array ?? []).compactMap(PersonalApproval.init),
+                (r.json?["herdrChats"]?.array ?? []).compactMap(FollowedHerdrChat.init))
     }
 
     enum RunLookup: Sendable { case found(BackgroundRun), missing, failed }

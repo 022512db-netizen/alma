@@ -7,7 +7,18 @@ import type { Application, Response } from 'express';
 import type { PersonalAgent, RunKind } from './personalAgent';
 import { PersonalError } from './personalAgent';
 
-export function registerPersonalRoutes(app: Application, agent: () => PersonalAgent | null): void {
+/** A herdr chat the personal agent follows (electron/herdr/watch.ts FollowedHerdrChat). */
+export interface PersonalHerdrChat {
+    paneId: string;
+    status: string;
+}
+
+export function registerPersonalRoutes(
+    app: Application,
+    agent: () => PersonalAgent | null,
+    /** The herdr chats it follows, listed beside its runs: work handed to herdr shows while it runs, not only once reported. */
+    herdrChats: () => PersonalHerdrChat[] = () => []
+): void {
     const fail = (res: Response, err: unknown) => {
         if (err instanceof PersonalError) return res.status(err.status).json({ error: err.message });
         console.error('[Personal] request failed:', err);
@@ -53,7 +64,16 @@ export function registerPersonalRoutes(app: Application, agent: () => PersonalAg
             const limit = Number(req.query.limit) || 50;
             const kind =
                 typeof req.query.kind === 'string' && ['routine', 'dispatch', 'inbound'].includes(req.query.kind) ? (req.query.kind as RunKind) : undefined;
-            res.json({ runs: need().listRuns(limit, kind), approvals: need().pendingApprovals() });
+            const runs = need().listRuns(limit, kind);
+            let chats: PersonalHerdrChat[] = [];
+            if (!kind) {
+                try {
+                    chats = herdrChats();
+                } catch {
+                    /* herdr down: the runs alone */
+                }
+            }
+            res.json({ runs, approvals: need().pendingApprovals(), herdrChats: chats });
         } catch (err) {
             fail(res, err);
         }

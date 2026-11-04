@@ -4,7 +4,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import type { HerdrChatItem } from './transcript';
-import { HerdrTaskWatches, MAX_STOPS, STALL_MS, answerSteps, isStop, lastReply, pendingQuestion, stopBrief } from './watch';
+import { HerdrTaskWatches, MAX_STOPS, STALL_MS, answerSteps, followedChats, isStop, lastReply, pendingQuestion, stopBrief } from './watch';
 
 const ask: HerdrChatItem = {
     id: 't1',
@@ -130,5 +130,61 @@ describe('herdr task watches', () => {
         const blind = parsePrompt('Pick one\n  1. A\n  2. B')!;
         expect(answerSteps(blind, { option: 2 })).toEqual([{ text: '2' }]);
         expect(answerSteps(blind, { submit: true })).toMatch(/no Submit/);
+    });
+});
+
+describe('followed chats for the running-tasks list', () => {
+    const watch = (paneId: string, at: number, task = 'Fix the login bug\nthen release') => ({
+        paneId,
+        threadId: 'main',
+        task,
+        workspace: 'alma',
+        agent: 'claude',
+        stops: 0,
+        startedAt: at,
+        activeAt: at,
+    });
+    const snapshot = {
+        panes: [
+            { pane_id: 'p1', workspace_id: 'w1', agent: 'claude', agent_status: 'working', turn_title: 'Login fix', cwd: '/code/alma' },
+            { pane_id: 'p2', workspace_id: 'w1', agent: 'codex', agent_status: 'blocked', terminal_title_stripped: 'codex' },
+        ],
+        workspaces: [{ workspace_id: 'w1', label: 'alma-main' }],
+    };
+
+    it('lists followed chats still open with their live status, newest activity first', () => {
+        const out = followedChats([watch('p1', 1_000), watch('p2', 2_000), watch('closed', 3_000)], snapshot, true);
+        expect(out.map(c => c.paneId)).toEqual(['p2', 'p1']);
+        expect(out[1]).toMatchObject({
+            status: 'working',
+            title: 'Login fix',
+            workspace: 'alma-main',
+            agent: 'claude',
+            task: 'Fix the login bug',
+            cwd: '/code/alma',
+        });
+        expect(out[0]).toMatchObject({ status: 'blocked', title: 'codex', agent: 'codex' });
+    });
+
+    it('lists none while herdr is down or has not answered yet', () => {
+        expect(followedChats([watch('p1', 1_000)], snapshot, false)).toEqual([]);
+        expect(followedChats([watch('p1', 1_000)], null, true)).toEqual([]);
+    });
+
+    it('says when the followed set changes', () => {
+        let changes = 0;
+        const w = new HerdrTaskWatches(
+            null,
+            () => 10_000,
+            () => changes++
+        );
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'x', workspace: 'alma', agent: 'claude' });
+        expect(changes).toBe(1);
+        w.stopped('p1');
+        expect(changes).toBe(2);
+        w.unwatch('p1');
+        expect(changes).toBe(3);
+        w.unwatch('p1');
+        expect(changes).toBe(3);
     });
 });

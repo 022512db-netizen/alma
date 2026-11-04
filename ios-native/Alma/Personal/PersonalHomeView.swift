@@ -236,16 +236,20 @@ struct PersonalHomeView: View {
         }
     }
 
+    /// Runs and the herdr chats Alma follows, their status live.
+    private var tasks: [PersonalTask] { runs.tasks(live: app.agents) }
+    private var activeCount: Int { tasks.filter(\.isActive).count }
+
     /// The current page's button is filled, the other outlined.
     private var runsButton: some View {
         Button {
             Haptics.selection()
             showRuns = true
         } label: {
-            PersonalRunsGlyph.image(runs, scheme: colorScheme)
+            PersonalRunsGlyph.image(tasks, scheme: colorScheme)
         }
         .accessibilityLabel("Running tasks")
-        .accessibilityValue(runs.active.isEmpty ? Text("None") : Text("\(runs.active.count) in progress"))
+        .accessibilityValue(activeCount == 0 ? Text("None") : Text("\(activeCount) in progress"))
     }
 
     private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
