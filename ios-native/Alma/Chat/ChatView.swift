@@ -27,6 +27,9 @@ struct ChatView: View {
     /// Last seen top edge of the conversation; a reference so per-frame
     /// bookkeeping does not re-render the view.
     @State private var scrollMemo = ScrollMemo()
+    /// Keeps the model registered for the page's whole life, not just while
+    /// it is visible (see `AppModel.holdThreadModel`).
+    @State private var lease = ThreadModelLease()
     @State private var showModelPicker = false
     @State private var rename = RenameDraft()
     @State private var showWorkspace = false
@@ -859,6 +862,7 @@ struct ChatView: View {
         }
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")
+            lease.bind(model, app: app)
             app.attach(model)
             app.visibleThread = model
             Task { @MainActor in
@@ -883,7 +887,15 @@ struct ChatView: View {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
             ReadMarks.markSeen(model)
             if app.visibleThread === model { app.visibleThread = nil }
-            app.releaseThreadModel(model)
+            // Not released here: a page pushed over this one (a session
+            // chip, a thread link) hides it too, and a release made the
+            // parent build a fresh, empty model, so Back landed at the end
+            // instead of the reader's place. The lease lets go when the
+            // page itself goes.
+        }
+        .onChange(of: ObjectIdentifier(model)) { _, _ in
+            lease.bind(model, app: app)
+            app.attach(model)
         }
         .task {
             #if DEBUG

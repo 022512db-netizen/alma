@@ -494,6 +494,31 @@ final class AppModel {
         if let draft = m.draftId { threadModels[draft] = m }
     }
 
+    /// How many chat pages hold each model (see `ThreadModelLease`).
+    @ObservationIgnored private var modelHolds: [ObjectIdentifier: Int] = [:]
+
+    /// A chat page took its model for as long as the page exists. Not for
+    /// as long as it is visible: a page pushed over it (a session chip, a
+    /// thread link) hides it without ending it, and releasing then made
+    /// the parent build a fresh, empty model for the same thread; the
+    /// page refilled from the Mac and landed at the end instead of where
+    /// the reader left it.
+    func holdThreadModel(_ m: ThreadModel) {
+        modelHolds[ObjectIdentifier(m), default: 0] += 1
+        attach(m)
+    }
+
+    /// The page holding `m` is gone. The last one out releases it.
+    func dropThreadModel(_ m: ThreadModel) {
+        let key = ObjectIdentifier(m)
+        let left = (modelHolds[key] ?? 0) - 1
+        if left > 0 { modelHolds[key] = left; return }
+        modelHolds[key] = nil
+        releaseThreadModel(m)
+    }
+
+    func isHolding(_ m: ThreadModel) -> Bool { (modelHolds[ObjectIdentifier(m)] ?? 0) > 0 }
+
     /// Only the instance that owns the slot may vacate it: a page that was
     /// replaced by a fresh model for the same thread must not evict it.
     func releaseThreadModel(_ m: ThreadModel) {
