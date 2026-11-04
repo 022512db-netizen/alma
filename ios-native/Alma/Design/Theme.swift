@@ -76,6 +76,12 @@ enum Theme {
         static let well = dynA(0xFFFFFF, 0.86, 0xFFFFFF, 0.06)
         static let chip = dynA(0xFFFFFF, 1, 0x3A3F48, 1)
         static let hairline = dynA(0x3C465A, 0.15, 0xFFFFFF, 0.08)
+        /// Alma's card on top of the chat list: white on the white list,
+        /// a lighter step on the dark one; its edge and its lift.
+        static let entryCard = dynA(0xFFFFFF, 1, 0xFFFFFF, 0.06)
+        static let entryEdge = dynA(0x1F2D46, 0.09, 0xFFFFFF, 0.09)
+        static let entryShadowNear = dynA(0x1F2D46, 0.06, 0x000000, 0)
+        static let entryShadow = dynA(0x1F2D46, 0.07, 0x000000, 0.25)
         /// The primary button: an ink capsule.
         static let primary = dyn(0x1D1D1F, 0xF2F3F5)
         static let onPrimary = dyn(0xFFFFFF, 0x111317)

@@ -1335,11 +1335,18 @@ struct PersonalEntryRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The glass's own deep shadow is for a card floating on a page; a
-        // list cell clips it into a grey halo. A close one fits the row.
-        .personalGlass(shape, shadow: false)
-        .shadow(color: Theme.Personal.shadowNear, radius: 1, y: 1)
-        .shadow(color: Theme.Personal.shadow, radius: 5, y: 3)
+        // A solid card with a crisp hairline, lifted by a whisper of
+        // shadow: a near one that sets its edge and a soft, faint one for
+        // the lift. A tight, dense shadow was all that set it off the white
+        // list, and it read as a smudge round a washed-out card. The soft
+        // one stays inside the row's insets (6 over, 12 under): the cell
+        // clips anything wider into a grey band.
+        .background {
+            shape.fill(Theme.Personal.entryCard)
+                .overlay { shape.strokeBorder(Theme.Personal.entryEdge, lineWidth: 0.5) }
+                .shadow(color: Theme.Personal.entryShadowNear, radius: 1, y: 0.5)
+                .shadow(color: Theme.Personal.entryShadow, radius: 6, y: 3)
+        }
         // Picked, the card sits solid with an ink edge, as a raised chip
         // does; the glass alone would look the same open or not.
         .background { if picked { shape.fill(Theme.Personal.chip) } }
