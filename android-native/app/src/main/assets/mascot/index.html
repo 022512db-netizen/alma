@@ -676,17 +676,24 @@ function drawFx(t) {
     fc.globalAlpha = 1;
   }
   if (so > 0.02) {
-    // her soul slipping out of her mouth and floating up, a little ghost
+    // her soul squeezing out of her slack mouth: a little ghost whose tail
+    // stays in her mouth while it drifts off to the side, past her cheek, until it
+    // lets go and fades
     const u = (t * 0.22) % 1;
-    at(660 + Math.sin(u * 9) * 14, 800 - u * 170, 0.9 * Math.min(1, so) * big);
-    fc.globalAlpha = Math.min(1, so) * Math.min(1, Math.sin(u * Math.PI) * 1.6);
+    const grow = Math.min(1, u / 0.3), free = Math.max(0, (u - 0.62) / 0.38);
+    at(rig.mouth.cx, rig.mouth.cy + 6, 0.9 * Math.min(1, so) * big);
+    fc.globalAlpha = Math.min(1, so) * (1 - free);
+    const r = 40 * (0.35 + 0.65 * grow);
+    const hx = 26 + 240 * u, hy = -r - 6 - 80 * u + Math.sin(u * 9) * 8;
+    // the tail's tip: in her mouth, then following the ghost once it lets go
+    const tx = hx * free * 0.7, ty = hy * free * 0.7, wig = Math.sin(t * 5) * 6;
     fc.beginPath();
-    fc.moveTo(-40, 10); fc.arc(0, 0, 40, Math.PI, 0);
-    fc.bezierCurveTo(40, 40, 30, 70, 60, 92 + Math.sin(t * 5) * 8);
-    fc.bezierCurveTo(10, 84, -30, 60, -40, 10);
+    fc.moveTo(hx - r, hy); fc.arc(hx, hy, r, Math.PI, 0);
+    fc.bezierCurveTo(hx + r, hy + r * 1.1, tx + 26 + wig, ty - 22, tx, ty);
+    fc.bezierCurveTo(tx - 4 + wig, ty - 30, hx - r, hy + r * 0.8, hx - r, hy);
     outline('#F4F7FF', '#1D1D1F', 18, 7);
     fc.fillStyle = '#1D1D1F';
-    fc.beginPath(); fc.ellipse(-13, -4, 5, 8, 0, 0, Math.PI * 2); fc.ellipse(13, -4, 5, 8, 0, 0, Math.PI * 2); fc.fill();
+    fc.beginPath(); fc.ellipse(hx - r * 0.32, hy - 4, 5, 8, 0, 0, Math.PI * 2); fc.ellipse(hx + r * 0.32, hy - 4, 5, 8, 0, 0, Math.PI * 2); fc.fill();
     fc.globalAlpha = 1;
   }
   if (pl > 0.02) {
