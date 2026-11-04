@@ -264,12 +264,18 @@ private struct PastEndWatch: ViewModifier {
                 return g.contentOffset.y > end + 1
             } action: { _, now in
                 past = now
-                if now && idle { action() }
+                // Never scroll from inside this callback: it runs in the
+                // layout pass, and on iOS 27.0 a scrollTo there re-enters
+                // that pass for good (the launch hang of 6ecd05be). The next
+                // main-actor turn is after the commit.
+                if now && idle {
+                    Task { @MainActor in if past && idle { action() } }
+                }
             }
             // A pull past the end while dragging is the reader's bounce.
             .onScrollPhaseChange { _, phase in
                 idle = phase == .idle
-                if idle && past { action() }
+                if idle && past { Task { @MainActor in if past && idle { action() } } }
             }
     }
 }

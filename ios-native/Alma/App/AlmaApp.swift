@@ -9,6 +9,8 @@ struct AlmaApp: App {
     @AppStorage("appearance") private var appearance = "system"
 
     init() {
+        // First: this launch is counted before anything else can hang it.
+        _ = LaunchGuard.shared
         let model = AppModel()
         _app = State(initialValue: model)
         // The delegate exists before any view does; push callbacks route here.
@@ -35,6 +37,11 @@ struct AlmaApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.resume() }
+            switch phase {
+            case .active: LaunchGuard.shared.sceneActive()
+            case .background: LaunchGuard.shared.sceneLeft(toBackground: true)
+            default: LaunchGuard.shared.sceneLeft(toBackground: false)
+            }
         }
     }
 }

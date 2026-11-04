@@ -332,7 +332,9 @@ struct ThreadsView: View {
         .task {
             guard !Self.launched else { return }
             Self.launched = true
-            guard launchPage == .herdr, app.requestedThreadId == nil, path.isEmpty else { return }
+            // Safe mode restores nothing: the page open last may be what
+            // kept the app from opening.
+            guard !LaunchGuard.shared.safeMode, launchPage == .herdr, app.requestedThreadId == nil, path.isEmpty else { return }
             path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
         }
         .onChange(of: path) { _, now in
@@ -355,7 +357,9 @@ struct ThreadsView: View {
     @AppStorage("launch.lastAgentPage") private var lastAgentPage = ""
     /// The launch page is opened once a run, not each time the list returns.
     private static var launched = false
-    private var personalHomeShown: Bool { personalHome && !usesSplit }
+    /// Safe mode (see LaunchGuard) opens on the list: Alma's conversation
+    /// is the heaviest first page, and the one that hung iOS 27.0 at launch.
+    private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode }
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }

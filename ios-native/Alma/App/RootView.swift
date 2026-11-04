@@ -43,6 +43,15 @@ struct RootView: View {
         // phone-width display and a regular-width one: what it may turn to
         // changes with it.
         .onChange(of: sizeClass) { _, _ in OrientationLock.sizeClassChanged() }
+        // The launch phase may already be active when the scene's watch
+        // starts; a hung main thread never gets this far either way.
+        .onAppear { LaunchGuard.shared.sceneActive() }
+        .alert("Alma opened in safe mode", isPresented: Binding(get: { LaunchGuard.shared.alertPending }, set: { if !$0 { LaunchGuard.shared.alertPending = false } })) {
+            Button("Keep Safe Mode", role: .cancel) {}
+            Button("Open Normally") { LaunchGuard.shared.openNormally() }
+        } message: {
+            Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this.")
+        }
         .alert("Connect Alma to this computer?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {
                 if let l = app.pendingPairingLink { try? app.pair(with: l) }
