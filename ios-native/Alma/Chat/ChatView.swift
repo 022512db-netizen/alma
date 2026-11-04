@@ -19,6 +19,9 @@ struct ChatView: View {
     /// dragged the reader back down (Been: can't scroll up while Alma types).
     @State private var follow = true
     @State private var dragging = false
+    /// How many rows before the newest exchange the lazy stack holds; older
+    /// ones wait behind "Load earlier messages".
+    @State private var historyRows = ChatView.historyPage
     /// Last seen top edge of the conversation; a reference so per-frame
     /// bookkeeping does not re-render the view.
     @State private var scrollMemo = ScrollMemo()
@@ -172,6 +175,16 @@ struct ChatView: View {
         guard let user = messages.lastIndex(where: { $0.role == .user }) else { return floor }
         return max(user, floor)
     }
+    /// A lazy stack still realizes rows to estimate the length of the whole
+    /// list before its first frame (pinned to the bottom, it has to place
+    /// the end): a conversation of thousands of messages spent the launch
+    /// watchdog's 20s in `LazyStack.measureEstimates` and the app was killed
+    /// at launch (Phil, 1.68 202611041053, iPhone 16 Pro / iOS 27.0.1).
+    /// The stack holds the newest `historyRows`; the reader loads more
+    /// a page at a time.
+    static let historyPage = 60
+    static func historyStart(split: Int, rows: Int) -> Int { max(0, split - rows) }
+
     /// The tail no longer starts at the last user message: the exchange is
     /// already far taller than the reading area, so there is nothing to hold.
     private var tailCapped: Bool {
@@ -331,6 +344,7 @@ struct ChatView: View {
         // walks the whole conversation.
         let split = tailStart
         let capped = split < model.messages.count && model.messages[split].role != .user
+        let historyStart = Self.historyStart(split: split, rows: historyRows)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -369,7 +383,19 @@ struct ChatView: View {
                         // overlap anything.
                         VStack(alignment: .leading, spacing: 0) {
                             LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                ForEach(model.messages.prefix(split)) { m in
+                                if historyStart > 0 {
+                                    Button {
+                                        let first = model.messages[historyStart].id
+                                        historyRows += Self.historyPage
+                                        // Keep the reader on the row that was on top.
+                                        DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                    } label: {
+                                        Text("Load earlier messages").font(.footnote)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                }
+                                ForEach(model.messages[historyStart..<split]) { m in
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                         .equatable()
                                         .id(m.id)
