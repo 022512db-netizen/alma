@@ -171,6 +171,10 @@ export interface ACPSessionConfig {
     // For Codex ACP: the linked provider ID and target model selected by user
     linkedProviderId?: string;
     targetModelId?: string;
+    /** Models the linked provider serves that Claude Code may request by name (the
+     * user's model mapping); the Anthropic proxy passes these through instead of
+     * forcing targetModelId. See acp-proxy-model.ts. */
+    passthroughModelIds?: string[];
 }
 
 interface ACPSession {
@@ -252,6 +256,8 @@ class ACPSessionManager {
     private acpAsyncLaunches: Set<string> = new Set();
     // Map from linkedProviderId to targetModelId (for Codex ACP Responses API proxy)
     private linkedProviderModelMap: Map<string, string> = new Map();
+    // Map from linkedProviderId to the models requests may name directly (Anthropic proxy)
+    private linkedProviderPassthroughModels: Map<string, string[]> = new Map();
     // Callback for tool_call_update session updates
     private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
 
@@ -848,6 +854,9 @@ class ACPSessionManager {
             this.linkedProviderModelMap.set(config.linkedProviderId, config.targetModelId);
             console.log(`[ACP] Stored model mapping: ${config.linkedProviderId} -> ${config.targetModelId}`);
         }
+        if (config.linkedProviderId) {
+            this.linkedProviderPassthroughModels.set(config.linkedProviderId, config.passthroughModelIds ?? []);
+        }
 
         // Note: setupSessionUpdateHandler() must be called AFTER initSession() is called
         // from server.ts, as the internal client is only available after connection
@@ -1003,6 +1012,11 @@ class ACPSessionManager {
      */
     getTargetModelForLinkedProvider(linkedProviderId: string): string | undefined {
         return this.linkedProviderModelMap.get(linkedProviderId);
+    }
+
+    /** Models a request through the linked provider's Anthropic proxy may name directly. */
+    getPassthroughModelsForLinkedProvider(linkedProviderId: string): string[] {
+        return this.linkedProviderPassthroughModels.get(linkedProviderId) ?? [];
     }
 
     /**

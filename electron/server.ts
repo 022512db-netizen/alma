@@ -177,6 +177,7 @@ import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } from './acp-session-model';
+import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
@@ -10982,6 +10983,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // Store linked provider ID and target model for proxy
                     linkedProviderId: codexLinkedProviderId,
                     targetModelId: actualTargetModelId,
+                    // Claude Code names the mapped model of whichever slot the session runs
+                    // (haiku, opus, default …); the proxy must pass those through, not force
+                    // targetModelId onto every request (see acp-proxy-model.ts).
+                    passthroughModelIds: provider.acpCommand === 'claude-code-acp' ? acpMappedModelIds(provider.acpModelMapping) : undefined,
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
@@ -12591,11 +12596,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const requestModel = req.body?.model;
             let targetModel = requestModel;
 
-            // Try to get user-selected model from ACP session
-            const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
+            // Claude Code ACP session target. A request that already names a model the linked
+            // provider serves (Claude Code's mapped haiku/opus/default slot) keeps it; only ids
+            // the provider can't serve are forced onto the session target.
+            const userSelectedModel = resolveAcpProxyModel(requestModel, acpSessionManager.getTargetModelForLinkedProvider(providerId), [
+                ...acpSessionManager.getPassthroughModelsForLinkedProvider(providerId),
+                ...(provider.models ?? []),
+                ...(provider.availableModels ?? []).map(m => m?.id),
+            ]);
             if (userSelectedModel) {
                 targetModel = userSelectedModel;
-                console.log(`[Anthropic API] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+                console.log(`[Anthropic API] Model for ACP session request: ${requestModel} -> ${targetModel}`);
             } else if (requestModel) {
                 // User specified a model in request, use it directly
                 targetModel = requestModel;
@@ -12771,10 +12782,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const requestModel = req.body?.model;
             let targetModel = requestModel;
 
-            const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
+            // Same rule as handleAnthropicApi: keep a request model the session's mapping names.
+            const userSelectedModel = resolveAcpProxyModel(
+                requestModel,
+                acpSessionManager.getTargetModelForLinkedProvider(providerId),
+                acpSessionManager.getPassthroughModelsForLinkedProvider(providerId)
+            );
             if (userSelectedModel) {
                 targetModel = userSelectedModel;
-                console.log(`[Anthropic API/Plugin] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+                console.log(`[Anthropic API/Plugin] Model for ACP session request: ${requestModel} -> ${targetModel}`);
             } else if (!requestModel) {
                 // Try to get first available model from plugin provider
                 try {
