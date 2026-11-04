@@ -16416,11 +16416,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * the caller should fall back to a normal generate_response turn.
      */
     /**
-     * A user message for the personal main conversation while it is mid-turn:
-     * shown in the conversation like a steer, but handed to a background run
-     * of its own instead of the turn in progress. That run's progress card and
-     * conclusion come back to the conversation. False to take the normal path
-     * (not the main conversation, not busy, attachments, or no run could start).
+     * A user message for the personal main conversation while it is mid-turn.
+     * The turn in progress isn't interrupted and the user isn't kept waiting
+     * for it: Alma answers the message on the side at once (分心回复), as a
+     * person glances up from what they're doing. Only a message that asks for
+     * work becomes a background run of its own, whose result comes back later.
+     * False to take the normal path (not the main conversation, not busy,
+     * attachments).
      */
     private async forkBusyMainTurn(
         threadId: string,
@@ -16442,46 +16444,78 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch {
             /* context is a courtesy */
         }
-        const run = await agent.dispatchWhileBusy(threadId, text, context);
-        if (!run) return false;
-        const thread = databaseService.getThreadById(threadId);
-        const activePath: string[] = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : [];
-        const [saved] = databaseService.addMessage(
+        const messageId = `user-steer-${Date.now()}`;
+        const saved = this.appendToMainPath(
             threadId,
-            { id: `user-steer-${Date.now()}`, role: 'user', parts: userMessage.parts },
+            { id: messageId, role: 'user', parts: userMessage.parts },
             {
-                parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
-                slotId: null,
-                depth: activePath.length,
-                appendToActivePath: true,
+                ...messageOriginMetadata(userMessageMetadata),
                 // Same live-tail rule as a steer: the reply above may still be streaming.
-                metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true, personalDispatch: run.id },
+                steering: true,
             }
         );
-        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
-        console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
-        // Answered the way a person would: "好，我另外去弄" right away; the
-        // result comes back later as its own message.
-        void agent
-            .busyAck(text)
-            .then(ack => {
-                const now = databaseService.getThreadById(threadId);
-                const path: string[] = Array.isArray(now?.metadata?.activePath) ? (now!.metadata!.activePath as string[]) : [];
-                const [said] = databaseService.addMessage(
-                    threadId,
-                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text: ack }] },
-                    {
-                        parentId: path.length > 0 ? path[path.length - 1] : null,
-                        slotId: null,
-                        depth: path.length,
-                        appendToActivePath: true,
-                        metadata: { personal: { type: 'message', runId: run.id } },
-                    }
-                );
-                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(said));
-            })
-            .catch(err => console.warn('[Personal] busy ack failed:', err instanceof Error ? err.message : err));
+        void this.answerBusyMainTurn(threadId, saved.id, text, context, userMessage).catch(err =>
+            console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err)
+        );
         return true;
+    }
+
+    private async answerBusyMainTurn(
+        threadId: string,
+        savedId: string,
+        text: string,
+        context: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] }
+    ): Promise<void> {
+        const agent = getPersonalAgent();
+        if (!agent) return;
+        const side = await agent.sideReply(text, context);
+        const say = (reply: string, runId?: string) =>
+            this.appendToMainPath(
+                threadId,
+                { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text: reply }] },
+                {
+                    personal: runId ? { type: 'message', runId } : { type: 'message' },
+                }
+            );
+        if (side && !side.work) {
+            say(side.reply);
+            console.log(`[Personal] busy main conversation: answered on the side`);
+            return;
+        }
+        const run = await agent.dispatchWhileBusy(threadId, text, context);
+        if (run) {
+            const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
+            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            say(side?.reply ?? agent.busyAckFallback(text), run.id);
+            console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
+            return;
+        }
+        // No run could start (budget, no model): the turn in progress takes it,
+        // or a turn of its own if that one has ended meanwhile.
+        if (this.isGenerationActuallyLive(threadId)) {
+            const queued = this.pendingSteeringMessages.get(threadId) ?? [];
+            queued.push({ id: savedId, role: userMessage.role, parts: userMessage.parts });
+            this.pendingSteeringMessages.set(threadId, queued);
+            return;
+        }
+        const model = databaseService.getThreadById(threadId)?.model;
+        if (model) await this.generateChatResponse(threadId, model, null, { source: 'steering-followup' });
+    }
+
+    /** Appends a message at the end of a thread's active path and tells the clients. */
+    private appendToMainPath(threadId: string, message: UIMessage, metadata: Record<string, unknown>) {
+        const thread = databaseService.getThreadById(threadId);
+        const path: string[] = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : [];
+        const [saved] = databaseService.addMessage(threadId, message, {
+            parentId: path.length > 0 ? path[path.length - 1] : null,
+            slotId: null,
+            depth: path.length,
+            appendToActivePath: true,
+            metadata,
+        });
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+        return saved;
     }
 
     steerActiveGeneration(

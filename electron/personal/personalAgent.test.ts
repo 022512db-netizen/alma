@@ -194,11 +194,12 @@ describe('PersonalAgent', () => {
             usage: { inputTokens: 10 },
         });
         expect(agent.getRun(run.id)).toMatchObject({ status: 'done', costUsd: 0.5, summary: 'Booked nothing; found 3 options.' });
-        const reports = posted.filter(p => p.meta.type === 'report');
-        expect(reports).toHaveLength(1);
-        expect(reports[0].threadId).toBe('main');
-        expect(reports[0].text).toContain(`alma://thread/${run.threadId}`);
-        expect(reports[0].meta).toMatchObject({ type: 'report', runId: run.id });
+        // The result is just a message: no link to the run, nothing to open.
+        expect(posted).toHaveLength(1);
+        expect(posted[0].threadId).toBe('main');
+        expect(posted[0].text).not.toContain('alma://thread/');
+        expect(posted[0].meta).toMatchObject({ type: 'message', runId: run.id });
+        expect(posted[0].meta.threadId).toBeUndefined();
         expect(pushes).toHaveLength(1);
         expect(agent.spentToday()).toBe(0.5);
     });
@@ -212,7 +213,7 @@ describe('PersonalAgent', () => {
         expect(posted).toHaveLength(0);
         setGenerating([]);
         vi.advanceTimersByTime(4100);
-        expect(posted.map(p => p.meta.type)).toEqual(['report']);
+        expect(posted.map(p => p.meta.type)).toEqual(['message']);
     });
 
     it('posts no progress card; a milestone is a short text, now and then', async () => {
@@ -241,7 +242,7 @@ describe('PersonalAgent', () => {
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
         setGenerating([]);
         vi.advanceTimersByTime(4100);
-        expect(posted.map(p => p.meta.type)).toEqual(['report']);
+        expect(posted.map(p => p.meta.type)).toEqual(['message']);
         expect(() => agent.reportProgress(run.threadId!, 'late')).toThrow(/not a running background run/);
     });
 
@@ -257,14 +258,26 @@ describe('PersonalAgent', () => {
         expect(posted[1].text).toMatch(/^「Hotel」没弄成：rate limited/);
     });
 
-    it('acks a message sent while busy in a few words', async () => {
-        const quick = setup({ smallText: async () => '"好嘞，我另外弄，弄完跟你说"' });
-        expect(await quick.agent.busyAck('帮我查下天气')).toBe('好嘞，我另外弄，弄完跟你说');
-        const silent = setup();
-        expect(await silent.agent.busyAck('check the weather')).toMatch(/^On it/);
-        expect(await silent.agent.busyAck('查天气')).toMatch(/^好，/);
-        const rambling = setup({ smallText: async () => 'Sure!\nHere is a long plan…' });
-        expect(await rambling.agent.busyAck('x')).toMatch(/^On it/);
+    it('answers a message sent while busy on the side, and says when it is work', async () => {
+        let asked = { system: '', prompt: '' };
+        const chat = setup({
+            smallText: async (system: string, prompt: string) => {
+                asked = { system, prompt };
+                return 'CHAT\n才两个多小时？等这个跑完你先去眯一会儿';
+            },
+        });
+        expect(await chat.agent.sideReply('我好困呀，我只睡了两个多小时', 'assistant: 要不要我等它跑完一起看？\nuser: 好')).toEqual({
+            reply: '才两个多小时？等这个跑完你先去眯一会儿',
+            work: false,
+        });
+        expect(asked.prompt).toContain('user: 好');
+        expect(asked.prompt).toMatch(/我好困呀/);
+        const work = setup({ smallText: async () => 'WORK\n好嘞，我另外查，查完跟你说' });
+        expect(await work.agent.sideReply('帮我查下明天天气', '')).toEqual({ reply: '好嘞，我另外查，查完跟你说', work: true });
+        expect(await setup().agent.sideReply('x', '')).toBeNull();
+        expect(await setup({ smallText: async () => 'Sure! Here is a plan' }).agent.sideReply('x', '')).toBeNull();
+        expect(chat.agent.busyAckFallback('查天气')).toMatch(/^好，/);
+        expect(chat.agent.busyAckFallback('check the weather')).toMatch(/^On it/);
     });
 
     it('keeps its word: a reply that promises work gets a follow-up turn', async () => {

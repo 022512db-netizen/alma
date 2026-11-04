@@ -25,7 +25,7 @@ struct PersonalNoticeBar: View {
                 if let id = notice.threadId {
                     pill(notice.type == "approval" ? "Open the run" : "Open", primary: false) {
                         Haptics.selection()
-                        app.requestedThreadId = id
+                        app.open(threadId: id, push: true)
                     }
                 }
             }

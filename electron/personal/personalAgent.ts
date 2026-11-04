@@ -47,7 +47,9 @@ import {
     mainThreadContextText,
     normalizePersonalSettings,
     overBudget,
+    parseSideReply,
     parseTriage,
+    sideReplyPrompt,
     stringField,
 } from './policy';
 
@@ -229,8 +231,8 @@ const PROGRESS_EVERY_MS = 15_000;
 const MILESTONES_PER_RUN = 3;
 const MILESTONE_GAP_MS = 3 * 60_000;
 const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
-const ACK_SYSTEM =
-    "You are Alma, texting the user on their phone. They just sent the message below while you were in the middle of something else, so you will do it separately, on the side. Reply with ONE short casual text (under 15 words), in the same language as their message, saying you'll take care of it and tell them when it's done. Do not answer or start the task itself. No quotes, no preamble.";
+/** How long a message sent mid-turn waits for its side reply before taking the old path. */
+const SIDE_REPLY_TIMEOUT_MS = 20_000;
 
 export class PersonalAgent {
     private state: State = { runs: [], approvals: [], spend: {}, routes: {}, grants: [], queue: [] };
@@ -734,22 +736,28 @@ export class PersonalAgent {
      * a short "on it" in the user's language, from the small model if it
      * answers within 5 s, else a stock line.
      */
-    async busyAck(text: string): Promise<string> {
-        const fallback = CJK_RE.test(text) ? '好，这个我另外去弄，弄完告诉你。' : "On it — I'll do this one on the side and tell you when it's done.";
+    /** The few words that go with work handed off while busy, when no model said them. */
+    busyAckFallback(text: string): string {
+        return CJK_RE.test(text) ? '好，这个我另外去弄，弄完告诉你。' : "On it — I'll do this one on the side and tell you when it's done.";
+    }
+
+    /**
+     * Answers a message sent while the main conversation is mid-turn, at
+     * once: a reply, and whether it asks for work that must run on its own.
+     * Null when no model answered in time.
+     */
+    async sideReply(text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
         const host = this.host;
-        if (!host) return fallback;
+        if (!host) return null;
+        const { system, prompt } = sideReplyPrompt(text, context);
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<null>(resolve => {
-            timer = setTimeout(() => resolve(null), 5000);
+            timer = setTimeout(() => resolve(null), SIDE_REPLY_TIMEOUT_MS);
             timer.unref?.();
         });
-        const said = await Promise.race([host.smallText(ACK_SYSTEM, clip(text, 1000)).catch(() => null), late]);
+        const said = await Promise.race([host.smallText(system, prompt).catch(() => null), late]);
         if (timer) clearTimeout(timer);
-        const t = (said ?? '')
-            .trim()
-            .replace(/^["“'「『]+|["”'」』]+$/g, '')
-            .trim();
-        return t && t.length <= 80 && !t.includes('\n') ? t : fallback;
+        return parseSideReply(said);
     }
 
     private noteStep(threadId: string, toolName: string, input: unknown): void {
@@ -1009,9 +1017,9 @@ export class PersonalAgent {
         // A milestone still waiting for the main conversation is old news now.
         this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
         if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
-        // Told as Alma would text it: what came of it, not a report about a run.
+        // Told as Alma would text it: what came of it, not a report about a
+        // run. Just the message — no link to the run, no buttons under it.
         const zh = this.speaksCJK(run.title);
-        const link = run.threadId ? ` @[${zh ? '看看过程' : 'Open the run'}](alma://thread/${run.threadId})` : '';
         const said =
             status === 'failed'
                 ? zh
@@ -1019,8 +1027,8 @@ export class PersonalAgent {
                     : `I couldn't finish “${run.title}”: ${clip(error ?? 'something went wrong', 300)}`
                 : summary || (zh ? `「${run.title}」弄好了。` : `“${run.title}” is done.`);
         this.notify(
-            `${said}${link}`,
-            { type: 'report', runId: run.id, kind: run.kind, status, threadId: run.threadId, title: run.title },
+            said,
+            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title },
             { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`
         );

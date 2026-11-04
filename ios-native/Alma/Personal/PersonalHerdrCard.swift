@@ -57,7 +57,7 @@ struct PersonalHerdrCard: View {
         Button {
             guard !gone else { return }
             Haptics.impact(.light)
-            app.open(threadId: AgentRoute.pane(made.paneID))
+            app.open(threadId: AgentRoute.pane(made.paneID), push: true)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {

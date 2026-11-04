@@ -244,6 +244,39 @@ export function mainThreadContextText(settings: PersonalSettings, pending: { id:
     return `${PERSONAL_VOICE_TEXT}\n\n${lines.join('\n')}`;
 }
 
+// ── Side replies ─────────────────────────────────────────────────────────
+
+/**
+ * A message the user sends while Alma is mid-turn in the main conversation
+ * gets answered at once, the way a person glances up from what they are
+ * doing: a real reply for chat or a quick question, and "我另外去弄" only
+ * when it asks for work (that work then runs on its own).
+ */
+export function sideReplyPrompt(text: string, context: string): { system: string; prompt: string } {
+    const system = [
+        PERSONAL_VOICE_TEXT,
+        '',
+        "[Right now] You are in the middle of something else in this conversation (the conversation below shows what). The user just sent a new message. Answer it now, without tools, the way a person glances up from what they're doing — don't drop the other thing, and don't mention it unless they ask about it.",
+        '- If you can answer from what you know and the conversation (chat, feelings, an opinion, a quick fact, a question about what you are doing), just answer it.',
+        '- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), say in a few words that you will do it on the side and tell them when it is done. Do not pretend to have done it.',
+        '',
+        'Output format: the first line is exactly CHAT or WORK (WORK only for the second case). Then, from the next line, your reply text as you would send it. Nothing else.',
+    ].join('\n');
+    const prompt = [...(context ? ['The conversation so far (latest last):', context, ''] : []), 'The new message:', clip(text, 2000)].join('\n');
+    return { system, prompt };
+}
+
+export function parseSideReply(out: string | null | undefined): { reply: string; work: boolean } | null {
+    const m = /^\s*\**\s*(CHAT|WORK)\b[\s*:：.-]*([\s\S]*)$/i.exec(out ?? '');
+    if (!m) return null;
+    const reply = m[2]
+        .trim()
+        .replace(/^["“'「『]+|["”'」』]+$/g, '')
+        .trim();
+    if (!reply || reply.length > 600) return null;
+    return { reply, work: m[1].toUpperCase() === 'WORK' };
+}
+
 // ── Promises ────────────────────────────────────────────────────────────
 
 /**

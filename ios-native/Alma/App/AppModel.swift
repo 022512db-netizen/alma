@@ -92,6 +92,9 @@ final class AppModel {
     @ObservationIgnored var visibleAgentPane: String?
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
+    /// The request opens its page over the one showing (Back returns
+    /// there), rather than making it the only page.
+    var requestedPush = false
     /// A thread a tapped notification opened, whose page should land on the
     /// start of the last reply rather than its end; the chat consumes it.
     var landOnAnswerThreadId: String?
@@ -619,10 +622,11 @@ final class AppModel {
 
     /// A tapped notification: the list shows this conversation next,
     /// switching first when it came from another paired Mac.
-    func open(threadId: String, mac: String? = nil) {
+    func open(threadId: String, mac: String? = nil, push: Bool = false) {
         if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
             switchTo(other.id)
         }
+        requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
     }

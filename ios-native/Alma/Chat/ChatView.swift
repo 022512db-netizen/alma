@@ -343,7 +343,7 @@ struct ChatView: View {
                                                 .equatable()
                                                 .id(m.id)
                                         }
-                                        if model.isGenerating, model.messages.last?.role != .assistant {
+                                        if model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
                                             if personalChat {
                                                 PersonalTyping().padding(.horizontal, Theme.Spacing.gutter)
                                             } else {

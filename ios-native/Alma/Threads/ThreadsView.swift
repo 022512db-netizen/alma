@@ -31,7 +31,15 @@ struct ThreadsView: View {
     private func openRequestedThread() {
         guard let id = app.requestedThreadId else { return }
         app.requestedThreadId = nil
+        let push = app.requestedPush
+        app.requestedPush = false
         showSettings = false
+        // Opened from a page (a card in Alma's conversation): over that
+        // page, so Back returns to it.
+        if push {
+            if path.last != id { path.append(id) }
+            return
+        }
         // The personal conversation is home itself, not a page over it.
         if personalHomeShown, id == PersonalThread.stored(for: app.pairing?.id) {
             if !path.isEmpty { path = [] }

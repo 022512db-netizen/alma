@@ -35,11 +35,19 @@ struct MessageRow: View, Equatable {
         } else {
             switch message.role {
             case .user: UserRow(message: message, generating: generating)
-            case .assistant: AssistantRow(message: message, streaming: isLast && generating, generating: generating)
+            // A message the Mac posts whole (a side reply sent while she is
+            // busy, a result) is never the one being written, even when it
+            // lands last in a turn that is still going.
+            case .assistant: AssistantRow(message: message, streaming: isLast && generating && !message.isPostedWhole, generating: generating)
             case .system: EmptyView()
             }
         }
     }
+}
+
+extension ChatMessage {
+    /// Posted in one piece by the personal agent, not streamed by a turn.
+    var isPostedWhole: Bool { role == .assistant && metadata.raw["personal"] != nil }
 }
 
 /// Where the conversation was folded: a quiet seam across the thread,
