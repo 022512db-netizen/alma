@@ -112,6 +112,10 @@ struct ChatView: View {
         }
     }
 
+    /// The messages that open with a time stamp. A walk over the whole
+    /// conversation: `body` takes it once per render and hands it to every
+    /// row. As a property read inside each row it was rebuilt per row —
+    /// O(rows × messages) on the main thread, every update.
     private var stamps: Set<String> { personalChat ? PersonalStamp.stamped(model.messages) : [] }
 
     /// How close to the end still counts as "at the bottom" (points).
@@ -345,6 +349,10 @@ struct ChatView: View {
         let split = tailStart
         let capped = split < model.messages.count && model.messages[split].role != .user
         let historyStart = Self.historyStart(split: split, rows: historyRows)
+        // Also once per render, never per row (each is a walk or a lookup
+        // over the whole conversation).
+        let stamps = self.stamps
+        let lastId = model.messages.last?.id
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -417,7 +425,7 @@ struct ChatView: View {
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
-                                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating, stamped: stamps.contains(m.id))
+                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                                 .equatable()
                                                 .id(m.id)
                                         }

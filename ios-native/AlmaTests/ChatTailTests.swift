@@ -27,4 +27,16 @@ final class ChatTailTests: XCTestCase {
         XCTAssertEqual(ChatView.tailStart(msgs([.assistant, .assistant])), 0)
         XCTAssertEqual(ChatView.tailStart([]), 0)
     }
+
+    /// ChatView takes the stamp set once per render and hands it to every
+    /// row; this pins what that one walk yields.
+    func testStampsOpenTheConversationAndFollowAQuietHalfHour() {
+        func at(_ id: String, _ minutes: Int, _ role: MessageRole = .user) -> ChatMessage {
+            let iso = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 1_800_000_000 + Double(minutes) * 60))
+            return ChatMessage(.object(["id": .string(id), "createdAt": .string(iso), "message": .object(["role": .string(role.rawValue), "parts": .array([])])]))!
+        }
+        let m = [at("a", 0), at("b", 5, .assistant), at("c", 40), at("d", 69, .assistant), at("e", 100)]
+        XCTAssertEqual(PersonalStamp.stamped(m), ["a", "c", "e"])
+        XCTAssertEqual(PersonalStamp.stamped([ChatMessage]()), [])
+    }
 }
