@@ -342,8 +342,17 @@ describe('PersonalAgent', () => {
         expect(await work.agent.sideReply('帮我查下明天天气', '')).toEqual({ reply: '好嘞，我另外查，查完跟你说', work: true });
         expect(await setup().agent.sideReply('x', '')).toBeNull();
         expect(await setup({ smallText: async () => 'Sure! Here is a plan' }).agent.sideReply('x', '')).toBeNull();
-        expect(chat.agent.busyAckFallback('查天气')).toMatch(/^好，/);
-        expect(chat.agent.busyAckFallback('check the weather')).toMatch(/^On it/);
+        // The tool model failing, the main conversation's model answers.
+        const models: (string | undefined)[] = [];
+        const backup = setup({
+            threadModel: () => 'main:model',
+            smallText: async (_s: string, _p: string, model?: string) => {
+                models.push(model);
+                return model ? 'WORK\n有可能，我看下 TestFlight 那边' : null;
+            },
+        });
+        expect(await backup.agent.sideReply('是不是没上传啊？', '')).toEqual({ reply: '有可能，我看下 TestFlight 那边', work: true });
+        expect(models).toEqual([undefined, 'main:model']);
     });
 
     it('keeps its word: a reply that promises work gets a follow-up turn', async () => {

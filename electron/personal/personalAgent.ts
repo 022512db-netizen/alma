@@ -191,7 +191,8 @@ export interface PersonalHost {
     messageText(messageId: string): string | null;
     pushPhone(threadId: string, title: string, body: string): void;
     costOf(model: string, usage: Record<string, number | undefined>): number;
-    smallText(system: string, prompt: string): Promise<string | null>;
+    /** A quick completion from the tool model, or from `model` when given. */
+    smallText(system: string, prompt: string, model?: string): Promise<string | null>;
     recentThreads(): TriageCandidate[];
     broadcast(type: string, data: unknown): void;
     /** The user's latest words in a thread (to answer in their language). */
@@ -818,32 +819,35 @@ export class PersonalAgent {
     }
 
     /**
-     * The words Alma answers with when a message arrives while she is busy:
-     * a short "on it" in the user's language, from the small model if it
-     * answers within 5 s, else a stock line.
-     */
-    /** The few words that go with work handed off while busy, when no model said them. */
-    busyAckFallback(text: string): string {
-        return CJK_RE.test(text) ? '好，这个我另外去弄，弄完告诉你。' : "On it — I'll do this one on the side and tell you when it's done.";
-    }
-
-    /**
      * Answers a message sent while the main conversation is mid-turn, at
      * once: a reply, and whether it asks for work that must run on its own.
-     * Null when no model answered in time.
+     * The tool model answers; when it can't (down, slow, off-format), the
+     * main conversation's own model does. Null when neither answered in
+     * time: then nothing is said, rather than a stock line (the work's own
+     * answer comes when it is done).
      */
     async sideReply(text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
         const host = this.host;
         if (!host) return null;
         const { system, prompt } = sideReplyPrompt(text, context);
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<null>(resolve => {
-            timer = setTimeout(() => resolve(null), SIDE_REPLY_TIMEOUT_MS);
-            timer.unref?.();
-        });
-        const said = await Promise.race([host.smallText(system, prompt).catch(() => null), late]);
-        if (timer) clearTimeout(timer);
-        return parseSideReply(said);
+        const main = this.mainThreadId();
+        const mainModel = (main && host.threadModel(main)) || host.defaultModel();
+        const ask = (model: string | undefined, ms: number): Promise<{ reply: string; work: boolean } | null> => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const late = new Promise<null>(resolve => {
+                timer = setTimeout(() => resolve(null), ms);
+                timer.unref?.();
+            });
+            return Promise.race([host.smallText(system, prompt, model).catch(() => null), late]).then(said => {
+                if (timer) clearTimeout(timer);
+                return parseSideReply(said);
+            });
+        };
+        // The tool model is the quick one; if it is slow, the main model gets the rest of the wait.
+        const first = await ask(undefined, SIDE_REPLY_TIMEOUT_MS / 2);
+        if (first) return first;
+        console.warn('[Personal] side reply: the tool model gave nothing usable; asking the main model');
+        return mainModel ? ask(mainModel, SIDE_REPLY_TIMEOUT_MS) : null;
     }
 
     private noteStep(threadId: string, toolName: string, input: unknown): void {

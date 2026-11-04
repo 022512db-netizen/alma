@@ -259,7 +259,7 @@ export function sideReplyPrompt(text: string, context: string): { system: string
         '',
         "[Right now] You are in the middle of something else in this conversation (the conversation below shows what). The user just sent a new message. Answer it now, without tools, the way a person glances up from what they're doing — don't drop the other thing, and don't mention it unless they ask about it.",
         '- If you can answer from what you know and the conversation (chat, feelings, an opinion, a quick fact, a question about what you are doing), just answer it.',
-        '- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), say in a few words that you will do it on the side and tell them when it is done. Do not pretend to have done it.',
+        '- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), react to what they actually said, the way a friend would, and say what you\'ll check — about this thing, in your own words. "是不是没上传啊？" → "有可能，我看下 TestFlight 那边"; "桌面端大概多久？" → "我看看构建跑到哪了". Never a stock line like "我另外去弄，弄完告诉你" or "I\'ll do this on the side". Do not pretend to have done it or guess the answer.',
         '',
         'Output format: the first line is exactly CHAT or WORK (WORK only for the second case). Then, from the next line, your reply text as you would send it. Nothing else.',
     ].join('\n');

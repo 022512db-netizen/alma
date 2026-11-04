@@ -16593,7 +16593,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
-            say(side?.reply ?? agent.busyAckFallback(text), run.id);
+            // Only words a model said for this message: a stock line reads as a bot.
+            if (side?.reply) say(side.reply, run.id);
             console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
             return;
         }
@@ -33067,11 +33068,11 @@ ${result.logs}
                     pricing
                 ).totalCost;
             },
-            smallText: async (system, prompt) => {
+            smallText: async (system, prompt, model) => {
                 try {
-                    const toolModelResult = await getEffectiveToolModel();
-                    if (!toolModelResult.model) return null;
-                    const parsed = parseModelString(toolModelResult.model);
+                    const chosen = model || (await getEffectiveToolModel()).model;
+                    if (!chosen) return null;
+                    const parsed = parseModelString(chosen);
                     if (!parsed) return null;
                     const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                     if (!aiModel) return null;
