@@ -24,6 +24,7 @@ final class Daemon {
     private let idleTimeoutSec: TimeInterval
     private var lastActivity: Date = Date()
     private var idleTimer: DispatchSourceTimer?
+    private var wedgeTimer: DispatchSourceTimer?
 
     /// Records the window bounds (in points) and screenshot dimensions (in
     /// pixels) for the last screenshot taken of each target app. Used to
@@ -58,6 +59,7 @@ final class Daemon {
     func run() throws {
         try bindListener()
         startIdleTimer()
+        startWedgeWatchdog()
         acceptQueue.async { [weak self] in self?.acceptLoop() }
         setupSignalHandlers()
         log("computer-use daemon listening on \(socketPath)")
@@ -1809,6 +1811,27 @@ final class Daemon {
         idleTimer = t
     }
 
+    /// A ScreenCaptureKit call stuck past `SCKWatch.wedgedAfter` won't come
+    /// back, and replayd keeps working for it. Exit so the next request starts
+    /// a fresh daemon. Runs off the main queue, which a stuck handler may hold.
+    private func startWedgeWatchdog() {
+        let t = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        t.schedule(deadline: .now() + 5, repeating: 5)
+        t.setEventHandler { [weak self] in
+            guard let self, let o = SCKWatch.shared.oldest(), o.age > SCKWatch.wedgedAfter else { return }
+            self.log("\(o.what) stuck for \(Int(o.age))s; screen capture is wedged, exiting")
+            // shutdown()'s cleanup, without trusting main to be free.
+            let restored = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async { AXBridge.restoreAllEnhancedUI(); restored.signal() }
+            _ = restored.wait(timeout: .now() + 2)
+            if self.listenFd >= 0 { close(self.listenFd); self.listenFd = -1 }
+            unlink(self.socketPath)
+            exit(75)
+        }
+        t.resume()
+        wedgeTimer = t
+    }
+
     private func setupSignalHandlers() {
         for sig in [SIGINT, SIGTERM, SIGHUP] {
             signal(sig, SIG_IGN)
@@ -1843,19 +1866,34 @@ final class Daemon {
     }
 }
 
+private final class AsyncResultBox<T>: @unchecked Sendable {
+    let lock = NSLock()
+    var result: Result<T, Error>?
+}
+
 /// Tiny bridge: synchronously wait on a Swift async function from a non-async
 /// caller. The daemon's dispatch loop is sync (easier to reason about per-req
 /// lifetimes), so we hop to a Task and block.
-func runAsync<T>(_ body: @escaping () async throws -> T) throws -> T {
+///
+/// The wait is bounded. A ScreenCaptureKit call can hang for good; waiting
+/// on it forever kept its connection's `serve()` thread blocked, so the
+/// client's disconnect was never read and its fd never closed. Every reset
+/// from the main process leaked one more (the report: 32 fds on the socket).
+/// The abandoned task's late result is dropped.
+func runAsync<T>(timeout: TimeInterval = 30, _ body: @escaping () async throws -> T) throws -> T {
+    let box = AsyncResultBox<T>()
     let sem = DispatchSemaphore(value: 0)
-    var result: Result<T, Error>!
     Task {
-        do { result = .success(try await body()) }
-        catch { result = .failure(error) }
+        let r: Result<T, Error>
+        do { r = .success(try await body()) } catch { r = .failure(error) }
+        box.lock.withLock { box.result = r }
         sem.signal()
     }
-    sem.wait()
-    switch result! {
+    if sem.wait(timeout: .now() + timeout) == .timedOut {
+        throw CUError(code: "helper_timeout", message: "The helper gave up after \(Int(timeout))s waiting for the system.", hint: nil)
+    }
+    let result = box.lock.withLock { box.result! }
+    switch result {
     case .success(let v): return v
     case .failure(let e):
         if let cu = e as? CUError { throw cu }
@@ -1868,13 +1906,11 @@ func runAsync<T>(_ body: @escaping () async throws -> T) throws -> T {
 /// shared cache); failure means not authorized.
 enum SCPermissionProbe {
     static func check() -> Bool {
-        var ok = false
-        let sem = DispatchSemaphore(value: 0)
-        Task {
-            ok = await ShareableContentCache.shared.permissionGranted()
-            sem.signal()
-        }
-        sem.wait()
+        // Bounded like runAsync: a hung enumeration must not hold the
+        // connection. Undecided in time → the last answer we had.
+        let ok = (try? runAsync(timeout: 5) { await ShareableContentCache.shared.permissionGranted() }) ?? lastAnswer
+        lastAnswer = ok
         return ok
     }
+    private static var lastAnswer = false
 }

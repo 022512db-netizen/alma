@@ -8,6 +8,61 @@ import ScreenCaptureKit
 /// We capture *a single window* by its CGWindowID — this means we don't need to
 /// raise the window to the front and don't leak other desktop content. The
 /// CGWindowID comes from `_AXUIElementGetWindow` on the AX window element.
+/// Tracks ScreenCaptureKit calls that are in flight.
+///
+/// replayd sometimes never answers a capture or an enumeration. The awaiting
+/// request then never finishes; the caller gives up and resets its
+/// connection; and the next request starts one more capture next to the stuck
+/// one. One report: 32 open client fds on the daemon's socket, 3–4 replayd
+/// capture threads and 90%+ CPU. So:
+///  - while a capture has been stuck for `busyAfter`, new captures fail at
+///    once with `capture_busy` instead of piling onto replayd;
+///  - a call stuck for `wedgedAfter` means this process's link to replayd is
+///    gone. The daemon exits (Daemon.startWedgeWatchdog), the next request
+///    spawns a fresh one, and Appshots re-arms on reconnect.
+final class SCKWatch {
+    static let shared = SCKWatch()
+    static let busyAfter: TimeInterval = 8
+    static let wedgedAfter: TimeInterval = 45
+
+    private let lock = NSLock()
+    private var inFlight: [UInt64: (what: String, since: Date)] = [:]
+    private var nextId: UInt64 = 0
+
+    /// The longest-running call, if any.
+    func oldest() -> (what: String, age: TimeInterval)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let o = inFlight.values.min(by: { $0.since < $1.since }) else { return nil }
+        return (o.what, Date().timeIntervalSince(o.since))
+    }
+
+    private func begin(_ what: String, refuseWhenBusy: Bool) throws -> UInt64 {
+        lock.lock(); defer { lock.unlock() }
+        if refuseWhenBusy, let o = inFlight.values.min(by: { $0.since < $1.since }),
+           Date().timeIntervalSince(o.since) > Self.busyAfter {
+            throw CUError(
+                code: "capture_busy",
+                message: "Screen capture is not responding (\(o.what) has been running for \(Int(Date().timeIntervalSince(o.since)))s).",
+                hint: "Try again in a minute; the helper restarts itself if capture stays stuck."
+            )
+        }
+        nextId += 1
+        inFlight[nextId] = (what, Date())
+        return nextId
+    }
+
+    private func end(_ id: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        inFlight[id] = nil
+    }
+
+    func track<T>(_ what: String, refuseWhenBusy: Bool = true, _ op: () async throws -> T) async throws -> T {
+        let id = try begin(what, refuseWhenBusy: refuseWhenBusy)
+        defer { end(id) }
+        return try await op()
+    }
+}
+
 /// Memoizes `SCShareableContent.current`.
 ///
 /// Every call enumerates every window and display on the system through
@@ -38,7 +93,8 @@ actor ShareableContentCache {
         if let c = content, Date().timeIntervalSince(fetchedAt) < maxAge { return c }
         // Coalesce concurrent callers onto one enumeration.
         if let t = inFlight { return try await t.value }
-        let t = Task { try await SCShareableContent.current }
+        // Tracked, never refused: a refusal here would read as "not granted".
+        let t = Task { try await SCKWatch.shared.track("enumerate", refuseWhenBusy: false) { try await SCShareableContent.current } }
         inFlight = t
         defer { inFlight = nil }
         do {
@@ -178,7 +234,7 @@ enum Capture {
 
         let image: CGImage
         if #available(macOS 14.0, *) {
-            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            image = try await SCKWatch.shared.track("window capture") { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
         } else {
             image = try await captureImageFallback(filter: filter, config: config)
         }
@@ -241,7 +297,7 @@ enum Capture {
         let image: CGImage
         do {
             if #available(macOS 14.0, *) {
-                image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                image = try await SCKWatch.shared.track("display capture") { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
             } else {
                 image = try await captureImageFallback(filter: filter, config: config)
             }
