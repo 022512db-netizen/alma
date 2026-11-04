@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { cellWidth, renderRepaint } from './core-screen';
+import { cellWidth, renderRepaint, renderRepaintScreen } from './core-screen';
 
 describe('renderRepaint', () => {
     it('keeps colors and drops every other sequence', () => {
@@ -76,4 +76,35 @@ describe('renderRepaint on hc 0.1.16 redraws captured on Windows', () => {
             expect(out).toMatch(/\x1b\[0;[0-9;]*38;[25];/);
         });
     }
+});
+
+describe('renderRepaintScreen', () => {
+    it('leaves the cursor where the redraw puts it, shown after a soft reset', () => {
+        const r = renderRepaintScreen('\x1b[!p\x1b[H\x1b[2J$ ls\r\nfile\r\n$ \x1b[3;3H', 40, 24);
+        expect(r.text).toBe('$ ls\nfile\n$');
+        expect(r.cursor).toEqual({ row: 2, col: 2, visible: true });
+    });
+
+    it('follows CSI ? 25 l/h, and save and restore', () => {
+        expect(renderRepaintScreen('\x1b[!p\x1b[?25lab', 10).cursor).toEqual({ row: 0, col: 2, visible: false });
+        expect(renderRepaintScreen('\x1b[?25l\x1b[?25hab', 10).cursor?.visible).toBe(true);
+        expect(renderRepaintScreen('ab\x1b7\r\ncd\x1b8', 10).cursor).toEqual({ row: 0, col: 2, visible: true });
+        expect(renderRepaintScreen('ab\x1b[s\r\ncd\x1b[u', 10).cursor).toEqual({ row: 0, col: 2, visible: true });
+    });
+
+    it('counts the row from the top of the rows kept', () => {
+        const r = renderRepaintScreen('1\r\n2\r\n3\r\n4', 10, 2);
+        expect(r.text).toBe('3\n4');
+        expect(r.cursor).toEqual({ row: 1, col: 1, visible: true });
+    });
+
+    it('finds the cursor on hc redraws captured on Windows', () => {
+        const dir = path.join(__dirname, '__fixtures__', 'hc-windows');
+        const read = (name: string) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8')) as { cols: number; rows: number; repaint: string };
+        const shell = read('shell');
+        expect(renderRepaintScreen(shell.repaint, shell.cols, shell.rows).cursor).toEqual({ row: 63, col: 37, visible: true });
+        // Claude Code on Windows hides the terminal's cursor and draws its own.
+        const claude = read('claude');
+        expect(renderRepaintScreen(claude.repaint, claude.cols, claude.rows).cursor).toEqual({ row: 87, col: 1, visible: false });
+    });
 });

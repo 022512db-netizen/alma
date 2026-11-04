@@ -2,7 +2,7 @@
 // transcript, and for a look at what the chat can't say. A port of the iOS
 // client's AgentScreen.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Command, Minus, Plus, Shrink, WrapText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,7 +12,19 @@ import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
 import { pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
 import { focusUnlessTyping, usePaneFocusRequest } from './paneFocus';
-import { ansiLines, fittingRules, reflow, spanColors, stripAnsi, textWidth, trimTrailingBlankLines } from '@/lib/herdr/terminal';
+import {
+    ansiLines,
+    cursorFrom,
+    fittingRules,
+    reflow,
+    spanColors,
+    stripAnsi,
+    textWidth,
+    trimTrailingBlankLines,
+    withCursor,
+    type TerminalCursor,
+} from '@/lib/herdr/terminal';
+import { useTerminalFace } from './useTerminalFace';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -28,9 +40,14 @@ export interface ScreenState {
     rows: number | null;
     /** The widest line, in cells. */
     widest: number;
+    /** Where the terminal's cursor is, when the pane's herdr says. */
+    cursor: TerminalCursor | null;
 }
 
-const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0 };
+const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0, cursor: null };
+
+const sameCursor = (a: TerminalCursor | null, b: TerminalCursor | null) =>
+    a === b || (!!a && !!b && a.row === b.row && a.col === b.col && a.visible === b.visible);
 
 /**
  * The pane's screen, pushed over /ws/herdr/screen. An Alma that doesn't know
@@ -38,17 +55,24 @@ const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0 };
  * polls instead, trying the socket again every 30s.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState {
+export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState & { wake: () => void } {
     const [state, setState] = useState<ScreenState>(EMPTY);
+    /** Ends the polling fallback's wait, so what was typed shows without it. */
+    const wakeRef = useRef<() => void>(() => {});
 
     useEffect(() => {
         const abort = new AbortController();
         const signal = abort.signal;
         setState(EMPTY);
 
-        const apply = (patch: { raw?: string; cols?: number | null; rows?: number | null }) =>
+        const apply = (patch: { raw?: string; cols?: number | null; rows?: number | null; cursor?: unknown }) =>
             setState(prev => {
                 let next = prev;
+                if (patch.raw !== undefined) {
+                    // A read without one says nothing about it: an older herdr's.
+                    const cursor = cursorFrom(patch.cursor);
+                    if (!sameCursor(cursor, prev.cursor)) next = { ...next, cursor };
+                }
                 if (typeof patch.cols === 'number' && patch.cols !== prev.cols) next = { ...next, cols: patch.cols };
                 if (typeof patch.rows === 'number' && patch.rows !== prev.rows) next = { ...next, rows: patch.rows };
                 if (patch.raw !== undefined) {
@@ -74,8 +98,8 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState {
                 }
             }
             try {
-                const res = await store.rpc('pane.read', { pane_id: paneID, source: 'visible', format: 'ansi' });
-                if (typeof res?.read?.text === 'string') apply({ raw: res.read.text });
+                const res = await store.rpc('pane.read', { pane_id: paneID, source: 'visible', format: 'ansi', cursor: true });
+                if (typeof res?.read?.text === 'string') apply({ raw: res.read.text, cursor: res.read.cursor });
             } catch {
                 /* tried again shortly */
             }
@@ -114,7 +138,7 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState {
                         const n = typeof j.seq === 'number' ? j.seq : seq + 1;
                         if (n <= seq) return;
                         seq = n;
-                        apply({ cols: j.cols, rows: j.rows, raw: j.read?.text ?? '' });
+                        apply({ cols: j.cols, rows: j.rows, raw: j.read?.text ?? '', cursor: j.cursor ?? j.read?.cursor });
                     } else if (j?.type === 'closed') {
                         end('gone');
                     }
@@ -140,24 +164,77 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState {
                 polls++;
                 await poll(polls % 10 === 0);
                 const working = findPane(store.getState().snapshot, paneID)?.agentStatus === 'working';
-                await sleep(working ? 700 : 1400, signal);
+                const nap = new AbortController();
+                const stop = () => nap.abort();
+                signal.addEventListener('abort', stop, { once: true });
+                wakeRef.current = () => setTimeout(stop, 40);
+                await sleep(working ? 700 : 1400, nap.signal);
+                wakeRef.current = () => {};
+                signal.removeEventListener('abort', stop);
             }
         })();
         return () => abort.abort();
     }, [store, paneID]);
 
-    return state;
+    const wake = useCallback(() => wakeRef.current(), []);
+    return useMemo(() => ({ ...state, wake }), [state, wake]);
 }
 
 /** ANSI text drawn in the terminal face, one row per line. */
-export const TerminalText = memo(function TerminalText({ raw, fontSize = 12, className }: { raw: string; fontSize?: number; className?: string }) {
+export const TerminalText = memo(function TerminalText({
+    raw,
+    fontSize,
+    fontFamily,
+    cursor = 'block',
+    blink = false,
+    className,
+}: {
+    raw: string;
+    fontSize?: number;
+    /** A `font-family` stack; Settings → Terminal's face when left out. */
+    fontFamily?: string;
+    /** How a cell marked by `withCursor` is drawn: a block while the screen has the keys. */
+    cursor?: 'block' | 'outline';
+    blink?: boolean;
+    className?: string;
+}) {
+    const face = useTerminalFace();
     const lines = useMemo(() => ansiLines(raw), [raw]);
     return (
-        <div className={cn('select-text whitespace-pre font-mono leading-[1.25]', className)} style={{ fontSize }}>
+        <div
+            className={cn('select-text whitespace-pre leading-[1.25]', className)}
+            style={{ fontSize: fontSize ?? face.fontSize, fontFamily: fontFamily ?? face.fontFamily, fontVariantLigatures: 'none' }}
+        >
             {lines.map((spans, i) => (
                 <div key={i} className="min-h-[1.25em]">
                     {spans.map((s, k) => {
                         const c = spanColors(s.style);
+                        if (s.style.cursor) {
+                            const fg = c.color ?? 'var(--foreground)';
+                            const bg = c.background ?? 'var(--background)';
+                            return (
+                                <span
+                                    key={k}
+                                    data-terminal-cursor
+                                    className={cursor === 'block' ? cn('herdr-cursor-block', blink && 'herdr-cursor-blink') : 'herdr-cursor-outline'}
+                                    style={
+                                        {
+                                            '--cell-fg': fg,
+                                            '--cell-bg': c.background ?? 'transparent',
+                                            '--cursor-fg': bg,
+                                            '--cursor-bg': fg,
+                                            color: cursor === 'block' ? undefined : c.color,
+                                            background: cursor === 'block' ? undefined : c.background,
+                                            fontWeight: s.style.bold ? 600 : undefined,
+                                            fontStyle: s.style.italic ? 'italic' : undefined,
+                                            textDecoration: s.style.underline ? 'underline' : undefined,
+                                        } as React.CSSProperties
+                                    }
+                                >
+                                    {s.text}
+                                </span>
+                            );
+                        }
                         return (
                             <span
                                 key={k}
@@ -235,6 +312,8 @@ type WidthMode = 'reflow' | 'original' | 'fit';
 const HISTORY_LINES = 500;
 
 const MODE_KEY = 'alma.herdr.screen.width';
+/** As much as the composer sends. */
+const MAX_FILE = 30_000_000;
 const SIZE_KEY = 'alma.herdr.screen.fontSize';
 
 function stored<T>(key: string, fallback: T, valid: (v: any) => boolean): T {
@@ -257,8 +336,11 @@ function store_(key: string, v: unknown) {
 export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pane: HerdrPane; autoFocus?: boolean }) {
     const { t } = useI18n();
     const feed = useScreenFeed(store, pane.id);
+    const face = useTerminalFace();
     const [mode, setMode] = useState<WidthMode>(() => stored(MODE_KEY, 'reflow', v => v === 'reflow' || v === 'original' || v === 'fit'));
-    const [fontSize, setFontSize] = useState<number>(() => stored(SIZE_KEY, 12, v => typeof v === 'number' && v >= 8 && v <= 22));
+    /** A size picked here (⌘= ⌘-); otherwise Settings → Terminal's. */
+    const [pickedSize, setPickedSize] = useState<number | null>(() => stored<number | null>(SIZE_KEY, null, v => typeof v === 'number' && v >= 8 && v <= 24));
+    const fontSize = pickedSize ?? face.fontSize;
     const [viewport, setViewport] = useState(0);
     const [focused, setFocused] = useState(false);
     const [composing, setComposing] = useState(false);
@@ -315,7 +397,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     useLayoutEffect(() => {
         const w = probe.current?.getBoundingClientRect().width;
         if (w) setCell(w / 10 / fontSize);
-    }, [fontSize]);
+    }, [fontSize, face.fontFamily]);
 
     useEffect(() => {
         const el = scroller.current;
@@ -337,12 +419,15 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const windowColumns = viewport > 0 ? Math.floor(viewport / (fontSize * cell)) : columns;
 
     const shown = history ?? feed.text;
+    /** The cursor, on the live screen only: history has scrolled it out of place. */
+    const cursor = history === null && feed.cursor?.visible ? feed.cursor : null;
 
     const raw = useMemo(() => {
         if (!shown) return '';
-        if (mode === 'reflow' && windowColumns < columns) return reflow(shown, columns, windowColumns);
-        return fittingRules(shown, columns);
-    }, [shown, mode, columns, windowColumns]);
+        const marked = cursor && (!feed.rows || cursor.row < feed.rows) ? withCursor(shown, cursor.row, cursor.col) : shown;
+        if (mode === 'reflow' && windowColumns < columns) return reflow(marked, columns, windowColumns);
+        return fittingRules(marked, columns);
+    }, [shown, cursor, feed.rows, mode, columns, windowColumns]);
 
     // Follow the bottom, as a terminal does, unless the user scrolled up.
     const pinned = useRef(true);
@@ -356,9 +441,9 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         } else if (pinned.current) el.scrollTop = el.scrollHeight;
     }, [raw, shownSize]);
 
-    const setSize = (s: number) => {
-        const v = Math.min(22, Math.max(8, Math.round(s)));
-        setFontSize(v);
+    const setSize = (s: number | null) => {
+        const v = s === null ? null : Math.min(24, Math.max(8, Math.round(s)));
+        setPickedSize(v);
         store_(SIZE_KEY, v);
     };
     const pickMode = (m: WidthMode) => {
@@ -387,8 +472,39 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 } catch {
                     /* the screen shows what landed */
                 }
+                feed.wake();
             }
             sending.current = false;
+        })();
+    };
+
+    // A pasted or dropped file (a screenshot, say) goes up to the pane's
+    // computer and its path is pasted, as a terminal pastes a dropped file's:
+    // Claude Code and the like take an image's path as the image.
+    const [uploading, setUploading] = useState<string | null>(null);
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const sendFiles = (files: File[]) => {
+        const usable = files.filter(f => f.size > 0 && f.size <= MAX_FILE);
+        const tooBig = files.find(f => f.size > MAX_FILE);
+        setUploadError(tooBig ? t('herdr.composer.tooBig', { name: tooBig.name }) : null);
+        if (!usable.length) return;
+        setUploading(usable[0].name || 'image');
+        void (async () => {
+            const paths: string[] = [];
+            for (const file of usable) {
+                const image = file.type.startsWith('image/');
+                const pasted = image && (!file.name || file.name === 'image.png');
+                try {
+                    paths.push(await store.upload(file, file.type || 'application/octet-stream', pasted ? undefined : file.name));
+                } catch (e) {
+                    setUploadError(e instanceof Error ? e.message : String(e));
+                }
+            }
+            setUploading(null);
+            if (!paths.length) return;
+            // A path with a space in it is quoted, so it stays one path; pasted, so the app takes it as a drop.
+            const text = paths.map(p => (p.includes(' ') ? `"${p}"` : p)).join(' ') + ' ';
+            send({ text: `\x1b[200~${text}\x1b[201~` });
         })();
     };
 
@@ -403,7 +519,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         if (e.metaKey && !e.ctrlKey && !e.altKey && mode !== 'fit' && ['=', '+', '-', '0'].includes(e.key)) {
             e.preventDefault();
             e.stopPropagation();
-            setSize(e.key === '0' ? 12 : fontSize + (e.key === '-' ? -1 : 1));
+            setSize(e.key === '0' ? null : fontSize + (e.key === '-' ? -1 : 1));
             return;
         }
         const out = terminalInput(e.nativeEvent);
@@ -428,8 +544,19 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const ModeIcon = MODES.find(m => m.mode === mode)!.icon;
 
     return (
-        <div className="relative flex min-h-0 flex-1 flex-col">
-            <span ref={probe} aria-hidden className="pointer-events-none invisible absolute whitespace-pre font-mono" style={{ fontSize }}>
+        <div
+            className="relative flex min-h-0 flex-1 flex-col"
+            onDragOver={e => {
+                if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+            }}
+            onDrop={e => {
+                if (!e.dataTransfer.files.length) return;
+                e.preventDefault();
+                sendFiles(Array.from(e.dataTransfer.files));
+                input.current?.focus({ preventScroll: true });
+            }}
+        >
+            <span ref={probe} aria-hidden className="pointer-events-none invisible absolute whitespace-pre" style={{ fontSize, fontFamily: face.fontFamily }}>
                 0000000000
             </span>
             <div
@@ -463,7 +590,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
             >
                 {shown ? (
-                    <TerminalText raw={raw} fontSize={shownSize} />
+                    <TerminalText raw={raw} fontSize={shownSize} fontFamily={face.fontFamily} cursor={focused ? 'block' : 'outline'} blink={face.cursorBlink} />
                 ) : (
                     <div className="pt-10 text-center text-[12.5px] text-muted-foreground">{t('herdr.screen.loading')}</div>
                 )}
@@ -542,8 +669,11 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 }}
                 onPaste={e => {
                     e.preventDefault();
+                    const files = Array.from(e.clipboardData.files);
                     const text = e.clipboardData.getData('text/plain');
-                    if (text) send({ text: pastedText(text) });
+                    // A copied image comes with its file name as text too: the image is what was meant.
+                    if (files.length) sendFiles(files);
+                    else if (text) send({ text: pastedText(text) });
                 }}
                 style={{ fieldSizing: 'content' } as React.CSSProperties}
                 className={cn(
@@ -551,6 +681,17 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                     composing ? 'border border-border bg-popover px-2 py-1 text-foreground shadow-sm' : 'pointer-events-none h-px w-px opacity-0'
                 )}
             />
+            {(uploading || uploadError) && (
+                <div
+                    className={cn(
+                        'absolute top-2.5 left-4 max-w-[60%] truncate rounded-full border border-border/70 bg-background/90 px-3 py-1 text-[11.5px] shadow-sm backdrop-blur animate-in fade-in',
+                        uploading ? 'text-muted-foreground' : 'text-destructive'
+                    )}
+                    onClick={() => setUploadError(null)}
+                >
+                    {uploading ? t('herdr.screen.uploading', { name: uploading }) : uploadError}
+                </div>
+            )}
             {!focused && shown && (
                 <button
                     type="button"

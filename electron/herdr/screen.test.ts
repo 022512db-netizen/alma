@@ -90,4 +90,58 @@ describe('HerdrScreenStream', () => {
         // The size is read once at the start and then every eighth tick.
         expect(client.calls.filter(c => c === 'pane.layout').length).toBeLessThan(reads / 4);
     });
+
+    it('pushes when only the cursor moved, and passes it on', async () => {
+        const got: HerdrScreenMessage[] = [];
+        const cursors = [
+            { row: 0, col: 2 },
+            { row: 0, col: 2 },
+            { row: 0, col: 3 },
+        ];
+        let k = 0;
+        const client: Pick<HerdrClient, 'call'> = {
+            call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+                if (method === 'pane.layout') return { layout: { panes: [] } };
+                expect(params?.cursor).toBe(true);
+                return { read: { text: '$ ', cursor: { ...cursors[Math.min(k++, cursors.length - 1)], visible: true } } };
+            }),
+        };
+        const stream = new HerdrScreenStream(
+            client,
+            'w1:p1',
+            m => void got.push(m),
+            () => {}
+        );
+        for (let n = 0; n < 3; n++) await stream.poll();
+        expect(got.map(m => m.cursor)).toEqual([
+            { row: 0, col: 2, visible: true },
+            { row: 0, col: 3, visible: true },
+        ]);
+    });
+
+    it('reads again soon after a nudge, and once more when a read was out', async () => {
+        vi.useFakeTimers();
+        const client = fakeClient(['a', 'b', 'c', 'd']);
+        const got: HerdrScreenMessage[] = [];
+        const stream = new HerdrScreenStream(
+            client,
+            'w1:p1',
+            m => void got.push(m),
+            () => {},
+            60_000
+        );
+        stream.nudge([10]);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(got.map(m => (m.read as { text: string }).text)).toEqual(['a']);
+        // A nudge while a read is out reads again right after it.
+        const first = stream.poll();
+        stream.nudge([0]);
+        await vi.advanceTimersByTimeAsync(0);
+        await first;
+        expect(got.map(m => (m.read as { text: string }).text)).toEqual(['a', 'b', 'c']);
+        stream.stop();
+        stream.nudge([5]);
+        await vi.advanceTimersByTimeAsync(5);
+        expect(got).toHaveLength(3);
+    });
 });

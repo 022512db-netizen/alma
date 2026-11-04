@@ -70,13 +70,28 @@ function isColorValue(codes: string[], i: number): boolean {
     return false;
 }
 
+/** Where the cursor is left, rows from the top of what is returned. */
+export interface RepaintCursor {
+    row: number;
+    col: number;
+    visible: boolean;
+}
+
 /**
  * The grid `data` leaves on a screen `cols` wide, as SGR text. Rows grow
  * as the bytes need them, so history above the screen stays; `rows`, when
  * given, keeps only the last that many.
  */
 export function renderRepaint(data: string, cols: number, rows?: number): string {
+    return renderRepaintScreen(data, cols, rows).text;
+}
+
+/** `renderRepaint`, and where the bytes leave the cursor (null when that row was cut off). */
+export function renderRepaintScreen(data: string, cols: number, rows?: number): { text: string; cursor: RepaintCursor | null } {
     const width = Math.max(1, cols);
+    // A repaint opens with a soft reset (`CSI ! p`), which shows the cursor; `CSI ? 25 l` hides it.
+    let visible = true;
+    let saved: { r: number; c: number } | null = null;
     const grid: Cell[][] = [[]];
     let r = 0;
     let c = 0;
@@ -129,6 +144,22 @@ export function renderRepaint(data: string, cols: number, rows?: number): string
                 const body = data.slice(i + 2, j);
                 const final = data[j];
                 i = j + 1;
+                if (body === '!' && final === 'p') {
+                    visible = true;
+                    continue;
+                }
+                if (body.startsWith('?') && (final === 'h' || final === 'l') && body.slice(1).split(';').includes('25')) {
+                    visible = final === 'h';
+                    continue;
+                }
+                if (body === '' && (final === 's' || final === 'u')) {
+                    if (final === 's') saved = { r, c };
+                    else if (saved) {
+                        ({ r, c } = saved);
+                        pendingWrap = false;
+                    }
+                    continue;
+                }
                 if (/^[<=>?!]/.test(body) || /[ -/]/.test(body)) continue;
                 const nums = body.split(';').map(n => Number.parseInt(n, 10));
                 const n1 = Number.isFinite(nums[0]) && nums[0] > 0 ? nums[0] : 1;
@@ -215,6 +246,11 @@ export function renderRepaint(data: string, cols: number, rows?: number): string
                 i = data[j] === '\x07' ? j + 1 : j + 2;
                 continue;
             }
+            if (next === '7') saved = { r, c };
+            else if (next === '8' && saved) {
+                ({ r, c } = saved);
+                pendingWrap = false;
+            }
             // A charset choice takes one more character; anything else is two.
             i += next === '(' || next === ')' || next === '*' || next === '+' || next === '#' || next === '%' ? 3 : 2;
             continue;
@@ -259,6 +295,12 @@ export function renderRepaint(data: string, cols: number, rows?: number): string
         }
         return cur ? out + '\x1b[0m' : out;
     });
-    if (rows && lines.length > rows) lines = lines.slice(lines.length - rows);
-    return lines.join('\n');
+    let top = 0;
+    if (rows && lines.length > rows) {
+        top = lines.length - rows;
+        lines = lines.slice(top);
+    }
+    const cursorRow = r - top;
+    const cursor = cursorRow >= 0 && (!rows || cursorRow < rows) ? { row: cursorRow, col: Math.min(c, width - 1), visible } : null;
+    return { text: lines.join('\n'), cursor };
 }

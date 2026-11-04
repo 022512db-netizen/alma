@@ -5177,6 +5177,7 @@
             "typeCommand": "Type a command",
             "terminalInput": "Terminal input",
             "clickToType": "Click to type in the terminal",
+            "uploading": "Uploading {{name}}…",
             "send": "Send",
             "showKeys": "Show keys",
             "hideKeys": "Hide keys"

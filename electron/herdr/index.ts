@@ -650,6 +650,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const result = await svc.call(method, req.body?.params ?? {}, 10 * 60_000);
             res.json({ result: result ?? null });
             if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
+            // Typed into a pane someone is watching: show the echo now, not at the next tick.
+            if (INPUT_METHODS.has(method)) nudgeScreens(req.body?.params?.pane_id);
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
@@ -1113,6 +1115,15 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     });
 }
 
+/** The screen streams open now, by pane, so input to a pane can hurry its own. */
+const screenStreams = new Map<string, Set<HerdrScreenStream>>();
+const INPUT_METHODS = new Set(['pane.send_text', 'pane.send_keys', 'pane.send_input', 'agent.send_keys']);
+
+function nudgeScreens(pane: unknown): void {
+    if (typeof pane !== 'string') return;
+    for (const stream of screenStreams.get(pane) ?? []) stream.nudge();
+}
+
 // Pushes a pane's screen whenever it changes, with the payload pane.read
 // returns, so the phone stops polling it over the relay.
 function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
@@ -1136,9 +1147,14 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         }
     );
     stream.start();
+    const streams = screenStreams.get(pane) ?? new Set<HerdrScreenStream>();
+    streams.add(stream);
+    screenStreams.set(pane, streams);
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
         stream.stop();
+        streams.delete(stream);
+        if (!streams.size && screenStreams.get(pane) === streams) screenStreams.delete(pane);
         stopPing();
     });
 }

@@ -17,7 +17,15 @@ export interface HerdrScreenMessage {
     /** The pane's terminal size in cells, when herdr reports its layout. */
     cols?: number;
     rows?: number;
+    /**
+     * Where the terminal's cursor is, rows from the top of the screen, when
+     * the pane's herdr says (herdr-core does; it is in `read.cursor` too).
+     */
+    cursor?: { row: number; col: number; visible: boolean };
 }
+
+/** After input, the screen is read again this soon (ms), to show the echo without waiting for a tick. */
+export const NUDGE_DELAYS_MS = [20, 70, 160];
 
 export type HerdrScreenEnd = { type: 'closed'; reason: string };
 
@@ -34,6 +42,10 @@ interface PaneRect {
 export class HerdrScreenStream {
     private seq = 0;
     private lastText: string | null = null;
+    private lastCursor = '';
+    /** A nudge came while a read was out: read again when it is back. */
+    private again = false;
+    private nudges: ReturnType<typeof setTimeout>[] = [];
     private cols: number | undefined;
     private rows: number | undefined;
     private tick = 0;
@@ -60,26 +72,65 @@ export class HerdrScreenStream {
         this.stopped = true;
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
+        this.nudges.forEach(clearTimeout);
+        this.nudges = [];
     }
 
-    /** One read; exposed for tests. */
+    /**
+     * Input just went to the pane: read it a few times soon, so what was typed
+     * shows in tens of milliseconds rather than at the next tick.
+     */
+    nudge(delays: readonly number[] = NUDGE_DELAYS_MS): void {
+        if (this.stopped) return;
+        this.nudges.forEach(clearTimeout);
+        this.nudges = delays.map(ms =>
+            setTimeout(() => {
+                if (this.busy) this.again = true;
+                else void this.poll();
+            }, ms)
+        );
+    }
+
+    /** One read (another after it when a nudge came meanwhile); exposed for tests. */
     async poll(): Promise<void> {
         if (this.busy || this.stopped) return;
         this.busy = true;
         try {
+            do {
+                this.again = false;
+                await this.read();
+            } while (this.again && !this.stopped);
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    private async read(): Promise<void> {
+        try {
             let sizeChanged = false;
             if (this.tick++ % LAYOUT_EVERY === 0) sizeChanged = await this.readSize();
-            const result = (await this.client.call('pane.read', { pane_id: this.paneId, source: 'visible', format: 'ansi' }, 5_000)) as {
-                read?: { text?: unknown };
+            // `cursor`: a herdr that knows it says where the cursor is; others pass it by.
+            const result = (await this.client.call('pane.read', { pane_id: this.paneId, source: 'visible', format: 'ansi', cursor: true }, 5_000)) as {
+                read?: { text?: unknown; cursor?: unknown };
             } | null;
             if (this.stopped) return;
             const text = typeof result?.read?.text === 'string' ? result.read.text : '';
-            if (text === this.lastText && !sizeChanged) return;
-            const sent = this.send({ type: 'screen', seq: this.seq + 1, read: result?.read ?? null, cols: this.cols, rows: this.rows });
+            const cursor = cursorOf(result?.read?.cursor);
+            const cursorKey = cursor ? `${cursor.row},${cursor.col},${cursor.visible}` : '';
+            if (text === this.lastText && cursorKey === this.lastCursor && !sizeChanged) return;
+            const sent = this.send({
+                type: 'screen',
+                seq: this.seq + 1,
+                read: result?.read ?? null,
+                cols: this.cols,
+                rows: this.rows,
+                ...(cursor ? { cursor } : {}),
+            });
             // A frame the socket could not take is sent again next tick.
             if (sent === false) return;
             this.seq += 1;
             this.lastText = text;
+            this.lastCursor = cursorKey;
         } catch (err) {
             const code = (err as { code?: unknown })?.code;
             if (code === 'pane_not_found' || code === 'not_found') {
@@ -87,8 +138,6 @@ export class HerdrScreenStream {
                 this.onEnd({ type: 'closed', reason: String(code) });
             }
             // Anything else (herdr restarting, a timeout) is retried next tick.
-        } finally {
-            this.busy = false;
         }
     }
 
@@ -107,4 +156,10 @@ export class HerdrScreenStream {
             return false;
         }
     }
+}
+
+function cursorOf(v: unknown): { row: number; col: number; visible: boolean } | null {
+    const c = v as { row?: unknown; col?: unknown; visible?: unknown } | null | undefined;
+    if (!c || typeof c.row !== 'number' || typeof c.col !== 'number') return null;
+    return { row: c.row, col: c.col, visible: c.visible !== false };
 }

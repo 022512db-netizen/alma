@@ -540,13 +540,19 @@
    weight. Latin keeps the system UI face — these faces only receive the
    glyphs it lacks. */
 :root:lang(zh-CN) {
-    --font-sans: ui-sans-serif, system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans:
+        ui-sans-serif, system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC',
+        'Source Han Sans SC', 'WenQuanYi Micro Hei', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }
 :root:lang(zh-TW) {
-    --font-sans: ui-sans-serif, system-ui, 'PingFang TC', 'Hiragino Sans CNS', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Source Han Sans TC', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans:
+        ui-sans-serif, system-ui, 'PingFang TC', 'Hiragino Sans CNS', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC',
+        'Source Han Sans TC', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }
 :root:lang(ja) {
-    --font-sans: ui-sans-serif, system-ui, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Source Han Sans JP', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans:
+        ui-sans-serif, system-ui, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP',
+        'Source Han Sans JP', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }
 
 /* The mono faces carry no Han glyphs. Right after the bundled IoskeleyMono
@@ -556,7 +562,9 @@
    fallback (Windows: SimSun; macOS: SF Mono's own cascade). Without a chosen
    font the var repeats IoskeleyMono, a no-op. */
 @theme inline {
-    --font-mono: 'IoskeleyMono', var(--ui-font-family, 'IoskeleyMono'), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    --font-mono:
+        'IoskeleyMono', var(--ui-font-family, 'IoskeleyMono'), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+        monospace;
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --color-card: var(--card);
@@ -946,7 +954,8 @@
 
     /* Layered !important beats the win98 theme's unlayered square-corner
        rule, so the pill radius must exempt that theme here. */
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .scroll-to-bottom-button[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark'])
+        .scroll-to-bottom-button[data-slot='button'] {
         border-radius: 999px !important;
     }
 
@@ -959,8 +968,10 @@
         padding: 0 !important;
     }
 
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .prompt-submit-button[data-slot='button'],
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .prompt-submit-btn[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark'])
+        .prompt-submit-button[data-slot='button'],
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark'])
+        .prompt-submit-btn[data-slot='button'] {
         border-radius: 9999px !important;
     }
 
@@ -1117,6 +1128,29 @@
 
 .herdr-blocked-ping {
     animation: herdr-blocked-ping 1s cubic-bezier(0, 0, 0.2, 1) 4 forwards;
+}
+
+/* The cursor on a herdr pane's screen (ScreenView): a block while the
+   screen has the keys, an outline when it doesn't. The blink goes back to
+   the cell's own colors, so the character under it never disappears. */
+.herdr-cursor-block {
+    background: var(--cursor-bg);
+    color: var(--cursor-fg);
+}
+
+.herdr-cursor-blink {
+    animation: herdr-cursor-blink 1.06s step-end infinite;
+}
+
+@keyframes herdr-cursor-blink {
+    50% {
+        background: var(--cell-bg);
+        color: var(--cell-fg);
+    }
+}
+
+.herdr-cursor-outline {
+    box-shadow: inset 0 0 0 1px var(--cursor-bg);
 }
 
 /* Subtle loading indicator for ThreadTitle when shimmer is disabled.

@@ -301,6 +301,17 @@ export class SettingsAPIService {
         return await response.json();
     }
 
+    /** Font families installed on this computer. */
+    async getSystemFonts(): Promise<string[]> {
+        await this.ensureInitialized();
+        const response = await fetchWithTimeout(`${this.baseURL}/api/system/fonts`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const data = await response.json();
+        return Array.isArray(data?.fonts) ? data.fonts.filter((f: unknown): f is string => typeof f === 'string') : [];
+    }
+
     async detectTelegramUsers(botToken: string): Promise<{ ok: boolean; users?: Array<{ id: string; firstName: string; username?: string }>; error?: string }> {
         await this.ensureInitialized();
         const response = await fetchWithTimeout(`${this.baseURL}/api/settings/detect-telegram-users`, {

@@ -5042,6 +5042,7 @@
             "typeCommand": "コマンドを入力",
             "terminalInput": "ターミナル入力",
             "clickToType": "クリックしてターミナルに入力",
+            "uploading": "{{name}} をアップロード中…",
             "send": "送信",
             "showKeys": "キーを表示",
             "hideKeys": "キーを隠す"

@@ -50,6 +50,8 @@ export interface AnsiStyle {
     italic: boolean;
     underline: boolean;
     inverse: boolean;
+    /** The terminal's cursor is on this cell (see `withCursor`). */
+    cursor?: boolean;
 }
 
 export interface AnsiSpan {
@@ -173,17 +175,101 @@ export function parseAnsi(input: string): AnsiSpan[] {
             if (next === ']') {
                 let j = i + 2;
                 while (j < input.length && input[j] !== '\x07' && !(input[j] === '\x1b' && input[j + 1] === '\\')) j++;
+                const body = input.slice(i + 2, j);
                 i = j < input.length && input[j] === '\x07' ? j + 1 : j + 2;
+                if (body === CURSOR_MARK_BODY) {
+                    // The cell after the mark is where the cursor is: a run of its own.
+                    const cell = graphemes(input.slice(i, i + 16))[0];
+                    if (cell && cell !== '\x1b' && cell !== '\n') {
+                        flush();
+                        out.push({ text: cell === CURSOR_BLANK ? ' ' : cell, style: { ...style, cursor: true } });
+                        i += cell.length;
+                    }
+                }
                 continue;
             }
             i += 2;
             continue;
         }
-        if (c !== '\r') run += c;
+        if (c === CURSOR_BLANK) run += ' ';
+        else if (c !== '\r') run += c;
         i++;
     }
     flush();
     return out;
+}
+
+// MARK: - Cursor
+
+const CURSOR_MARK_BODY = 'alma-cursor';
+/** Marks the next cell as the cursor's; a string sequence, so every reader here passes it through as an escape. */
+const CURSOR_MARK = `\x1b]${CURSOR_MARK_BODY}\x07`;
+/** A blank cell the cursor sits on: a noncharacter, so no reflow takes it for a space to trim or break at. */
+const CURSOR_BLANK = '\ufdd0';
+
+export interface TerminalCursor {
+    /** From the top of the screen, from 0. */
+    row: number;
+    /** In cells, from 0. */
+    col: number;
+    visible: boolean;
+}
+
+/** A `{ row, col, visible }` a screen push or `pane.read` carries, or null. */
+export function cursorFrom(v: unknown): TerminalCursor | null {
+    const c = v as Partial<TerminalCursor> | null | undefined;
+    if (!c || typeof c.row !== 'number' || typeof c.col !== 'number' || c.row < 0 || c.col < 0) return null;
+    return { row: Math.floor(c.row), col: Math.floor(c.col), visible: c.visible !== false };
+}
+
+/**
+ * `raw` (the screen, rows from its top) with the cell at `row`/`col` marked
+ * as the cursor's, blank rows and cells added to reach it. Drawn by
+ * `parseAnsi` as a span with `style.cursor`; `reflow` and `fittingRules`
+ * carry the mark along with its cell.
+ */
+export function withCursor(raw: string, row: number, col: number): string {
+    const lines = raw.split('\n');
+    while (lines.length <= row) lines.push('');
+    const line = lines[row];
+    const it = graphemes(line);
+    let used = 0;
+    let k = 0;
+    while (k < it.length) {
+        const c = it[k];
+        if (c === '\x1b') {
+            // Past the escape, whatever it is.
+            let j = k + 1;
+            if (it[j] === '[') {
+                j++;
+                while (j < it.length && !(it[j].length === 1 && it[j].charCodeAt(0) >= 0x40 && it[j].charCodeAt(0) <= 0x7e)) j++;
+                j++;
+            } else if (it[j] === ']') {
+                while (j < it.length && it[j] !== '\x07' && !(it[j] === '\x1b' && it[j + 1] === '\\')) j++;
+                j += it[j] === '\x1b' ? 2 : 1;
+            } else j++;
+            k = Math.min(j, it.length);
+            continue;
+        }
+        if (c === '\r') {
+            k++;
+            continue;
+        }
+        const w = cellWidth(c);
+        // On the cell, or on the second half of a wide one.
+        if (used + w > col) {
+            const before = it.slice(0, k).join('');
+            const after = it.slice(k + 1).join('');
+            lines[row] = before + CURSOR_MARK + (c === ' ' ? CURSOR_BLANK : c) + after;
+            return lines.join('\n');
+        }
+        used += w;
+        k++;
+    }
+    // Past the end of what the row has: blanks up to it, in no color.
+    const pad = ' '.repeat(Math.max(0, col - used));
+    lines[row] = `${line}${line.includes('\x1b[') ? '\x1b[0m' : ''}${pad}${CURSOR_MARK}${CURSOR_BLANK}`;
+    return lines.join('\n');
 }
 
 /** The text without any escape sequences. */
@@ -216,7 +302,7 @@ export function ansiLines(input: string): AnsiSpan[][] {
 
 export function trimTrailingBlankLines(s: string): string {
     const lines = s.split('\n');
-    while (lines.length && stripAnsi(lines[lines.length - 1]).trim() === '') lines.pop();
+    while (lines.length && !lines[lines.length - 1].includes(CURSOR_MARK) && stripAnsi(lines[lines.length - 1]).trim() === '') lines.pop();
     return lines.join('\n');
 }
 

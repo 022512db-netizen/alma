@@ -16,7 +16,8 @@ import {
     type HerdrSnapshot,
 } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
-import { reflow, stripAnsi, textWidth } from './terminal';
+import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
+import { nerdFallbacks, terminalFontStack } from './terminalFace';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
 
 const permission = `╭──────────────────────────────────────────────────────────╮
@@ -393,5 +394,73 @@ describe('parseChatItem', () => {
         const item = parseChatItem({ id: 'u1', kind: 'teammate', from: 'audit-security', summary: 'Audit done', text: 'Report sent.' });
         expect(item).toMatchObject({ kind: 'teammate', from: 'audit-security', summary: 'Audit done', text: 'Report sent.' });
         expect(parseChatItem({ id: 'u2', kind: 'user', text: 'hi' })).toMatchObject({ from: null, summary: null });
+    });
+});
+
+describe('the terminal cursor', () => {
+    const cursorCell = (raw: string) => {
+        const lines = ansiLines(raw);
+        for (let row = 0; row < lines.length; row++) {
+            let col = 0;
+            for (const s of lines[row]) {
+                if (s.style.cursor) return { row, col, text: s.text };
+                col += textWidth(s.text);
+            }
+        }
+        return null;
+    };
+
+    it('marks the cell it is on, colors kept', () => {
+        const raw = withCursor('\x1b[32m$ ls\x1b[0m\nab', 0, 2);
+        expect(cursorCell(raw)).toEqual({ row: 0, col: 2, text: 'l' });
+        expect(parseAnsi(raw).find(s => s.style.cursor)?.style.fg).toBeTruthy();
+        expect(stripAnsi(raw)).toBe('$ ls\nab');
+    });
+
+    it('sits on a blank past the end of the row, or below the last row', () => {
+        expect(cursorCell(withCursor('$ ', 0, 2))).toEqual({ row: 0, col: 2, text: ' ' });
+        expect(cursorCell(withCursor('ab', 0, 5))).toEqual({ row: 0, col: 5, text: ' ' });
+        expect(cursorCell(withCursor('ab', 2, 0))).toEqual({ row: 2, col: 0, text: ' ' });
+        // Trimming the blank rows below keeps the cursor's.
+        expect(cursorCell(trimTrailingBlankLines(withCursor('ab\n\n', 1, 0)))).toEqual({ row: 1, col: 0, text: ' ' });
+    });
+
+    it('counts a wide character as two cells', () => {
+        expect(cursorCell(withCursor('中文x', 0, 4))).toEqual({ row: 0, col: 4, text: 'x' });
+        expect(cursorCell(withCursor('中文x', 0, 3))).toEqual({ row: 0, col: 2, text: '文' });
+    });
+
+    it('goes along with its cell when the screen is laid out again', () => {
+        const line = 'word '.repeat(20).trimEnd();
+        const raw = withCursor(line, 0, 98);
+        const out = reflow(raw, 100, 30);
+        const at = cursorCell(out);
+        expect(at?.text).toBe('d');
+        expect(stripAnsi(out).replace(/\n/g, ' ')).toBe(line);
+        // A blank under the cursor is not a trailing space to trim.
+        expect(cursorCell(reflow(withCursor('> ', 0, 2), 100, 30))).toEqual({ row: 0, col: 2, text: ' ' });
+        expect(cursorCell(fittingRules(withCursor('──────────', 0, 1), 5))?.text).toBe('─');
+    });
+
+    it('reads a cursor a screen push carries', () => {
+        expect(cursorFrom({ row: 3, col: 4, visible: false })).toEqual({ row: 3, col: 4, visible: false });
+        expect(cursorFrom({ row: 3, col: 4 })).toEqual({ row: 3, col: 4, visible: true });
+        expect(cursorFrom(undefined)).toBeNull();
+        expect(cursorFrom({ row: -1, col: 0 })).toBeNull();
+    });
+});
+
+describe('the terminal face', () => {
+    it('falls back on installed Nerd Fonts, monospaced first', () => {
+        const installed = ['Arial', 'JetBrainsMono Nerd Font', 'JetBrainsMono Nerd Font Mono', 'Hack NF', 'Menlo', 'Symbols Nerd Font Mono'];
+        expect(nerdFallbacks(installed)).toEqual(['Symbols Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', 'Hack NF', 'JetBrainsMono Nerd Font']);
+    });
+
+    it('puts the family set for terminals first and monospace last', () => {
+        const stack = terminalFontStack('"Fira Code", monospace', ['FiraCode Nerd Font Mono']);
+        expect(stack.startsWith('"Fira Code", "FiraCode Nerd Font Mono", "Symbols Nerd Font Mono", "Symbols Nerd Font"')).toBe(true);
+        expect(stack.endsWith('monospace')).toBe(true);
+        expect(stack.match(/monospace/g)).toHaveLength(2); // ui-monospace and monospace
+        expect(terminalFontStack('', []).startsWith('Menlo, Monaco, "Courier New"')).toBe(true);
     });
 });
