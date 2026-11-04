@@ -399,7 +399,6 @@ window.alma = {
   pulse: () => { if (talk) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
   poke,
 };
-if (window.__mood) setMood(window.__mood);
 
 let nextBlink = now() + 1.5, blinkPhase = -1, doubleBlink = false;
 let gaze = { x: 0, y: 0 }, nextGaze = now() + 2;
@@ -417,6 +416,9 @@ function setMood(m) {
   if (m === 'speak' && !embed) { talk = { text: LINES[Math.floor(Math.random() * LINES.length)], i: 0, t: now() }; }
 }
 document.getElementById('moods').addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mood; if (m) setMood(m); });
+// A mood the app sent while her art was loading; only now is everything
+// setMood touches (talk, LINES) declared.
+if (window.__mood) setMood(window.__mood);
 
 function behave(t, dt) {
   const following = !embed && t - lastPointer < 2.5 && pointer;
