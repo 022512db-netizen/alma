@@ -50,12 +50,11 @@ struct AgentComposerField: UIViewRepresentable {
         let width = proposal.width ?? 200
         let line = view.font?.lineHeight ?? 22
         let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let height = min(max(fitting, line), line * CGFloat(maxLines))
-        // Past the cap the text scrolls inside the field.
-        let scrolls = fitting > height + 0.5
-        if view.isScrollEnabled != scrolls {
-            DispatchQueue.main.async { view.isScrollEnabled = scrolls }
-        }
+        // Past the cap, or the room offered (a keyboard up on a short
+        // screen), the text scrolls inside the field: the view turns its
+        // scrolling on from the height it ends up with (`layoutSubviews`).
+        var height = min(max(fitting, line), line * CGFloat(maxLines))
+        if let offered = proposal.height, offered.isFinite { height = max(min(height, offered), line) }
         return CGSize(width: width, height: ceil(height))
     }
 
@@ -129,6 +128,25 @@ final class PastingTextView: UITextView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func updatePlaceholder() { placeholder.isHidden = !text.isEmpty }
+
+    /// Scrolls exactly when the text is taller than the field as laid out.
+    /// Deciding from the line cap left the field unscrollable whenever it was
+    /// given less room than that: what was below its edge could not be
+    /// reached, and only the start of a long message showed.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0 else { return }
+        let needed = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+        let scrolls = needed > bounds.height + 0.5
+        guard isScrollEnabled != scrolls else { return }
+        isScrollEnabled = scrolls
+        if scrolls {
+            // Where the cursor is stays in view as the field starts scrolling.
+            if isFirstResponder { scrollRangeToVisible(selectedRange) }
+        } else {
+            contentOffset = .zero
+        }
+    }
 
     override var text: String! {
         didSet { updatePlaceholder() }
