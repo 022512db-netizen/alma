@@ -569,6 +569,8 @@ final class AgentChatModel {
     private(set) var olderCount = 0
     /// The pane moved to another session: the next load starts over.
     private var mustReplace = true
+    /// The session the items are from, as the Mac said.
+    private var session: String?
     /// Bumped when the history starts over, so an older page asked for
     /// before it is dropped.
     private var generation = 0
@@ -660,12 +662,26 @@ final class AgentChatModel {
             let r = try await backend.get(chatPath(since: resume ? end : nil))
             let json = r.json
             if let code = json?["error"]?["code"]?.string {
+                // No conversation now (the agent quit, or a new one hasn't
+                // written yet): what comes next is another session's, not
+                // more of this one (X: duoyuli_x).
+                if code != "read_failed" {
+                    mustReplace = true
+                    session = nil
+                }
                 phase = .unavailable(code)
                 return
             }
             guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
                 if items.isEmpty { phase = .failed("The computer answered with HTTP \(r.status).") }
                 return
+            }
+            // Another session than the one shown, though no stream said so
+            // (the link dropped while the pane moved on): merged, the new
+            // session's page sat below the old one's whole talk.
+            if let id = json?["session_id"]?.string, !id.isEmpty {
+                if let held = session, held != id { mustReplace = true }
+                session = id
             }
             // More arrived while the link was down than one page holds: the
             // page starts past what was followed, and merging it left the

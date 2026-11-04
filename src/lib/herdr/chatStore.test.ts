@@ -6,7 +6,7 @@ import type { HerdrBackend } from './backend';
 import { ChatStore } from './chatStore';
 
 const user = (id: string) => ({ id, kind: 'user', text: id });
-const page = (ids: string[], start: number, end: number) => ({ page: { items: ids.map(user), start, end } });
+const page = (ids: string[], start: number, end: number, session?: string) => ({ session_id: session, page: { items: ids.map(user), start, end } });
 
 interface FakeSocket {
     url: string;
@@ -108,6 +108,51 @@ describe('ChatStore', () => {
         await loading;
         expect(ids(store)).toEqual(['b1', 'b2']);
         expect(store.getState().hasOlder).toBe(false);
+        store.stop();
+    });
+    // X: duoyuli_x. A new agent in the pane, with no transcript yet, showed
+    // the last session's talk while the terminal showed the new agent.
+    it('shows nothing of the old session while the new one has no transcript', async () => {
+        const { backend, sockets } = fakeBackend([
+            () => page(['a1', 'a2'], 0, 500, 'a'),
+            () => ({ error: { code: 'transcript_not_found' } }),
+            () => page(['b1'], 0, 40, 'b'),
+        ]);
+        const store = new ChatStore(backend, 'p1');
+        store.start();
+        await until(() => sockets.length === 1);
+        sockets[0].push({ type: 'session_changed', session_id: 'b' });
+        sockets[0].close();
+        await until(() => store.getState().phase.kind === 'unavailable');
+        expect(ids(store)).toEqual([]);
+        store.nudge();
+        await until(() => sockets.length === 2);
+        expect(ids(store)).toEqual(['b1']);
+        expect(new URL(sockets[1].url, 'http://x').searchParams.get('from')).toBe('40');
+        store.stop();
+    });
+
+    it('starts over when the link comes back on another session than the one on screen', async () => {
+        const { backend, sockets } = fakeBackend([() => page(['a1', 'a2'], 0, 500, 'a'), () => page(['b1', 'b2'], 0, 90, 'b')]);
+        const store = new ChatStore(backend, 'p1');
+        store.start();
+        await until(() => sockets.length === 1);
+        // Dropped, no session_changed.
+        sockets[0].close();
+        await until(() => sockets.length === 2);
+        expect(ids(store)).toEqual(['b1', 'b2']);
+        expect(new URL(sockets[1].url, 'http://x').searchParams.get('from')).toBe('90');
+        store.stop();
+    });
+
+    it('keeps what is on screen when the link comes back on the same session', async () => {
+        const { backend, sockets } = fakeBackend([() => page(['a1', 'a2'], 0, 500, 'a'), () => page(['a2', 'a3'], 1, 600, 'a')]);
+        const store = new ChatStore(backend, 'p1');
+        store.start();
+        await until(() => sockets.length === 1);
+        sockets[0].close();
+        await until(() => sockets.length === 2);
+        expect(ids(store)).toEqual(['a1', 'a2', 'a3']);
         store.stop();
     });
 });

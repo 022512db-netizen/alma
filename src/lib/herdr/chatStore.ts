@@ -50,6 +50,8 @@ export class ChatStore {
     private end = 0;
     /** The pane moved to another session: the next load starts over. */
     private mustReplace = true;
+    /** The session the items on screen are from, as the computer said. */
+    private sessionID: string | null = null;
     /** Bumped when the history starts over, so an older page asked for before it is dropped. */
     private generation = 0;
     private nudges = 0;
@@ -126,7 +128,13 @@ export class ChatStore {
             const r = await this.backend.get(this.chatPath(), signal);
             const code = r.json?.error?.code;
             if (typeof code === 'string') {
-                this.set({ phase: { kind: 'unavailable', code }, settings: null });
+                // The pane has no conversation to show now (its agent quit, or
+                // a new one hasn't written its first line). The old session's
+                // messages stayed on screen, under the new agent the terminal
+                // showed, until it wrote something (X: duoyuli_x); a reading
+                // error is the same session, still worth showing.
+                if (code === 'read_failed') this.set({ phase: { kind: 'unavailable', code } });
+                else this.startOver({ phase: { kind: 'unavailable', code }, settings: null });
                 return;
             }
             const page = parseChatPage(r.json?.page);
@@ -134,6 +142,12 @@ export class ChatStore {
                 if (this.state.items.length === 0) this.set({ phase: { kind: 'failed', message: `The computer answered with HTTP ${r.status}.` } });
                 return;
             }
+            // Another session than the one on screen, though no stream said
+            // so (the link dropped while the pane moved on): merged, the new
+            // session's page sat below the old one's whole talk.
+            const session = typeof r.json?.session_id === 'string' && r.json.session_id ? r.json.session_id : null;
+            if (session && this.sessionID && session !== this.sessionID) this.mustReplace = true;
+            if (session) this.sessionID = session;
             let items = this.state.items;
             let appendCount = this.state.appendCount;
             if (this.mustReplace || items.length === 0) {
@@ -212,6 +226,16 @@ export class ChatStore {
                 resolve(changed);
             };
         });
+    }
+
+    /** Nothing on screen any more: the next page is a new start. */
+    private startOver(patch: Partial<ChatState>): void {
+        this.mustReplace = true;
+        this.sessionID = null;
+        this.generation++;
+        this.startIndex = 0;
+        this.end = 0;
+        this.set({ ...patch, items: this.indexed([]), queued: [] });
     }
 
     async loadOlder(): Promise<void> {
