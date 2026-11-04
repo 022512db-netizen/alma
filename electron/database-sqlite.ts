@@ -260,6 +260,7 @@ import { memoryService } from './memory-service';
 import { tokenizeForIndex, tokenizeForSearch } from './tokenizer';
 import { isImageModelForPicker } from './image-model-selection';
 import { buildAgentMissionSummary, type AgentCrewTimeline, type AgentMissionWithTimeline } from '../src/lib/agentCrew';
+import { removeNoOutputNotices } from './personal/noOutputCleanup';
 
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
@@ -2058,6 +2059,9 @@ export class DatabaseService {
         // Migration: Drop imageOutput that a bare "imagen" substring put on text models
         this.migrateUnboundedImagenImageOutput();
 
+        // Migration: splice out the "（无输出）" bubbles background runs posted
+        this.migrateRemoveNoOutputNotices();
+
         // Migration: Add harness columns to agent_missions
         try {
             this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN harness_mode TEXT');
@@ -2224,6 +2228,23 @@ export class DatabaseService {
             this.markMigrationComplete(MIGRATION_NAME);
         } catch (error) {
             console.error('Error migrating AiHubMix request domain:', error);
+        }
+    }
+
+    /** Splice out the "（无输出）" bubbles background runs used to post (see noOutputCleanup). */
+    private migrateRemoveNoOutputNotices(): void {
+        if (!this.sqlite) return;
+        const MIGRATION_NAME = 'remove_no_output_notices_v1';
+        if (this.hasMigrationRun(MIGRATION_NAME)) return;
+        try {
+            const { removed, threads } = removeNoOutputNotices(this.sqlite, id => {
+                this.deleteFtsForMessage(id);
+                this.deleteReferenceLinksForMessage(id);
+            });
+            if (removed > 0) console.log(`Removed ${removed} empty "(no output)" notice(s) from ${threads} thread(s)`);
+            this.markMigrationComplete(MIGRATION_NAME);
+        } catch (error) {
+            console.error('Error removing no-output notices:', error);
         }
     }
 
