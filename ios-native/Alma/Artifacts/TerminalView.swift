@@ -149,6 +149,9 @@ final class TerminalSessionState {
     /// Put the caret in the line field (the switch was turned on, or the
     /// grid was tapped while line input is on); the field clears it.
     var wantsLineFocus = false
+    /// ⌃ armed on the bar: the next character typed (or bar key) goes
+    /// over as a Ctrl chord.
+    var ctrlArmed = false
     /// The session's input path (the same chained socket sends the keys
     /// use); false when there is no socket to take it.
     @ObservationIgnored var send: ((String) -> Bool)?
@@ -166,6 +169,17 @@ final class TerminalSessionState {
     }
 
     func press(_ key: TerminalKey) {
+        if ctrlArmed {
+            ctrlArmed = false
+            switch key {
+            // Ctrl-arrow: xterm's modifier 5 (word left/right in a shell).
+            case .left, .up, .down, .right:
+                let final = key.sequence(applicationCursor: false).last.map(String.init) ?? ""
+                _ = send?("\u{1b}[1;5" + final)
+                return
+            default: break
+            }
+        }
         switch key {
         // Tab completes what has been typed so far: it goes with the line.
         case .tab:
@@ -175,6 +189,18 @@ final class TerminalSessionState {
             if send?("\u{03}") == true { line = "" }
         default:
             _ = send?(key.sequence(applicationCursor: applicationCursor?() ?? false))
+        }
+    }
+
+    /// A character typed while ⌃ is armed: its control byte goes straight
+    /// out (Ctrl-B is 0x02, the tmux prefix), the field never gets it.
+    /// One with no control form is sent as typed.
+    func control(_ ch: Character) {
+        ctrlArmed = false
+        if let b = ControlKey.byte(for: ch) {
+            _ = send?(String(UnicodeScalar(b)))
+        } else {
+            _ = send?(String(ch))
         }
     }
 
@@ -259,6 +285,25 @@ private struct TerminalLineBar: View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    Button {
+                        Haptics.selection()
+                        state.ctrlArmed.toggle()
+                        if state.ctrlArmed { state.wantsLineFocus = true }
+                    } label: {
+                        Text("⌃")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(state.ctrlArmed ? Theme.Palette.primaryForeground : Theme.Text.primary)
+                            .frame(minWidth: 34)
+                            .frame(height: 30)
+                            .padding(.horizontal, 8)
+                            .background(state.ctrlArmed ? Theme.accent : Theme.Surface.composer,
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Control")
+                    .accessibilityValue(state.ctrlArmed ? "On" : "Off")
+                    .accessibilityHint("Sends the next key or typed letter with Control held")
+                    .accessibilityAddTraits(state.ctrlArmed ? .isSelected : [])
                     ForEach(TerminalKey.allCases, id: \.self) { k in
                         Button {
                             Haptics.selection()
@@ -288,7 +333,9 @@ private struct TerminalLineBar: View {
                                   onFocused: { state.wantsLineFocus = false },
                                   onSubmit: { state.submitLine() },
                                   onKey: { state.press($0) },
-                                  onEmptyDelete: { _ = state.send?("\u{7f}") })
+                                  onEmptyDelete: { _ = state.send?("\u{7f}") },
+                                  ctrlArmed: state.ctrlArmed,
+                                  onControl: { state.control($0) })
                     .padding(.horizontal, 12)
                     .frame(height: 36)
                     .background(Theme.Surface.composer, in: Capsule())
@@ -325,6 +372,10 @@ private struct TerminalLineField: UIViewRepresentable {
     let onSubmit: () -> Void
     let onKey: (TerminalKey) -> Void
     let onEmptyDelete: () -> Void
+    /// ⌃ is armed: the next character typed goes to `onControl`, not
+    /// into the line.
+    var ctrlArmed = false
+    var onControl: (Character) -> Void = { _ in }
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
@@ -398,6 +449,16 @@ private struct TerminalLineField: UIViewRepresentable {
         @objc func changed(_ field: UITextField) {
             let t = field.text ?? ""
             if parent.text != t { parent.text = t }
+        }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            // One keystroke while ⌃ is armed is the chord's (not a paste, and
+            // not while the IME is composing).
+            if parent.ctrlArmed, field.markedTextRange == nil, string.count == 1, let ch = string.first {
+                parent.onControl(ch)
+                return false
+            }
+            return true
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {

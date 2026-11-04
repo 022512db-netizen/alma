@@ -1410,6 +1410,9 @@ private struct AgentComposer: View {
     @State private var sending = false
     @State private var error: String?
     @State private var showKeys = false
+    /// ⌃ armed on the key strip: the next character typed goes to the
+    /// pane as a Ctrl chord and not into the draft.
+    @State private var ctrlArmed = false
     @State private var dictation = Dictation()
     @State private var restored = false
 
@@ -1436,7 +1439,9 @@ private struct AgentComposer: View {
     var body: some View {
         VStack(spacing: 8) {
             if showKeys {
-                AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } }
+                AgentKeyStrip(ctrlArmed: $ctrlArmed, onArm: { draftFocus += 1 }) { keys in
+                    Task { try? await agents.sendKeys(pane, keys) }
+                }
                     .transition(.floatUp)
             }
             if let suggestion, text.isEmpty, attachments.isEmpty {
@@ -1570,7 +1575,23 @@ private struct AgentComposer: View {
             if text.isEmpty { text = draft.text }
             if attachments.isEmpty { attachments = draft.attachments }
         }
-        .onChange(of: text) { AgentComposerDrafts.saveText(pane.id, text) }
+        .onChange(of: text) { old, now in
+            if ctrlArmed, let ch = ControlKey.typedCharacter(from: old, to: now) {
+                // The character was the chord's: it leaves the draft.
+                text = old
+                ctrlArmed = false
+                Haptics.impact(.light)
+                Task {
+                    if let key = ControlKey.herdrKey(for: ch) {
+                        try? await agents.sendKeys(pane, [key])
+                    } else {
+                        try? await agents.sendText(pane, String(ch))
+                    }
+                }
+                return
+            }
+            AgentComposerDrafts.saveText(pane.id, now)
+        }
         .onDisappear {
             dictation.cancel()
             AgentComposerDrafts.save(pane.id, text: text, attachments: attachments)

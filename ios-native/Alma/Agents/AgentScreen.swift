@@ -799,6 +799,9 @@ struct AgentScreenView: View {
     /// Keys go one call after another, in the order typed.
     @State private var typing: Task<Void, Never>?
     @State private var showKeys = true
+    /// ⌃ armed on the key strip: the next character typed (or strip key)
+    /// goes over as a Ctrl chord.
+    @State private var ctrlArmed = false
     @FocusState private var lineFocused: Bool
 
     private static let inset: CGFloat = 10
@@ -916,14 +919,8 @@ struct AgentScreenView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if showKeys {
-                    AgentKeyStrip { keys in
-                        // A key picks from the command list or edits what was
-                        // typed there: the pane's input is its own from now on.
-                        if !mirrored.isEmpty {
-                            mirrored = ""
-                            line = ""
-                        }
-                        type { try? await agents.sendKeys(pane, keys) }
+                    AgentKeyStrip(ctrlArmed: $ctrlArmed, onArm: { lineFocused = true }) { keys in
+                        sendKeys(keys)
                     }
                         .transition(.floatUp)
                 }
@@ -945,7 +942,23 @@ struct AgentScreenView: View {
                         .autocorrectionDisabled()
                         .submitLabel(.send)
                         .onSubmit(send)
-                        .onChange(of: line) { _, now in mirror(now) }
+                        .onChange(of: line) { old, now in
+                            if ctrlArmed, let ch = ControlKey.typedCharacter(from: old, to: now) {
+                                // The character was the chord's: it leaves the
+                                // field (restoring it lands here again, as a
+                                // deletion, which is not taken).
+                                line = old
+                                ctrlArmed = false
+                                Haptics.impact(.light)
+                                if let key = ControlKey.herdrKey(for: ch) {
+                                    sendKeys([key])
+                                } else {
+                                    type { try? await agents.sendText(pane, String(ch)) }
+                                }
+                                return
+                            }
+                            mirror(now)
+                        }
                         .focused($lineFocused)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -1005,6 +1018,17 @@ struct AgentScreenView: View {
         }
     }
 
+    /// Strip keys and Ctrl chords, straight to the pane.
+    private func sendKeys(_ keys: [String]) {
+        // A key picks from the command list or edits what was typed there:
+        // the pane's input is its own from now on.
+        if !mirrored.isEmpty {
+            mirrored = ""
+            line = ""
+        }
+        type { try? await agents.sendKeys(pane, keys) }
+    }
+
     /// Runs `work` after everything typed before it has landed.
     private func type(_ work: @escaping @MainActor () async -> Void) {
         let before = typing
@@ -1036,6 +1060,12 @@ struct AgentScreenView: View {
 
 /// Keys a terminal agent needs that a phone keyboard lacks.
 struct AgentKeyStrip: View {
+    /// ⌃ is held for the next key (a strip key here, or a character typed
+    /// in the field, which the screen intercepts).
+    @Binding var ctrlArmed: Bool
+    /// ⌃ was just armed: the screen puts the caret where the next
+    /// character will be typed.
+    var onArm: () -> Void = {}
     let send: ([String]) -> Void
 
     private static let keys: [(label: String, keys: [String])] = [
@@ -1046,10 +1076,31 @@ struct AgentKeyStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                Button {
+                    Haptics.selection()
+                    ctrlArmed.toggle()
+                    if ctrlArmed { onArm() }
+                } label: {
+                    Text("⌃")
+                        .font(.footnote.monospaced().weight(.semibold))
+                        .foregroundStyle(ctrlArmed ? Theme.Palette.primaryForeground : Theme.Text.primary)
+                        .frame(minWidth: 22)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .contentShape(Capsule())
+                        .floatingChrome(Capsule(), tint: ctrlArmed ? Theme.accent : nil)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Control")
+                .accessibilityValue(ctrlArmed ? "On" : "Off")
+                .accessibilityHint("Sends the next key or typed letter with Control held")
+                .accessibilityAddTraits(ctrlArmed ? .isSelected : [])
                 ForEach(Self.keys, id: \.label) { key in
                     Button {
                         Haptics.impact(.light)
-                        send(key.keys)
+                        let keys = ctrlArmed ? key.keys.map(ControlKey.adding(to:)) : key.keys
+                        ctrlArmed = false
+                        send(keys)
                     } label: {
                         Text(key.label)
                             .font(.footnote.monospaced().weight(.medium))
@@ -1067,5 +1118,7 @@ struct AgentKeyStrip: View {
             .padding(.vertical, 2)
         }
         .scrollClipDisabled()
+        // Hidden with the strip: nothing left to show it is held.
+        .onDisappear { ctrlArmed = false }
     }
 }
