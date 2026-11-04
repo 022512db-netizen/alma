@@ -720,16 +720,22 @@ function drawFx(t) {
 let last = now();
 let script = null;
 if (params.has('demo')) { document.body.classList.add('rec'); script = demo(); }
-// Embedded in the app she is a small avatar that is on screen for hours:
-// draw at most 30 times a second while she moves, 12 while she only
-// breathes, and redraw her face texture only when it changed. A full
-// 60 fps loop (2D redraw, GPU readback, upload, mipmaps) kept phones hot.
+// Embedded in the app she is a small avatar that is on screen for hours.
+// Her motion (head, breath, hair: a mesh warp on the GPU) is cheap and
+// runs at the display's rate, so she always moves smoothly. What kept
+// phones hot was redrawing her face texture every frame (2D redraw, GPU
+// readback, upload, mipmaps): that happens only when her face changed,
+// and at most 30 times a second while a feeling keeps it wobbling for
+// hours (sleepy, in tears…); a blink or a syllable still gets every frame.
 const GL_ONLY = new Set(['yaw', 'pitch', 'roll', 'lean', 'trem']);
-let faceSig = '', fxDrawn = true, lastDraw = -1e9;
-function moving() {
-  if (talk || blinkPhase >= 0) return true;
-  for (const s of Object.values(P)) if (Math.abs(s.t - s.v) > 0.003 || Math.abs(s.vel) > 0.02) return true;
-  return Math.abs(hair.v) > 0.05;
+let faceSig = '', fxDrawn = true, lastFace = -1e9;
+function faceDue(t) {
+  if (!embed || manual) return true;
+  let feeling = false;
+  for (const k of FEEL) if (P[k].v > 0.01) { feeling = true; break; }
+  if (feeling && t - lastFace < 1 / 30 - 0.004) return false;
+  if (!faceChanged()) return false;
+  lastFace = t; return true;
 }
 function faceChanged() {
   // feelings wobble on their own clock: redraw while any shows
@@ -740,11 +746,6 @@ function faceChanged() {
   faceSig = s; return true;
 }
 function frame() {
-  if (!manual && embed) {
-    const gap = moving() ? 1 / 30 : 1 / 12;
-    if (now() - lastDraw < gap - 0.004) return;
-    lastDraw = now();
-  }
   const t = now(); const dt = Math.min(embed ? 0.1 : 1 / 30, t - last); last = t; frameT = t;
   if (script) script(t);
   behave(t, dt);
@@ -757,7 +758,7 @@ function frame() {
   for (let i = 0, n = Math.ceil(dt * 480), h = dt / n; i < n; i++) { hair.v += (-kH * hair.x - cH * hair.v + drive * 9) * h; hair.x += hair.v * h; }
 
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
-  if (!embed || faceChanged()) {
+  if (faceDue(t)) {
     const r = compose(false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     const img = cx.getImageData(r.x, r.y, r.w, r.h);
@@ -791,7 +792,7 @@ function tick(ts) {
 function schedule() {
   if (manual || document.hidden) return;
   if (!rafId) rafId = requestAnimationFrame(tick);
-  if (rafDead && !tmId) tmId = setTimeout(tick, 33);
+  if (rafDead && !tmId) tmId = setTimeout(tick, 16);
 }
 function kick() {
   if (manual || document.hidden) return;
