@@ -1368,6 +1368,32 @@
     --message-menu-offset: 12px;
 }
 
+/* A reply's quote was clicked: the original message's row lights up briefly
+   (flashMessageRow in src/components/chat/useMessageReplyMenu.tsx). */
+/* The tint lives in a custom property: a color-mix() written inside the
+   keyframes was dropped by the CSS minifier, leaving a transparent flash. */
+@keyframes replyTargetFlash {
+    0%,
+    35% {
+        background-color: var(--reply-flash-color);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+.reply-target-flash {
+    --reply-flash-color: color-mix(in oklch, var(--primary) 14%, transparent);
+    border-radius: 0.75rem;
+    animation: replyTargetFlash 1.6s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .reply-target-flash {
+        animation-duration: 0.8s;
+    }
+}
+
 /* Memory popover animation */
 @keyframes memoryPopoverIn {
     0% {

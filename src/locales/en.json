@@ -182,6 +182,17 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "reply": {
+            "action": "Reply",
+            "replyingTo": "Replying to {{name}}",
+            "cancel": "Cancel reply",
+            "you": "You",
+            "assistant": "Alma",
+            "noText": "Attachment",
+            "jump": "Jump to the original message",
+            "unavailable": "The original message is no longer in this conversation",
+            "copyFailed": "Couldn't copy"
+        },
         "workedFor": "Worked for {{duration}}",
         "backgroundAgentsRunning_one": "{{count}} agent still running in the background · continues automatically when it finishes",
         "backgroundAgentsRunning_other": "{{count}} agents still running in the background · continues automatically when they finish",

@@ -27,6 +27,7 @@
 import type { UIMessage } from 'ai';
 
 import { hasAssistantContentParts } from './assistant-content';
+import { normalizeReplyTo, replyContextText } from '../src/lib/messageReply';
 
 export interface CompactionViewRow {
     id: string;
@@ -213,7 +214,14 @@ export function formatSentAtLocal(iso: string, sourceZone: string | null, hostZo
     return local ? `${local} host local time; sender timezone not recorded` : `${iso}; original local timezone unknown`;
 }
 
-function pushRow(messages: UIMessage[], row: CompactionViewRow, message: UIMessage): void {
+function pushRow(messages: UIMessage[], row: CompactionViewRow, rawMessage: UIMessage): void {
+    // A reply names the message it answers (src/lib/messageReply.ts). Built
+    // from the stored excerpt, so it reads the same on every request and after
+    // the original itself has been compacted away.
+    const replyTo = rawMessage.role === 'user' ? normalizeReplyTo(row.metadata?.replyTo) : undefined;
+    const message: UIMessage = replyTo
+        ? { ...rawMessage, parts: [{ type: 'text', text: replyContextText(replyTo) }, ...(rawMessage.parts || [])] }
+        : rawMessage;
     const sentAt = row.createdAt || row.timestamp;
     if (sentAt && Number.isFinite(Date.parse(sentAt))) {
         const iso = new Date(sentAt).toISOString();

@@ -182,6 +182,17 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "reply": {
+            "action": "回复",
+            "replyingTo": "回复 {{name}}",
+            "cancel": "取消回复",
+            "you": "你",
+            "assistant": "Alma",
+            "noText": "附件",
+            "jump": "跳转到原消息",
+            "unavailable": "原消息已不在当前对话中",
+            "copyFailed": "复制失败"
+        },
         "workedFor": "耗时 {{duration}}",
         "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",
         "title": "聊天",

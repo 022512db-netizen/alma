@@ -135,6 +135,8 @@ import 'katex/dist/katex.min.css';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { resolveSkillNames } from '@/lib/skillNames';
 import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
+import { MessageReplyQuote } from '@/components/chat/MessageReply';
+import { useMessageReplyMenu } from '@/components/chat/useMessageReplyMenu';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
@@ -2865,6 +2867,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         [message.message.parts]
     );
 
+    const replyMenu = useMessageReplyMenu({ threadId, messageId: message.id, role: message.message.role, text: plainText, disabled: messageIsStreaming });
     const canCopy = plainText.trim().length > 0;
     const canGenerate = Boolean(modelForGeneration);
 
@@ -3671,7 +3674,9 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
                 isDeleting ? 'message-smoke-out pointer-events-none' : ''
             }`}
+            onContextMenu={replyMenu.onContextMenu}
         >
+            {replyMenu.menu}
             {isUser && message.metadata?.teamAuthor && (
                 // A teammate's post in a shared thread: say who, above their bubble.
                 <div className="mb-1 flex flex-col items-end gap-1 px-2 text-xs text-muted-foreground">
@@ -3684,6 +3689,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                     )}
                 </div>
             )}
+            {message.metadata?.replyTo && <MessageReplyQuote replyTo={message.metadata.replyTo} threadId={threadId} align={isUser ? 'end' : 'start'} />}
             <ChatMessageContent
                 threadId={threadId}
                 message={message}

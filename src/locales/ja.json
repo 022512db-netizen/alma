@@ -182,6 +182,17 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "reply": {
+            "action": "返信",
+            "replyingTo": "{{name}} に返信",
+            "cancel": "返信をキャンセル",
+            "you": "あなた",
+            "assistant": "Alma",
+            "noText": "添付ファイル",
+            "jump": "元のメッセージへ移動",
+            "unavailable": "元のメッセージはこの会話にもうありません",
+            "copyFailed": "コピーできませんでした"
+        },
         "workedFor": "作業時間 {{duration}}",
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
         "title": "チャット",

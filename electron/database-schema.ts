@@ -177,6 +177,19 @@ export interface AssistantEndResource {
     description?: string;
 }
 
+/**
+ * A reply to one earlier message (Telegram-style). `excerpt` is a snapshot of
+ * the original's text taken when the reply was written, so the quote still
+ * reads after the original is compacted, trimmed or deleted.
+ * Built/validated by src/lib/messageReply.ts; iOS reads the same field names.
+ */
+export interface ChatMessageReplyTo {
+    messageId: string;
+    threadId: string;
+    role: 'user' | 'assistant';
+    excerpt: string;
+}
+
 export interface ChatMessageMetadata {
     /**
      * A notice the personal agent posted into the main conversation: a
@@ -201,6 +214,8 @@ export interface ChatMessageMetadata {
     teamAuthor?: { memberId: string; name: string; avatar?: string | null };
     /** Team reply: the passage of an earlier message this one points at. */
     quote?: string;
+    /** Reply to an earlier message in this thread (ChatMessageReplyTo). */
+    replyTo?: ChatMessageReplyTo;
     sentAtTimeZone?: string;
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;

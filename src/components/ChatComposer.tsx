@@ -31,6 +31,8 @@ import { useI18n, useSettings, usePrompts, useSkills, usePluginCommands } from '
 import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/components/PromptsPicker';
 import type { ACPAvailableCommand } from '@/types/acp';
 import { cn } from '@/lib/utils';
+import { ComposerReplyBar } from '@/components/chat/MessageReply';
+import type { ChatMessageReplyTo } from '@/types/chat';
 import { useAtom, useSetAtom } from 'jotai';
 import { pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/references';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
@@ -159,6 +161,9 @@ export interface ChatComposerProps {
     // Class hooks
     className?: string;
     formClassName?: string;
+    /** Message being replied to: shown above the input; Esc or ✕ cancels it. */
+    replyTo?: ChatMessageReplyTo | null;
+    onCancelReply?: () => void;
 }
 
 /**
@@ -244,6 +249,8 @@ function ChatComposerInner({
     referenceDropActive = false,
     className,
     formClassName,
+    replyTo,
+    onCancelReply,
 }: ChatComposerProps) {
     const { t } = useI18n();
     const { settings, updateSettings } = useSettings();
@@ -665,7 +672,21 @@ function ChatComposerInner({
     const submitStatus = isSubmitting ? 'submitted' : errorMode ? 'error' : 'ready';
 
     return (
-        <div className={cn('composer-shared relative', className)} data-appshot-drop-target="true">
+        <div
+            className={cn('composer-shared relative', className)}
+            data-appshot-drop-target="true"
+            onKeyDown={
+                replyTo && onCancelReply
+                    ? e => {
+                          // Pickers consume their own Esc first (capture phase).
+                          if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              onCancelReply();
+                          }
+                      }
+                    : undefined
+            }
+        >
             {overlay}
             {/* Above the input, inside the conversation column — the strip used to
                 float over the window and cover the header. */}
@@ -680,6 +701,7 @@ function ChatComposerInner({
                 maxSizeInMB={maxSizeInMB}
                 className={cn('relative bg-transparent', referenceDropActive && 'border-primary', formClassName)}
             >
+                {replyTo && onCancelReply && <ComposerReplyBar replyTo={replyTo} onCancel={onCancelReply} />}
                 <PromptInputAttachments attachments={attachments} onRemove={onRemoveAttachment} />
                 <PromptInputTextarea
                     ref={setTextareaRef}

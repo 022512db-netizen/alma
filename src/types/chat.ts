@@ -1,5 +1,7 @@
 import { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart } from 'ai';
 import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
+import type { ChatMessageReplyTo } from 'electron/database-schema';
+export type { ChatMessageReplyTo };
 import type {
     AgentCrewTimeline,
     AgentHandoffPacket,
@@ -374,6 +376,8 @@ export interface QueuedMessage {
         filePath?: string;
     }>;
     timestamp: string;
+    /** Message this one replies to (metadata.replyTo), carried until it is sent. */
+    replyTo?: ChatMessageReplyTo;
 }
 
 // Re-export UI types from ai package for convenience

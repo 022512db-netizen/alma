@@ -39,6 +39,8 @@ import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { crewJumpAtom } from '@/atoms/crewJump';
+import { listedMessageIdsAtom, pendingReplyAtom, replyJumpAtom } from '@/atoms/messageReply';
+import { flashMessageRow } from '@/components/chat/useMessageReplyMenu';
 import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
 import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
@@ -2404,6 +2406,55 @@ export function Chat({
         });
     }, [crewJump, currentThread, subagentMessages, scrollToMessage, setCrewJump]);
 
+    // Telegram-style replies (src/components/chat/MessageReply.tsx). The
+    // pending reply is per thread; it rides the next send as
+    // `userMessageMetadata.replyTo` and is cleared with the composer.
+    const [pendingReplies, setPendingReplies] = useAtom(pendingReplyAtom);
+    const pendingReply = threadId ? (pendingReplies[threadId] ?? null) : null;
+    const clearPendingReply = useCallback(() => {
+        if (!threadId) return;
+        setPendingReplies(prev => {
+            if (!(threadId in prev)) return prev;
+            const next = { ...prev };
+            delete next[threadId];
+            return next;
+        });
+    }, [threadId, setPendingReplies]);
+    // Picking "Reply" puts the caret in the composer, like Telegram.
+    const pendingReplyMessageId = pendingReply?.messageId;
+    useEffect(() => {
+        if (pendingReplyMessageId) textAreaRef.current?.focus();
+    }, [pendingReplyMessageId]);
+
+    // Which ids this pane lists, so a quote knows whether its original can be
+    // jumped to. View-only; never feeds back into message state.
+    const setListedMessageIds = useSetAtom(listedMessageIdsAtom);
+    const listedThreadId = currentThread?.id;
+    useEffect(() => {
+        if (!listedThreadId) return;
+        setListedMessageIds(prev => ({ ...prev, [listedThreadId]: new Set(visibleMessages.map(m => m.id)) }));
+    }, [listedThreadId, visibleMessages, setListedMessageIds]);
+    useEffect(() => {
+        if (!listedThreadId) return;
+        return () =>
+            setListedMessageIds(prev => {
+                const next = { ...prev };
+                delete next[listedThreadId];
+                return next;
+            });
+    }, [listedThreadId, setListedMessageIds]);
+
+    // A quote was clicked: scroll to its original and flash it.
+    const [replyJump, setReplyJump] = useAtom(replyJumpAtom);
+    useEffect(() => {
+        if (!replyJump || replyJump.threadId !== currentThread?.id) return;
+        setReplyJump(null);
+        const target = replyJump.messageId;
+        if (!visibleMessages.some(m => m.id === target)) return;
+        scrollToMessage(target);
+        flashMessageRow(target);
+    }, [replyJump, currentThread?.id, visibleMessages, scrollToMessage, setReplyJump]);
+
     // Handle virtualized list scroll events — simplified, auto-scroll is now
     // handled inside VirtualizedMessageList (LobeHub-style event-driven approach).
     const handleVirtualizedScroll = useCallback(
@@ -2470,14 +2521,15 @@ export function Chat({
         setAppshotHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
         setElementPickHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
         setFileQuote(null);
+        clearPendingReply();
         if (threadId) {
             saveThreadState(threadId, { attachedFiles: [], referenceTokens: [] });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [handleInputChange, setAttachedFiles, setAppshotHiddenContexts, setElementPickHiddenContexts, setFileQuote, threadId]);
+    }, [handleInputChange, setAttachedFiles, setAppshotHiddenContexts, setElementPickHiddenContexts, setFileQuote, clearPendingReply, threadId]);
 
     // Park a submission in the queue instead of sending it into the thread.
-    const enqueueMessage = useCallback((content: string, attachments: QueuedMessage['attachedFiles']) => {
+    const enqueueMessage = useCallback((content: string, attachments: QueuedMessage['attachedFiles'], replyTo?: QueuedMessage['replyTo']) => {
         setQueuedMessages(prev => [
             ...prev,
             {
@@ -2485,6 +2537,7 @@ export function Chat({
                 content,
                 attachedFiles: attachments,
                 timestamp: new Date().toISOString(),
+                ...(replyTo ? { replyTo } : {}),
             },
         ]);
     }, []);
@@ -2541,6 +2594,8 @@ export function Chat({
             .filter(c => c.trim())
             .join('\n\n');
         const combinedFiles = messagesToSend.flatMap(m => m.attachedFiles);
+        // One turn carries one reply: the first queued message's.
+        const replyTo = messagesToSend.find(m => m.replyTo)?.replyTo;
 
         const contentParts = buildMessageContentParts(combinedContent, combinedFiles);
 
@@ -2582,6 +2637,7 @@ export function Chat({
                         versionCount: 1,
                         // Never inherit a previous steer row's flag (liveTail.ts).
                         steering: undefined,
+                        replyTo,
                     },
                 };
                 return { ...thread, messages: [...thread.messages, optimisticMessage] };
@@ -2610,7 +2666,7 @@ export function Chat({
                 ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                 enabledMCPServerIds: mcpServerIdsForApi,
                 // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
-                userMessageMetadata: { optimisticId: optimisticMessageId },
+                userMessageMetadata: { optimisticId: optimisticMessageId, ...(replyTo ? { replyTo } : {}) },
             });
         } catch (error) {
             console.error('Chat error sending queued messages:', error);
@@ -2692,6 +2748,7 @@ export function Chat({
                             // The reply above keeps streaming; the list must not
                             // treat this row as the live tail (liveTail.ts).
                             steering: true,
+                            replyTo: queued.replyTo,
                         },
                     };
                     return { ...thread, messages: [...thread.messages, optimisticMessage] };
@@ -2714,7 +2771,7 @@ export function Chat({
                     ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                     enabledMCPServerIds: mcpServerIdsForApi,
                     // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
-                    userMessageMetadata: { optimisticId: optimisticMessageId },
+                    userMessageMetadata: { optimisticId: optimisticMessageId, ...(queued.replyTo ? { replyTo: queued.replyTo } : {}) },
                 });
             } catch (error) {
                 console.error('Chat error steering queued message:', error);
@@ -2825,6 +2882,9 @@ export function Chat({
         // calling sendMessageRef so we don't race React state.
         const effectiveAttachments = pendingAttachmentsRef.current ?? attachedFiles;
         pendingAttachmentsRef.current = null;
+        // An edit keeps the reply the edited message made unless a new one is picked.
+        const replyToSnapshot =
+            pendingReply ?? (editingTargetId ? currentThread.messages.find(m => m.id === editingTargetId)?.metadata?.replyTo : undefined) ?? undefined;
 
         // Format message content with quote if present
         let messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
@@ -2894,7 +2954,7 @@ export function Chat({
         // explicit, per-item action (the "Steer" button on each queued row); left
         // alone, the queue flushes as one normal turn when generation completes.
         if (localIsLoading && !editingTargetId) {
-            enqueueMessage(messageContent, effectiveAttachments);
+            enqueueMessage(messageContent, effectiveAttachments, replyToSnapshot);
             clearComposerAfterSubmit();
             return;
         }
@@ -2965,6 +3025,7 @@ export function Chat({
                     const updatedMessages = [...thread.messages];
                     updatedMessages[idx] = {
                         ...targetMessage,
+                        metadata: { ...targetMessage.metadata, replyTo: replyToSnapshot },
                         message: {
                             ...targetMessage.message,
                             role: userMessage.role,
@@ -3003,6 +3064,8 @@ export function Chat({
                             versionCount: 1,
                             // Never inherit a previous steer row's flag (liveTail.ts).
                             steering: undefined,
+                            // Set explicitly: lastMetadata may carry the previous message's reply.
+                            replyTo: replyToSnapshot,
                             ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}),
                         },
                     };
@@ -3064,8 +3127,14 @@ export function Chat({
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                 enabledMCPServerIds: mcpServerIdsForApi,
-                ...(skillsSnapshot || optimisticEcho
-                    ? { userMessageMetadata: { ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}), ...(optimisticEcho ?? {}) } }
+                ...(skillsSnapshot || optimisticEcho || replyToSnapshot
+                    ? {
+                          userMessageMetadata: {
+                              ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}),
+                              ...(optimisticEcho ?? {}),
+                              ...(replyToSnapshot ? { replyTo: replyToSnapshot } : {}),
+                          },
+                      }
                     : {}),
             });
 
@@ -3840,6 +3909,8 @@ export function Chat({
                             input={input}
                             onInputChange={handleInputChange}
                             referenceDropActive={composerDropActive}
+                            replyTo={pendingReply}
+                            onCancelReply={clearPendingReply}
                             referenceTokens={referenceTokens}
                             onReferenceTokensChange={handleReferenceTokensChange}
                             referencePicker={referencePicker}

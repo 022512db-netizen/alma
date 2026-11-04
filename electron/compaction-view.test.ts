@@ -253,3 +253,33 @@ describe('buildEffectiveMessages — a compaction re-run over the same rows', ()
         expect(out.map(m => m.id)).toEqual(['ind1', 'u2', 'ind2']);
     });
 });
+
+describe('buildEffectiveMessages: replies', () => {
+    const replyTo = { messageId: 'a1', threadId: 't', role: 'assistant', excerpt: 'Option B is cheaper' };
+
+    it('puts the quoted message in front of a reply, after the sent-at line', () => {
+        const reply = { ...row('u2', 'user', 'do this one', { replyTo }), createdAt: '2026-09-13T00:01:00Z' };
+        const out = buildEffectiveMessages([row('a1', 'assistant', 'Option B is cheaper'), reply]);
+        const texts = out[1].parts.map(p => (p as { text: string }).text);
+        expect(texts[0]).toContain('[Message sent-at:');
+        expect(texts[1]).toContain('replying to your (the assistant’s) earlier message (message id a1)');
+        expect(texts[1]).toContain('> Option B is cheaper');
+        expect(texts[2]).toBe('do this one');
+    });
+
+    it('keeps the quote after the original has been compacted away', () => {
+        const out = buildEffectiveMessages([
+            row('a1', 'assistant', 'Option B is cheaper', { isCompacted: true }),
+            row('c1', 'assistant', '', { isCompactionIndicator: true, compactionSummary: 'Discussed options.' }),
+            row('u2', 'user', 'do this one', { replyTo }),
+        ]);
+        expect(out).toHaveLength(2);
+        expect((out[1].parts[0] as { text: string }).text).toContain('> Option B is cheaper');
+    });
+
+    it('ignores replyTo on assistant rows and malformed values', () => {
+        const out = buildEffectiveMessages([row('a2', 'assistant', 'hi', { replyTo }), row('u3', 'user', 'x', { replyTo: { nope: 1 } })]);
+        expect(out[0].parts).toHaveLength(1);
+        expect(out[1].parts).toHaveLength(1);
+    });
+});

@@ -9,6 +9,7 @@ import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
+import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
 import express from 'express';
@@ -15864,11 +15865,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 source,
                                 noTools,
                                 ephemeralModel,
-                                userMessageMetadata,
                                 ephemeralContext,
                                 fromQuickChat,
                                 hummingbirdContext,
                             } = payload.data;
+                            // A reply's target arrives from any client (desktop, iOS over the
+                            // relay): store only a well-formed, bounded replyTo.
+                            const userMessageMetadata = withNormalizedReplyTo(payload.data.userMessageMetadata as Record<string, unknown> | undefined);
 
                             // A user message must never race a running generation — fold it into
                             // the running turn instead (steer). Explicit steer_generation always
@@ -16508,7 +16511,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 steering: true,
             }
         );
-        void this.answerBusyMainTurn(threadId, saved.id, text, context, userMessage).catch(err =>
+        // A reply to an earlier message: the side reply and the dispatched run
+        // need the quote too, or "this" in the text is a guess.
+        const replyTo = normalizeReplyTo(userMessageMetadata?.replyTo);
+        const askText = replyTo ? `${replyContextText(replyTo)}\n\n${text}` : text;
+        void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage).catch(err =>
             console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err)
         );
         return true;
