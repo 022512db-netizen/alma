@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { redactSecrets } from './tools/secretRedaction';
 
 /**
  * A conversation handed to a background run as a file it reads for itself,
@@ -23,13 +24,18 @@ function textOf(parts: unknown): string {
         .join('\n\n');
 }
 
-/** The user and assistant text of a conversation, oldest first, unclipped. */
+/** A message's text as it may be written to disk: credentials masked, as in tool results. */
+function safeTextOf(parts: unknown): string {
+    return redactSecrets(textOf(parts));
+}
+
+/** The user and assistant text of a conversation, oldest first, unclipped, credentials masked. */
 export function conversationTranscript(messages: Row[], max = MAX_MESSAGES): string {
     const blocks: string[] = [];
     for (const m of messages) {
         const role = m.message?.role;
         if (role !== 'user' && role !== 'assistant') continue;
-        const text = textOf(m.message.parts);
+        const text = safeTextOf(m.message.parts);
         // Earlier routine prompts are not the conversation.
         if (!text || /^\[System Event - CronJob /.test(text)) continue;
         const at = m.createdAt ? ` · ${m.createdAt}` : '';
@@ -39,11 +45,12 @@ export function conversationTranscript(messages: Row[], max = MAX_MESSAGES): str
 }
 
 /**
- * Writes the conversation to `<dir>/<threadId>-<time>.md` and returns the
- * path; null when there is nothing to write or the write fails (context is
- * a courtesy, never a reason to fail the run).
+ * Writes the conversation to `<dir>/<name>.md` (default `<threadId>-<time>`)
+ * and returns the path; null when there is nothing to write or the write
+ * fails (context is a courtesy, never a reason to fail the run). Files older
+ * than a week in `dir` are swept on every write.
  */
-export function writeConversationFile(dir: string, threadId: string, messages: Row[], now = Date.now()): string | null {
+export function writeConversationFile(dir: string, threadId: string, messages: Row[], now = Date.now(), name?: string): string | null {
     try {
         const body = conversationTranscript(messages);
         if (!body) return null;
@@ -56,7 +63,7 @@ export function writeConversationFile(dir: string, threadId: string, messages: R
                 /* another sweep got it */
             }
         }
-        const file = path.join(dir, `${threadId.replace(/[^\w.-]/g, '_')}-${now}.md`);
+        const file = path.join(dir, `${(name || `${threadId}-${now}`).replace(/[^\w.-]/g, '_')}.md`);
         fs.writeFileSync(file, `# Conversation ${threadId}\n\nOldest first; the latest message is at the end.\n\n${body}\n`);
         return file;
     } catch (err) {
@@ -67,5 +74,5 @@ export function writeConversationFile(dir: string, threadId: string, messages: R
 
 /** The line a run's prompt carries in place of the pasted conversation. */
 export function conversationFileNote(file: string, what = 'The conversation so far'): string {
-    return `${what} is saved at ${file} (Markdown, oldest first, latest at the end). It is context only: when the request refers back to something, read what you need of it yourself, e.g. \`tail -n 80 '${file}'\` or grep it.`;
+    return `${what} is saved at ${file} (Markdown, oldest first, latest at the end). It is context only: when the request refers back to something, read what you need of it yourself, e.g. \`tail -n 80 '${file}'\` or grep it. Other work and topics in it are not part of this task.`;
 }

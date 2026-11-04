@@ -36,4 +36,14 @@ describe('conversationFile', () => {
         expect(conversationFileNote(file)).toContain(file);
         expect(writeConversationFile(dir, 'empty', [])).toBeNull();
     });
+
+    it('masks credentials and takes a stable name', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convfile-'));
+        const key = 'sk-ant-' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4';
+        const file = writeConversationFile(dir, 'main', [msg('user', `my key is ${key}`)], 1, 'main-run1')!;
+        expect(path.basename(file)).toBe('main-run1.md');
+        const body = fs.readFileSync(file, 'utf8');
+        expect(body).not.toContain(key);
+        expect(body).toContain('redacted');
+    });
 });

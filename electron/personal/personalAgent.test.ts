@@ -174,21 +174,51 @@ describe('PersonalAgent', () => {
 
     it('turns a message sent to the busy main conversation into its own run', async () => {
         const { agent, turns } = setup();
-        const run = await agent.dispatchWhileBusy('main', '查一下明天的天气', 'user: hi');
+        const run = await agent.dispatchWhileBusy('main', '查一下明天的天气', '/snap/main-1.md');
         expect(run).not.toBeNull();
         expect(run!.kind).toBe('dispatch');
         expect(turns[0].threadId).toBe(run!.threadId);
         expect(turns[0].text).toContain('查一下明天的天气');
-        expect(turns[0].text).toContain('user: hi');
-        expect(await agent.dispatchWhileBusy('other', 'x', '')).toBeNull();
+        expect(turns[0].text).toContain('/snap/main-1.md');
+        expect(await agent.dispatchWhileBusy('other', 'x')).toBeNull();
+    });
+
+    it('hands an explicit dispatch the conversation as a file, not pasted text', async () => {
+        const exported: { threadId: string; name: string }[] = [];
+        const { agent, turns } = setup({
+            conversationFile: (threadId, name) => {
+                exported.push({ threadId, name });
+                return `/snap/${name}.md`;
+            },
+        });
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights SFO→HND', sourceThreadId: 'main' });
+        expect(exported).toEqual([{ threadId: 'main', name: `main-${run.id}` }]);
+        expect(run.contextFile).toBe(`/snap/main-${run.id}.md`);
+        expect(turns[0].text).toContain('Find flights SFO→HND');
+        expect(turns[0].text).toContain(`/snap/main-${run.id}.md`);
+        // Busy and follow-up dispatches bring their own file; no second export.
+        await agent.dispatchWhileBusy('main', 'x', '/snap/busy.md');
+        expect(exported).toHaveLength(1);
+    });
+
+    it('still dispatches when the conversation cannot be exported', async () => {
+        const { agent, turns } = setup({
+            conversationFile: () => {
+                throw new Error('disk full');
+            },
+        });
+        const run = await agent.dispatch({ task: 'Do it' });
+        expect(run.contextFile).toBeUndefined();
+        expect(turns[0].text).not.toMatch(/saved at/);
         expect(await agent.dispatchWhileBusy('main', '   ', '')).toBeNull();
     });
 
     it('hands a busy dispatch the conversation as a file path, not pasted text', async () => {
         const { agent, turns } = setup();
-        await agent.dispatchWhileBusy('main', '那这个呢', 'user: pasted', '/tmp/snap/main-1.md');
+        await agent.dispatchWhileBusy('main', '那这个呢', '/tmp/snap/main-1.md');
         expect(turns[0].text).toContain('/tmp/snap/main-1.md');
-        expect(turns[0].text).not.toContain('user: pasted');
+        await agent.dispatchWhileBusy('main', '还有这个', null);
+        expect(turns[1].text).not.toMatch(/main conversation so far/i);
     });
 
     it('follows up on a stopped herdr chat with its own run, and stays quiet when it answered for the user', async () => {
@@ -557,7 +587,7 @@ describe('PersonalAgent', () => {
 
         it('a message sent while busy: its run’s result quotes exactly that message', async () => {
             const { agent, posted } = withPath([user('u1', 'first task'), bot('a1', '…streaming'), user('u2', '顺便查下明天天气')]);
-            const run = await agent.dispatchWhileBusy('main', '顺便查下明天天气', '', null, 'u2');
+            const run = await agent.dispatchWhileBusy('main', '顺便查下明天天气', null, 'u2');
             expect(run?.replyTo?.messageId).toBe('u2');
             agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
             expect(posted.at(-1)?.replyTo?.messageId).toBe('u2');

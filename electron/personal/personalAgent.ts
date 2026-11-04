@@ -84,6 +84,8 @@ export interface BackgroundRun {
     reportMessageId?: string;
     /** Tool calls the run has made so far. */
     steps?: number;
+    /** Dispatch only: the source conversation, exported for the run to read (`<snapshots>/<thread>-<run>.md`). */
+    contextFile?: string;
     /** The latest thing it did, and the latest milestone it reported (`alma personal progress`). */
     lastStep?: string;
     milestone?: string;
@@ -198,6 +200,12 @@ export interface PersonalHost {
     replyTarget?(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null;
     /** Mark an existing message as a reply (metadata.replyTo). */
     setReplyTo?(messageId: string, replyTo: ChatMessageReplyTo): void;
+    /**
+     * Exports a conversation (credentials masked) to a file named `name`
+     * in the snapshot directory and returns its path; null when empty or
+     * the write fails.
+     */
+    conversationFile?(threadId: string, name: string): string | null;
 }
 
 /** What the agent needs of the cron service to keep its check-in routine. */
@@ -663,13 +671,7 @@ export class PersonalAgent {
      * background run, whose progress and conclusion come back here.
      * Null when this is not the main conversation or no run can start.
      */
-    async dispatchWhileBusy(
-        threadId: string,
-        text: string,
-        context: string,
-        contextFile?: string | null,
-        userMessageId?: string
-    ): Promise<BackgroundRun | null> {
+    async dispatchWhileBusy(threadId: string, text: string, contextFile?: string | null, userMessageId?: string): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
         const ask = text.trim();
         if (!main || threadId !== main || !ask) return null;
@@ -677,13 +679,9 @@ export class PersonalAgent {
             ask,
             '',
             "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]",
-            // The conversation is a file the run reads for itself; pasted in,
-            // it is clipped and shows up as the run's first message.
-            ...(contextFile
-                ? ['', conversationFileNote(contextFile, 'The main conversation so far')]
-                : context
-                  ? ['', 'The main conversation so far (latest last), for context only:', context]
-                  : []),
+            // The conversation is a file the run reads for itself, never pasted
+            // in: pasted, the other work in it pollutes the run's context.
+            ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []),
         ].join('\n');
         try {
             return await this.dispatch({
@@ -760,11 +758,25 @@ export class PersonalAgent {
             personalRun: { runId: run.id, kind: 'dispatch', parentThreadId: input.sourceThreadId ?? s.threadId ?? null },
         });
         run.threadId = threadId;
+        // An explicit dispatch carries only its task. The conversation it came
+        // from (other jobs, other topics) is a file the run greps when the
+        // task refers back to something — not text poured into its prompt.
+        // Busy and follow-up dispatches bring their own file in the task.
+        const sourceThreadId = input.sourceThreadId ?? s.threadId;
+        if (!input.busy && !input.followUp && sourceThreadId && host.conversationFile) {
+            try {
+                run.contextFile = host.conversationFile(sourceThreadId, `${sourceThreadId}-${run.id}`) ?? undefined;
+            } catch {
+                /* context is a courtesy */
+            }
+        }
         this.save();
+        const contextNote = run.contextFile ? ['', conversationFileNote(run.contextFile, 'The conversation this was dispatched from')] : [];
         const text = input.followUp
             ? task
             : [
                   task,
+                  ...contextNote,
                   '',
                   "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
                   `${DONE_MEANS} Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (\`alma herdr new\`/\`send\`) is followed by the main conversation until it is done; say in your conclusion which chat has it.`,

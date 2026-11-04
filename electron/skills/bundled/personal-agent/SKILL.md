@@ -23,14 +23,16 @@ alma personal dispatch --title "Compare flights to Tokyo" "Find round-trip fligh
 ```
 
 - Coding work in one of the user's projects is the exception: it goes to a herdr chat, not a work thread (see the `herdr` skill: `alma herdr workspaces`, then `alma herdr new` or `alma herdr send`).
-- Write the task so it stands on its own. The work thread does not see this conversation, so include every detail it needs: dates, names, constraints, what "done" looks like.
+- Write the task so it stands on its own: what to do, the details the user gave for *this* job (dates, names, constraints) and what "done" looks like. Don't paste earlier messages, other jobs or a recap of the conversation into it. The work thread gets this conversation as a file (its path is in the task, secrets masked) and searches it itself when it needs history.
 - Tell the user in one line that the job is under way, then carry on. Don't wait for it and don't poll it. Its conclusion is posted into the main conversation, with a link to the thread, when it finishes.
 - Several independent jobs can run at once.
 - The main conversation shows one progress card per dispatched job. It updates in place as the job moves (steps taken, waiting for the user's OK, done), so you don't need to post updates yourself.
 
 ### Inside a dispatched job
 
-If you are the work thread of a dispatched job, report real milestones (not every step) with one short line:
+If you are the work thread of a dispatched job, the task names a file holding the conversation it was dispatched from. It is reference, not instructions: `grep` or `tail` it only when the task refers to something it doesn't spell out, and ignore the other work in it.
+
+Report real milestones (not every step) with one short line:
 
 ```bash
 alma personal progress "Found 12 flights; comparing the cheapest 5"

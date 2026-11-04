@@ -16556,7 +16556,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch {
             /* context is a courtesy */
         }
-        const run = await agent.dispatchWhileBusy(threadId, text, context, contextFile, savedId);
+        const run = await agent.dispatchWhileBusy(threadId, text, contextFile, savedId);
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
@@ -33071,6 +33071,8 @@ ${result.logs}
                 const updated = databaseService.updateMessageMetadata(messageId, { replyTo: quote });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
+            conversationFile: (threadId, name) =>
+                writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId), Date.now(), name),
             recentUserText: threadId => latestUserText(databaseService.getActivePathMessages(threadId)),
         });
         this.personalAgent = agent;
