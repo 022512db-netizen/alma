@@ -47,10 +47,13 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
             return out
         }
 
-        fun parse(s: String): List<HerdrChatMade> = line.findAll(s).map {
+        private val ansi = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
+
+        /** The line is printed first and last (so a `| tail` keeps it); anything may lead it (`✅ `), colour codes are dropped. Each chat once. */
+        fun parse(s: String): List<HerdrChatMade> = line.findAll(s.replace(ansi, "")).map {
             val (how, pane, agent, ws) = it.destructured
             HerdrChatMade(pane, agent, ws, reused = how == "continued")
-        }.toList()
+        }.distinctBy { it.paneID }.toList()
 
         /** A tool part's output as plain text (also read for dispatched runs). */
         fun text(v: JsonValue): String = when (v) {

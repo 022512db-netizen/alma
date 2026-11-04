@@ -4751,7 +4751,10 @@ Environment:
                 console.error(`Error: ${o.error.message} (${o.error.code})`);
                 process.exit(1);
             }
-            // The apps find this line in the output and show a card that opens the chat.
+            // The apps find this line in the output and show a card that opens the
+            // chat. It is printed first AND last, identical, so a caller's
+            // `| tail -n 2` / `| head -n 1` or a head/tail-truncated tool result
+            // still carries it; the apps show each chat once.
             console.log(`✅ ${o.line}`);
             if (o.result.cwd) console.log(`Folder: ${short(o.result.cwd)}`);
             console.log(
@@ -4759,6 +4762,7 @@ Environment:
                     ? "The agent is working on it there. When it stops, you'll be told what it said: whether it finished or is waiting on an answer."
                     : 'The agent is working on it there. Its progress and result show in that herdr chat, not here.'
             );
+            console.log(`✅ ${o.line}`);
             return;
         }
         if (sub === 'answer') {

@@ -1,0 +1,47 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import { parseHerdrChats } from '../src/lib/herdr/taskCards';
+
+const run = promisify(execFile);
+
+// `alma herdr new|send` prints the card line; the apps find it in the tool
+// output. A caller piping through `tail` must not lose the card.
+describe('alma herdr new prints the card line at both ends', () => {
+    let server: Server;
+    let base: string;
+    beforeAll(async () => {
+        server = createServer(async (req, res) => {
+            for await (const _ of req) void _;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+                JSON.stringify({
+                    result: { pane_id: 'w2:p22', agent: 'claude', workspace: 'alma', reused: false, cwd: '/tmp/alma' },
+                    line: 'Herdr chat started: w2:p22 [claude] in "alma"',
+                    followed: true,
+                })
+            );
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    });
+    afterAll(async () => {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    });
+
+    it('the first and the last line both carry it, identically', async () => {
+        const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/alma', 'fix the bug'], {
+            env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '' },
+        });
+        const lines = stdout.trimEnd().split('\n');
+        expect(lines[0]).toBe('✅ Herdr chat started: w2:p22 [claude] in "alma"');
+        expect(lines.at(-1)).toBe(lines[0]);
+        const card = [{ paneId: 'w2:p22', agent: 'claude', workspace: 'alma', reused: false }];
+        expect(parseHerdrChats(lines.slice(-2).join('\n'))).toEqual(card); // `| tail -2`
+        expect(parseHerdrChats(lines.slice(-1).join('\n'))).toEqual(card); // `| tail -1`
+        expect(parseHerdrChats(lines[0])).toEqual(card); // `| head -1`
+        expect(parseHerdrChats(stdout)).toEqual(card); // once, not twice
+    });
+});

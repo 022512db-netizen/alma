@@ -8,11 +8,21 @@ export interface HerdrChatMade {
     reused: boolean;
 }
 
-// The fixed line `alma herdr` prints (see electron/herdr/task.ts taskLine).
+// The fixed line `alma herdr` prints (see electron/herdr/task.ts taskLine), first
+// and last in its output. Unanchored: anything may lead it on its line (`✅ `, a
+// shell prompt). iOS/Android mirror this in PersonalHerdrCard.
 const LINE = /Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"/g;
+// Colour codes a terminal-minded wrapper may wrap the line (or a word of it) in.
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
+/** The chats `text` says were handed work, in order, each once. */
 export function parseHerdrChats(text: string): HerdrChatMade[] {
-    return [...text.matchAll(LINE)].map(m => ({ paneId: m[2], agent: m[3], workspace: m[4], reused: m[1] === 'continued' }));
+    const out: HerdrChatMade[] = [];
+    for (const m of text.replace(ANSI, '').matchAll(LINE)) {
+        if (!out.some(o => o.paneId === m[2])) out.push({ paneId: m[2], agent: m[3], workspace: m[4], reused: m[1] === 'continued' });
+    }
+    return out;
 }
 
 function textOf(value: unknown): string {

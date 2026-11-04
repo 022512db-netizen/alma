@@ -24,10 +24,16 @@ struct HerdrChatMade: Equatable, Identifiable {
         return out
     }
 
+    /// The line is printed first and last (so a `| tail` keeps it); anything
+    /// may lead it (`✅ `) and colour codes are dropped first. Each chat once.
     static func parse(_ s: String) -> [HerdrChatMade] {
-        s.matches(of: /Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"/).map {
-            HerdrChatMade(paneID: String($0.2), agent: String($0.3), workspace: String($0.4), reused: $0.1 == "continued")
+        var out: [HerdrChatMade] = []
+        let plain = s.replacing(/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/, with: "")
+        for m in plain.matches(of: /Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"/)
+        where !out.contains(where: { $0.paneID == String(m.2) }) {
+            out.append(HerdrChatMade(paneID: String(m.2), agent: String(m.3), workspace: String(m.4), reused: m.1 == "continued"))
         }
+        return out
     }
 
     /// A tool part's output as plain text (also read for dispatched runs).

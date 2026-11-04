@@ -41,7 +41,7 @@ alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xm
 
 ## 3. Tell the user
 
-The command prints a line like:
+The command prints a line like this as its first and its last line:
 
 ```
 ✅ Herdr chat started: w2:p31 [claude] in "alma"
