@@ -297,14 +297,50 @@ private struct PersonalTabSwitch: View {
     }
 }
 
-/// The controls float over the conversation like Muse's: no bar, no band,
-/// no blur. Rows scroll under them in plain sight; the inset only keeps the
-/// first row from starting beneath them.
+/// The controls float over the conversation with no bar under them. Rows
+/// that scroll up under the status bar, Alma and the switch blur out into
+/// the page, the blur fading off below the switch, so text never runs into
+/// the controls and there is still no hard edge. The inset keeps the first
+/// row from starting beneath them.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
     let header: H
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) { header }
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            header.background(alignment: .top) {
+                PersonalTopFade()
+                    .padding(.bottom, -PersonalTopFade.tail)
+                    .ignoresSafeArea(edges: .top)
+            }
+        }
+    }
+}
+
+/// Frosted page colour, solid at the top of the screen and fading to clear
+/// a little below the header.
+private struct PersonalTopFade: View {
+    static let tail: CGFloat = 28
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    var body: some View {
+        ZStack {
+            if solid {
+                Theme.Personal.page
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                Theme.Personal.page.opacity(0.55)
+            }
+        }
+        .mask {
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: 0.5),
+                .init(color: .black.opacity(0.75), location: 0.72),
+                .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
