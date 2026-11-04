@@ -1,8 +1,12 @@
 import { app, systemPreferences } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createConnection, type Socket } from 'node:net';
+import { createConnection } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
-import { randomBytes, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { ComputerUseError, DaemonConnection, type WireEvent } from './computerUseConnection';
+
+export { ComputerUseError, isRetryableComputerUseError } from './computerUseConnection';
+export type { CUErrorPayload } from './computerUseConnection';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -10,30 +14,6 @@ import os from 'node:os';
 // -----------------------------------------------------------------------------
 // Types — mirrors computer-use/src/Protocol.swift
 // -----------------------------------------------------------------------------
-
-export interface CUErrorPayload {
-    code: string;
-    message: string;
-    hint?: string;
-}
-
-interface WireResponse {
-    id: string;
-    ok: boolean;
-    data?: unknown;
-    error?: CUErrorPayload;
-}
-
-/**
- * Server-push event line from the daemon — currently only used by the
- * Appshot bare-modifier monitor. Distinguished from regular responses by
- * the `evt: true` field (no `id` correlation).
- */
-interface WireEvent {
-    evt: true;
-    topic: string;
-    payload: unknown;
-}
 
 export type AppshotHotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift';
 
@@ -80,23 +60,6 @@ export interface AppshotCaptureResult {
     scaleFactor: number;
     axText: string;
     app: AppshotFrontmostWindow & { found: true };
-}
-
-export class ComputerUseError extends Error {
-    code: string;
-    hint?: string;
-    constructor(payload: CUErrorPayload) {
-        super(payload.message);
-        this.name = 'ComputerUseError';
-        this.code = payload.code;
-        this.hint = payload.hint;
-    }
-}
-
-interface Pending {
-    resolve: (v: unknown) => void;
-    reject: (e: Error) => void;
-    timer: NodeJS.Timeout;
 }
 
 // -----------------------------------------------------------------------------
@@ -194,8 +157,8 @@ export type RemoteInputArgs =
           window_id?: number;
       }
     | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number; window_id?: number }
-    | { kind: 'key'; key: string; display_id?: number }
-    | { kind: 'text'; text: string; display_id?: number };
+    | { kind: 'key'; key: string; display_id?: number; window_id?: number }
+    | { kind: 'text'; text: string; display_id?: number; window_id?: number };
 
 export interface ScreenWindowRow {
     id: number;
@@ -311,10 +274,9 @@ export interface TypeTextArgs {
 
 class ComputerUseManager {
     private child: ChildProcess | null = null;
-    private sock: Socket | null = null;
+    /** The one connection the main process shares; see computerUseConnection.ts. */
+    private conn: DaemonConnection | null = null;
     private connecting: Promise<void> | null = null;
-    private pending = new Map<string, Pending>();
-    private readBuffer = Buffer.alloc(0);
     private socketPath = defaultSocketPath();
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
     private appshotUpdateListeners = new Set<(e: AppshotUpdateEvent) => void>();
@@ -472,8 +434,11 @@ class ComputerUseManager {
     }
 
     /** One window alone as a JPEG, and where it sits now (remote control of a single window). */
-    async shotWindow(args: { out: string; window_id: number; max_width?: number; quality?: number }): Promise<ShotWindowResult> {
-        return this.call('shot_window', args, SHOT_TIMEOUT_MS) as Promise<ShotWindowResult>;
+    async shotWindow(
+        args: { out: string; window_id: number; max_width?: number; quality?: number },
+        opts: { signal?: AbortSignal } = {}
+    ): Promise<ShotWindowResult> {
+        return this.call('shot_window', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<ShotWindowResult>;
     }
 
     async focusWindow(windowId: number): Promise<{ ok: boolean }> {
@@ -481,8 +446,8 @@ class ComputerUseManager {
     }
 
     /** Whether the Mac's session sits behind the lock screen. */
-    async sessionState(wake = false): Promise<{ locked: boolean }> {
-        return this.call('session_state', wake ? { wake: true } : {}, 3000) as Promise<{ locked: boolean }>;
+    async sessionState(wake = false, opts: { signal?: AbortSignal } = {}): Promise<{ locked: boolean }> {
+        return this.call('session_state', wake ? { wake: true } : {}, 3000, opts.signal) as Promise<{ locked: boolean }>;
     }
 
     async lockScreen(): Promise<{ ok: boolean }> {
@@ -495,16 +460,28 @@ class ComputerUseManager {
      * stored or logged.
      */
     async unlockScreen(password: string): Promise<{ ok: boolean; outcome: 'unlocked' | 'not_locked' | 'still_locked'; locked: boolean }> {
-        return this.call('unlock_screen', { password }, 20_000) as Promise<{ ok: boolean; outcome: 'unlocked' | 'not_locked' | 'still_locked'; locked: boolean }>;
+        return this.call('unlock_screen', { password }, 20_000) as Promise<{
+            ok: boolean;
+            outcome: 'unlocked' | 'not_locked' | 'still_locked';
+            locked: boolean;
+        }>;
     }
 
-    async shotDisplay(args: {
-        out: string;
-        max_width?: number;
-        display_id?: number;
-        quality?: number;
-    }): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }> {
-        return this.call('shot_display', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }>;
+    async shotDisplay(
+        args: {
+            out: string;
+            max_width?: number;
+            display_id?: number;
+            quality?: number;
+        },
+        opts: { signal?: AbortSignal } = {}
+    ): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }> {
+        return this.call('shot_display', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<{
+            path: string;
+            width: number;
+            height: number;
+            cursor?: { x: number; y: number };
+        }>;
     }
 
     // --- Appshots --------------------------------------------------------
@@ -575,7 +552,7 @@ class ComputerUseManager {
     }
 
     async shutdown(): Promise<void> {
-        if (!this.sock && !this.child) return;
+        if (!this.conn && !this.child) return;
         try {
             await this.call('shutdown', {}, 2_000);
         } catch {
@@ -586,7 +563,7 @@ class ComputerUseManager {
 
     // -------- Internal --------
 
-    private async call(cmd: Cmd, args: object = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
+    private async call(cmd: Cmd, args: object = {}, timeoutMs = REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
         if (process.platform !== 'darwin') {
             throw new ComputerUseError({
                 code: 'unsupported_platform',
@@ -594,41 +571,24 @@ class ComputerUseManager {
             });
         }
         await this.ensureConnected();
-        return this.send(cmd, args, timeoutMs);
+        return this.send(cmd, args, timeoutMs, signal);
     }
 
-    private send(cmd: Cmd, args: object, timeoutMs: number): Promise<unknown> {
-        return new Promise((resolve, reject) => {
-            const id = randomBytes(8).toString('hex');
-            const timer = setTimeout(() => {
-                this.pending.delete(id);
-                reject(
-                    new ComputerUseError({
-                        code: 'timeout',
-                        message: `computer-use ${cmd} timed out after ${timeoutMs}ms`,
-                    })
-                );
-                // The daemon answers one request per connection at a time, so a
-                // call stuck inside the helper (a ScreenCaptureKit capture that
-                // never returns) holds every later request on this connection
-                // behind it. Drop the connection; the next call opens a fresh one.
-                const s = this.sock;
-                if (s && !s.destroyed) s.destroy();
-            }, timeoutMs);
-            this.pending.set(id, { resolve, reject, timer });
-            const payload = JSON.stringify({ id, cmd, args }) + '\n';
-            try {
-                this.sock!.write(payload);
-            } catch (err) {
-                clearTimeout(timer);
-                this.pending.delete(id);
-                reject(err as Error);
-            }
-        });
+    /**
+     * One request on the shared connection. A timeout (or `signal`) cancels
+     * this request alone; the connection is rebuilt only when the daemon is
+     * wedged on a single request (DaemonConnection's head watchdog).
+     */
+    private send(cmd: Cmd, args: object, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+        const conn = this.conn;
+        if (!conn || !conn.usable) {
+            return Promise.reject(new ComputerUseError({ code: 'connection_reset', message: `computer-use connection was reset before ${cmd} was sent` }));
+        }
+        return conn.request(cmd, args, { timeoutMs, signal });
     }
 
     private async ensureConnected(): Promise<void> {
-        if (this.sock && !this.sock.destroyed) return;
+        if (this.conn?.usable) return;
         if (this.connecting) return this.connecting;
         if (this.quitting) {
             // A daemon spawned now would outlive this process, and macOS keeps
@@ -708,8 +668,8 @@ class ComputerUseManager {
         } catch {
             // Expected: the daemon exits mid-request.
         }
-        this.sock?.destroy();
-        this.sock = null;
+        this.conn?.close();
+        this.conn = null;
         // Let it unlink its socket before ours binds the same path.
         await new Promise(r => setTimeout(r, 300));
         return false;
@@ -726,80 +686,28 @@ class ComputerUseManager {
             s.once('error', onError);
             s.once('connect', () => {
                 s.removeListener('error', onError);
-                this.sock = s;
-                this.wireSocket(s);
+                const conn: DaemonConnection = new DaemonConnection(s, {
+                    onEvent: evt => this.dispatchEvent(evt),
+                    onClose: () => this.onConnectionClosed(conn),
+                    log: line => process.stderr.write(line + '\n'),
+                });
+                this.conn = conn;
                 resolve();
             });
         });
     }
 
-    private wireSocket(s: Socket) {
-        s.on('data', chunk => {
-            this.readBuffer = Buffer.concat([this.readBuffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
-            let nl = this.readBuffer.indexOf(0x0a);
-            while (nl !== -1) {
-                const line = this.readBuffer.subarray(0, nl);
-                this.readBuffer = this.readBuffer.subarray(nl + 1);
-                if (line.length) this.handleLine(line);
-                nl = this.readBuffer.indexOf(0x0a);
-            }
-        });
-        s.on('close', () => {
-            this.sock = null;
-            const err = new ComputerUseError({
-                code: 'helper_disconnected',
-                message: 'computer-use daemon disconnected.',
-            });
-            for (const [id, p] of this.pending) {
-                clearTimeout(p.timer);
-                p.reject(err);
-                this.pending.delete(id);
-            }
-            // Notify long-lived-feature owners (e.g. Appshots) that the daemon
-            // — and anything living inside it, like the CGEventTap — is gone,
-            // so they can re-arm on reconnect.
-            for (const listener of this.disconnectListeners) {
-                try {
-                    listener();
-                } catch (e) {
-                    process.stderr.write(`[computer-use] disconnect listener threw: ${String(e)}\n`);
-                }
-            }
-        });
-        s.on('error', () => {
-            // `close` follows; the cleanup happens there.
-        });
-    }
-
-    private handleLine(line: Buffer) {
-        const text = line.toString('utf8');
-        // Server-push events carry `evt:true` — no `id` correlation.
-        if (text.includes('"evt":true')) {
-            let evt: WireEvent;
+    private onConnectionClosed(conn: DaemonConnection) {
+        if (this.conn === conn) this.conn = null;
+        // Notify long-lived-feature owners (e.g. Appshots) that the connection
+        // — and the daemon-side subscriptions tied to it, like the CGEventTap's
+        // events — is gone, so they can re-arm on the next connection.
+        for (const listener of this.disconnectListeners) {
             try {
-                evt = JSON.parse(text) as WireEvent;
-            } catch {
-                return;
+                listener();
+            } catch (e) {
+                process.stderr.write(`[computer-use] disconnect listener threw: ${String(e)}\n`);
             }
-            if (evt.evt === true) {
-                this.dispatchEvent(evt);
-                return;
-            }
-        }
-        let resp: WireResponse;
-        try {
-            resp = JSON.parse(text) as WireResponse;
-        } catch {
-            return;
-        }
-        const pending = this.pending.get(resp.id);
-        if (!pending) return;
-        clearTimeout(pending.timer);
-        this.pending.delete(resp.id);
-        if (resp.ok) {
-            pending.resolve(resp.data);
-        } else {
-            pending.reject(new ComputerUseError(resp.error ?? { code: 'internal', message: 'unknown error' }));
         }
     }
 
@@ -837,7 +745,9 @@ class ComputerUseManager {
             });
             child.on('exit', (code, sig) => {
                 if (this.child === child) this.child = null;
-                if (code !== 0 && code !== null) {
+                // A crash ends by signal (code null): log that too, or a dying
+                // helper looks exactly like an idle exit.
+                if (code !== 0) {
                     process.stderr.write(`[computer-use] daemon exited code=${code} sig=${sig}\n`);
                 }
             });
@@ -851,17 +761,9 @@ class ComputerUseManager {
     }
 
     private teardown() {
-        for (const [id, p] of this.pending) {
-            clearTimeout(p.timer);
-            p.reject(new ComputerUseError({ code: 'helper_stopped', message: 'daemon stopped.' }));
-            this.pending.delete(id);
-        }
-        try {
-            this.sock?.destroy();
-        } catch {
-            /* empty */
-        }
-        this.sock = null;
+        const conn = this.conn;
+        this.conn = null;
+        conn?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
         try {
             this.child?.kill('SIGTERM');
         } catch {

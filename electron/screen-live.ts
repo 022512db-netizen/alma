@@ -52,7 +52,7 @@ import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
-import { computerUseManager, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
+import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
 export interface ScreenLiveOptions {
@@ -197,6 +197,30 @@ async function windowSource(windowId: number, size: { width: number; height: num
 
 const isWindowClosed = (e: unknown) => /window_closed/.test(e instanceof Error ? e.message : String(e));
 
+/**
+ * What the phone is told when a capture fails. `code` lets it tell a slow
+ * capture (`timeout`, `connection_reset`: retry) from a helper that went away
+ * (`helper_disconnected`); the message never carries the helper's internals.
+ */
+export function captureErrorFor(e: unknown): { message: string; code?: string; retryable?: boolean } {
+    const raw = e instanceof Error ? e.message : String(e);
+    if (e instanceof Error && e.name === 'DisplayAsleepError') return { message: raw, code: 'display_asleep' };
+    if (e instanceof ComputerUseError) {
+        const retryable = e.retryable;
+        switch (e.code) {
+            case 'timeout':
+                return { message: 'Screen capture timed out', code: e.code, retryable };
+            case 'connection_reset':
+                return { message: 'Screen capture was interrupted', code: e.code, retryable };
+            case 'helper_disconnected':
+                return { message: 'The screen helper on the computer stopped', code: e.code, retryable };
+            default:
+                return { message: `Screen capture failed: ${raw}`, code: e.code, retryable };
+        }
+    }
+    return { message: `Screen capture failed: ${raw}` };
+}
+
 export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions = {}): void {
     let closed = false;
     let seq = 0;
@@ -220,6 +244,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // phone can type the password (see LockScreen.swift).
     let locked = false;
     let lockTimer: NodeJS.Timeout | null = null;
+    let lockChecking = false;
+    // Cancels this socket's own helper requests when the phone leaves; the
+    // shared helper connection stays up for everyone else.
+    const session = new AbortController();
     let unlocking = false;
     let unlockFailures = 0;
     let unlockPausedUntil = 0;
@@ -257,11 +285,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
     };
 
-    const sendError = (message: string, force = false) => {
+    const sendError = (message: string, force = false, detail: { code?: string; retryable?: boolean } = {}) => {
         const now = Date.now();
         if (!force && now - lastErrorAt < ERROR_THROTTLE_MS) return;
         lastErrorAt = now;
-        send({ type: 'error', message });
+        send({ type: 'error', message, ...(detail.code ? { code: detail.code } : {}), ...(detail.retryable ? { retryable: true } : {}) });
     };
 
     const mode = () => (rtcConnected ? (rtcNative ? 'video' : 'video-jpeg') : 'jpeg');
@@ -396,14 +424,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !linuxScreen) {
-                const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality });
+                const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality }, { signal: session.signal });
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
                 noteWindow(r.window);
             } else if (linuxScreen) {
                 frame = await linuxScreen.shot({ maxWidth, quality, displayId });
             } else {
-                const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: maxWidth, quality, display_id: displayId });
+                const r = await computerUseManager.shotDisplay(
+                    { out: tmpPath, max_width: maxWidth, quality, display_id: displayId },
+                    { signal: session.signal }
+                );
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
             }
@@ -416,12 +447,26 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 schedule(0);
                 return;
             }
+            if (closed || (e instanceof ComputerUseError && e.code === 'aborted')) {
+                pumpBusy = false;
+                return;
+            }
             captureFailures += 1;
-            const message = e instanceof Error ? e.message : String(e);
-            if (captureFailures === 1) {
+            const retryable = isRetryableComputerUseError(e);
+            if (retryable && captureFailures === 1) {
+                // A capture that timed out, or lost its turn to a connection
+                // the manager rebuilt, says nothing about the next one: try
+                // again at once before the phone hears of it.
+                console.warn('[screen-live] capture failed, retrying:', e instanceof Error ? e.message : e);
+                pumpBusy = false;
+                schedule(0);
+                return;
+            }
+            if (captureFailures === (retryable ? 2 : 1)) {
                 // A window that never captured has sent no status yet.
                 if (windowId !== undefined && !windowInfo) sendStatus();
-                sendError(e instanceof Error && e.name === 'DisplayAsleepError' ? message : `Screen capture failed: ${message}`, true);
+                const err = captureErrorFor(e);
+                sendError(err.message, true, err);
             }
             pumpBusy = false;
             schedule(Math.min(5_000, 500 * captureFailures));
@@ -500,11 +545,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // ---- lock screen (macOS) ----
     const checkLock = async (wake = false) => {
         if (closed || linux || !helper) return;
+        // One poll at a time: they share the helper's queue with the
+        // captures, and a pile of them only makes each one later.
+        if (lockChecking) return;
+        lockChecking = true;
         let now: boolean;
         try {
-            now = (await computerUseManager.sessionState(wake)).locked === true;
+            now = (await computerUseManager.sessionState(wake, { signal: session.signal })).locked === true;
         } catch {
             return; // an older helper without session_state: never "locked"
+        } finally {
+            lockChecking = false;
         }
         if (closed || now === locked) return;
         locked = now;
@@ -826,6 +877,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     ws.on('close', () => {
         closed = true;
+        session.abort();
         if (pumpTimer) {
             clearTimeout(pumpTimer);
             pumpTimer = null;

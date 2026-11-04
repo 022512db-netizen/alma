@@ -167,6 +167,9 @@ data class ScreenWindowChoice(
     }
 }
 
+/** How long a timed-out first capture waits before the socket reopens for its retry. */
+private const val TIMEOUT_RETRY_DELAY_MS = 800L
+
 class ScreenLiveModel(private val app: AppModel) {
     /** The last JPEG frame of the display (dropped once video draws). */
     var frame: ImageBitmap? by mutableStateOf(null)
@@ -237,6 +240,9 @@ class ScreenLiveModel(private val app: AppModel) {
     /** The remembered password was tried for this lock already: a wrong one
      *  is not typed again and again. */
     private var autoUnlockTried = false
+    /** A capture timeout before any picture already got its one automatic retry. */
+    private var timeoutRetried = false
+    private var timeoutRetryTask: Job? = null
     /** Voice input, shared by the Screen tab and the full-screen page. */
     val dictation = Dictation()
     /** True for a moment after the Mac's clipboard landed on the phone. */
@@ -480,6 +486,27 @@ class ScreenLiveModel(private val app: AppModel) {
     /** Feed a message as if the Mac had sent it (screenshot runs). */
     fun debugReceive(json: JsonValue) = handle(json)
 
+    /**
+     * A capture that timed out (or was cut short by the computer rebuilding
+     * its helper connection) before any picture arrived is retried once on
+     * its own, by reopening the socket; only a second one is shown. The
+     * helper going away is told apart, and neither is shown in the helper's
+     * own words.
+     */
+    private fun handleError(message: String?, code: String?) {
+        val kind = ScreenCaptureError.kind(code, message)
+        if (kind == ScreenErrorKind.Timeout && !hasPicture && !timeoutRetried) {
+            timeoutRetried = true
+            timeoutRetryTask?.cancel()
+            timeoutRetryTask = app.scope.launch {
+                delay(TIMEOUT_RETRY_DELAY_MS)
+                if (!hasPicture && holders > 0) reconnect()
+            }
+            return
+        }
+        lastError = ScreenCaptureError.text(kind, message)
+    }
+
     private fun handle(json: JsonValue) {
         when (json["type"]?.string) {
             "status" -> {
@@ -507,6 +534,10 @@ class ScreenLiveModel(private val app: AppModel) {
                 val b64 = json["data"]?.string ?: return
                 val data = try { Base64.decode(b64, Base64.DEFAULT) } catch (_: Throwable) { return }
                 if (!bound) { bound = true; requestRTC() }
+                // Pictures flow again: an earlier capture complaint is over,
+                // and a later timeout earns its own automatic retry.
+                timeoutRetried = false
+                if (lastError != null) lastError = null
                 enqueue(data)
             }
             "viewport" -> {
@@ -530,7 +561,7 @@ class ScreenLiveModel(private val app: AppModel) {
             }
             "unlock_result" -> finishUnlock(json)
             "windows" -> receiveWindows(json)
-            "error" -> lastError = json["message"]?.string
+            "error" -> handleError(json["message"]?.string, json["code"]?.string)
             "clipboard" -> {
                 // Copied on the Mac while we watch: it is the phone's now too.
                 val text = json["text"]?.string
