@@ -251,3 +251,51 @@ describe('display power', async () => {
         expect(deps.wake).not.toHaveBeenCalled();
     });
 });
+
+describe('waking Hyprland monitors', async () => {
+    const { hyprDpmsOnArgs, wakeHyprOutputs } = await import('./screen-linux');
+    // What hyprctl 0.56 answers when the running config is Lua (Omarchy 4).
+    const luaHyprctl = () => {
+        const calls: string[][] = [];
+        const hyprctl = async (args: string[]) => {
+            calls.push(args);
+            if (args[1].startsWith('hl.dsp.dpms(')) return 'ok';
+            const err = new Error(`Command failed: hyprctl ${args.join(' ')}`);
+            throw Object.assign(err, {
+                stdout: `error: [string "return hl.dispatch(${args.slice(1).join(' ')})"]:1: ')' expected near 'on'`,
+            });
+        };
+        return { calls, hyprctl };
+    };
+
+    it('uses the Lua dispatcher when the config is Lua', async () => {
+        const h = luaHyprctl();
+        await wakeHyprOutputs(['Virtual-1'], h.hyprctl);
+        expect(h.calls).toEqual([
+            ['dispatch', 'dpms', 'on', 'Virtual-1'],
+            ['dispatch', 'hl.dsp.dpms({ action = "on", monitor = "Virtual-1" })'],
+        ]);
+        // Remembers which form works: the next wake goes straight to it.
+        await wakeHyprOutputs(['DP-2'], h.hyprctl);
+        expect(h.calls.slice(2)).toEqual([['dispatch', 'hl.dsp.dpms({ action = "on", monitor = "DP-2" })']]);
+    });
+
+    it('still uses the classic dispatcher on a hyprlang config', async () => {
+        const calls: string[][] = [];
+        const hyprctl = async (args: string[]) => {
+            calls.push(args);
+            return args[1] === 'dpms' ? 'ok\n' : 'Invalid dispatcher';
+        };
+        await wakeHyprOutputs(['DP-1', 'DP-2'], hyprctl);
+        expect(calls.at(-1)).toEqual(['dispatch', 'dpms', 'on', 'DP-2']);
+        expect(calls.filter(c => c[1] === 'dpms')).toHaveLength(2);
+    });
+
+    it('fails when neither form powers the monitor on', async () => {
+        await expect(wakeHyprOutputs(['DP-1'], async () => 'Invalid dispatcher')).rejects.toThrow(/couldn't power DP-1 on/);
+    });
+
+    it('never sends the bare Lua form, which toggles', () => {
+        expect(hyprDpmsOnArgs('eDP-1')[1][1]).toMatch(/action = "on", monitor = "eDP-1"/);
+    });
+});

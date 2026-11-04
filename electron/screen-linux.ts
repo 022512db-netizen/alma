@@ -176,11 +176,47 @@ export function createDisplayWaker(deps: DisplayWakerDeps, opts: { checkEveryMs?
     };
 }
 
+/**
+ * `hyprctl dispatch` argv that powers one monitor on: the classic dispatcher,
+ * then the Lua one. A Hyprland running a Lua config (0.55+, Omarchy 4) parses
+ * every `dispatch` as Lua, so `dispatch dpms on DP-1` is a syntax error there
+ * (Discord report: Omarchy's monitor never woke). The Lua form must be a
+ * table: a bare `hl.dsp.dpms("on")` toggles.
+ */
+export function hyprDpmsOnArgs(name: string): string[][] {
+    return [
+        ['dispatch', 'dpms', 'on', name],
+        ['dispatch', `hl.dsp.dpms({ action = "on", monitor = ${JSON.stringify(name)} })`],
+    ];
+}
+
+/** Which of hyprDpmsOnArgs' forms worked last, tried first next time. */
+let hyprDpmsForm = 0;
+
+/** Power Hyprland monitors on; `hyprctl` runs one command and gives its output (it answers "ok" when the dispatch worked). */
+export async function wakeHyprOutputs(names: string[], hyprctl: (args: string[]) => Promise<string>): Promise<void> {
+    for (const name of names) {
+        const forms = hyprDpmsOnArgs(name);
+        const order = [hyprDpmsForm, ...forms.keys()].filter((f, i, a) => a.indexOf(f) === i);
+        let last = '';
+        let woke = false;
+        for (const f of order) {
+            const out = await hyprctl(forms[f]).catch((e: Error & { stdout?: unknown }) => `${e.stdout ?? ''} ${e.message}`);
+            if (out.trim() === 'ok') {
+                hyprDpmsForm = f;
+                woke = true;
+                break;
+            }
+            last = out.trim();
+        }
+        if (!woke) throw new Error(`hyprctl couldn't power ${name} on: ${last}`);
+    }
+}
+
 /** Power the named outputs on, the compositor's way. */
 async function wakeOutputs(names: string[]): Promise<void> {
     if (process.env.HYPRLAND_INSTANCE_SIGNATURE) {
-        for (const name of names) await run('hyprctl', ['dispatch', 'dpms', 'on', name]);
-        return;
+        return wakeHyprOutputs(names, args => run('hyprctl', args, { buffer: true }).then(String));
     }
     if (process.env.SWAYSOCK) {
         for (const name of names) {
