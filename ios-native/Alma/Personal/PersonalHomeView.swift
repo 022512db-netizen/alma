@@ -297,52 +297,16 @@ private struct PersonalTabSwitch: View {
     }
 }
 
-/// The controls float over the conversation with no bar under them, the
-/// way Muse's do. Only a thin strip at the very top, about the status bar's
-/// height, blurs what scrolls under it, fading out within a few points;
-/// below that, rows pass under Alma and the switch in plain sight. The
-/// inset keeps the first row from starting beneath them.
+/// The controls float over the conversation the way Muse's do: no band,
+/// no tint. On iOS 26.1+ the header is a scroll-edge bar, so what scrolls
+/// up under it gets the system's progressive blur, strongest at the screen
+/// edge and gone by the bottom of the header, while Alma and the switch
+/// stay sharp. Earlier systems keep a plain inset.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
     let header: H
 
     func body(content: Content) -> some View {
-        GeometryReader { g in
-            content
-                // Under the header, so Alma and the buttons stay sharp.
-                .overlay(alignment: .top) {
-                    VStack(spacing: 0) {
-                        PersonalTopFade().frame(height: max(g.safeAreaInsets.top, 20) + PersonalTopFade.tail)
-                        Spacer(minLength: 0)
-                    }
-                    .ignoresSafeArea(edges: .top)
-                }
-                .safeAreaInset(edge: .top, spacing: 0) { header }
-        }
-    }
-}
-
-/// A blur strip: full at the top edge, gone a few points below the status bar.
-private struct PersonalTopFade: View {
-    static let tail: CGFloat = 22
-    @Environment(\.accessibilityReduceTransparency) private var solid
-
-    var body: some View {
-        SwiftUI.Group {
-            if solid {
-                Theme.Personal.page
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-            }
-        }
-        .mask {
-            LinearGradient(stops: [
-                .init(color: .black, location: 0),
-                .init(color: .black, location: 0.45),
-                .init(color: .clear, location: 1),
-            ], startPoint: .top, endPoint: .bottom)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        content.topBand { header }
     }
 }
 
