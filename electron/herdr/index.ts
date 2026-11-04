@@ -34,6 +34,8 @@ import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
+import { HerdrTaskWatches, SETTLE_MS, answerSteps, isStop, lastReply, pendingQuestion, type HerdrTaskStop } from './watch';
+import { parsePrompt } from '../../src/lib/herdr/prompt';
 import {
     HerdrImageStore,
     HerdrTranscript,
@@ -201,6 +203,10 @@ export interface HerdrOptions {
     onLiveActivity?: (push: HerdrActivityPush) => void;
     /** Names a turn for its notification (the tool model); without it the terminal title is used. */
     summarizeTurn?: TurnSummarizer;
+    /** Whether tasks this conversation hands to herdr are followed until they are really over (the personal agent's). */
+    followsTasksOf?: (threadId: string) => boolean;
+    /** A followed task's chat stopped: finished, or waiting on an answer. */
+    onTaskStopped?: (stop: HerdrTaskStop) => void;
 }
 
 export interface HerdrAgentAlert {
@@ -259,6 +265,9 @@ class HerdrService {
      */
     private readonly paneTurns = new Map<string, string>();
     private readonly panesNamed = new Set<string>();
+    /** Tasks the personal agent handed over, followed until they are over (watch.ts). */
+    readonly watches: HerdrTaskWatches;
+    private readonly stopTimers = new Map<string, NodeJS.Timeout>();
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -275,6 +284,7 @@ class HerdrService {
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
+        this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null);
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
@@ -412,10 +422,59 @@ class HerdrService {
         else if (change.to === 'blocked') this.nameTurnForActivity(change.pane_id, 0);
         // The list's line follows the turn: named as it starts, again once it ends.
         this.namePaneTurn(change.pane_id, change.to === 'working' ? 1_500 : 0);
+        this.followTask(change);
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
         void this.alert(change, this.options.onAgentNeedsYou);
+    }
+
+    /**
+     * A followed task's chat that stops is looked at once it has held still
+     * a moment (it flips through states as it answers), then handed to the
+     * personal agent with what it said and what waits on its screen.
+     */
+    private followTask(change: HerdrStatusChange): void {
+        const onStop = this.options.onTaskStopped;
+        if (!onStop || !this.watches.get(change.pane_id)) return;
+        const pending = this.stopTimers.get(change.pane_id);
+        if (pending) clearTimeout(pending);
+        this.stopTimers.delete(change.pane_id);
+        if (!isStop(change.from, change.to)) return;
+        this.stopTimers.set(
+            change.pane_id,
+            setTimeout(() => {
+                this.stopTimers.delete(change.pane_id);
+                void this.taskStopped(change.pane_id, change.to).then(stop => stop && onStop(stop));
+            }, SETTLE_MS)
+        );
+    }
+
+    private async taskStopped(paneId: string, status: string): Promise<HerdrTaskStop | null> {
+        const now = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent_status?: string | null }[] } | null)?.panes?.find(
+            p => p.pane_id === paneId
+        );
+        if (!now || now.agent_status !== status) return null;
+        const watch = this.watches.stopped(paneId);
+        if (!watch) return null;
+        let items: HerdrChatItem[] = [];
+        const found = this.transcriptFor(paneId);
+        if (!('error' in found)) {
+            try {
+                items = found.transcript.readBefore(-1, 60).items;
+            } catch {
+                /* the screen still tells */
+            }
+        }
+        const question = pendingQuestion(items);
+        let prompt = null;
+        if (status === 'blocked' || question) {
+            const screen = await this.call('pane.read', { pane_id: paneId, source: 'visible', format: 'text' }, 3_000)
+                .then(r => (r as { read?: { text?: string } }).read?.text ?? '')
+                .catch(() => '');
+            prompt = parsePrompt(screen);
+        }
+        return { watch, status, lastReply: lastReply(items), question, prompt };
     }
 
     private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
@@ -693,8 +752,56 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     title: str(b.title),
                 }
             );
+            const thread = str(b.thread_id);
+            const followed = !!thread && !!options.onTaskStopped && !!options.followsTasksOf?.(thread);
+            if (followed)
+                svc.watches.watch({ paneId: result.pane_id, threadId: thread!, task: b.text as string, workspace: result.workspace, agent: result.agent });
             svc.hub.kick();
-            res.json({ result, line: taskLine(result) });
+            res.json({ result, line: taskLine(result), followed });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // Answers the choice waiting on a chat's screen (`alma herdr answer`), as the prompt banner does.
+    app.post('/api/herdr/answer', async (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const pane = typeof b.pane === 'string' ? b.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane, option?, text?, submit?}' } });
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            const read = async () =>
+                parsePrompt(
+                    ((await svc.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } }).read?.text ??
+                        ''
+                );
+            const prompt = await read();
+            if (!prompt) {
+                return res.json({
+                    error: {
+                        code: 'no_prompt',
+                        message: `no choice is waiting on ${pane}'s screen; to answer what it asked in its reply, use alma herdr send`,
+                    },
+                });
+            }
+            const option = typeof b.option === 'number' ? b.option : Number.parseInt(String(b.option ?? ''), 10);
+            const steps = answerSteps(prompt, {
+                option: Number.isFinite(option) ? option : undefined,
+                text: typeof b.text === 'string' ? b.text : undefined,
+                submit: b.submit === true,
+            });
+            if (typeof steps === 'string') return res.json({ error: { code: 'bad_answer', message: steps }, prompt });
+            for (const step of steps) {
+                if ('keys' in step) {
+                    if (step.keys.length) await svc.call('pane.send_keys', { pane_id: pane, keys: step.keys });
+                } else await svc.call('pane.send_text', { pane_id: pane, text: step.text });
+                await new Promise(r => setTimeout(r, 150));
+            }
+            await new Promise(r => setTimeout(r, 400));
+            svc.hub.kick();
+            // What waits now, if anything: a multiple-choice question stays until Submit.
+            res.json({ ok: true, chosen: prompt.options[(Number.isFinite(option) ? option : 0) - 1]?.label ?? null, next: await read().catch(() => null) });
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });

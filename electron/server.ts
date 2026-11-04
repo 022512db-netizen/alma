@@ -7069,6 +7069,18 @@ export class APIServer {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
+            // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
+            followsTasksOf: threadId => !!this.personalAgent && this.personalAgent.mainThreadId() === threadId,
+            onTaskStopped: stop => {
+                const agent = this.personalAgent;
+                if (!agent) return;
+                const contextFile = writeConversationFile(
+                    conversationSnapshotDir(),
+                    stop.watch.threadId,
+                    databaseService.getActivePathMessages(stop.watch.threadId)
+                );
+                void agent.herdrStopped(stop, contextFile);
+            },
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();

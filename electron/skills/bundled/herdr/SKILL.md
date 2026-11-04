@@ -47,9 +47,25 @@ The command prints a line like:
 ✅ Herdr chat started: w2:p31 [claude] in "alma"
 ```
 
-Alma shows it in this conversation as a card that opens the chat. Tell the user in one short line where the task went (the workspace, and whether the chat is new or the one they already had), then stop. Don't wait for it and don't poll it. The agent's progress, its questions and its result show in that herdr chat, and herdr notifies the user when it needs them or is done.
+Alma shows it in this conversation as a card that opens the chat. Tell the user in one short line where the task went (the workspace, and whether the chat is new or the one they already had), then stop. Don't wait for it and don't poll it.
+
+If the command also says you'll be told when it stops (the personal agent's tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless its reply shows the task is done. Answer it for the user when you can; ask the user only what only they can decide.
+
+Otherwise the agent's progress, its questions and its result show in that herdr chat, and herdr notifies the user when it needs them or is done.
 
 If the user later asks how it is going, `alma herdr chats <workspace>` shows each chat's status and what it is doing.
+
+## 4. Answering a chat that waits
+
+A chat whose status is `blocked` is waiting on a choice on its screen: a permission prompt, or a question with numbered options (Claude Code's AskUserQuestion). `alma herdr send` can't reach it; answer the choice:
+
+```bash
+alma herdr answer --pane w2:p31 --option 1                     # pick option 1
+alma herdr answer --pane w2:p31 --option 4 --text "Use SQLite"  # a "Type something" row, in your words
+alma herdr answer --pane w2:p31 --submit                        # a multiple-choice question: after ticking the boxes
+```
+
+It refuses when nothing waits on the screen, and prints what still waits after it answered. A chat that ended its turn on a question in its reply (`done` or `idle`) is answered with `alma herdr send --pane <pane> "<answer>"`.
 
 ## When herdr isn't running
 

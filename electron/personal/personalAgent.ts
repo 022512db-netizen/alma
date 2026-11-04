@@ -21,6 +21,7 @@
  */
 
 import { conversationFileNote } from '../conversationFile';
+import { stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -680,7 +681,39 @@ export class PersonalAgent {
         }
     }
 
-    async dispatch(input: { title?: string; task: string; model?: string; sourceThreadId?: string; busy?: boolean }): Promise<BackgroundRun> {
+    /**
+     * A herdr chat the main conversation handed a coding task to has
+     * stopped. Stopped is not finished: it may be asking something. A run of
+     * its own reads what it said and reports the result, answers it for the
+     * user, or asks the user (watch.ts has the brief).
+     */
+    async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
+        const main = this.mainThreadId();
+        if (!main || stop.watch.threadId !== main) return null;
+        const task = [stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])].join('\n');
+        try {
+            return await this.dispatch({ title: clip(`herdr · ${stop.watch.workspace}`, 60), task, sourceThreadId: main, busy: true, followUp: true });
+        } catch (err) {
+            console.warn('[Personal] herdr follow-up failed:', err instanceof Error ? err.message : err);
+            // Nobody can look at it for the user: say it stopped, without claiming it finished.
+            const ws = stop.watch.workspace;
+            const said = this.speaksCJK(stop.watch.task)
+                ? `「${ws}」里的 herdr 对话停下了，可能在等你回答，去看一眼？`
+                : `The herdr chat in “${ws}” stopped; it may be waiting on you.`;
+            this.notify(said, { type: 'message', status: 'progress', title: ws }, { title: 'Alma', body: clip(said, 140) });
+            return null;
+        }
+    }
+
+    async dispatch(input: {
+        title?: string;
+        task: string;
+        model?: string;
+        sourceThreadId?: string;
+        busy?: boolean;
+        /** The task says all it needs; no dispatch note after it. */
+        followUp?: boolean;
+    }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();
         if (!task) throw new PersonalError(400, 'task is required');
@@ -697,12 +730,14 @@ export class PersonalAgent {
         });
         run.threadId = threadId;
         this.save();
-        const text = [
-            task,
-            '',
-            "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
-            'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]',
-        ].join('\n');
+        const text = input.followUp
+            ? task
+            : [
+                  task,
+                  '',
+                  "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+                  'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]',
+              ].join('\n');
         // The main conversation keeping its word by handing the work off.
         if (!input.busy) this.lastDispatchAt = Date.now();
         host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }).catch(err => {
@@ -957,6 +992,11 @@ export class PersonalAgent {
             return;
         }
         const text = data.assistantMessageId ? host.messageText(data.assistantMessageId) : null;
+        // A run with nothing to tell (a herdr chat it answered for the user) stays quiet.
+        if ((text ?? '').trim() === '(no output)') {
+            this.finishRun(run, 'done', 'Nothing to report', undefined, false);
+            return;
+        }
         const loud = run.kind !== 'inbound' || !!run.inbound?.interrupt;
         this.finishRun(run, 'done', conclusionOf(text), undefined, loud);
     }

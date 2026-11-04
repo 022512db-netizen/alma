@@ -696,6 +696,7 @@ Usage:
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
   alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] <task>   Open a new coding chat and send it the task
   alma herdr send --pane P <task>      Continue a free chat with the task
+  alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
 
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
@@ -4728,6 +4729,8 @@ Environment:
                 pane: flag('--pane') ?? flag('-p'),
                 agent: flag('--agent'),
                 title: flag('--title'),
+                // The conversation handing it over: the personal agent's tasks are followed until they're over.
+                thread_id: process.env.ALMA_THREAD_ID || undefined,
             };
             body.text = rest.join(' ').trim();
             if (sub === 'send' && !body.pane) {
@@ -4750,10 +4753,36 @@ Environment:
             // The apps find this line in the output and show a card that opens the chat.
             console.log(`✅ ${o.line}`);
             if (o.result.cwd) console.log(`Folder: ${short(o.result.cwd)}`);
-            console.log('The agent is working on it there. Its progress and result show in that herdr chat, not here.');
+            console.log(
+                o.followed
+                    ? "The agent is working on it there. When it stops, you'll be told what it said: whether it finished or is waiting on an answer."
+                    : 'The agent is working on it there. Its progress and result show in that herdr chat, not here.'
+            );
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr workspaces | chats [workspace] | new | send`);
+        if (sub === 'answer') {
+            const pane = flag('--pane') ?? flag('-p');
+            const option = flag('--option') ?? flag('-o');
+            const text = flag('--text');
+            const submit = rest.includes('--submit');
+            if (!pane || (!option && !submit)) {
+                console.error('Usage: alma herdr answer --pane <pane id> (--option <n> [--text "<words>"] | --submit)   (answer the choice on its screen)');
+                process.exit(1);
+            }
+            const o = await api('POST', '/api/herdr/answer', { pane, option: option ? Number(option) : undefined, text, submit });
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                if (o.prompt) for (const x of o.prompt.options) console.error(`  ${x.number}. ${x.label}`);
+                process.exit(1);
+            }
+            console.log(`✅ Answered ${pane}${o.chosen ? `: ${o.chosen}` : ''}`);
+            if (o.next) {
+                console.log(`Still waiting on screen: ${o.next.question ?? ''}`);
+                for (const x of o.next.options) console.log(`  ${x.number}. ${x.checked === null ? '' : x.checked ? '[x] ' : '[ ] '}${x.label}`);
+            }
+            return;
+        }
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr workspaces | chats [workspace] | new | send | answer`);
         process.exit(1);
     }
 

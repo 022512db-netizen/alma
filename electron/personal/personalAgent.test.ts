@@ -188,6 +188,29 @@ describe('PersonalAgent', () => {
         expect(turns[0].text).not.toContain('user: pasted');
     });
 
+    it('follows up on a stopped herdr chat with its own run, and stays quiet when it answered for the user', async () => {
+        const { agent, posted, turns } = setup({ messageText: () => '(no output)' });
+        const stop = {
+            watch: { paneId: 'w1:p2', threadId: 'main', task: 'Fix the login timeout', workspace: 'alma', agent: 'claude', stops: 1, startedAt: 0 },
+            status: 'done',
+            lastReply: 'I found two places that set it. Should I change both?',
+            question: null,
+            prompt: null,
+        };
+        const run = await agent.herdrStopped(stop, '/tmp/snap/main-2.md');
+        expect(run).not.toBeNull();
+        expect(turns[0].text).toContain('Should I change both?');
+        expect(turns[0].text).toContain('alma herdr send --pane w1:p2');
+        expect(turns[0].text).toContain('/tmp/snap/main-2.md');
+        // No dispatch note: the brief says what to do.
+        expect(turns[0].text).not.toContain('Dispatched from');
+        agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(run!.id)).toMatchObject({ status: 'done', summary: 'Nothing to report' });
+        expect(posted).toHaveLength(0);
+        // Another conversation's chats are not this agent's to answer.
+        expect(await agent.herdrStopped({ ...stop, watch: { ...stop.watch, threadId: 'other' } })).toBeNull();
+    });
+
     it('reports a dispatched job back to the main conversation', async () => {
         const { agent, posted, turns, pushes } = setup();
         const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
