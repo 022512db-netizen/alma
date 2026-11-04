@@ -28,8 +28,8 @@ export function normalizeReactions(value: unknown): MessageReaction[] {
         const emoji = (item as { emoji?: unknown })?.emoji;
         if (!isValidReactionEmoji(emoji) || seen.has(emoji)) continue;
         seen.add(emoji);
-        const reactedAt = (item as { reactedAt?: unknown }).reactedAt;
-        out.push({ emoji, reactedAt: typeof reactedAt === 'string' ? reactedAt : '' });
+        const { reactedAt, by } = item as { reactedAt?: unknown; by?: unknown };
+        out.push({ emoji, reactedAt: typeof reactedAt === 'string' ? reactedAt : '', ...(by === 'assistant' ? { by } : {}) });
     }
     return out;
 }
@@ -46,4 +46,15 @@ export function applyReactionOp(current: unknown, emoji: string, op: ReactionOp,
     if (has) return list;
     if (list.length >= MAX_REACTIONS_PER_MESSAGE) return null;
     return [...list, { emoji, reactedAt: now }];
+}
+
+/**
+ * Alma's "got it, on it" reaction on a user message. Only on a message that
+ * carries no reaction at all: one the user put there is never replaced, added
+ * to or repeated. Returns the new list, or null when nothing should be written.
+ */
+export function ackReactions(current: unknown, emoji: unknown, now: string = new Date().toISOString()): MessageReaction[] | null {
+    if (!isValidReactionEmoji(emoji)) return null;
+    if (normalizeReactions(current).length > 0) return null;
+    return [{ emoji, reactedAt: now, by: 'assistant' }];
 }

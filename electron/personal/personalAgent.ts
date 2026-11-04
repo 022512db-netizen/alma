@@ -229,6 +229,12 @@ export interface PersonalHost {
      * the write fails.
      */
     conversationFile?(threadId: string, name: string): string | null;
+    /**
+     * Put `emoji` on a user message as Alma's "on it" ack, only when it has
+     * no reaction yet (messageReactions.ts ackReactions), stored and synced
+     * to every client. True when it was written.
+     */
+    ackMessage?(messageId: string, emoji: string): boolean;
 }
 
 /** What the agent needs of the cron service to keep its check-in routine. */
@@ -293,6 +299,8 @@ export class PersonalAgent {
     private cron: CheckInCron | null = null;
     /** When the main conversation last handed work to a run (a promise kept by dispatching). */
     private lastDispatchAt = 0;
+    /** User messages an ack was already tried for: one try per message, whatever happens. */
+    private ackTried = new Set<string>();
 
     constructor(dir: string) {
         this.file = path.join(dir, 'state.json');
@@ -886,6 +894,47 @@ export class PersonalAgent {
         if (first) return first;
         console.warn('[Personal] side reply: the tool model gave nothing usable; asking the main model');
         return mainModel ? ask(mainModel, SIDE_REPLY_TIMEOUT_MS) : null;
+    }
+
+    // ── "on it" ack ────────────────────────────────────────────────────
+
+    /**
+     * A tool is about to run. When it is the first of a turn the user started
+     * in the main conversation, their message gets the ack reaction now,
+     * before the work, so they know it was picked up. Text-only replies never
+     * get here, so chat and quick answers stay unmarked. Background runs,
+     * follow-ups, check-ins (all carry a source) and turns with no new user
+     * message never ack.
+     */
+    noteToolCall(ctx: { threadId?: string; source?: string; userMessageId?: string }): void {
+        if (!ctx.threadId || !ctx.userMessageId || ctx.source) return;
+        if (ctx.threadId !== this.mainThreadId()) return;
+        this.ack(ctx.userMessageId);
+    }
+
+    /**
+     * The side reply to a message sent while the main conversation is busy.
+     * A message that is work (or that could not be judged, and so becomes a
+     * run) is acked before anything is dispatched; chat is not.
+     */
+    async sideReplyFor(userMessageId: string, text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
+        const side = await this.sideReply(text, context);
+        if (!side || side.work) this.ack(userMessageId);
+        return side;
+    }
+
+    private ack(messageId: string): boolean {
+        const host = this.host;
+        const emoji = this.settings().ackReaction;
+        if (!host?.ackMessage || !emoji || this.ackTried.has(messageId)) return false;
+        this.ackTried.add(messageId);
+        if (this.ackTried.size > 500) this.ackTried.delete(this.ackTried.values().next().value as string);
+        try {
+            return host.ackMessage(messageId, emoji);
+        } catch (err) {
+            console.warn('[Personal] ack reaction failed:', err instanceof Error ? err.message : err);
+            return false;
+        }
     }
 
     private noteStep(threadId: string, toolName: string, input: unknown): void {

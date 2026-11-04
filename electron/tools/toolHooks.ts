@@ -20,6 +20,8 @@ export interface ToolExecutionContext {
     messageId: string;
     sessionId?: string;
     source?: string;
+    /** The user message this turn answers, when the turn saved a new one. */
+    userMessageId?: string;
     /**
      * Programmatic invocation (run_script sandbox / CLI /api/tools/invoke):
      * deliver the FULL tool result — compaction exists to protect model
@@ -326,6 +328,14 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
                 finishDiagnostic('blocked');
                 return visionBlock;
+            }
+
+            // The first tool of a user's turn in the personal main
+            // conversation: ack their message before the work starts.
+            try {
+                getPersonalAgent()?.noteToolCall(capturedContext);
+            } catch (err) {
+                console.error('[Personal] ack failed:', err);
             }
 
             // Background runs (routines, dispatched work, routed messages)

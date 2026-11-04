@@ -4,7 +4,8 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
 import { pickReplyTarget, repeatedReply, type PathRow } from './replyTarget';
-import type { ChatMessageReplyTo } from '../database-schema';
+import type { ChatMessageReplyTo, MessageReaction } from '../database-schema';
+import { ackReactions } from '../../src/lib/messageReactions';
 import {
     classifyToolCall,
     conclusionOf,
@@ -359,6 +360,96 @@ describe('PersonalAgent', () => {
         expect(posted[0].text).toMatch(/^「Hotel」没弄成：rate limited/);
         expect(posted[0].text).not.toContain('**');
         expect(pushes).toEqual(['Alma']);
+    });
+
+    describe('"on it" ack reaction', () => {
+        function ackSetup(over: Partial<PersonalHost> = {}, reactions: Record<string, MessageReaction[]> = {}) {
+            const acks: { messageId: string; emoji: string }[] = [];
+            const order: string[] = [];
+            const s = setup({
+                ackMessage: (messageId, emoji) => {
+                    const next = ackReactions(reactions[messageId], emoji);
+                    if (!next) return false;
+                    reactions[messageId] = next;
+                    acks.push({ messageId, emoji });
+                    order.push(`ack:${messageId}`);
+                    return true;
+                },
+                startTurn: async (_threadId, _model, _text, source) => {
+                    order.push(`turn:${source}`);
+                },
+                ...over,
+            });
+            return { ...s, acks, order, reactions };
+        }
+
+        it('acks the user message once, at the first tool call of their turn', () => {
+            const { agent, acks, reactions } = ackSetup();
+            agent.noteToolCall({ threadId: 'main', userMessageId: 'u1' });
+            agent.noteToolCall({ threadId: 'main', userMessageId: 'u1' });
+            agent.noteToolCall({ threadId: 'main', userMessageId: 'u1', source: undefined });
+            expect(acks).toEqual([{ messageId: 'u1', emoji: '👀' }]);
+            expect(reactions.u1).toEqual([expect.objectContaining({ emoji: '👀', by: 'assistant' })]);
+        });
+
+        it('leaves a text-only reply alone (no tool call, no ack)', () => {
+            const { acks } = ackSetup();
+            // A turn that only answers in text never reaches noteToolCall.
+            expect(acks).toEqual([]);
+        });
+
+        it('never acks background, follow-up or check-in turns, other threads, or turns with no new user message', () => {
+            const { agent, acks } = ackSetup();
+            for (const source of ['cron', 'dispatch', 'routed', 'heartbeat', FOLLOWUP_SOURCE, 'background-resume', 'steering-followup']) {
+                agent.noteToolCall({ threadId: 'main', userMessageId: `u-${source}`, source });
+            }
+            agent.noteToolCall({ threadId: 'other', userMessageId: 'u-other' });
+            agent.noteToolCall({ threadId: 'main' });
+            expect(acks).toEqual([]);
+        });
+
+        it('never overwrites, adds to or repeats a reaction already on the message', () => {
+            const { agent, acks, reactions } = ackSetup(
+                {},
+                {
+                    u1: [{ emoji: '🔥', reactedAt: 'x' }],
+                    u2: [{ emoji: '👀', reactedAt: 'x' }],
+                }
+            );
+            agent.noteToolCall({ threadId: 'main', userMessageId: 'u1' });
+            agent.noteToolCall({ threadId: 'main', userMessageId: 'u2' });
+            expect(acks).toEqual([]);
+            expect(reactions.u1).toEqual([{ emoji: '🔥', reactedAt: 'x' }]);
+            expect(reactions.u2).toEqual([{ emoji: '👀', reactedAt: 'x' }]);
+        });
+
+        it('uses the configured emoji, and none when it is turned off', () => {
+            // Agents in one test share a state dir: the default first.
+            const custom = ackSetup();
+            expect(custom.agent.settings().ackReaction).toBe('👀');
+            custom.agent.updateSettings({ ackReaction: '🫡' });
+            custom.agent.noteToolCall({ threadId: 'main', userMessageId: 'u1' });
+            expect(custom.acks).toEqual([{ messageId: 'u1', emoji: '🫡' }]);
+            for (const off of [null, '', '  ']) {
+                const s = ackSetup();
+                s.agent.updateSettings({ ackReaction: off as string | null });
+                expect(s.agent.settings().ackReaction).toBeNull();
+                s.agent.noteToolCall({ threadId: 'main', userMessageId: 'u1' });
+                expect(s.acks).toEqual([]);
+            }
+        });
+
+        it('busy main conversation: work is acked before it is dispatched, chat is not', async () => {
+            const work = ackSetup({ smallText: async () => 'WORK\n好嘞，我另外查' });
+            const side = await work.agent.sideReplyFor('u1', '帮我查下明天天气', '');
+            expect(side).toEqual({ reply: '好嘞，我另外查', work: true });
+            await work.agent.dispatchWhileBusy('main', '帮我查下明天天气', null, 'u1');
+            expect(work.order).toEqual(['ack:u1', 'turn:dispatch']);
+
+            const chat = ackSetup({ smallText: async () => 'CHAT\n去睡会儿吧' });
+            expect(await chat.agent.sideReplyFor('u2', '我好困', '')).toEqual({ reply: '去睡会儿吧', work: false });
+            expect(chat.acks).toEqual([]);
+        });
     });
 
     it('answers a message sent while busy on the side, and says when it is work', async () => {

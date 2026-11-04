@@ -14,6 +14,8 @@
  * Everything stateful lives in personalAgent.ts.
  */
 
+import { isValidReactionEmoji } from '../../src/lib/messageReactions';
+
 export type PermissionMode = 'allow' | 'ask' | 'never';
 
 /** What a background run can be asked to do, coarsest useful split. */
@@ -51,6 +53,12 @@ export interface PersonalSettings {
         /** Triage may start work on an inbound message (else it only files/notifies). */
         autoHandle: boolean;
     };
+    /**
+     * The emoji Alma puts on the user's message the moment a turn in the main
+     * conversation starts working on it (its first tool call, or a message
+     * sent while busy that becomes a run). Null turns it off.
+     */
+    ackReaction: string | null;
 }
 
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
@@ -60,6 +68,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
     dailyBudgetUsd: 5,
     routing: { email: true, telegram: true, notifications: false, mutedApps: [], autoHandle: true },
+    ackReaction: '👀',
 };
 
 const MODES: PermissionMode[] = ['allow', 'ask', 'never'];
@@ -73,6 +82,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         reportResults?: unknown;
         proactive?: unknown;
         routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; autoHandle?: unknown };
+        ackReaction?: unknown;
     };
     const d = DEFAULT_PERSONAL_SETTINGS;
     const permissions = { ...d.permissions };
@@ -98,7 +108,17 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
                 : [...d.routing.mutedApps],
             autoHandle: typeof r.routing?.autoHandle === 'boolean' ? r.routing.autoHandle : d.routing.autoHandle,
         },
+        ackReaction: normalizeAckReaction(r.ackReaction, d.ackReaction),
     };
+}
+
+/** Null or an empty string: off. A missing or malformed value keeps the default. */
+function normalizeAckReaction(v: unknown, fallback: string | null): string | null {
+    if (v === null) return null;
+    if (typeof v !== 'string') return fallback;
+    const emoji = v.trim();
+    if (!emoji) return null;
+    return isValidReactionEmoji(emoji) ? emoji : fallback;
 }
 
 // ── Classification ──────────────────────────────────────────────────────

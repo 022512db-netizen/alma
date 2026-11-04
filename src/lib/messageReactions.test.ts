@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyReactionOp, isValidReactionEmoji, MAX_REACTIONS_PER_MESSAGE, normalizeReactions } from './messageReactions';
+import { ackReactions, applyReactionOp, isValidReactionEmoji, MAX_REACTIONS_PER_MESSAGE, normalizeReactions } from './messageReactions';
 
 const T = '2026-11-04T00:00:00.000Z';
 
@@ -53,6 +53,33 @@ describe('normalizeReactions', () => {
         expect(normalizeReactions([{ emoji: '👍', reactedAt: T }, { emoji: '👍', reactedAt: 'x' }, { emoji: 'hi' }, null, { emoji: '🔥' }])).toEqual([
             { emoji: '👍', reactedAt: T },
             { emoji: '🔥', reactedAt: '' },
+        ]);
+    });
+});
+
+describe('ackReactions', () => {
+    it("marks an unreacted message as Alma's", () => {
+        expect(ackReactions(undefined, '👀', T)).toEqual([{ emoji: '👀', reactedAt: T, by: 'assistant' }]);
+        expect(ackReactions([], '👀', T)).toEqual([{ emoji: '👀', reactedAt: T, by: 'assistant' }]);
+    });
+    it('never touches a message that already carries a reaction', () => {
+        expect(ackReactions([{ emoji: '🔥', reactedAt: T }], '👀', T)).toBeNull();
+        expect(ackReactions([{ emoji: '👀', reactedAt: T }], '👀', T)).toBeNull();
+        expect(ackReactions([{ emoji: '👀', reactedAt: T, by: 'assistant' }], '👀', T)).toBeNull();
+    });
+    it('writes nothing for an invalid emoji', () => {
+        expect(ackReactions([], '', T)).toBeNull();
+        expect(ackReactions([], 'ok', T)).toBeNull();
+    });
+    it('keeps the author through normalization', () => {
+        expect(
+            normalizeReactions([
+                { emoji: '👀', reactedAt: T, by: 'assistant' },
+                { emoji: '👍', reactedAt: T, by: 'x' },
+            ])
+        ).toEqual([
+            { emoji: '👀', reactedAt: T, by: 'assistant' },
+            { emoji: '👍', reactedAt: T },
         ]);
     });
 });

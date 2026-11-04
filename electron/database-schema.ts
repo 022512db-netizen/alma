@@ -317,6 +317,8 @@ export interface ChatMessageMetadata {
 export interface MessageReaction {
     emoji: string;
     reactedAt: string; // ISO timestamp
+    /** 'assistant' when Alma put it there (the personal agent's "on it" ack); absent = the user. */
+    by?: 'assistant';
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';

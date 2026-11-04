@@ -350,6 +350,7 @@ import {
 import { CronService, conversationSnapshotDir, recentConversation } from './services/cronService';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
+import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { normalizeReplyTo } from '../src/lib/messageReply';
@@ -16571,7 +16572,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     ): Promise<void> {
         const agent = getPersonalAgent();
         if (!agent) return;
-        const side = await agent.sideReply(text, context);
+        // Work gets the "on it" ack before it is dispatched.
+        const side = await agent.sideReplyFor(savedId, text, context);
         const say = (reply: string, runId?: string) => {
             // Quotes the message it answers once other rows landed under it (replyTarget.ts).
             const replyTo = agent.replyTarget(threadId, { to: savedId });
@@ -22920,6 +22922,7 @@ Never:
                         threadId,
                         messageId: messageStorageId,
                         source: typeof opts?.source === 'string' ? opts.source : undefined,
+                        userMessageId: savedUserMessageId,
                         visionInput: turnVisionInput,
                     });
 
@@ -33125,6 +33128,18 @@ ${result.logs}
             conversationFile: (threadId, name) =>
                 writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId), Date.now(), name),
             recentUserText: threadId => latestUserText(databaseService.getActivePathMessages(threadId)),
+            // One synchronous read-check-write (better-sqlite3), so a reaction
+            // the user adds at the same moment is never overwritten.
+            ackMessage: (messageId, emoji) => {
+                const existing = databaseService.getMessageById(messageId);
+                if (!existing || existing.message?.role !== 'user') return false;
+                const next = ackReactions(existing.metadata?.reactions, emoji);
+                if (!next) return false;
+                const updated = databaseService.updateMessageMetadata(messageId, { reactions: next });
+                if (!updated) return false;
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                return true;
+            },
         });
         this.personalAgent = agent;
         setPersonalAgent(agent);
