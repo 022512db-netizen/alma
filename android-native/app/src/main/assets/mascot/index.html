@@ -310,9 +310,19 @@ const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: true, alpha: true });
 // No context at all (iOS caps how many a process may hold): try again
 // shortly, once she is on screen, rather than stay blank for good.
+// Some Android WebViews never give one (no WebGL2, or the GPU blocklisted):
+// she still has to be there, so draw her once, still, in 2D, and keep
+// asking for WebGL on a slower clock after a few tries.
 if (!gl) {
-  const retry = () => document.hidden ? setTimeout(retry, 1000) : location.reload();
-  setTimeout(retry, 3000);
+  try {
+    compose(true);
+    comp.id = 'stage';
+    canvas.replaceWith(comp);
+  } catch (e) { console.error('mascot still', e); }
+  const q = new URLSearchParams(location.search), tries = Number(q.get('glretry')) || 0;
+  q.set('glretry', String(tries + 1));
+  const retry = () => document.hidden ? setTimeout(retry, 1000) : location.replace('?' + q.toString());
+  setTimeout(retry, tries < 3 ? 3000 : 60000);
   throw new Error('mascot: no WebGL context');
 }
 const vs = `#version 300 es
