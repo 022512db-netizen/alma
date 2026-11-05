@@ -460,12 +460,9 @@ struct ChatView: View {
                                                 .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
                                                 .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
                                         }
-                                        if model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
-                                            if personalChat {
-                                                PersonalTyping().padding(.horizontal, Theme.Spacing.gutter)
-                                            } else {
-                                                ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
-                                            }
+                                        // The personal chat murmurs by her badge instead.
+                                        if !personalChat, model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
+                                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
                                         }
                                         if let err = model.lastError {
                                             ErrorRow(text: err) { Task { await model.retryLast() } }

@@ -688,9 +688,6 @@ private struct AssistantRow: View {
                 }
                 .transition(.asymmetric(insertion: .scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity), removal: .identity))
             }
-            if streaming {
-                PersonalTyping().transition(.opacity)
-            }
         }
         .animation(Motion.snappy, value: shown.map(\.id))
         .animation(Motion.snappy, value: streaming)

@@ -269,14 +269,22 @@ struct PersonalHomeView: View {
                     GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
                 }
             }
+            // Level with her face, below where her murmurs float.
+            .padding(.top, 28)
             // She is the top of the page; the switch hangs under her.
             VStack(spacing: 8) {
-                MascotBadge(model: threadId.map { app.threadModel(for: $0) })
+                let model = threadId.map { app.threadModel(for: $0) }
+                MascotBadge(model: model)
+                    .overlay(alignment: .topLeading) {
+                        // Bottom left on her disc's top right rim, clear of her hair.
+                        PersonalMurmurBubble(active: model?.isGenerating ?? false)
+                            .frame(width: 0, height: 0, alignment: .bottomLeading)
+                            .offset(x: 76, y: 25)
+                    }
                 if !rail { PersonalTabSwitch(tab: $tab) }
             }
-            .padding(.top, -11)
         }
-        .padding(.top, 11)
+        .padding(.top, 6)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 6)
