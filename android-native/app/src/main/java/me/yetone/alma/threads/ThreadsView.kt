@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -69,6 +70,8 @@ import me.yetone.alma.support.Haptics
 enum class ThreadsLayout(val label: String) { Recents("Recents"), Projects("Projects") }
 
 private val gutter = Theme.Spacing.gutter
+/** Kept across launches: the split view's list as the reader left it. */
+private const val SIDEBAR_PUT_AWAY = "threads.sidebarPutAway"
 private val iconColumn = 24.dp
 private val iconSpacing = 12.dp
 private val cardGap = 12.dp
@@ -104,6 +107,15 @@ fun ThreadsView(app: AppModel) {
     var query by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    // The split view's list can be put away, for a foldable held upright or
+    // a small tablet in portrait where a 300dp column is half the screen.
+    // Kept across launches: it is how the reader likes this window.
+    var listPutAway by remember { mutableStateOf(Defaults.bool(SIDEBAR_PUT_AWAY)) }
+    fun putAwayList(away: Boolean) {
+        Haptics.selection()
+        listPutAway = away
+        Defaults.set(SIDEBAR_PUT_AWAY, away)
+    }
     var reordering by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
@@ -412,6 +424,16 @@ fun ThreadsView(app: AppModel) {
                             NavCircleButton("chevron.left", "Back") { path.pop() }
                             Spacer(Modifier.width(8.dp))
                         }
+                        // Beside a page the list offers to step aside (iOS's
+                        // sidebarToggle); its bar is the only place it can.
+                        val split = LocalSplitSidebar.current
+                        if (split != null && !split.hidden) {
+                            NavCircleButton("sidebar.left", "Hide Sidebar") {
+                                Haptics.selection()
+                                split.toggle()
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
                         // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                         NavButtonGroup(spacing = 8.4.dp) {
                             NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
@@ -460,11 +482,12 @@ fun ThreadsView(app: AppModel) {
     val page: @Composable (String) -> Unit = { id ->
         if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
         else if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
-            // Beside the list: no search circle (the list is on show) and no
-            // column button (the split has no way to hide its list).
+            // Beside the list: no search circle (the list is a row away), and
+            // the column button only while the list is put away.
             me.yetone.alma.personal.PersonalHomeView(app,
                 onSearch = null,
-                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) },
+                columnButton = true)
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
@@ -472,7 +495,7 @@ fun ThreadsView(app: AppModel) {
         else ChatView(app, app.threadModel(id))
     }
 
-    if (wide) SplitHome(app, path, listColumn, page) else NavStack(path, root = if (personalHome) ({
+    if (wide) SplitHome(app, path, listColumn, page, putAway = listPutAway, onPutAway = ::putAwayList) else NavStack(path, root = if (personalHome) ({
         me.yetone.alma.personal.PersonalHomeView(app,
             onSearch = { path.push(me.yetone.alma.personal.PersonalRoute.THREADS) },
             onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
@@ -887,7 +910,14 @@ private fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
  * `[agents, page, …]`.
  */
 @Composable
-private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit, page: @Composable (String) -> Unit) {
+private fun SplitHome(
+    app: AppModel,
+    path: NavPath,
+    list: @Composable () -> Unit,
+    page: @Composable (String) -> Unit,
+    putAway: Boolean,
+    onPutAway: (Boolean) -> Unit,
+) {
     val inAgents = path.ids.firstOrNull() == AgentRoute.HOME
     val keep = if (inAgents) 2 else 1
     val open = path.ids.getOrNull(keep - 1)
@@ -904,32 +934,29 @@ private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit
         val crease = fold?.let { with(density) { (it.bounds.left - originX).toDp() to it.bounds.width.toDp() } }
             ?.takeIf { (left, _) -> left > 200.dp && left < maxWidth - 200.dp }
         val listWidth = crease?.let { it.first - 8.dp } ?: if (maxWidth < 820.dp) maxOf(260.dp, maxWidth * 0.4f) else 340.dp
+        // Put away, the panel narrows to nothing (with its 8dp of outer
+        // margins) and the page takes the window. The crease stays where it
+        // is: a folded book keeps its two panels whether the list shows or not.
+        // With no page beside it there is nothing to look at instead, so the
+        // list stays (and its toggle does not show).
+        val hidden = splitListHidden(putAway, open != null)
+        val shown by animateDpAsState(if (hidden) 0.dp else listWidth, Motion.settle(), label = "sidebar-width")
+        val edge by animateDpAsState(if (hidden) 0.dp else 8.dp, Motion.settle(), label = "sidebar-margin")
         Row(Modifier.fillMaxSize()) {
-            // iPadOS 26's sidebar: a panel inset from the window's edges.
-            Box(
-                Modifier.width(listWidth).fillMaxHeight()
-                    // From just under the window's top (the pages inside keep
-                    // their own room for the status bar) to just above its foot.
-                    .navigationBarsPadding()
-                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-                    .shadow(6.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Theme.Surface.grouped),
-            ) {
-                if (inAgents) {
-                    val sidebar = remember(path) { SidebarPath(path, listOf(AgentRoute.HOME)) { path.set(emptyList()) } }
-                    CompositionLocalProvider(LocalNav provides sidebar) { AgentRoute.Page(app, AgentRoute.HOME) }
-                } else {
-                    val sidebar = remember(path) { SidebarPath(path, emptyList()) {} }
-                    CompositionLocalProvider(LocalNav provides sidebar, LocalSidebarSelection provides open, LocalInSidebar provides true) { list() }
-                }
+            // The panel keeps its laid-out width inside; only its box narrows,
+            // so the list does not reflow while it slides away.
+            Box(Modifier.width(shown).fillMaxHeight().clipToBounds()) {
+                Panel(app, path, open, list, listWidth, onPutAway)
             }
-            Spacer(Modifier.width(8.dp + (crease?.second ?: 0.dp)))
+            Spacer(Modifier.width(edge + (crease?.second ?: 0.dp)))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
                     key(open) {
                         val detail = remember(path, keep) { SubPath(path, keep) }
-                        NavStack(detail, root = { page(open) }, page = page)
+                        // The page's own bar draws the way back to a put-away list.
+                        CompositionLocalProvider(LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) }) {
+                            NavStack(detail, root = { page(open) }, page = page)
+                        }
                     }
                 } else if (inAgents) {
                     NothingOpen("No agent open", null, "Pick a chat on the left.")
@@ -937,6 +964,48 @@ private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit
                     NothingOpen("No chat open", "bubble.left.and.text.bubble.right", "Pick a chat, or start a new one.")
                 }
             }
+        }
+    }
+}
+
+/**
+ * iPadOS 26's sidebar: the list (or the agents' own list) as a panel inset
+ * from the window's edges, from just under the window's top (the pages
+ * inside keep their own room for the status bar) to just above its foot.
+ */
+@Composable
+private fun Panel(
+    app: AppModel,
+    path: NavPath,
+    open: String?,
+    list: @Composable () -> Unit,
+    listWidth: Dp,
+    onPutAway: (Boolean) -> Unit,
+) {
+    val inAgents = path.ids.firstOrNull() == AgentRoute.HOME
+    Box(
+        Modifier.width(listWidth).fillMaxHeight()
+            .navigationBarsPadding()
+            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+            .shadow(6.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Theme.Surface.grouped),
+    ) {
+        if (inAgents) {
+            val sidebar = remember(path) { SidebarPath(path, listOf(AgentRoute.HOME)) { path.set(emptyList()) } }
+            CompositionLocalProvider(
+                LocalNav provides sidebar,
+                LocalSplitSidebar provides SplitSidebar(false) { onPutAway(true) },
+            ) { AgentRoute.Page(app, AgentRoute.HOME) }
+        } else {
+            val sidebar = remember(path) { SidebarPath(path, emptyList()) {} }
+            CompositionLocalProvider(
+                LocalNav provides sidebar, LocalSidebarSelection provides open,
+                LocalInSidebar provides true,
+                // Only with a page beside it is there anything to give the
+                // room to; alone, the list's bar keeps its buttons.
+                LocalSplitSidebar provides if (open != null) SplitSidebar(false) { onPutAway(true) } else null,
+            ) { list() }
         }
     }
 }

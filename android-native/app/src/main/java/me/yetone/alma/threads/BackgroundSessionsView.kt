@@ -87,7 +87,10 @@ internal fun BackgroundSessionsView(app: AppModel, listActions: RowActions) {
         )
         NavBar(
             title = { NavTitle("Background Sessions") },
-            leading = { if (nav?.canPop != false) NavCircleButton("chevron.left", "Back") { nav?.pop() } },
+            leading = {
+                if (nav?.canPop != false) NavCircleButton("chevron.left", "Back") { nav?.pop() }
+                SidebarBackButton()
+            },
             scrollEdge = Theme.Surface.background,
         )
     }

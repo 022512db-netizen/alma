@@ -286,7 +286,10 @@ internal fun AgentListPage(
         Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center, content = overlay)
         NavBar(
             title = titleContent ?: { NavTitle(title) },
-            leading = { if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() } },
+            leading = {
+                if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+                SidebarBackButton()
+            },
             trailing = trailing,
             // iOS 26's soft scroll edge: rows washing out and blurring under
             // the bar, not running into its title and buttons.

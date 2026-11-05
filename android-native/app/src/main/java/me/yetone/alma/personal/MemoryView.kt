@@ -292,7 +292,10 @@ private fun MemoryListView(model: MemoriesModel, back: () -> Unit) {
         }
         NavBar(
             title = { NavTitle("Memories") },
-            leading = { NavCircleButton("chevron.left", "Back") { back() } },
+            leading = {
+                NavCircleButton("chevron.left", "Back") { back() }
+                SidebarBackButton()
+            },
             scrollEdge = Theme.Personal.page,
         )
     }

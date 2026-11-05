@@ -138,6 +138,7 @@ fun AgentPaneView(paneID: String) {
     val pane = if (agents != null) live ?: held(agents) else null
     val back: @Composable RowScope.() -> Unit = {
         if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+        SidebarBackButton()
     }
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {

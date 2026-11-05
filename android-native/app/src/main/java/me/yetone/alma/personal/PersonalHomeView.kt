@@ -116,6 +116,9 @@ fun PersonalHomeView(
     app: AppModel,
     onSearch: (() -> Unit)?,
     onMemory: () -> Unit,
+    /** Beside a page, the way back to a list the reader put away (it has no
+     *  navigation bar of its own: the header carries it). */
+    columnButton: Boolean = false,
 ) {
     var tab by remember { mutableStateOf(PersonalTab.Chat) }
     val setTab: (PersonalTab) -> Unit = { t -> tab = t }
@@ -266,7 +269,7 @@ fun PersonalHomeView(
             val nav = LocalNav.current
             val onTop = nav == null || nav.ids.isEmpty() || nav.ids.lastOrNull() == PersonalRoute.HOME
             Box(Modifier.fillMaxWidth().statusBarsPadding().topChromeHeader(onTop)) {
-                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, setTab = setTab)
+                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, setTab = setTab, columnButton = columnButton)
             }
             if (showRuns) PersonalRunsSheet(app, runs) { showRuns = false }
         }
@@ -324,12 +327,20 @@ private fun PersonalHeader(
     runs: PersonalRunsModel,
     onRuns: () -> Unit,
     setTab: (PersonalTab) -> Unit,
+    columnButton: Boolean,
 ) {
     Box(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (columnButton) {
+                val split = me.yetone.alma.design.LocalSplitSidebar.current
+                if (split != null && split.hidden) {
+                    GlassCircleButton("sidebar.left", "Show Sidebar", action = { Haptics.selection(); split.toggle() })
+                    Spacer(Modifier.width(2.dp))
+                }
+            }
             if (onSearch != null) SearchButton(app, onSearch)
             Spacer(Modifier.weight(1f))
             PersonalRunsButton(app, runs, onRuns)
