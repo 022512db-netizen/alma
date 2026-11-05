@@ -65,10 +65,11 @@ struct PersonalBubble: ViewModifier {
     }
 }
 
-/// She's thinking: her orb in a small bubble while a turn is under way.
-/// Not a loader's even loop — it starts brisk, settles into a slower pace
-/// the longer she's at it, now and then stops to turn something over, and
-/// after a beat she mutters a word or two beside the bubble.
+/// She's thinking: a little round Alma (her flower clip, dot eyes, pink
+/// cheeks) in a small bubble while a turn is under way. Not a loader's even
+/// loop: she hops brisk at first, settles the longer she's at it, now and
+/// then stops, tilts her head and looks up to think, blinks, and after a
+/// beat mutters a word or two beside the bubble.
 struct PersonalTyping: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -78,9 +79,9 @@ struct PersonalTyping: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            orb
-                .frame(width: 22, height: 22)
-                .padding(.horizontal, 12)
+            face
+                .frame(width: 30, height: 34)
+                .padding(.horizontal, 10)
                 .frame(height: 38)
                 .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
             if let murmur {
@@ -101,22 +102,12 @@ struct PersonalTyping: View {
 
     /// Only the canvas redraws per frame; the bubble and the words around it
     /// change a few times a minute at most.
-    private var orb: some View {
+    private var face: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { ctx in
             let pose = reduceMotion ? PersonalTypingClock.Pose.still : PersonalTypingClock.pose(at: ctx.date.timeIntervalSince(start))
             Canvas(opaque: false, rendersAsynchronously: false) { gc, size in
-                let scale = size.width / OrbSolving.canvas
-                gc.translateBy(x: size.width / 2, y: size.height / 2)
-                gc.rotate(by: .radians(pose.lean))
-                gc.scaleBy(x: scale * pose.breath, y: scale * pose.breath)
-                gc.translateBy(x: -OrbSolving.canvas / 2, y: -OrbSolving.canvas / 2)
-                for dot in OrbSolving.frame(at: pose.orbTime) {
-                    let grey = colorScheme == .dark ? 1 - dot.ink : dot.ink
-                    let rect = CGRect(x: dot.x - dot.r, y: dot.y - dot.r, width: dot.r * 2, height: dot.r * 2)
-                    gc.fill(Path(ellipseIn: rect), with: .color(Color(white: grey)))
-                }
+                PersonalTypingFace.draw(pose, in: &gc, size: size, dark: colorScheme == .dark)
             }
-            .opacity(0.85)
         }
     }
 
@@ -144,14 +135,23 @@ struct PersonalTyping: View {
 /// where the orb stops turning and leans a little, as if weighing something.
 enum PersonalTypingClock {
     struct Pose: Equatable {
-        /// Time fed to `OrbSolving.frame` (already in the orb's tempo).
-        var orbTime: Double
         /// Scale around 1: a slow breath.
         var breath: Double
-        /// Tilt in radians while she holds still.
+        /// Head tilt in radians while she stops to think.
         var lean: Double
+        /// Height of her hop, as a fraction of her size.
+        var hop: Double
+        /// Squash on landing: > 1 is wider and shorter.
+        var squash: Double
+        /// Where her eyes look, each in -1...1 (y < 0 is up).
+        var lookX: Double
+        var lookY: Double
+        /// 0 = eyes open, 1 = shut.
+        var blink: Double
+        /// 0 = a small smile, 1 = a little "o" while she thinks.
+        var hmm: Double
 
-        static let still = Pose(orbTime: 0.6, breath: 1, lean: 0)
+        static let still = Pose(breath: 1, lean: 0, hop: 0, squash: 1, lookX: 0, lookY: 0, blink: 0, hmm: 0)
     }
 
     /// Pace eases from 1 to `settled` with this time constant (seconds).
@@ -208,8 +208,31 @@ enum PersonalTypingClock {
         let paced = settled * m + (1 - settled) * settleTau * (1 - exp(-m / settleTau))
         // Breathing keeps going through holds and slows too: 1.6s → 3.2s.
         let breaths = e / 3.2 + (1 / 1.6 - 1 / 3.2) * 8 * (1 - exp(-e / 8))
-        let breath = 1 + 0.05 * sin(breaths * 2 * .pi)
-        return Pose(orbTime: 0.6 + paced * OrbSolving.speed, breath: breath, lean: side * 0.12 * hold)
+        let breath = 1 + 0.035 * sin(breaths * 2 * .pi)
+        // Hops: high and quick at first, lower as she settles; none mid-hold.
+        let still = 1 - hold
+        let height = (0.05 + 0.12 * exp(-m / 8)) * still
+        let arc = abs(sin(paced * .pi * 1.7))
+        let hop = height * arc
+        // Squash just as she lands, more for a bigger hop.
+        let squash = 1 + (height / 0.17) * 0.12 * pow(1 - arc, 6)
+        // Eyes wander while she works; up and to one side while she thinks.
+        let lookX = 0.6 * sin(paced * 0.8) * still + side * 0.5 * hold
+        let lookY = 0.2 * sin(paced * 1.3) * still - 0.9 * hold
+        return Pose(breath: breath, lean: side * 0.16 * hold, hop: hop, squash: squash,
+                    lookX: lookX, lookY: lookY, blink: blink(at: e), hmm: hold)
+    }
+
+    /// A blink every 2.4–4s, sometimes a double one. Constant time per frame.
+    static func blink(at e: Double) -> Double {
+        let period = 3.2
+        let k = floor(e / period)
+        let first = k * period + 0.8 * hash(k, 3.3) + 0.2
+        let length = 0.16
+        var t = e - first
+        if hash(k, 6.1) < 0.3, t > 0.3 { t -= 0.3 }
+        guard t >= 0, t < length else { return 0 }
+        return sin(t / length * .pi)
     }
 
     private static func hash(_ a: Double, _ b: Double) -> Double {
@@ -275,5 +298,75 @@ enum PersonalMurmurs {
             drawn += 1
             return line
         }
+    }
+}
+
+/// Drawing for the little Alma in the typing bubble: a soft round body in
+/// her line-art style (white with an ink outline, flipped in dark mode),
+/// her flower clip, dot eyes, a mouth and pink cheeks.
+enum PersonalTypingFace {
+    static func draw(_ p: PersonalTypingClock.Pose, in gc: inout GraphicsContext, size: CGSize, dark: Bool) {
+        let u = size.width
+        let ink = Color(white: dark ? 0.94 : 0.12)
+        let paper = Color(white: dark ? 0.22 : 0.99)
+        let blush = Color(red: 1, green: 0.55, blue: 0.62).opacity(dark ? 0.55 : 0.5)
+        let line = max(1.2, u * 0.05)
+        let ground = size.height - line
+
+        // A shadow that shrinks as she leaves the ground.
+        let sw = u * (0.6 - p.hop * 1.2)
+        gc.fill(Path(ellipseIn: CGRect(x: (u - sw) / 2, y: ground - u * 0.035, width: sw, height: u * 0.07)),
+                with: .color(ink.opacity(0.12)))
+
+        // Body box, squashed around her feet, lifted by the hop.
+        let w = u * 0.8 * p.squash * p.breath
+        let h = u * 0.7 / p.squash * (2 - p.breath)
+        var body = gc
+        body.translateBy(x: u / 2, y: ground - p.hop * u)
+        body.rotate(by: .radians(p.lean))
+        let box = CGRect(x: -w / 2, y: -h, width: w, height: h)
+        let mochi = Path(roundedRect: box, cornerSize: CGSize(width: w * 0.48, height: h * 0.55), style: .continuous)
+        body.fill(mochi, with: .color(paper))
+        body.stroke(mochi, with: .color(ink), lineWidth: line)
+
+        // Face, centred a little low like a chibi's.
+        let cy = box.minY + h * 0.56
+        let eyeDX = w * 0.19, eyeR = u * 0.05
+        let lx = p.lookX * u * 0.035, ly = p.lookY * u * 0.03
+        for sx in [-1.0, 1.0] {
+            let c = CGPoint(x: sx * eyeDX + lx, y: cy + ly)
+            let open = max(0.12, 1 - p.blink)
+            if open < 0.3 {
+                var lid = Path()
+                lid.move(to: CGPoint(x: c.x - eyeR, y: c.y))
+                lid.addQuadCurve(to: CGPoint(x: c.x + eyeR, y: c.y), control: CGPoint(x: c.x, y: c.y + eyeR * 0.8))
+                body.stroke(lid, with: .color(ink), style: StrokeStyle(lineWidth: line * 0.8, lineCap: .round))
+            } else {
+                body.fill(Path(ellipseIn: CGRect(x: c.x - eyeR * 0.85, y: c.y - eyeR * 1.15 * open, width: eyeR * 1.7, height: eyeR * 2.3 * open)), with: .color(ink))
+                body.fill(Path(ellipseIn: CGRect(x: c.x - eyeR * 0.15, y: c.y - eyeR * 0.85 * open, width: eyeR * 0.6, height: eyeR * 0.6)), with: .color(paper))
+            }
+            body.fill(Path(ellipseIn: CGRect(x: sx * w * 0.3 - u * 0.065, y: cy + u * 0.07, width: u * 0.13, height: u * 0.07))
+                      , with: .color(blush))
+        }
+        // Mouth: a small smile, rounding to an "o" while she thinks.
+        let my = cy + u * 0.11 + ly * 0.5
+        if p.hmm > 0.35 {
+            let r = u * 0.028 * min(1, p.hmm + 0.2)
+            body.stroke(Path(ellipseIn: CGRect(x: lx * 0.5 - r, y: my - r, width: r * 2, height: r * 2.2)), with: .color(ink), lineWidth: line * 0.75)
+        } else {
+            var smile = Path()
+            smile.move(to: CGPoint(x: lx * 0.5 - u * 0.05, y: my - u * 0.01))
+            smile.addQuadCurve(to: CGPoint(x: lx * 0.5 + u * 0.05, y: my - u * 0.01), control: CGPoint(x: lx * 0.5, y: my + u * 0.045))
+            body.stroke(smile, with: .color(ink), style: StrokeStyle(lineWidth: line * 0.75, lineCap: .round))
+        }
+        // Her flower clip, on the right like the portrait's.
+        let fc = CGPoint(x: w * 0.3, y: box.minY + h * 0.14)
+        let pr = u * 0.06
+        for i in 0..<5 {
+            let a = Double(i) / 5 * 2 * .pi - .pi / 2
+            let pc = CGPoint(x: fc.x + cos(a) * pr, y: fc.y + sin(a) * pr)
+            body.fill(Path(ellipseIn: CGRect(x: pc.x - pr * 0.75, y: pc.y - pr * 0.75, width: pr * 1.5, height: pr * 1.5)), with: .color(ink))
+        }
+        body.fill(Path(ellipseIn: CGRect(x: fc.x - pr * 0.45, y: fc.y - pr * 0.45, width: pr * 0.9, height: pr * 0.9)), with: .color(paper))
     }
 }

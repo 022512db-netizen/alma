@@ -2,39 +2,42 @@ import XCTest
 @testable import Alma
 
 /// The personal "she's thinking" bubble paces itself like a person, not a
-/// spinner: brisk, then slower, with pauses; and her muttering never repeats
+/// spinner: bouncy, then calmer, with pauses to think; and her muttering never repeats
 /// itself back to back.
 final class PersonalTypingTests: XCTestCase {
-    private func speed(at t: Double) -> Double {
-        let dt = 0.05
-        return (PersonalTypingClock.pose(at: t + dt).orbTime - PersonalTypingClock.pose(at: t).orbTime) / dt
+    private func poses(_ from: Double, _ to: Double) -> [PersonalTypingClock.Pose] {
+        stride(from: from, to: to, by: 1.0 / 30).map { PersonalTypingClock.pose(at: $0) }
     }
 
-    func testStartsBriskAndSlowsDown() {
-        let early = speed(at: 0.5)
-        XCTAssertEqual(early, OrbSolving.speed, accuracy: 0.2)
-        // Somewhere a minute in, outside a hold, she's under 60% of that.
-        let late = (0..<200).map { speed(at: 60 + Double($0) * 0.1) }.max()!
-        XCTAssertLessThan(late, early * 0.6)
+    func testHopsBouncyAtFirstAndSettles() {
+        let early = poses(0, 3).map(\.hop).max()!
+        let late = poses(60, 70).map(\.hop).max()!
+        XCTAssertGreaterThan(early, 0.12)
         XCTAssertGreaterThan(late, 0)
+        XCTAssertGreaterThan(early, late * 1.8)
+        XCTAssertGreaterThan(poses(0, 3).map(\.squash).max()!, 1.05, "squashes as she lands")
     }
 
-    func testHoldsStillNowAndThenButNeverRunsBackward() {
-        var last = PersonalTypingClock.pose(at: 0).orbTime
-        var stalls = 0
-        var t = 0.0
-        while t < 90 {
-            t += 1.0 / 30
-            let now = PersonalTypingClock.pose(at: t).orbTime
-            XCTAssertGreaterThanOrEqual(now, last - 1e-9)
-            if now - last < 1e-9 { stalls += 1 }
-            last = now
+    func testStopsToThinkNowAndThen() {
+        // Nothing but work while she's getting going.
+        XCTAssertTrue(poses(0, PersonalTypingClock.firstHold).allSatisfy { $0.hmm == 0 && $0.lean == 0 })
+        for h in PersonalTypingClock.holds(until: 40) {
+            let mid = PersonalTypingClock.pose(at: (h.start + h.end) / 2)
+            XCTAssertLessThan(mid.hop, 1e-6, "she stands still")
+            XCTAssertGreaterThan(mid.hmm, 0.95, "an \"o\" mouth")
+            XCTAssertLessThan(mid.lookY, -0.8, "eyes up")
+            XCTAssertGreaterThan(abs(mid.lean), 0.1, "head tilted")
         }
-        XCTAssertGreaterThan(stalls, 30, "a pause every few seconds")
-        // No pauses while she's just starting.
-        for t in stride(from: 0.0, to: PersonalTypingClock.firstHold, by: 0.1) {
-            XCTAssertGreaterThan(speed(at: t), 0)
-        }
+    }
+
+    func testBlinksNowAndThen() {
+        let b = poses(0, 30).map(\.blink)
+        XCTAssertGreaterThan(b.max()!, 0.9)
+        XCTAssertLessThan(Double(b.filter { $0 > 0 }.count) / Double(b.count), 0.15)
+        var blinks = 0, was = false
+        for x in b { if x > 0, !was { blinks += 1 }; was = x > 0 }
+        XCTAssertGreaterThanOrEqual(blinks, 8)
+        XCTAssertLessThanOrEqual(blinks, 16)
     }
 
     func testHoldsAreIrregular() {
@@ -44,11 +47,8 @@ final class PersonalTypingTests: XCTestCase {
         XCTAssertGreaterThan(Set(gaps.map { ($0 * 10).rounded() }).count, 2)
     }
 
-    func testLeansOnlyDuringAHoldAndBreathes() {
-        XCTAssertEqual(PersonalTypingClock.pose(at: 1).lean, 0)
-        let h = PersonalTypingClock.holds(until: 20)[0]
-        XCTAssertGreaterThan(abs(PersonalTypingClock.pose(at: (h.start + h.end) / 2).lean), 0.05)
-        let breaths = stride(from: 0.0, to: 4, by: 0.05).map { PersonalTypingClock.pose(at: $0).breath }
+    func testBreathes() {
+        let breaths = poses(0, 4).map(\.breath)
         XCTAssertGreaterThan(breaths.max()! - breaths.min()!, 0.05)
     }
 
