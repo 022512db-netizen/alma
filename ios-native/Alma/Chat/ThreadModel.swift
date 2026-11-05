@@ -51,6 +51,7 @@ final class ThreadModel {
     private var ledger = ThreadLedger()
     private var accumulators: [String: DeltaAccumulator] = [:]
     private var earlyDeltas: [String: [MessageDelta]] = [:]
+    private var lastGapResync = Date.distantPast
     private var activePath: [String] = []
     private var loadTask: Task<Void, Never>?
     private var creation: Task<Bool, Never>?
@@ -683,6 +684,11 @@ final class ThreadModel {
             if accumulators[id]!.apply(deltas) {
                 replace(accumulators[id]!.message)
                 streamTick &+= 1
+            }
+            if accumulators[id]!.isStalled, Date().timeIntervalSince(lastGapResync) > 3 {
+                lastGapResync = Date()
+                Log.chat.info("delta gap for …\(id.suffix(6)): resync")
+                resync()
             }
         case "message_updated", "message_sync", "message_streaming":
             guard let m = ChatMessage(e.data) else { break }

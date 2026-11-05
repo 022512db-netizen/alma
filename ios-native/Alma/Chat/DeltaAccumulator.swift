@@ -27,6 +27,13 @@ struct DeltaAccumulator: Sendable {
 
     init(message: ChatMessage) { self.message = message }
 
+    /// A delta that never arrived (the socket dropped mid-turn) leaves every
+    /// later one waiting in `pending` for good: the reasoning stops at its
+    /// first token and the tool rows spin until the turn's final snapshot.
+    /// Past this many waiting deltas the gap is not a reordering; the owner
+    /// refetches and `reconcile(authoritative:)` steps over it.
+    var isStalled: Bool { pending.count >= 20 }
+
     /// Apply a batch; returns true when the message changed.
     mutating func apply(_ deltas: [MessageDelta]) -> Bool {
         var changed = false
@@ -171,6 +178,12 @@ struct DeltaAccumulator: Sendable {
                 }
             }
         } else {
+            // A fetched snapshot is the new base: deltas stuck behind a gap
+            // are already in it, so continue from the newest one seen.
+            if authoritative, let newest = pending.keys.max() {
+                lastSeq = max(lastSeq, newest)
+                pending.removeAll()
+            }
             var next = snapshot
             // Keep client-only streaming tails.
             for i in next.parts.indices {
