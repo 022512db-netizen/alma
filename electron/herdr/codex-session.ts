@@ -84,6 +84,8 @@ export class CodexSessionFinder {
     /** Each rollout's first line, or for one not yet readable, the size it had then. */
     private metas = new Map<string, Rollout | number>();
     private reported = new Set<string>();
+    /** "pane thread" pairs already reported as a pane's new thread. */
+    private renamed = new Set<string>();
     private procs: { at: number; list: CodexProcess[] } | null = null;
     private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
     private registry: { at: number; list: CodexThread[] | null } | null = null;
@@ -96,12 +98,13 @@ export class CodexSessionFinder {
     ) {}
 
     /** The sessions to report for this snapshot's panes, as pane → thread ID. */
-    find(panes: Pane[]): { paneId: string; sessionId: string }[] {
+    find(panes: Pane[], mayRename: (paneId: string) => boolean = () => true): { paneId: string; sessionId: string }[] {
+        const t = this.now();
+        const switched = this.switched(panes, mayRename, t);
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
-        if (waiting.length === 0) return [];
-        const t = this.now();
+        if (waiting.length === 0) return switched;
         for (const p of waiting) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, t);
 
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
@@ -193,6 +196,35 @@ export class CodexSessionFinder {
             // Another pane that could have it too: neither is sure.
             if ([...fits].some(([other, l]) => other !== paneId && l.some(r => r.id === id))) continue;
             give(paneId, id);
+        }
+        return [...switched, ...out];
+    }
+
+    /**
+     * Named panes whose Codex moved to another thread: `/new` (or `/resume`)
+     * starts one in the same process, and herdr's hook keeps the old name,
+     * so the phone went on showing the old chat (Discord: kano458). The
+     * rollout the process has open says which thread it is on now.
+     */
+    private switched(panes: Pane[], mayRename: (paneId: string) => boolean, t: number): { paneId: string; sessionId: string }[] {
+        const named = panes.filter(p => p.agent === 'codex' && !!p.agent_session?.value && mayRename(p.pane_id));
+        if (named.length === 0) return [];
+        const own = this.processesOf(new Set(named.map(p => p.pane_id)), t);
+        const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
+        const registry = this.threadsAt(t);
+        const registered = registry && new Set(registry.map(r => r.id));
+        const out: { paneId: string; sessionId: string }[] = [];
+        for (const p of named) {
+            const proc = own.get(p.pane_id);
+            const open = proc?.rollout ? this.meta(proc.rollout) : null;
+            if (!proc || !open || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
+            // A leftover the registry never knew, older than the process, is not where it is now.
+            if (registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
+            const key = `${p.pane_id} ${open.id}`;
+            if (this.renamed.has(key)) continue;
+            this.renamed.add(key);
+            claimed.add(open.id);
+            out.push({ paneId: p.pane_id, sessionId: open.id });
         }
         return out;
     }
@@ -448,7 +480,7 @@ export function openRollouts(pids: string[]): Map<string, string> {
             try {
                 for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
                     const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
-                    if (isRollout(target)) out.set(pid, target);
+                    if (isRollout(target)) setNewer(out, pid, target);
                 }
             } catch {
                 /* gone, or not ours */
@@ -472,9 +504,15 @@ export function parseLsofRollouts(text: string): Map<string, string> {
     let pid = '';
     for (const line of text.split('\n')) {
         if (line.startsWith('p')) pid = line.slice(1);
-        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) out.set(pid, line.slice(1));
+        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) setNewer(out, pid, line.slice(1));
     }
     return out;
+}
+
+/** Keeps the newest of a process's open rollouts: their names start with when they began. */
+function setNewer(out: Map<string, string>, pid: string, file: string): void {
+    const had = out.get(pid);
+    if (!had || path.basename(file) > path.basename(had)) out.set(pid, file);
 }
 
 function isRollout(file: string): boolean {

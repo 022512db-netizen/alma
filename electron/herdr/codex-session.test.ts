@@ -153,6 +153,31 @@ describe('CodexSessionFinder', () => {
         expect(finder.find([codex('t12', '/p')])).toEqual([{ paneId: 't12', sessionId: 'old-thread' }]);
     });
 
+    it('renames a pane whose Codex started a new thread with /new (Discord: kano458)', () => {
+        const dir = home();
+        rollout(dir, 'first', '/p', NOW - 600_000);
+        const next = rollout(dir, 'second', '/p', NOW - 1_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000, rollout: next }],
+            () => null
+        );
+        expect(finder.find([codex('t1', '/p', 'first')])).toEqual([{ paneId: 't1', sessionId: 'second' }]);
+        // Once, and not for a pane herdr-core names itself.
+        expect(finder.find([codex('t1', '/p', 'first')])).toEqual([]);
+        const fresh = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000, rollout: next }],
+            () => null
+        );
+        expect(fresh.find([codex('t1', '/p', 'first')], () => false)).toEqual([]);
+        // Already on it, or another pane has it: nothing.
+        expect(fresh.find([codex('t1', '/p', 'second')])).toEqual([]);
+        expect(fresh.find([codex('t1', '/p', 'first'), codex('t2', '/p', 'second')])).toEqual([]);
+    });
+
     it('names a thread resumed with --last by its writes, never a stale or newer one (Discord: Fu Hsi)', () => {
         const dir = home();
         const old = (id: string, cwd: string, started: string, written: number) => {
@@ -339,5 +364,15 @@ describe('parseLsofRollouts', () => {
             '',
         ].join('\n');
         expect(parseLsofRollouts(text)).toEqual(new Map([['101', '/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T01-52-00-abc.jsonl']]));
+    });
+
+    it('keeps the newest when a process has two open', () => {
+        const text = [
+            'p101',
+            'n/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T09-00-00-new.jsonl',
+            'n/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T01-52-00-old.jsonl',
+            '',
+        ].join('\n');
+        expect(parseLsofRollouts(text).get('101')).toBe('/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T09-00-00-new.jsonl');
     });
 });
