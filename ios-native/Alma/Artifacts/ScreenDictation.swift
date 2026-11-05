@@ -5,12 +5,13 @@
 // has focus on the Mac, through the same `text` input a typed message
 // uses. The agent chat's composer takes the words the same way.
 //
-// Three engines, picked in Settings → Voice Input (DictationEngine):
+// The engines, picked in Settings → Voice Input (DictationEngine):
 // Apple's, in the phone's own language (SpeechAnalyzer on iOS 26 and later,
 // on the device with no model to ship, SFSpeechRecognizer before it);
-// SenseVoice, run locally by sherpa-onnx once its model is downloaded
-// (SenseVoice.swift); and Doubao, Volcengine's streaming recognizer, with
-// the reader's own keys (DoubaoASR.swift).
+// SenseVoice, streaming Paraformer and FireRedASR, run locally by
+// sherpa-onnx once their models are downloaded (LocalASR.swift); and
+// Doubao, Volcengine's streaming recognizer, with the reader's own keys
+// (DoubaoASR.swift).
 
 import AVFoundation
 import Observation
@@ -55,12 +56,16 @@ final class Dictation {
             return
         }
         let pipe: any DictationPipe
+        if let missing = engine.models.first(where: { !$0.isInstalled }) {
+            state = .failed("Download the \(missing.title) model in Settings → Voice Input.")
+            return
+        }
         if engine == .senseVoice {
-            guard SenseVoiceModel.isInstalled else {
-                state = .failed("Download the SenseVoice model in Settings → Voice Input.")
-                return
-            }
-            pipe = SenseVoicePipe()
+            pipe = OfflinePipe.senseVoice()
+        } else if engine == .streaming {
+            pipe = StreamingPipe()
+        } else if engine == .fireRed {
+            pipe = OfflinePipe.fireRed()
         } else if engine == .doubao {
             guard let keys = DoubaoKeys.load() else {
                 state = .failed("Add your Doubao keys in Settings → Voice Input.")

@@ -5,7 +5,9 @@ import SwiftUI
 
 enum DictationEngine: String, CaseIterable, Identifiable {
     case apple
+    case streaming
     case senseVoice
+    case fireRed
     case doubao
 
     static let defaultsKey = "dictation.engine"
@@ -19,7 +21,9 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .apple: "Apple"
+        case .streaming: "Paraformer"
         case .senseVoice: "SenseVoice"
+        case .fireRed: "FireRedASR"
         case .doubao: "Doubao"
         }
     }
@@ -27,8 +31,20 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .apple: "On this device, in your phone's language. Nothing to set up."
+        case .streaming: "On this device. Chinese and English, typed as you speak; punctuated at each pause."
         case .senseVoice: "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
+        case .fireRed: "On this device. The most accurate for Mandarin; a large download, and slower."
         case .doubao: "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
+        }
+    }
+
+    /// The models an on-device engine needs, downloaded from Settings.
+    var models: [ASRModel] {
+        switch self {
+        case .apple, .doubao: []
+        case .streaming: [.paraformer, .punctuation]
+        case .senseVoice: [.senseVoice]
+        case .fireRed: [.fireRed, .punctuation]
         }
     }
 }
@@ -38,8 +54,8 @@ struct VoiceInputSettings: View {
     @State private var appID = ""
     @State private var accessToken = ""
     @State private var resourceID = ""
-    @State private var removing = false
-    private var model = SenseVoiceModel.shared
+    @State private var removing: ASRModel?
+    private var downloads = ASRDownloads.shared
     private var selected: DictationEngine { DictationEngine(rawValue: raw) ?? .apple }
 
     var body: some View {
@@ -49,7 +65,10 @@ struct VoiceInputSettings: View {
                     Button {
                         Haptics.selection()
                         raw = engine.rawValue
-                        if engine == .senseVoice, model.status == .missing { model.startDownload() }
+                        // Small enough to fetch on a tap; FireRedASR waits for its button.
+                        if engine != .fireRed {
+                            for m in engine.models where downloads.status(m) == .missing { downloads.start(m) }
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
@@ -73,13 +92,17 @@ struct VoiceInputSettings: View {
                 }
             }
 
-            if selected == .senseVoice {
-                Section {
-                    senseVoiceRow
-                } header: {
-                    Text("SenseVoice Model")
-                } footer: {
-                    Text("SenseVoice-Small runs entirely on this device; your voice never leaves it.")
+            if !selected.models.isEmpty {
+                ForEach(selected.models) { m in
+                    Section {
+                        modelRow(m)
+                    } header: {
+                        Text(m.title)
+                    } footer: {
+                        if m == selected.models.last {
+                            Text("These models run entirely on this device; your voice never leaves it.")
+                        }
+                    }
                 }
             }
 
@@ -115,21 +138,21 @@ struct VoiceInputSettings: View {
         .onChange(of: appID) { saveKeys() }
         .onChange(of: accessToken) { saveKeys() }
         .onChange(of: resourceID) { saveKeys() }
-        .confirmationDialog("Remove the SenseVoice model?", isPresented: $removing, titleVisibility: .visible) {
+        .confirmationDialog("Remove the \(removing?.title ?? "") model?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { m in
             Button("Remove", role: .destructive) {
-                model.remove()
-                raw = DictationEngine.apple.rawValue
+                downloads.remove(m)
+                if selected.models.contains(m) { raw = DictationEngine.apple.rawValue }
             }
-        } message: {
-            Text("Frees about 240 MB. Voice input switches back to Apple until you download it again.")
+        } message: { m in
+            Text("Frees \(ByteCountFormatter.string(fromByteCount: m.downloadSize, countStyle: .file)). Voice input switches back to Apple until you download it again.")
         }
     }
 
-    @ViewBuilder private var senseVoiceRow: some View {
-        switch model.status {
+    @ViewBuilder private func modelRow(_ m: ASRModel) -> some View {
+        switch downloads.status(m) {
         case .missing:
-            Button("Download (\(ByteCountFormatter.string(fromByteCount: SenseVoiceModel.downloadSize, countStyle: .file)))") {
-                model.startDownload()
+            Button("Download (\(ByteCountFormatter.string(fromByteCount: m.downloadSize, countStyle: .file)))") {
+                downloads.start(m)
             }
         case .downloading(let fraction):
             VStack(alignment: .leading, spacing: 8) {
@@ -142,15 +165,15 @@ struct VoiceInputSettings: View {
                 }
                 ProgressView(value: fraction)
             }
-            Button("Cancel", role: .cancel) { model.cancelDownload() }
+            Button("Cancel", role: .cancel) { downloads.cancel(m) }
         case .ready:
             LabeledContent("Status", value: "Ready")
-            Button("Remove Model", role: .destructive) { removing = true }
+            Button("Remove Model", role: .destructive) { removing = m }
         case .failed(let message):
             Text(message)
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.destructive)
-            Button("Try Again") { model.startDownload() }
+            Button("Try Again") { downloads.start(m) }
         }
     }
 
