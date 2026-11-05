@@ -233,7 +233,15 @@ fun ThreadsView(app: AppModel) {
         ThreadGrouping.groups(filtered, workspacesNow, orderNow) { app.isFavorited(it) }
     }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
-    val showsGroups = layout == ThreadsLayout.Projects && groups.any { it.isProject }
+    // Decided from every chat, not the search results: a search that
+    // narrowed to none would switch the list's style under the typing
+    // (iOS 86d34421; there it rebuilt the search field and dropped a
+    // pinyin composition).
+    val anyProjectChat = remember(threadsNow, workspacesNow) {
+        val known = workspacesNow.mapTo(HashSet()) { it.id }
+        threadsNow.any { t -> t.workspaceId?.let { it in known } ?: false }
+    }
+    val showsGroups = layout == ThreadsLayout.Projects && anyProjectChat
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
 
     fun setCollapsed(id: String, on: Boolean) {

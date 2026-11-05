@@ -24,7 +24,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.artifacts.DoubaoKeys
-import me.yetone.alma.artifacts.SenseVoiceModel
+import me.yetone.alma.artifacts.ASRDownloads
+import me.yetone.alma.artifacts.ASRModel
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
@@ -32,33 +33,49 @@ import java.util.Locale
 
 enum class DictationEngine(val raw: String) {
     System("system"),
+    Streaming("streaming"),
     SenseVoice("senseVoice"),
+    FireRed("fireRed"),
     Doubao("doubao");
 
     val title: String
         get() = when (this) {
             System -> "System"
+            Streaming -> "Paraformer"
             SenseVoice -> "SenseVoice"
+            FireRed -> "FireRedASR"
             Doubao -> "Doubao"
         }
 
     val subtitle: String
         get() = when (this) {
             System -> "Your phone's own recognizer, in its language. Nothing to set up."
+            Streaming -> "On this device. Chinese and English, typed as you speak; punctuated at each pause."
             SenseVoice -> "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
+            FireRed -> "On this device. The most accurate for Mandarin; a large download, and slower."
             Doubao -> "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
+        }
+
+    /** The models an on-device engine needs, downloaded from Settings. */
+    val models: List<ASRModel>
+        get() = when (this) {
+            System, Doubao -> emptyList()
+            Streaming -> listOf(ASRModel.paraformer, ASRModel.punctuation)
+            SenseVoice -> listOf(ASRModel.senseVoice)
+            FireRed -> listOf(ASRModel.fireRed, ASRModel.punctuation)
         }
 
     companion object {
         const val defaultsKey = "dictation.engine"
 
-        // `@AppStorage`: the settings row and this page both redraw on a change.
-        private var stored by mutableStateOf(Defaults.string(defaultsKey))
+        // `@AppStorage`: the settings row and this page both redraw on a
+        // change. Lazy, so the enum loads without Android (unit tests).
+        private val stored by lazy { mutableStateOf(Defaults.string(defaultsKey)) }
 
         var current: DictationEngine
-            get() = entries.firstOrNull { it.raw == stored } ?: System
+            get() = entries.firstOrNull { it.raw == stored.value } ?: System
             set(value) {
-                stored = value.raw
+                stored.value = value.raw
                 Defaults.set(defaultsKey, value.raw)
             }
     }
@@ -67,13 +84,14 @@ enum class DictationEngine(val raw: String) {
 @Composable
 fun VoiceInputSettings() {
     val selected = DictationEngine.current
-    val status = SenseVoiceModel.status
     var appID by remember { mutableStateOf(DoubaoKeys.appID()) }
     var accessToken by remember { mutableStateOf(DoubaoKeys.accessToken()) }
     var resourceID by remember {
         mutableStateOf(DoubaoKeys.resourceID().let { if (it == DoubaoKeys.defaultResource) "" else it })
     }
-    var removing by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_CONFIRM") == "remove") }
+    var removing by remember {
+        mutableStateOf(if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_CONFIRM") == "remove") selected.models.firstOrNull() else null)
+    }
     val nav = LocalNav.current
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
@@ -90,8 +108,9 @@ fun VoiceInputSettings() {
                         onClick = {
                             Haptics.selection()
                             DictationEngine.current = engine
-                            if (engine == DictationEngine.SenseVoice && status == SenseVoiceModel.Status.Missing) {
-                                SenseVoiceModel.startDownload()
+                            // Small enough to fetch on a tap; FireRedASR waits for its button.
+                            if (engine != DictationEngine.FireRed) {
+                                for (m in engine.models) if (ASRDownloads.status(m) == ASRDownloads.Status.Missing) ASRDownloads.start(m)
                             }
                         },
                         separator = i < engines.lastIndex,
@@ -107,40 +126,12 @@ fun VoiceInputSettings() {
                 }
             }
 
-            if (selected == DictationEngine.SenseVoice) {
+            for (m in selected.models) {
                 IosSection(
-                    header = "SenseVoice Model",
-                    footer = "SenseVoice-Small runs entirely on this device; your voice never leaves it.",
+                    header = m.title,
+                    footer = if (m == selected.models.last()) "These models run entirely on this device; your voice never leaves it." else null,
                 ) {
-                    when (status) {
-                        SenseVoiceModel.Status.Missing ->
-                            ButtonRow("Download (${byteCount(SenseVoiceModel.downloadSize)})", separator = false) {
-                                SenseVoiceModel.startDownload()
-                            }
-                        is SenseVoiceModel.Status.Downloading -> {
-                            IosRow {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row {
-                                        T("Downloading…", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
-                                        T("${(status.fraction * 100).toInt()}%", IosFont.body, Theme.Text.secondary)
-                                    }
-                                    ProgressBar(status.fraction)
-                                }
-                            }
-                            ButtonRow("Cancel", separator = false) { SenseVoiceModel.cancelDownload() }
-                        }
-                        SenseVoiceModel.Status.Ready -> {
-                            IosRow {
-                                T("Status", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                                T("Ready", IosFont.body, Theme.Text.secondary, maxLines = 1)
-                            }
-                            ButtonRow("Remove Model", color = Theme.Text.destructive, separator = false) { removing = true }
-                        }
-                        is SenseVoiceModel.Status.Failed -> {
-                            IosRow { T(status.message, IosFont.footnote, Theme.Text.destructive, Modifier.weight(1f)) }
-                            ButtonRow("Try Again", separator = false) { SenseVoiceModel.startDownload() }
-                        }
-                    }
+                    ModelRows(m) { removing = m }
                 }
             }
 
@@ -166,19 +157,51 @@ fun VoiceInputSettings() {
         )
     }
 
-    if (removing) {
+    removing?.let { m ->
         IosConfirmationDialog(
-            title = "Remove the SenseVoice model?",
-            message = "Frees about 240 MB. Voice input switches back to System until you download it again.",
+            title = "Remove the ${m.title} model?",
+            message = "Frees ${byteCount(m.downloadSize)}. Voice input switches back to System until you download it again.",
             buttons = listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel),
                 AlertButton("Remove", AlertButton.Role.Destructive) {
-                    SenseVoiceModel.remove()
-                    DictationEngine.current = DictationEngine.System
+                    ASRDownloads.remove(m)
+                    if (m in DictationEngine.current.models) DictationEngine.current = DictationEngine.System
                 },
             ),
-            onDismiss = { removing = false },
+            onDismiss = { removing = null },
         )
+    }
+}
+
+/** One model's download state, and what can be done about it. */
+@Composable
+private fun ModelRows(m: ASRModel, onRemove: () -> Unit) {
+    when (val status = ASRDownloads.status(m)) {
+        ASRDownloads.Status.Missing ->
+            ButtonRow("Download (${byteCount(m.downloadSize)})", separator = false) { ASRDownloads.start(m) }
+        is ASRDownloads.Status.Downloading -> {
+            IosRow {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row {
+                        T("Downloading…", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                        T("${(status.fraction * 100).toInt()}%", IosFont.body, Theme.Text.secondary)
+                    }
+                    ProgressBar(status.fraction)
+                }
+            }
+            ButtonRow("Cancel", separator = false) { ASRDownloads.cancel(m) }
+        }
+        ASRDownloads.Status.Ready -> {
+            IosRow {
+                T("Status", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                T("Ready", IosFont.body, Theme.Text.secondary, maxLines = 1)
+            }
+            ButtonRow("Remove Model", color = Theme.Text.destructive, separator = false, onClick = onRemove)
+        }
+        is ASRDownloads.Status.Failed -> {
+            IosRow { T(status.message, IosFont.footnote, Theme.Text.destructive, Modifier.weight(1f)) }
+            ButtonRow("Try Again", separator = false) { ASRDownloads.start(m) }
+        }
     }
 }
 

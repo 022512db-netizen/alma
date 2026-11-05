@@ -292,6 +292,9 @@ data class PersonalApproval(val id: String, val threadId: String?, val category:
 data class PersonalNotice(
     val type: String, val status: String?, val threadId: String?, val approvalId: String?,
     val title: String? = null, val jobId: String? = null, val runId: String? = null,
+    /** An approval's whole held call. The message says it in one line; the
+     *  bar opens this on tap. Absent on requests from before the computer sent it. */
+    val action: String? = null,
     /** The herdr chat behind the message (a follow-up on a chat Alma handed
      *  work to). Absent on messages from before the computer sent it. */
     val herdrPaneId: String? = null,
@@ -310,6 +313,7 @@ data class PersonalNotice(
         fun from(j: JsonValue?): PersonalNotice? {
             val type = j?.get("type")?.string ?: return null
             return PersonalNotice(type, j["status"]?.string, j["threadId"]?.string, j["approvalId"]?.string, j["title"]?.string, j["jobId"]?.string, j["runId"]?.string,
+                action = j["action"]?.string?.takeIf { it.isNotEmpty() },
                 herdrPaneId = j["herdrPaneId"]?.string?.takeIf { it.isNotEmpty() },
                 herdrWorkspaceId = j["herdrWorkspaceId"]?.string,
             )

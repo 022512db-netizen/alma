@@ -6,7 +6,6 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.personal.LocalPersonalChat
-import me.yetone.alma.personal.PersonalTyping
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -217,7 +216,7 @@ fun ChatView(
     val workspaceId = model.thread?.artifactWorkspace
     val messages = model.messages
     val personalChat = LocalPersonalChat.current
-    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice }) else emptySet() }
+    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice || it.isHiddenRepeat }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
     // The agent is on the Mac's desktop right now: its newest tool call in
@@ -635,9 +634,9 @@ fun ChatView(
                                         }
                                     }
                                 }
-                                if (model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }) {
-                                    if (personalChat) PersonalTyping(Modifier.padding(horizontal = Theme.Spacing.gutter))
-                                    else ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                // The personal chat murmurs by her badge instead.
+                                if (!personalChat && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }) {
+                                    ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 }
                                 model.lastError?.let { err ->
                                     ErrorRow(err) { app.scope.launch { model.retryLast() } }

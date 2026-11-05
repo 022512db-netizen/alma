@@ -452,6 +452,31 @@ class ThreadModel private constructor(
 
     fun cancelReply() { replying = null }
 
+    // Deleting
+
+    /** Delete one message, as the Mac's message menu does. Removed from the
+     *  list only once the Mac has it gone: a tombstone then keeps a stale
+     *  snapshot from bringing it back (the `message_deleted` broadcast that
+     *  follows finds it already removed). Returns why it failed, for the
+     *  row to say. */
+    suspend fun delete(m: ChatMessage): String? {
+        if (m.isOptimistic) return null
+        val api = app.api ?: return RelayError.NotConnected().message
+        try {
+            api.deleteMessage(m.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return e.message ?: "The message couldn't be deleted."
+        }
+        ledger.addTombstone(m.id)
+        messages = messages.filter { it.id != m.id }
+        accumulators.remove(m.id)
+        if (replying?.messageId == m.id) replying = null
+        if (editing?.id == m.id) editing = null
+        return null
+    }
+
     /** The reply for the message being sent now, cleared from the composer. */
     fun takeReply(): ReplyTo? = replying.also { replying = null }
 

@@ -6,6 +6,8 @@ package me.yetone.alma.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -268,7 +270,7 @@ private fun SettingsRoot(
             }
 
             IosSection(header = "About") {
-                Labeled("Version", Platform.versionString)
+                VersionRow()
                 Labeled("Models available", "${app.models.size}")
                 IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
                     T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
@@ -309,6 +311,36 @@ private fun notificationsFooter(app: AppModel): String = when {
     app.notificationStatus.isOn && app.pushCapable == false ->
         "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again."
     else -> "Alma tells you when a reply finishes or it has a question, while you're away from your computer."
+}
+
+/** The version row. Held, it copies the version: it is what people paste
+ *  into a bug report (iOS 06b37428). A tap does nothing, as on iOS. */
+@Composable
+private fun VersionRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    Box(
+        Modifier.contextMenuAnchor(anchor).pointerInput(Unit) {
+            detectTapGestures(onLongPress = { Haptics.impact(Haptics.Impact.Light); menu = true })
+        },
+    ) {
+        Labeled("Version", Platform.versionString)
+    }
+    IosContextMenu(
+        menu, { menu = false },
+        listOf(MenuItem("Copy", "doc.on.doc") {
+            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Version", Platform.versionString))
+        }),
+        anchor,
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Version", IosFont.body, Theme.Text.primary, maxLines = 1)
+            Spacer(Modifier.width(16.dp).weight(1f))
+            T(Platform.versionString, IosFont.body, Theme.Text.primary, maxLines = 1)
+        }
+    }
 }
 
 /** `LabeledContent(title, value:)`: the title leading, the value trailing in secondary. */

@@ -1,20 +1,23 @@
 // The personal conversation reads like a messenger, not a work log:
 // Alma's words sit in left bubbles and the reader's in right ones,
 // and a centered time marks where the day picks up again. Like a person
-// texting, she shows no work and no half-written words: a typing bubble
-// while she's at it, then each message whole.
+// texting, she shows no work and no half-written words: a murmur by her
+// badge while she's at it, then each message whole.
 // Port of Personal/PersonalChatStyle.swift.
 
 package me.yetone.alma.personal
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Constraints
 import me.yetone.alma.design.LocalReduceMotion
+import kotlin.math.floor
 import kotlin.math.sin
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -133,36 +136,126 @@ fun PersonalBubble(fill: Boolean = false, content: @Composable () -> Unit) {
     }
 }
 
-/** She's typing: three dots in her bubble while a turn is under way. */
+/**
+ * What she mutters while a turn is under way, in a small glass bubble at
+ * the top right of her badge, so the page has one Alma, not a second one
+ * typing at the bottom. Quiet for the first moment, then a word or two
+ * every few seconds, never the same one twice running. Reduced motion
+ * keeps her quiet; her badge already says she's thinking.
+ *
+ * Takes no room of its own: its bottom left sits where [modifier] puts
+ * its top left, so it floats out of the badge without moving her.
+ */
 @Composable
-fun PersonalTyping(modifier: Modifier = Modifier) {
+fun PersonalMurmurBubble(active: Boolean, modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
-    var t by remember { mutableDoubleStateOf(0.0) }
-    if (!reduceMotion) {
-        LaunchedEffect(Unit) {
-            while (true) withFrameNanos { t = it / 1e9 }
+    var murmur by remember { mutableStateOf<String?>(null) }
+    val on = active && !reduceMotion
+    LaunchedEffect(on) {
+        murmur = null
+        if (!on) return@LaunchedEffect
+        val start = System.nanoTime()
+        fun elapsed() = (System.nanoTime() - start) / 1e9
+        val bag = PersonalMurmurs.Bag(PersonalMurmurs.language())
+        var next = PersonalMurmurs.FIRST_DELAY
+        while (true) {
+            val wait = next - elapsed()
+            if (wait > 0) delay((wait * 1000).toLong())
+            val e = elapsed()
+            murmur = bag.next(late = e > PersonalMurmurs.LATE_AFTER)
+            next = e + PersonalMurmurs.interval(e, bag.drawn)
         }
     }
-    Box(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Alma is typing" }) {
-        Row(
-            Modifier.height(38.dp)
-                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
-                .padding(horizontal = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            for (i in 0 until 3) {
-                // A wave across the dots, one cycle a little over a second.
-                val phase = if (reduceMotion) 0.5f else ((sin(t * 5.2 - i * 0.9) + 1) / 2).toFloat()
-                Box(
-                    Modifier.size(7.dp)
-                        .graphicsLayer {
-                            alpha = 0.35f + 0.55f * phase
-                            translationY = if (reduceMotion) 0f else -2.5f * phase * density
-                        }
-                        .background(Theme.Personal.muted, CircleShape),
+    Box(
+        modifier
+            .layout { m, _ ->
+                val p = m.measure(Constraints())
+                layout(0, 0) { p.place(0, -p.height) }
+            }
+            .clearAndSetSemantics { },
+    ) {
+        AnimatedContent(
+            murmur,
+            transitionSpec = {
+                (fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.85f, transformOrigin = TransformOrigin(0f, 1f)))
+                    .togetherWith(fadeOut(tween(300)))
+                    .using(SizeTransform(clip = false))
+            },
+            contentAlignment = Alignment.BottomStart,
+            label = "murmur",
+        ) { line ->
+            if (line != null) {
+                T(
+                    line,
+                    IosFont.footnote,
+                    Theme.Personal.ink,
+                    Modifier
+                        .personalGlass(CircleShape, GlassWeight.Regular, shadow = false)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/** What she says to herself while she works. Short, plain, no pep talk. */
+object PersonalMurmurs {
+    enum class Language { En, Zh, Ja }
+
+    const val FIRST_DELAY = 2.5
+    /** After this she's clearly on something longer; the lines change. */
+    const val LATE_AFTER = 15.0
+
+    fun language(preferred: List<String> = preferredLanguages()): Language {
+        val first = preferred.firstOrNull() ?: "en"
+        if (first.startsWith("zh")) return Language.Zh
+        if (first.startsWith("ja")) return Language.Ja
+        return Language.En
+    }
+
+    private fun preferredLanguages(): List<String> {
+        val list = androidx.core.os.LocaleListCompat.getAdjustedDefault()
+        return (0 until list.size()).mapNotNull { list[it]?.toLanguageTag() }
+    }
+
+    fun lines(lang: Language, late: Boolean): List<String> = when (lang) {
+        Language.Zh -> if (!late) listOf("嗯…", "我看一下", "稍等", "想想…", "让我理一理") else listOf("还在看", "有点绕", "再确认一下", "别急，在弄", "嗯…快了")
+        Language.Ja -> if (!late) listOf("うーん…", "ちょっと見てみる", "少し待って", "考え中…", "整理してる") else listOf("まだ見てる", "ちょっとややこしい", "もう一回確認", "もう少し", "うん…")
+        Language.En -> if (!late) listOf("Hmm…", "Let me look", "One sec", "Thinking…", "Sorting it out") else listOf("Still on it", "Bit tricky", "Double-checking", "Hang on", "Hmm, nearly")
+    }
+
+    /**
+     * Seconds until the next line: a little quicker at first, slower once
+     * the wait is long, jittered so it never ticks like a clock.
+     */
+    fun interval(elapsed: Double, seed: Int): Double {
+        val base = if (elapsed > LATE_AFTER) 5.5 else 3.8
+        val s = sin(seed * 12.9898) * 43758.5453
+        return base + 1.6 * (s - floor(s))
+    }
+
+    /**
+     * Draws every line of a set in shuffled order before any comes back,
+     * and never repeats the line just shown — not even across a reshuffle
+     * or the switch to the later lines.
+     */
+    class Bag(val language: Language) {
+        private var pending = ArrayList<String>()
+        private var pendingLate = false
+        var last: String? = null; private set
+        var drawn = 0; private set
+
+        fun next(late: Boolean): String {
+            if (pending.isEmpty() || pendingLate != late) {
+                pending = ArrayList(lines(language, late).shuffled())
+                pendingLate = late
+                if (pending.size > 1 && pending.last() == last) java.util.Collections.swap(pending, 0, pending.size - 1)
+            }
+            val line = pending.removeAt(pending.size - 1)
+            last = line
+            drawn += 1
+            return line
         }
     }
 }

@@ -103,8 +103,8 @@ object PersonalThread {
     }
 }
 
-/** Header: 2 top + the 96dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
-val PersonalHeaderHeight = 156.dp
+/** Header: 8 top + the 96dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
+val PersonalHeaderHeight = 162.dp
 
 /** Beside the list there is no switch under her: 2 + 96 + 6. */
 /**
@@ -333,7 +333,8 @@ private fun PersonalHeader(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Level with her face, below where her murmurs float.
+        Row(Modifier.fillMaxWidth().padding(top = 34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (columnButton) {
                 val split = me.yetone.alma.design.LocalSplitSidebar.current
                 if (split != null && split.hidden) {
@@ -348,11 +349,19 @@ private fun PersonalHeader(
         }
         // She is the top of the page; the switch hangs under her.
         Column(
-            Modifier.align(Alignment.TopCenter),
+            Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            MascotBadge(threadId?.let { app.threadModel(it) })
+            val model = threadId?.let { app.threadModel(it) }
+            Box {
+                MascotBadge(model)
+                // Bottom left on her disc's top right rim, clear of her hair.
+                PersonalMurmurBubble(
+                    active = model?.isGenerating ?: false,
+                    modifier = Modifier.align(Alignment.TopStart).offset(x = 76.dp, y = 25.dp),
+                )
+            }
             PersonalTabSwitch(tab, setTab)
         }
     }

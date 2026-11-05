@@ -5,12 +5,12 @@
 // has focus on the Mac, through the same `text` input a typed message
 // uses. The agent chat's composer takes the words the same way.
 //
-// Three engines, picked in Settings → Voice Input (DictationEngine): the
+// The engines, picked in Settings → Voice Input (DictationEngine): the
 // system's (android.speech.SpeechRecognizer), in the phone's own language,
-// on the device when the language allows (iOS: Apple's); SenseVoice, run
-// locally by sherpa-onnx once its model is downloaded (SenseVoice.kt); and
-// Doubao, Volcengine's streaming recognizer, with the reader's own keys
-// (DoubaoASR.kt).
+// on the device when the language allows (iOS: Apple's); SenseVoice,
+// streaming Paraformer and FireRedASR, run locally by sherpa-onnx once
+// their models are downloaded (LocalASR.kt); and Doubao, Volcengine's
+// streaming recognizer, with the reader's own keys (DoubaoASR.kt).
 
 package me.yetone.alma.artifacts
 
@@ -123,14 +123,14 @@ class Dictation {
             )
             return
         }
+        engine.models.firstOrNull { !it.isInstalled }?.let { missing ->
+            state = State.Failed("Download the ${missing.title} model in Settings → Voice Input.")
+            return
+        }
         val pipe: DictationPipe = when (engine) {
-            DictationEngine.SenseVoice -> {
-                if (!SenseVoiceModel.isInstalled) {
-                    state = State.Failed("Download the SenseVoice model in Settings → Voice Input.")
-                    return
-                }
-                SenseVoicePipe()
-            }
+            DictationEngine.SenseVoice -> OfflinePipe.senseVoice()
+            DictationEngine.Streaming -> StreamingPipe()
+            DictationEngine.FireRed -> OfflinePipe.fireRed()
             DictationEngine.Doubao -> {
                 val keys = DoubaoKeys.load() ?: run {
                     state = State.Failed("Add your Doubao keys in Settings → Voice Input.")
@@ -274,7 +274,7 @@ class LevelGauge {
     }
 }
 
-/** The microphone as 16 kHz mono 16-bit PCM (what both SenseVoice and
+/** The microphone as 16 kHz mono 16-bit PCM (what both sherpa-onnx and
  *  Doubao take, so no converter as on iOS), with the meter's level on the
  *  side. Buffers arrive on the tap's own thread, 1024 samples (64 ms) at
  *  a time — the iOS tap's size. */

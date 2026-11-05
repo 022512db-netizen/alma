@@ -102,7 +102,7 @@ class DeltaAccumulator(message: ChatMessage) {
             "tool_output_set" -> {
                 val idx = resolveIndex(d) ?: return false
                 var p = parts[idx]
-                d.json["output"]?.let { p = p.copy(output = it) }
+                d.json["output"]?.let { p = p.copy(output = ToolOutputMarkers.strip(it)) }
                 d.json["state"]?.string?.let { p = p.copy(state = it) }
                 d.json["errorText"]?.string?.let { p = p.copy(errorText = it) }
                 val input = d.json["input"]

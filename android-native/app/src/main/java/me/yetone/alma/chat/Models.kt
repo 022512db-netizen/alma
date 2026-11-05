@@ -184,7 +184,8 @@ data class Part(
                 toolName = toolName,
                 toolCallId = json["toolCallId"]?.string,
                 input = json["input"] ?: json["rawInput"] ?: JsonValue.Null,
-                output = json["output"] ?: JsonValue.Null,
+                // The model-only "[alma compacted …]" markers never reach the screen.
+                output = ToolOutputMarkers.strip(json["output"] ?: JsonValue.Null),
                 errorText = json["errorText"]?.string,
                 streamingOutput = so?.let { StreamingOutput(it["stdout"]?.string ?: "", it["stderr"]?.string ?: "") },
                 reasoningDuration = json["reasoningDurationMs"]?.double?.let { it / 1000 },
@@ -298,6 +299,12 @@ data class ChatMessage(
             parts.isNotEmpty() && parts.all { it.kind == PartKind.Text } &&
             isNoOutputSentinel(parts.joinToString("\n") { it.text })
     }
+
+    /** A reply the Mac marked as restating the one before it
+     *  (metadata.personalDuplicateOf). Mirrors `isHiddenDuplicateReply` in
+     *  src/lib/duplicateReply.ts. */
+    val isHiddenRepeat: Boolean
+        get() = role == MessageRole.Assistant && !metadata.raw["personalDuplicateOf"]?.string.isNullOrEmpty()
 
     fun reindexParts() = copy(parts = parts.mapIndexed { i, p -> p.copy(index = i) })
 

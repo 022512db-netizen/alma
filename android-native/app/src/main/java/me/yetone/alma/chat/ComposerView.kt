@@ -190,6 +190,9 @@ fun ComposerView(model: ThreadModel) {
     var dropTargeted by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    // What was just sent, for an input method that commits its composing
+    // words back once the field was cleared (see `primaryAction`).
+    var justSent by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
     // `/` and `@` (see ComposerPickers.kt)
     var trigger by remember { mutableStateOf<ComposerTrigger?>(null) }
@@ -320,6 +323,28 @@ fun ComposerView(model: ThreadModel) {
         for (uri in clipboardImages()) addImageUri(uri)
     }
 
+    // A file the user copied (a PDF or Word document from another app's
+    // Copy): the edit menu offers no Paste for it either. Only the
+    // document's own content URI is read, not the text (its name) some
+    // apps put next to it.
+    fun clipboardFiles(): List<Uri> {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return emptyList()
+        val desc = cm.primaryClipDescription ?: return emptyList()
+        val described = (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }
+        if (described.none(::isPastedFileType)) return emptyList()
+        val clip = cm.primaryClip ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.filter { uri ->
+            val type = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            if (type != null) isPastedFileType(type) else uri.scheme == "content"
+        }.take(8)
+    }
+
+    fun pasteFiles() {
+        val files = clipboardFiles()
+        for (uri in files) addFile(uri)
+        if (files.isEmpty()) attachError = "The copied file couldn't be read."
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         for (uri in uris) addMediaUri(uri)
     }
@@ -367,6 +392,10 @@ fun ComposerView(model: ThreadModel) {
         val t = ComposerReferences.materialize(text.trim(), tokens)
         val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
         val wasEditing = model.editing != null
+        // A voice input method (Doubao) can still hold its words as
+        // composing text; clearing the field alone let it commit them back
+        // once the message had gone.
+        justSent = text.trim() to android.os.SystemClock.uptimeMillis()
         text = ""
         tokens = emptyList()
         attachments = emptyList()
@@ -688,7 +717,17 @@ fun ComposerView(model: ThreadModel) {
                 }
                 BasicTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = { new ->
+                        val sent = justSent
+                        if (sent != null && android.os.SystemClock.uptimeMillis() - sent.second < 1500 &&
+                            new.isNotEmpty() && new.trim() == sent.first
+                        ) {
+                            justSent = null
+                            text = ""
+                        } else {
+                            text = new
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
                         // Return on a hardware keyboard sends, as on a Mac;
                         // Shift-Return breaks the line (f1763f84). The on-screen
@@ -719,7 +758,10 @@ fun ComposerView(model: ThreadModel) {
                     Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
                 ) { Sym("plus", sysFont(19), Theme.Personal.ink) }
+                // Read when the menu opens (not cached with the view), so a
+                // file copied while Alma sat in the background shows too.
                 val pasteable = showMenu && clipboardImages().isNotEmpty()
+                val pasteableFiles = showMenu && clipboardFiles().isNotEmpty()
                 IosMenu(
                     expanded = showMenu,
                     onDismiss = { showMenu = false },
@@ -733,6 +775,7 @@ fun ComposerView(model: ThreadModel) {
                         })
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
+                        if (pasteableFiles) add(MenuItem("Paste File", "doc.on.clipboard") { pasteFiles() })
                     },
                     // iOS opens the menu over the button, bottoms level.
                     alignment = Alignment.BottomEnd,
@@ -783,6 +826,17 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** A document's own type (PDF, docx, zip…), not the text, picture or link
+ *  an app may put next to it (Paste File; images have Paste Image). */
+internal fun isPastedFileType(mime: String): Boolean {
+    val m = mime.lowercase()
+    if (m.isEmpty() || m == "*/*") return false
+    if (m.startsWith("text/") || m.startsWith("image/")) return false
+    // Contacts and other provider rows, and an Intent copied as a clip.
+    if (m.startsWith("vnd.android.cursor.") || m == "text/vnd.android.intent") return false
+    return '/' in m
 }
 
 private fun displayName(context: Context, uri: Uri): String {

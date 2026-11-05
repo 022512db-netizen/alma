@@ -12,7 +12,6 @@ import me.yetone.alma.personal.PersonalRoutineCard
 import me.yetone.alma.personal.PersonalRoutineReply
 import me.yetone.alma.personal.RoutineMade
 import me.yetone.alma.personal.PersonalStampView
-import me.yetone.alma.personal.PersonalTyping
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
 import me.yetone.alma.personal.HerdrChatMade
@@ -99,6 +98,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -182,8 +182,9 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
 /** [stamped]: the personal look's centered time above this message. */
 @Composable
 fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false) {
-    if (message.isNoOutputNotice) {
-        // A background run's "（无输出）" says nothing: show nothing.
+    if (message.isNoOutputNotice || message.isHiddenRepeat) {
+        // A background run's "（无输出）" says nothing, and a reply the Mac
+        // marked as restating the one before it says it twice: show nothing.
         return
     } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
@@ -316,6 +317,7 @@ private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: (
 private fun UserRow(message: ChatMessage, generating: Boolean) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
@@ -328,6 +330,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
                 Haptics.selection()
                 thread.beginReply(message, parsed.plain)
             })
+            if (parsed.plain.isNotEmpty()) add(quoteMenuItem { selecting = true })
         }
         if (thread != null && !generating && !message.isOptimistic) {
             add(MenuItem("Edit", "pencil") {
@@ -341,6 +344,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             add(MenuItem.Divider)
         }
         addAll(MessageMenu(parsed.plain) { selecting = true })
+        if (thread != null && !generating && !message.isOptimistic) addAll(deleteMenuItems { deleting = true })
     }
 
     Row(
@@ -392,7 +396,13 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             MessagePreview(parsed.plain, user = true)
         }
     }
-    if (selecting) SelectTextSheet(parsed.plain) { selecting = false }
+    if (selecting) {
+        SelectTextSheet(
+            parsed.plain,
+            onQuote = if (thread != null && !message.isOptimistic) { s -> thread.beginReply(message, s) } else null,
+        ) { selecting = false }
+    }
+    DeleteMessageConfirm(message, thread, deleting) { deleting = false }
 }
 
 @Composable
@@ -749,16 +759,20 @@ private fun answerStart(groups: List<Group>): String? {
 private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
+    // Not the reply still being written: its id and text are not final.
+    val quotable = thread != null && !streaming && !message.isOptimistic
 
     val menuItems = buildList {
-        if (thread != null && !streaming) {
+        if (thread != null && quotable) {
             add(MenuItem("Reply", "arrowshape.turn.up.left") {
                 Haptics.selection()
                 thread.beginReply(message, MessageText.stripToolPlaceholderLines(message.plainText))
             })
+            if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
         }
         if (thread != null && !generating) {
             add(MenuItem("Retry", "arrow.clockwise") {
@@ -768,6 +782,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             add(MenuItem.Divider)
         }
         addAll(MessageMenu(message.plainText) { selecting = true })
+        if (quotable && !generating) addAll(deleteMenuItems { deleting = true })
     }
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false) {
@@ -819,7 +834,13 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             MessagePreview(message.plainText, user = false)
         }
     }
-    if (selecting) SelectTextSheet(message.plainText) { selecting = false }
+    if (selecting) {
+        SelectTextSheet(
+            message.plainText,
+            onQuote = if (quotable) { s -> thread?.beginReply(message, s) } else null,
+        ) { selecting = false }
+    }
+    DeleteMessageConfirm(message, thread, deleting) { deleting = false }
 }
 
 /**
@@ -842,14 +863,36 @@ private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
 }
 
 /**
+ * Her bubbles without the ones that only say again what an earlier bubble
+ * of the same message said. A reply that writes, calls a tool, then restates
+ * its first paragraph ("还没做…" → tool → "我查了，确实还没做…") showed two
+ * bubbles saying the same thing. A later bubble keeps its new paragraphs;
+ * one with nothing new is dropped.
+ */
+private fun withoutRepeats(groups: List<Group>): List<Group> {
+    val said = mutableListOf<String>()
+    val out = mutableListOf<Group>()
+    for (g in groups) {
+        if (g !is Group.Text) { out.add(g); continue }
+        // Inside a code fence a blank line is not a paragraph break: compare it whole.
+        val paragraphs = if (g.p.text.contains("```")) listOf(g.p.text) else DuplicateReply.paragraphs(g.p.text)
+        val fresh = paragraphs.filter { para -> said.none { DuplicateReply.isNearDuplicate(it, para) } }
+        said.addAll(paragraphs)
+        if (fresh.isEmpty()) continue
+        out.add(if (fresh.size < paragraphs.size) Group.Text(g.p.copy(text = fresh.joinToString("\n\n"))) else g)
+    }
+    return out
+}
+
+/**
  * The messenger look: she texts, she doesn't show her work. Thinking and
  * tool calls never appear; a message appears whole once she has finished
- * it (the text before a tool call is finished when the call starts), and
- * until the turn ends a typing bubble says she's on it.
+ * it (the text before a tool call is finished when the call starts); until
+ * the turn ends she murmurs by her badge.
  */
 @Composable
 private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: String?, streaming: Boolean) {
-    val shown = sent(groups, streaming)
+    val shown = withoutRepeats(sent(groups, streaming))
     // With a routine card under the reply, the last bubble stretches to the
     // same width so the two line up.
     val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
@@ -874,9 +917,6 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
                 }
             }
         }
-    }
-    AnimatedVisibility(streaming, enter = fadeIn(), exit = fadeOut()) {
-        PersonalTyping()
     }
 }
 
@@ -1017,6 +1057,44 @@ internal fun copyToClipboard(context: Context, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText(null, text))
 }
 
+/** "Quote…": pick a passage of the message to reply with (the Select Text
+ *  sheet, whose Quote action fills the composer's reply). */
+private fun quoteMenuItem(open: () -> Unit) = MenuItem("Quote…", "text.quote") { open() }
+
+/** "Delete" at the bottom of a message's long-press menu, as on the Mac. */
+private fun deleteMenuItems(ask: () -> Unit) = listOf(MenuItem.Divider, MenuItem("Delete", "trash", destructive = true) { ask() })
+
+/** Asks before deleting (it can't be undone, and it leaves the Mac's copy
+ *  gone too), then says so if the Mac refused. Always composed with its row
+ *  (the `.modifier` on iOS): the delete outlives the dialog closing. */
+@Composable
+private fun DeleteMessageConfirm(message: ChatMessage, thread: ThreadModel?, isPresented: Boolean, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var failure by remember { mutableStateOf<String?>(null) }
+    if (isPresented) {
+        me.yetone.alma.design.IosConfirmationDialog(
+            title = "Delete this message?",
+            message = "It's removed from this chat on your computer too. This can't be undone.",
+            buttons = listOf(
+                me.yetone.alma.design.AlertButton("Delete", me.yetone.alma.design.AlertButton.Role.Destructive) {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    scope.launch { failure = thread?.delete(message) }
+                },
+                me.yetone.alma.design.AlertButton("Cancel", me.yetone.alma.design.AlertButton.Role.Cancel),
+            ),
+            onDismiss = onDismiss,
+        )
+    }
+    failure?.let { msg ->
+        me.yetone.alma.design.IosAlert(
+            title = "Couldn't delete the message",
+            message = msg,
+            buttons = listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+            onDismiss = { failure = null },
+        )
+    }
+}
+
 /**
  * A long press anywhere on the row (`.contextMenu`). It does not take taps
  * from the buttons inside; once it fires, the rest of the touch is swallowed
@@ -1124,10 +1202,16 @@ fun MessagePreview(text: String, user: Boolean) {
 
 // MARK: - Select Text
 
-/** The message as plain selectable text: drag the handles to copy any part. */
+private const val QUOTE_ACTION_ID = 0x51A0
+
+/** The message as plain selectable text: drag the handles to copy any part,
+ *  or quote it: [onQuote] replies to the message with just that passage
+ *  (null where the message can't be replied to: still streaming, not saved). */
 @Composable
-fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
+fun SelectTextSheet(text: String, onQuote: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    var selection by remember { mutableStateOf("") }
+    val quote: ((String) -> Unit)? = onQuote?.let { q -> { s: String -> Haptics.selection(); q(s); onDismiss() } }
     IosSheet(onDismiss, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle("Select Text") },
@@ -1140,17 +1224,64 @@ fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
             },
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
-        SelectableText(text, Modifier.fillMaxWidth().weight(1f))
+        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote)
+        if (quote != null) {
+            val enabled = selection.isNotEmpty()
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Sys.fill)
+                        .pressable(enabled = enabled) { quote(selection) }
+                        .padding(horizontal = 18.dp, vertical = 11.dp)
+                        .alpha(if (enabled) 1f else 0.4f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Sym("text.quote", 17.dp, Theme.accent)
+                    T(if (enabled) "Quote Selection" else "Select a passage to quote", IosFont.body, Theme.accent)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SelectableText(text: String, modifier: Modifier) {
+private fun SelectableText(text: String, modifier: Modifier, onSelection: (String) -> Unit = {}, onQuote: ((String) -> Unit)? = null) {
     val label = Sys.label.toArgb()
     val link = Theme.accent.toArgb()
+    val currentSelection by rememberUpdatedState(onSelection)
+    val currentQuote by rememberUpdatedState(onQuote)
     AndroidView(
         factory = { ctx ->
-            TextView(ctx).apply {
+            fun TextView.selected(): String {
+                val a = selectionStart.coerceAtLeast(0)
+                val b = selectionEnd.coerceAtLeast(0)
+                if (a == b) return ""
+                return this.text.subSequence(minOf(a, b), maxOf(a, b)).toString().trim()
+            }
+            object : TextView(ctx) {
+                override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+                    super.onSelectionChanged(selStart, selEnd)
+                    currentSelection(selected())
+                }
+            }.apply {
+                // "Quote" first in the menu over a selection, next to Copy.
+                customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
+                    override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                        if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, 0, "Quote")
+                        return true
+                    }
+                    override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
+                    override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
+                        if (item.itemId != QUOTE_ACTION_ID) return false
+                        val s = selected()
+                        if (s.isNotEmpty()) currentQuote?.invoke(s)
+                        mode.finish()
+                        return true
+                    }
+                    override fun onDestroyActionMode(mode: android.view.ActionMode) {}
+                }
                 setTextIsSelectable(true)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 typeface = runCatching { ResourcesCompat.getFont(ctx, R.font.inter_regular) }.getOrNull() ?: Typeface.DEFAULT

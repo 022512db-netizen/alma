@@ -1,13 +1,23 @@
 // Under a request the computer's personal agent posted into the main
 // conversation that waits for the user's OK: Approve / Decline. (The run
-// it is about opens from the PersonalSessionChip above it.) Once decided,
-// the computer rewrites the notice's metadata and the buttons become a
-// one-line status.
+// it is about opens from the PersonalSessionChip above it.) The message
+// says in one line what is held; the whole call opens from Details. Once
+// decided, the computer rewrites the notice's metadata and the buttons
+// become a one-line status.
 // Port of Personal/PersonalNoticeBar.swift.
 
 package me.yetone.alma.personal
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -32,9 +42,10 @@ object PersonalNoticeText {
 }
 
 @Composable
-fun PersonalNoticeBar(notice: PersonalNotice) {
+fun PersonalNoticeBar(notice: PersonalNotice, showsActionInitially: Boolean = false) {
     val app = LocalApp.current ?: return
     var busy by remember { mutableStateOf(false) }
+    var showsAction by remember { mutableStateOf(showsActionInitially) }
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val enabled = !busy && app.status.isOnline
@@ -76,6 +87,38 @@ fun PersonalNoticeBar(notice: PersonalNotice) {
     } else null
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        notice.action?.let { action ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val turn by animateFloatAsState(if (showsAction) 90f else 0f, Motion.snappy(), label = "details")
+                Row(
+                    Modifier
+                        .semantics { stateDescription = if (showsAction) "Expanded" else "Collapsed" }
+                        .pressable {
+                            Haptics.impact(Haptics.Impact.Light)
+                            showsAction = !showsAction
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Sym("chevron.right", 10.dp, Theme.Text.secondary, Modifier.rotate(turn))
+                    T("Details", IosFont.footnote, Theme.Text.secondary)
+                }
+                AnimatedVisibility(showsAction, enter = fadeIn(), exit = fadeOut()) {
+                    SelectionContainer {
+                        T(
+                            action,
+                            IosFont.caption.monospaced,
+                            Theme.Personal.ink,
+                            Modifier
+                                .padding(end = 40.dp)
+                                .fillMaxWidth()
+                                .personalChip(RoundedCornerShape(12.dp))
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (notice.isPendingApproval) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Approve", true) { decide(true) }

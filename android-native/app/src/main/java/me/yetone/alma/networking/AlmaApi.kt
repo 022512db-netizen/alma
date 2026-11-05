@@ -107,6 +107,11 @@ class AlmaApi(val backend: Backend) {
         check(backend.delete("/api/threads/$id"))
     }
 
+    /** Remove one message (the Mac broadcasts `message_deleted`). */
+    suspend fun deleteMessage(id: String) {
+        check(backend.delete("/api/messages/$id"))
+    }
+
     suspend fun updateThread(id: String, fields: JsonValue) {
         check(backend.put("/api/threads/$id", fields))
     }
