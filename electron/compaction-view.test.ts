@@ -325,3 +325,26 @@ describe('buildEffectiveMessages: a message sent mid-turn that became a backgrou
         expect(out[0].parts).toHaveLength(1);
     });
 });
+
+describe('buildEffectiveMessages: a message sent mid-turn before its run is known', () => {
+    // Saved with personalBusy at once; personalDispatch lands only once the side
+    // reply (up to ~30 s) has decided. A turn started in between must not answer it.
+    it('says it is handled on its own from the moment it is saved', () => {
+        const out = buildEffectiveMessages([row('a1', 'assistant', 'working…'), row('u2', 'user', 'second thing', { steering: true, personalBusy: true })]);
+        const texts = out[1].parts.map(p => (p as { text: string }).text);
+        expect(texts[0]).toContain('handled on its own, outside your turns');
+        expect(texts[0]).toContain("don't answer it or start it again");
+        expect(texts[1]).toBe('second thing');
+    });
+
+    it('names the run once it is known, instead of the pending note', () => {
+        const out = buildEffectiveMessages([row('u2', 'user', 'second thing', { personalBusy: true, personalDispatch: 'r9' })]);
+        expect(out[0].parts).toHaveLength(2);
+        expect((out[0].parts[0] as { text: string }).text).toContain('background run r9');
+    });
+
+    it('says nothing once it was handed back to the main conversation', () => {
+        const out = buildEffectiveMessages([row('u2', 'user', 'second thing', { steering: true, personalBusy: false })]);
+        expect(out[0].parts).toHaveLength(1);
+    });
+});

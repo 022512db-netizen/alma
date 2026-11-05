@@ -480,6 +480,33 @@ describe('PersonalAgent', () => {
             expect(await chat.agent.sideReplyFor('u2', '我好困', '')).toEqual({ reply: '去睡会儿吧', work: false });
             expect(chat.acks).toEqual([]);
         });
+
+        it('busy main conversation: a run with nothing else to show for it says at once that it has the message', async () => {
+            // The side reply's words when there are any.
+            const worded = ackSetup({ smallText: async () => 'WORK\n好嘞，我另外查' });
+            const side = await worded.agent.sideReplyFor('u1', '帮我查下明天天气', '');
+            expect(worded.agent.busyDispatchWords('u1', '帮我查下明天天气', side)).toBe('好嘞，我另外查');
+
+            // No words, but the ack landed: the 👀 shows it was taken.
+            const acked = ackSetup({ smallText: async () => null });
+            expect(await acked.agent.sideReplyFor('u1', '帮我查下明天天气', '')).toBeNull();
+            expect(acked.agent.acked('u1')).toBe(true);
+            expect(acked.agent.busyDispatchWords('u1', '帮我查下明天天气', null)).toBeNull();
+
+            // No words and the ack is off: never silence until the run is done.
+            const quiet = ackSetup({ smallText: async () => null });
+            quiet.agent.updateSettings({ ackReaction: null });
+            expect(await quiet.agent.sideReplyFor('u1', 'https://x.com/a/status/1', '')).toBeNull();
+            expect(quiet.acks).toEqual([]);
+            expect(quiet.agent.acked('u1')).toBe(false);
+            expect(quiet.agent.busyDispatchWords('u1', '帮我查下明天天气', null)).toContain('后台任务');
+            expect(quiet.agent.busyDispatchWords('u1', 'check the weather', null)).toMatch(/separately/);
+
+            // An ack that did not land (the message already had it) is no ack of ours.
+            const failed = ackSetup({ smallText: async () => null }, { u1: [{ emoji: '👀', reactedAt: 'x' }] });
+            await failed.agent.sideReplyFor('u1', 'x', '');
+            expect(failed.agent.acked('u1')).toBe(false);
+        });
     });
 
     it('answers a message sent while busy on the side, and says when it is work', async () => {

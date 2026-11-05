@@ -16566,15 +16566,28 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 ...messageOriginMetadata(userMessageMetadata),
                 // Same live-tail rule as a steer: the reply above may still be streaming.
                 steering: true,
+                // Handled on its own, outside the main conversation's turns, from
+                // this write on: a turn started before the side reply or run lands
+                // must not answer it again (compaction-view.ts busyDispatchNote).
+                personalBusy: true,
             }
         );
         // A reply to an earlier message: the side reply and the dispatched run
         // need the quote too, or "this" in the text is a guess.
         const replyTo = normalizeReplyTo(userMessageMetadata?.replyTo);
         const askText = replyTo ? `${replyContextText(replyTo)}\n\n${text}` : text;
-        void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage).catch(err =>
-            console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err)
-        );
+        void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage).catch(err => {
+            console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err);
+            // Nothing took it: the main conversation's next turn answers it, not a note saying it is handled.
+            try {
+                if (!(databaseService.getMessageById(saved.id)?.metadata as Record<string, unknown> | undefined)?.personalDispatch) {
+                    const back = databaseService.updateMessageMetadata(saved.id, { personalBusy: false } as Record<string, unknown>);
+                    if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
+                }
+            } catch {
+                /* best effort */
+            }
+        });
         return true;
     }
 
@@ -16616,13 +16629,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
-            // Only words a model said for this message: a stock line reads as a bot.
-            if (side?.reply) say(side.reply, run.id);
+            // Words a model said for this message when there are any: a stock
+            // line reads as a bot. But with no side reply and no ack reaction
+            // the user would see nothing until the run is done, so say it was taken.
+            const words = agent.busyDispatchWords(savedId, text, side);
+            if (words) say(words, run.id);
             console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
             return;
         }
         // No run could start (budget, no model): the turn in progress takes it,
-        // or a turn of its own if that one has ended meanwhile.
+        // or a turn of its own if that one has ended meanwhile — so it is the
+        // main conversation's to answer after all.
+        const back = databaseService.updateMessageMetadata(savedId, { personalBusy: false } as Record<string, unknown>);
+        if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
         if (this.isGenerationActuallyLive(threadId)) {
             const queued = this.pendingSteeringMessages.get(threadId) ?? [];
             queued.push({ id: savedId, role: userMessage.role, parts: userMessage.parts });

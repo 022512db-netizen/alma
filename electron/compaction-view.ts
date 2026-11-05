@@ -224,7 +224,12 @@ export function formatSentAtLocal(iso: string, sourceZone: string | null, hostZo
  */
 export function busyDispatchNote(metadata: Record<string, unknown> | null | undefined): string | null {
     const runId = metadata?.personalDispatch;
-    if (typeof runId !== 'string' || !/^[\w-]{1,64}$/.test(runId)) return null;
+    if (typeof runId !== 'string' || !/^[\w-]{1,64}$/.test(runId)) {
+        // Saved, but the side reply or the run is still being worked out
+        // (up to half a minute): already not this conversation's turn to answer.
+        if (metadata?.personalBusy !== true) return null;
+        return "[This message arrived while you were busy with another turn. It was not part of that turn and is handled on its own, outside your turns: it gets a reply of its own and, if it asks for work, a background run whose result is posted in this conversation, quoting it. It is not missed — don't answer it or start it again. Asked about it, say it is being handled; `alma personal runs` lists the runs.]";
+    }
     return `[This message arrived while you were busy with another turn. It was not part of that turn: it was handed to background run ${runId}, which works on it on its own and posts its result in this conversation, quoting this message. It is not missed — don't start it again. Asked about it before that result is in, say it is being worked on; \`alma personal run ${runId}\` shows where it is.]`;
 }
 

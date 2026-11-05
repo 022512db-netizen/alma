@@ -301,6 +301,8 @@ export class PersonalAgent {
     private lastDispatchAt = 0;
     /** User messages an ack was already tried for: one try per message, whatever happens. */
     private ackTried = new Set<string>();
+    /** …and the ones it landed on. */
+    private ackDone = new Set<string>();
 
     constructor(dir: string) {
         this.file = path.join(dir, 'state.json');
@@ -923,6 +925,26 @@ export class PersonalAgent {
         return side;
     }
 
+    /** Whether the ack reaction landed on this message: something the user can already see. */
+    acked(messageId: string): boolean {
+        return this.ackDone.has(messageId);
+    }
+
+    /**
+     * What to say at once when a message sent mid-turn has become a
+     * background run. The side reply's own words when it had any; else, when
+     * no ack reaction landed either (turned off, or it failed), a line that
+     * the run has it — otherwise the user sees nothing until the run is done,
+     * which can be many minutes. Null when the ack already shows it was taken.
+     */
+    busyDispatchWords(userMessageId: string, text: string, side: { reply: string } | null): string | null {
+        if (side?.reply) return side.reply;
+        if (this.acked(userMessageId)) return null;
+        return this.speaksCJK(text)
+            ? '这条我另开了一个后台任务在弄，弄完把结果发你。'
+            : "I've started on this one separately; I'll send you what I find when it's done.";
+    }
+
     private ack(messageId: string): boolean {
         const host = this.host;
         const emoji = this.settings().ackReaction;
@@ -930,7 +952,12 @@ export class PersonalAgent {
         this.ackTried.add(messageId);
         if (this.ackTried.size > 500) this.ackTried.delete(this.ackTried.values().next().value as string);
         try {
-            return host.ackMessage(messageId, emoji);
+            const done = host.ackMessage(messageId, emoji);
+            if (done) {
+                this.ackDone.add(messageId);
+                if (this.ackDone.size > 500) this.ackDone.delete(this.ackDone.values().next().value as string);
+            }
+            return done;
         } catch (err) {
             console.warn('[Personal] ack reaction failed:', err instanceof Error ? err.message : err);
             return false;
