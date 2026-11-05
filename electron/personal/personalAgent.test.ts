@@ -8,7 +8,9 @@ import type { ChatMessageReplyTo, MessageReaction } from '../database-schema';
 import { ackReactions } from '../../src/lib/messageReactions';
 import {
     classifyToolCall,
+    codingCommandKind,
     conclusionOf,
+    mainThreadContextText,
     finalReplyText,
     decide,
     DEFAULT_PERSONAL_SETTINGS,
@@ -41,6 +43,55 @@ describe('classifyToolCall', () => {
         expect(classifyToolCall('Write', { file_path: '/tmp/x', content: '' })).toEqual(['files']);
         expect(classifyToolCall('WebSearch', { query: 'x' })).toEqual(['web']);
         expect(classifyToolCall('Read', { file_path: '/tmp/x' })).toEqual([]);
+    });
+});
+
+describe('codingCommandKind', () => {
+    it('catches builds, git writes and releases', () => {
+        expect(codingCommandKind('cd android-native && ./gradlew assembleRelease')).toBe('build');
+        expect(codingCommandKind('xcodebuild -scheme Alma archive')).toBe('build');
+        expect(codingCommandKind('npx electron-builder --mac')).toBe('build');
+        expect(codingCommandKind('pnpm run build')).toBe('build');
+        expect(codingCommandKind('git add -A && git commit -m "feat: sidebar"')).toBe('git');
+        expect(codingCommandKind('git -C /tmp/wt push origin HEAD:main')).toBe('git');
+        expect(codingCommandKind('git tag android-v1.98 && git push --tags')).toBe('git');
+        expect(codingCommandKind('git rebase origin/main')).toBe('git');
+        expect(codingCommandKind('git worktree add /tmp/alma-1.98 origin/main')).toBe('git');
+        expect(codingCommandKind('gh release create android-v1.98 app.apk --notes "x"')).toBe('release');
+        expect(codingCommandKind('FOO=1 npm version patch')).toBe('release');
+    });
+    it('lets reads through', () => {
+        for (const c of [
+            'git log --oneline -20',
+            'git diff HEAD~1',
+            'git status',
+            'git tag -l "android-*"',
+            'git show HEAD:package.json',
+            'rg -n sidebar android-native',
+            'ls -la',
+            'cat package.json',
+            'xcodebuild -version',
+            'gh release list',
+            'npm ls',
+        ])
+            expect(codingCommandKind(c), c).toBeNull();
+    });
+    it('ignores the words inside a task handed to herdr', () => {
+        expect(
+            codingCommandKind('alma herdr new --workspace alma --title "1.98" "build with ./gradlew assembleRelease, git commit, gh release create"')
+        ).toBeNull();
+        expect(codingCommandKind("alma herdr send --pane p1 'then git push and git tag v1'")).toBeNull();
+        expect(codingCommandKind('alma herdr new --workspace a "$(cat <<\'EOF\'\ngit commit -m x\n./gradlew assembleRelease\nEOF\n)"')).toBeNull();
+    });
+});
+
+describe('main conversation prompt', () => {
+    it('says coding work goes to herdr', () => {
+        const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, []);
+        expect(text).toMatch(/Coding work always goes to herdr/);
+        expect(text).toMatch(/gradlew/);
+        expect(text).toMatch(/gh release/);
+        expect(text).toMatch(/worktree/);
     });
 });
 
@@ -647,6 +698,23 @@ describe('PersonalAgent', () => {
         expect(await agent.gate('Bash', { command: 'ls' }, { threadId: run.threadId, source: 'dispatch' })).toBeNull();
     });
 
+    it('sends coding work from the main conversation and its runs to herdr', async () => {
+        const { agent } = setup();
+        for (const command of ['./gradlew assembleRelease', 'git commit -am "x"', 'gh release create v1 a.apk']) {
+            expect(await agent.gate('Bash', { command }, { threadId: 'main', source: undefined }), command).toMatch(/goes to herdr[\s\S]*alma herdr new/);
+        }
+        for (const command of ['git log -5', 'git diff', 'rg foo', 'ls', 'cat x', 'alma herdr new --workspace w "git commit it"']) {
+            expect(await agent.gate('Bash', { command }, { threadId: 'main', source: undefined }), command).toBeNull();
+        }
+        const run = await agent.dispatch({ task: 'x' });
+        expect(await agent.gate('Bash', { command: 'git push' }, { threadId: run.threadId, source: 'dispatch' })).toMatch(/goes to herdr/);
+        // The user said "you do it": one command, marked.
+        expect(await agent.gate('Bash', { command: 'ALMA_USER_SAID_DIRECT=1 git push' }, { threadId: 'main', source: undefined })).toBeNull();
+        // Other threads and the user's own routines are not the personal agent's.
+        expect(await agent.gate('Bash', { command: 'git push' }, { threadId: 'elsewhere', source: undefined })).toBeNull();
+        expect(await agent.gate('Bash', { command: 'git push' }, { threadId: 'elsewhere', source: 'cron' })).toBeNull();
+    });
+
     it('holds, then resumes on approval and allows the step once', async () => {
         const { agent, posted, turns } = setup();
         const run = await agent.dispatch({ task: 'Text Amy' });
@@ -682,7 +750,7 @@ describe('PersonalAgent', () => {
             '',
             '- '.repeat(300),
             'EOF',
-            'gh pr create --body-file /tmp/pr-body.md',
+            'gh issue comment 42 --body-file /tmp/pr-body.md',
         ].join('\n');
 
         it('says in one line what is held and keeps the whole call in the metadata', async () => {

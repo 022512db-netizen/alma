@@ -39,6 +39,9 @@ import {
     backgroundRulesText,
     buildTriagePrompt,
     classifyToolCall,
+    codingCommandKind,
+    codingWorkBlockText,
+    DIRECT_CODING_MARKER,
     clip,
     conclusionOf,
     decide,
@@ -473,7 +476,10 @@ export class PersonalAgent {
      * themselves.
      */
     async gate(toolName: string, input: unknown, ctx: { threadId?: string; source?: string }): Promise<string | null> {
-        if (!this.host || !ctx.threadId || !this.isBackgroundTurn(ctx.threadId, ctx.source)) return null;
+        if (!this.host || !ctx.threadId) return null;
+        const coding = this.codingGate(toolName, input, ctx.threadId);
+        if (coding) return coding;
+        if (!this.isBackgroundTurn(ctx.threadId, ctx.source)) return null;
         this.noteStep(ctx.threadId, toolName, input);
         const s = this.settings();
         if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
@@ -494,6 +500,23 @@ export class PersonalAgent {
         if (this.consumeGrant(ctx.threadId, category)) return null;
         const approval = this.requestApproval(ctx.threadId, category, describeToolCall(toolName, input), summarizeToolCall(toolName, input));
         return `[Held for the user's approval] This step would ${label}. Request ${approval.id} was sent to the user. Stop here: end your reply with one line saying what you were about to do. If they approve, this run resumes and you may do it then.`;
+    }
+
+    /**
+     * The main conversation and the runs it dispatches hand coding work to
+     * herdr; a build, git write or release run from there is sent back with
+     * how to hand it off. The user's own routines (cron) are not personal
+     * runs and are left alone.
+     */
+    private codingGate(toolName: string, input: unknown, threadId: string): string | null {
+        if (toolName !== 'Bash') return null;
+        const s = this.settings();
+        const personal = (!!s.threadId && threadId === s.threadId) || !!this.host?.threadMetadata(threadId)?.personalRun;
+        if (!personal) return null;
+        const command = stringField(input, 'command') ?? '';
+        if (command.includes(DIRECT_CODING_MARKER)) return null;
+        const kind = codingCommandKind(command);
+        return kind ? codingWorkBlockText(command, kind) : null;
     }
 
     private consumeGrant(threadId: string, category: ActionCategory): boolean {

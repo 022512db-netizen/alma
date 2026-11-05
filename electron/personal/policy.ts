@@ -190,6 +190,95 @@ export function classifyToolCall(toolName: string, input: unknown): ActionCatego
     return out;
 }
 
+// ── Coding work belongs in herdr ────────────────────────────────────────
+
+/** The prefix that lets one command through when the user told Alma to do it herself. */
+export const DIRECT_CODING_MARKER = 'ALMA_USER_SAID_DIRECT=1';
+
+/**
+ * The shell segments a command runs, with quoted text and heredoc bodies
+ * blanked out, so a task handed to herdr ("…then git commit…") is not
+ * mistaken for the command itself.
+ */
+function shellSegments(command: string): string[] {
+    const s = command
+        .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' ')
+        .replace(/'[^']*'/g, "''")
+        .replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    return s
+        .split(/\|\||&&|\$\(|[;|&\n`()]/)
+        .map(x => x.trim())
+        .filter(Boolean);
+}
+
+const WRAPPERS = new Set(['sudo', 'time', 'nohup', 'env', 'command', 'exec', 'npx', 'bunx', 'xcrun']);
+const GIT_WRITE = new Set(['commit', 'push', 'rebase', 'merge', 'cherry-pick', 'revert', 'am', 'apply', 'reset']);
+const XCODEBUILD_READ = /^-(version|showsdks|list|showBuildSettings|showdestinations|help)$/;
+
+function segmentKind(seg: string): 'build' | 'git' | 'release' | null {
+    let w = seg.split(/\s+/).filter(Boolean);
+    while (w.length && (/^\w+=/.test(w[0]) || WRAPPERS.has(w[0]))) w = w.slice(1);
+    if (!w.length) return null;
+    const bin = w[0].split('/').pop()!;
+    const args = w.slice(1);
+    if (bin === 'gradlew' || bin === 'gradlew.bat' || bin === 'gradle') return args.some(a => a !== '--version' && a !== '-v') ? 'build' : null;
+    if (bin === 'xcodebuild') return args.some(a => XCODEBUILD_READ.test(a)) ? null : 'build';
+    if (bin === 'electron-builder' || bin === 'fastlane') return 'build';
+    if (['npm', 'pnpm', 'yarn', 'bun'].includes(bin)) {
+        const sub = args[0] === 'run' || args[0] === 'exec' ? args[1] : args[0];
+        if (args.includes('electron-builder')) return 'build';
+        if (sub && /^(build|package|make|dist|release)(:|$)/.test(sub)) return 'build';
+        if (sub === 'version' && args.length > 1) return 'release';
+        if (sub === 'publish') return 'release';
+        return null;
+    }
+    if ((bin === 'cargo' || bin === 'go' || bin === 'swift') && args[0] === 'build') return 'build';
+    if (bin === 'git') {
+        let i = 0;
+        while (i < args.length && args[i].startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1;
+        const sub = args[i];
+        const rest = args.slice(i + 1);
+        if (!sub) return null;
+        if (GIT_WRITE.has(sub)) return 'git';
+        if (sub === 'tag')
+            return rest.length && !rest.some(a => /^(-l|--list|-n\d*|--contains|--points-at|--sort.*|--merged|--no-merged)$/.test(a)) ? 'git' : null;
+        if (sub === 'worktree' && rest[0] === 'add') return 'git';
+        if ((sub === 'checkout' && rest.includes('-b')) || (sub === 'switch' && (rest.includes('-c') || rest.includes('-C')))) return 'git';
+        return null;
+    }
+    if (bin === 'gh') {
+        if (args[0] === 'release' && /^(create|upload|edit|delete)$/.test(args[1] ?? '')) return 'release';
+        if (args[0] === 'pr' && /^(create|merge)$/.test(args[1] ?? '')) return 'release';
+        return null;
+    }
+    return null;
+}
+
+/**
+ * What kind of coding work a shell command does — a build, a git write or a
+ * release — or null for everything else, reads included (git log/diff/show,
+ * rg, ls, cat). Conservative: only a command that is plainly one of these.
+ */
+export function codingCommandKind(command: string): 'build' | 'git' | 'release' | null {
+    for (const seg of shellSegments(command)) {
+        const kind = segmentKind(seg);
+        if (kind) return kind;
+    }
+    return null;
+}
+
+const CODING_KIND_LABEL = { build: 'a build', git: 'a git write', release: 'a release' } as const;
+
+/** The tool result a blocked coding command gets: what to do instead. */
+export function codingWorkBlockText(command: string, kind: 'build' | 'git' | 'release'): string {
+    const first = (command.split('\n').find(l => l.trim()) ?? '').trim();
+    return [
+        `[Blocked: coding work goes to herdr] \`${clip(first, 160)}\` is ${CODING_KIND_LABEL[kind]}. You don't write code, build, commit, tag, push or release from here — a coding agent in herdr does, where the user can see and take over the work.`,
+        'Hand off the whole job instead: load the `herdr` skill, find the project with `alma herdr workspaces`, then `alma herdr new --workspace <w> --title "<short title>" "<the full task: what to change, how to build/release it, what done means>"`, and tell the user in one line where it went. Undo nothing you already did; put it in the task.',
+        `Only if the user explicitly told you in this conversation to do it yourself, run the command again prefixed with \`${DIRECT_CODING_MARKER}\`.`,
+    ].join('\n');
+}
+
 const ORDER: Record<PermissionMode, number> = { allow: 0, ask: 1, never: 2 };
 
 /** The strictest rule among the categories a call touches. */
@@ -277,7 +366,8 @@ export function mainThreadContextText(settings: PersonalSettings, pending: { id:
     const lines = [
         "[Main conversation] This is the user's main conversation with you, their personal agent.",
         '- Do quick things here. For a job that needs more than a few steps (research, a build, a long browse, anything that runs a while), dispatch it to a work thread with `alma personal dispatch --title "<short title>" "<the task>"` and tell the user in a few words that you are on it ("好，我去弄，弄完告诉你"). What it finds comes back here as your own message when it is done; do not wait for it. Write only this job into the task: what to do, the specifics the user gave for it (names, dates, limits) and what done looks like. Do not paste earlier messages, other jobs or a recap of this conversation: the run gets this conversation as a file it can search when it needs history.',
-        '- Coding work (fix, build, refactor, review or debug code in one of the user\'s projects) is not done here and not dispatched: Alma is a herdr client, and the user\'s coding agents run in herdr workspaces. Load the `herdr` skill, find the project\'s workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title "<short title>" "<full task>"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.',
+        '- Coding work always goes to herdr. You never do it yourself, not here and not in a dispatched run: no changing code (fixes, features, refactors, tests), no builds or packaging (gradlew, xcodebuild, electron-builder, npm run build…), no git writes (commit, rebase, merge, tag, push, PR, gh release), and no worktree in /tmp or anywhere to do those. Reading to answer a question is fine (git log, git diff, grep, reading code). The one exception: the user tells you to do it yourself.',
+        '- To hand it off: Alma is a herdr client, and the user\'s coding agents run in herdr workspaces. Load the `herdr` skill, find the project\'s workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title "<short title>" "<full task>"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.',
         '- Every task you hand off is yours until it is over. A chat you put work in some other way (one that already had it, raw `herdr`) is not followed until you run `alma herdr follow --pane <pane> "<the task, and what done means>"`. Never say you are watching something ("我盯着") unless `alma herdr chats` shows it `[followed]`. When the user asks how things are going, check first (`alma herdr chats`, `alma personal runs`) and answer from what you see, not from memory.',
         '- Results of routines, dispatched work and external messages arrive here too. `alma personal runs` lists background runs; `alma personal run <id>` shows one.',
     ];
