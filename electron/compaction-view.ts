@@ -214,13 +214,29 @@ export function formatSentAtLocal(iso: string, sourceZone: string | null, hostZo
     return local ? `${local} host local time; sender timezone not recorded` : `${iso}; original local timezone unknown`;
 }
 
+/**
+ * A message the user sent to the personal main conversation while it was
+ * mid-turn becomes a background run of its own (server.ts
+ * answerBusyMainTurn), and the row records it as `personalDispatch: <run id>`.
+ * Without saying so, the main conversation's model reads a bare user message
+ * nobody in this thread answered: it told the user it had "missed" it and
+ * offered to start the same work again while the run was still on it.
+ */
+export function busyDispatchNote(metadata: Record<string, unknown> | null | undefined): string | null {
+    const runId = metadata?.personalDispatch;
+    if (typeof runId !== 'string' || !/^[\w-]{1,64}$/.test(runId)) return null;
+    return `[This message arrived while you were busy with another turn. It was not part of that turn: it was handed to background run ${runId}, which works on it on its own and posts its result in this conversation, quoting this message. It is not missed — don't start it again. Asked about it before that result is in, say it is being worked on; \`alma personal run ${runId}\` shows where it is.]`;
+}
+
 function pushRow(messages: UIMessage[], row: CompactionViewRow, rawMessage: UIMessage): void {
     // A reply names the message it answers (src/lib/messageReply.ts). Built
     // from the stored excerpt, so it reads the same on every request and after
     // the original itself has been compacted away.
     const replyTo = rawMessage.role === 'user' ? normalizeReplyTo(row.metadata?.replyTo) : undefined;
-    const message: UIMessage = replyTo
-        ? { ...rawMessage, parts: [{ type: 'text', text: replyContextText(replyTo) }, ...(rawMessage.parts || [])] }
+    const dispatched = rawMessage.role === 'user' ? busyDispatchNote(row.metadata) : null;
+    const notes = [...(dispatched ? [dispatched] : []), ...(replyTo ? [replyContextText(replyTo)] : [])];
+    const message: UIMessage = notes.length
+        ? { ...rawMessage, parts: [...notes.map(text => ({ type: 'text' as const, text })), ...(rawMessage.parts || [])] }
         : rawMessage;
     const sentAt = row.createdAt || row.timestamp;
     if (sentAt && Number.isFinite(Date.parse(sentAt))) {

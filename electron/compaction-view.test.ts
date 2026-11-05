@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { UIMessage } from 'ai';
-import { buildEffectiveMessages, formatSentAtLocal } from './compaction-view';
+import { busyDispatchNote, buildEffectiveMessages, formatSentAtLocal } from './compaction-view';
 
 function row(id: string, role: UIMessage['role'], text: string, metadata?: Record<string, unknown>) {
     return {
@@ -281,5 +281,47 @@ describe('buildEffectiveMessages: replies', () => {
         const out = buildEffectiveMessages([row('a2', 'assistant', 'hi', { replyTo }), row('u3', 'user', 'x', { replyTo: { nope: 1 } })]);
         expect(out[0].parts).toHaveLength(1);
         expect(out[1].parts).toHaveLength(1);
+    });
+});
+
+describe('buildEffectiveMessages: a message sent mid-turn that became a background run', () => {
+    // The 2026-11-05 incident: two X links sent back to back. The second
+    // arrived mid-turn, became run 959ca42393, and the main conversation's
+    // model — reading a bare, unanswered user message — told the user it had
+    // missed it and offered to start it again.
+    const incident = () => [
+        row('u1', 'user', 'https://x.com/starbits2333/status/1'),
+        row('a1', 'assistant', 'Handed it to herdr.'),
+        row('u-steer', 'user', 'https://x.com/ner0sss/status/2', { steering: true, personalDispatch: '959ca42393' }),
+        row('u3', 'user', '你为啥会漏掉这个'),
+    ];
+
+    it('keeps both messages and tells the model which run has the second', () => {
+        const out = buildEffectiveMessages(incident());
+        expect(out.map(m => m.id)).toEqual(['u1', 'a1', 'u-steer', 'u3']);
+        const texts = out[2].parts.map(p => (p as { text: string }).text);
+        expect(texts[0]).toContain('handed to background run 959ca42393');
+        expect(texts[0]).toContain("don't start it again");
+        expect(texts[texts.length - 1]).toBe('https://x.com/ner0sss/status/2');
+        // Nothing is said on the first, or on messages that were not dispatched.
+        expect(out[0].parts).toHaveLength(1);
+        expect(out[3].parts).toHaveLength(1);
+    });
+
+    it('puts the run note before a quote, and both before the text', () => {
+        const replyTo = { messageId: 'a1', threadId: 't', role: 'assistant', excerpt: 'Handed it to herdr.' };
+        const out = buildEffectiveMessages([row('a1', 'assistant', 'Handed it to herdr.'), row('u2', 'user', 'this too', { personalDispatch: 'r1', replyTo })]);
+        const texts = out[1].parts.map(p => (p as { text: string }).text);
+        expect(texts[0]).toContain('background run r1');
+        expect(texts[1]).toContain('> Handed it to herdr.');
+        expect(texts[2]).toBe('this too');
+    });
+
+    it('ignores the marker on assistant rows and malformed run ids', () => {
+        expect(busyDispatchNote({ personalDispatch: 'a b; rm -rf' })).toBeNull();
+        expect(busyDispatchNote({ personalDispatch: 7 })).toBeNull();
+        expect(busyDispatchNote(null)).toBeNull();
+        const out = buildEffectiveMessages([row('a2', 'assistant', 'hi', { personalDispatch: 'r1' })]);
+        expect(out[0].parts).toHaveLength(1);
     });
 });
