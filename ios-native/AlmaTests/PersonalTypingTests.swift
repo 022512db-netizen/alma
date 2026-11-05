@@ -2,20 +2,22 @@ import XCTest
 @testable import Alma
 
 /// The personal "she's thinking" bubble paces itself like a person, not a
-/// spinner: bouncy, then calmer, with pauses to think; and her muttering never repeats
+/// spinner: livelier, then calmer, with pauses to think; and her muttering never repeats
 /// itself back to back.
 final class PersonalTypingTests: XCTestCase {
     private func poses(_ from: Double, _ to: Double) -> [PersonalTypingClock.Pose] {
         stride(from: from, to: to, by: 1.0 / 30).map { PersonalTypingClock.pose(at: $0) }
     }
 
-    func testHopsBouncyAtFirstAndSettles() {
-        let early = poses(0, 3).map(\.hop).max()!
-        let late = poses(60, 70).map(\.hop).max()!
-        XCTAssertGreaterThan(early, 0.12)
-        XCTAssertGreaterThan(late, 0)
-        XCTAssertGreaterThan(early, late * 1.8)
-        XCTAssertGreaterThan(poses(0, 3).map(\.squash).max()!, 1.05, "squashes as she lands")
+    func testLivelierAtFirstAndSettles() {
+        // How far her eyes wander per second, before the first hold and long after.
+        func drift(_ from: Double, _ to: Double) -> Double {
+            let p = poses(from, to).filter { $0.hmm == 0 }.map(\.lookX)
+            return zip(p.dropFirst(), p).map { abs($0 - $1) }.reduce(0, +) / (to - from)
+        }
+        XCTAssertGreaterThan(drift(0, 5), 0.1)
+        XCTAssertGreaterThan(drift(60, 90), 0)
+        XCTAssertGreaterThan(drift(0, 5), drift(60, 90) * 1.5)
     }
 
     func testStopsToThinkNowAndThen() {
@@ -23,10 +25,11 @@ final class PersonalTypingTests: XCTestCase {
         XCTAssertTrue(poses(0, PersonalTypingClock.firstHold).allSatisfy { $0.hmm == 0 && $0.lean == 0 })
         for h in PersonalTypingClock.holds(until: 40) {
             let mid = PersonalTypingClock.pose(at: (h.start + h.end) / 2)
-            XCTAssertLessThan(mid.hop, 1e-6, "she stands still")
-            XCTAssertGreaterThan(mid.hmm, 0.95, "an \"o\" mouth")
-            XCTAssertLessThan(mid.lookY, -0.8, "eyes up")
-            XCTAssertGreaterThan(abs(mid.lean), 0.1, "head tilted")
+            XCTAssertGreaterThan(mid.hmm, 0.95, "a flat, thinking mouth")
+            XCTAssertLessThan(mid.lookY, -0.6, "eyes up")
+            XCTAssertGreaterThan(abs(mid.lookX), 0.8, "off to one side")
+            XCTAssertGreaterThan(abs(mid.lean), 0.05, "head tilted")
+            XCTAssertLessThan(abs(mid.lean), 0.12, "only a little")
         }
     }
 
@@ -49,7 +52,8 @@ final class PersonalTypingTests: XCTestCase {
 
     func testBreathes() {
         let breaths = poses(0, 4).map(\.breath)
-        XCTAssertGreaterThan(breaths.max()! - breaths.min()!, 0.05)
+        XCTAssertGreaterThan(breaths.max()! - breaths.min()!, 0.015)
+        XCTAssertLessThan(breaths.max()! - breaths.min()!, 0.04, "barely: no bobbing")
     }
 
     func testMurmursFollowTheLanguage() {
@@ -69,6 +73,14 @@ final class PersonalTypingTests: XCTestCase {
                 XCTAssertLessThanOrEqual(line.count, 16, "short, not a sentence")
                 prev = line
             }
+        }
+    }
+
+    func testHerPortraitIsBundled() {
+        let dir = Bundle.main.url(forResource: "Mascot", withExtension: nil)
+        XCTAssertNotNil(dir)
+        for name in ["base", "eye-L-white", "eye-L-iris", "eye-L-lid", "eye-R-white", "eye-R-iris", "eye-R-lid"] {
+            XCTAssertNotNil(dir.flatMap { UIImage(contentsOfFile: $0.appendingPathComponent("\(name).png").path) }, name)
         }
     }
 }
