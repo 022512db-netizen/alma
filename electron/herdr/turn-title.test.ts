@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HerdrChatItem } from './transcript';
-import { cleanTitle, latestTurn, TurnTitles } from './turn-title';
+import { cleanTitle, grounded, latestTurn, TurnTitles } from './turn-title';
 
 const user = (id: string, text: string): HerdrChatItem => ({ id, kind: 'user', text });
 const said = (id: string, text: string): HerdrChatItem => ({ id, kind: 'assistant', text });
@@ -35,6 +35,25 @@ describe('cleanTitle', () => {
         expect(cleanTitle('标题：修复通知标题。\nextra')).toBe('修复通知标题');
         expect(cleanTitle('  ')).toBeNull();
         expect(cleanTitle('x'.repeat(200))).toBeNull();
+        expect(cleanTitle('行乐<br>')).toBe('行乐');
+        expect(cleanTitle('<br>')).toBeNull();
+    });
+});
+
+describe('grounded', () => {
+    const turn = 'User: 继续帮我看看后方工作流程优化的进度\n\nAgent: 开好了，One School 那边单独开了个会话';
+    it('keeps a title that shares words with the turn', () => {
+        expect(grounded('后方工作流程进度', turn)).toBe('后方工作流程进度');
+        expect(grounded('One School workflow', turn)).toBe('One School workflow');
+        expect(grounded('Fix notifications', 'User: the notification names are wrong')).toBe('Fix notifications');
+    });
+    it('drops a title made of words the turn never used', () => {
+        expect(grounded('行乐', turn)).toBeNull();
+        expect(grounded('Holiday plans', turn)).toBeNull();
+    });
+    it('keeps what it cannot check', () => {
+        expect(grounded('UI', turn)).toBe('UI');
+        expect(grounded(null, turn)).toBeNull();
     });
 });
 
@@ -42,18 +61,18 @@ describe('TurnTitles', () => {
     it('summarizes a turn once', async () => {
         const summarize = vi.fn(async () => 'Notification titles');
         const titles = new TurnTitles(summarize);
-        const turn = { id: 'u2', text: 'User: x' };
+        const turn = { id: 'u2', text: 'User: notification titles' };
         expect(await titles.titleOf('s', turn)).toBe('Notification titles');
         expect(await titles.titleOf('s', turn)).toBe('Notification titles');
         expect(summarize).toHaveBeenCalledTimes(1);
-        await titles.titleOf('s', { id: 'u3', text: 'User: y' });
+        await titles.titleOf('s', { id: 'u3', text: 'User: notification y' });
         expect(summarize).toHaveBeenCalledTimes(2);
     });
 
     it('gives up on a slow model without failing, and keeps its late answer', async () => {
         let resolve!: (t: string) => void;
         const titles = new TurnTitles(() => new Promise(r => (resolve = r)), 10);
-        const turn = { id: 'u1', text: 'User: x' };
+        const turn = { id: 'u1', text: 'User: the late title' };
         expect(await titles.titleOf('s', turn)).toBeNull();
         resolve('Late title');
         await new Promise(r => setTimeout(r, 0));
@@ -65,5 +84,10 @@ describe('TurnTitles', () => {
             throw new Error('no model');
         });
         expect(await titles.titleOf('s', { id: 'u1', text: 'User: x' })).toBeNull();
+    });
+
+    it('drops a title the turn does not support', async () => {
+        const titles = new TurnTitles(async () => '行乐<br>');
+        expect(await titles.titleOf('s', { id: 'u1', text: 'User: 继续看看后方工作流程' })).toBeNull();
     });
 });

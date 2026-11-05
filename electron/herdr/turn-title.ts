@@ -62,11 +62,28 @@ export function cleanTitle(raw: string | null | undefined): string | null {
             .map(l => l.trim())
             .find(Boolean) ?? '';
     const t = line
+        .replace(/<\/?[a-z][^>]*>/gi, ' ')
         .replace(/^(title|标题)\s*[:：]\s*/i, '')
         .replace(/^["'“”‘’「」`*#\s]+|["'“”‘’「」`*\s.。]+$/g, '')
         .trim();
     if (!t || t.length > 80) return null;
     return t;
+}
+
+/**
+ * A weak tool model sometimes answers with words that are nowhere in the
+ * turn ("行乐<br>" for a turn about a school's back-office workflow). A title
+ * has to share something with what was said: a pair of CJK characters, or
+ * the start of a Latin word. A title with nothing to check is kept.
+ */
+export function grounded(title: string | null, turn: string): string | null {
+    if (!title) return null;
+    const text = turn.toLowerCase();
+    const cjk = title.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu) ?? [];
+    const pairs = cjk.flatMap(run => [...run].slice(1).map((c, i) => [...run][i] + c));
+    const words = (title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).map(w => w.slice(0, 4));
+    if (!pairs.length && !words.length) return title;
+    return pairs.some(p => text.includes(p)) || words.some(w => text.includes(w)) ? title : null;
 }
 
 export class TurnTitles {
@@ -86,7 +103,7 @@ export class TurnTitles {
         let p = this.pending.get(key);
         if (!p) {
             p = this.summarize(turn.text)
-                .then(cleanTitle)
+                .then(raw => grounded(cleanTitle(raw), turn.text))
                 .catch(err => {
                     console.warn(`[herdr] summarizing a turn failed: ${err}`);
                     return null;

@@ -7141,6 +7141,7 @@ export class APIServer {
                     abortSignal: AbortSignal.timeout(20_000),
                     system: `You name one turn of a conversation between a user and a coding agent, for a phone notification.
 Reply with a short title (3-8 words, or about 6-15 characters in Chinese/Japanese) saying what this turn was about — the user's latest ask, not the whole project.
+Use words from the turn itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
 Write it in the same language as the user's message. No quotes, no trailing punctuation, no explanation: only the title.`,
                     prompt: turn,
                 });
