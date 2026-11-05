@@ -89,7 +89,8 @@ function psString(value: string): string {
 
 /**
  * PowerShell that prints `blocked` when Windows Defender Firewall drops an
- * inbound TCP connect to `port` from the current network, `ok` otherwise.
+ * inbound TCP connect to `port` from the current network, `unknown` when it
+ * may not read the rules (only `blocked` shows the hint), `ok` otherwise.
  * Home Wi-Fi is often a Public network, where the default is to block, and
  * the first-run "allow access" prompt only covers Private networks (a
  * dismissed prompt even adds Block rules for the app).
@@ -102,6 +103,9 @@ $cats = @(Get-NetConnectionProfile | ForEach-Object { $c = "$($_.NetworkCategory
 $on = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { "$($_.Enabled)" -eq 'True' -and "$($_.DefaultInboundAction)" -ne 'Allow' } | ForEach-Object { "$($_.Name)" })
 $need = @($cats | Where-Object { $on -contains $_ } | Select-Object -Unique)
 if ($need.Count -eq 0) { 'ok'; exit 0 }
+# Without admin rights some Windows builds deny reading the rules ("Access is
+# denied"); silently that would look like "no Allow rule". Say we can't tell.
+try { $null = Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Select-Object -First 1 } catch { 'unknown'; exit 0 }
 $cand = @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore | Where-Object { $_.Program -ieq $exe } | Get-NetFirewallRule -PolicyStore ActiveStore)
 $cand += @(Get-NetFirewallPortFilter -PolicyStore ActiveStore | Where-Object { @($_.LocalPort) -contains $port } | Get-NetFirewallRule -PolicyStore ActiveStore)
 $rules = @()

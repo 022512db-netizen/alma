@@ -181,6 +181,7 @@ describe('Windows firewall scripts', () => {
         const check = windowsFirewallCheckScript(exe, 23019);
         expect(check).toContain("$exe = 'C:\\Users\\o''neil\\AppData\\Local\\Programs\\Alma\\Alma.exe'");
         expect(check).toContain("$port = '23019'");
+        expect(check).toContain("catch { 'unknown'; exit 0 }");
         const allow = windowsFirewallAllowScript(exe, 23019);
         expect(allow).toContain('-LocalPort 23019 -Program $exe -Profile Any -RemoteAddress LocalSubnet');
         expect(allow).toContain("-DisplayName 'Alma LAN direct'");
