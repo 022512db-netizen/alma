@@ -13,7 +13,7 @@ import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { BoundedSeenSet } from './inbound-dedupe';
-import { RecentTextStore, idsOf, quoteContext } from './weixin-ref';
+import { RecentTextStore, idsOf, parseWeixinJson, quoteContext } from './weixin-ref';
 import { app } from 'electron';
 
 const execFileAsync = promisify(execFile);
@@ -86,7 +86,7 @@ interface GetUpdatesResponse {
 
 interface WeixinMessage {
     seq: number;
-    message_id: number;
+    message_id: string; // uint64, kept exact by parseWeixinJson
     message_type: number; // 1=USER, 2=SYSTEM
     from_user_id: string;
     to_user_id: string;
@@ -260,7 +260,7 @@ async function apiPost(baseUrl: string, endpoint: string, body: any, token: stri
     const text = await res.text();
     if (verbose) debugLog('[WeixinAPI] POST', endpoint, '->', res.status, text.substring(0, 300));
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
-    return JSON.parse(text);
+    return parseWeixinJson(text);
 }
 
 // ── CDN media download (images are AES-128-ECB encrypted) ──
@@ -386,7 +386,7 @@ export class WeixinBot {
     private running = false;
     private seenMessages = new BoundedSeenSet();
     // Text of recent messages by id, so a quote that carries only an id can be restored.
-    private recentTexts = new RecentTextStore();
+    private recentTexts = new RecentTextStore(2000, path.join(stateDir(), 'recent-texts.json'));
     private loggedIn = false;
     /** Set when getupdates answers -14 until a poll succeeds or a new login lands. */
     private tokenStale = false;
@@ -667,8 +667,8 @@ export class WeixinBot {
                 // id when the quote carries only svrid) is prepended as context. A
                 // quote that can't be restored is still reported, never dropped.
                 if (ref && !(ref.message_item && this.isMediaItem(ref.message_item))) {
-                    if (!ref.message_item) debugLog('[WeixinBot] ref_msg without message_item:', JSON.stringify(ref).substring(0, 300));
                     const ctx = quoteContext(ref, this.recentTexts);
+                    if (ctx?.includes('无法还原')) debugLog('[WeixinBot] unrestorable ref_msg:', JSON.stringify(ref).substring(0, 500));
                     if (ctx) itemText = `${ctx}\n${itemText}`;
                 }
                 text += itemText;
@@ -1093,6 +1093,7 @@ export class WeixinBot {
     async stop(): Promise<void> {
         debugLog('[WeixinBot] Stopping...');
         this.running = false;
+        this.recentTexts.flush();
         this.abortController?.abort();
         this.abortController = null;
         this.startedAt = null;

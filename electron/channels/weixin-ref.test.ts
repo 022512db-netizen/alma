@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => path.join(os.tmpdir(), 'alma-weixin-ref-test') } }));
 
 import { WeixinBot } from './weixin-bot';
-import { RecentTextStore, quoteContext } from './weixin-ref';
+import { RecentTextStore, parseWeixinJson, quoteContext } from './weixin-ref';
 
 describe('quoteContext', () => {
     it('uses the inline quoted text when present', () => {
@@ -34,6 +35,29 @@ describe('quoteContext', () => {
         store.remember(['c'], '3');
         expect(store.lookup(['a'])).toBeUndefined();
         expect(store.lookup(['c'])).toBe('3');
+    });
+});
+
+describe('message ids (Discord: zixiangcode)', () => {
+    it('keeps uint64 ids exact, so a remembered message matches the quote', () => {
+        const raw =
+            '{"msgs":[{"message_id":7301234567890123456,"item_list":[{"type":1,"msg_id": 7301234567890123457,"text_item":{"text":"say \\"message_id\\":1"}}]}],"ret":0}';
+        const j = parseWeixinJson(raw);
+        expect(j.msgs[0].message_id).toBe('7301234567890123456');
+        expect(j.msgs[0].item_list[0].msg_id).toBe('7301234567890123457');
+        expect(j.msgs[0].item_list[0].text_item.text).toBe('say "message_id":1');
+        expect(j.msgs[0].item_list[0].type).toBe(1);
+        expect(j.ret).toBe(0);
+        // JSON.parse alone would have rounded it away from the quote's svr_id.
+        expect(String(JSON.parse(raw).msgs[0].message_id)).not.toBe('7301234567890123456');
+    });
+
+    it('remembers across restarts', () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wx-recent-')), 'recent-texts.json');
+        const a = new RecentTextStore(10, file);
+        a.remember(['7301234567890123456'], '周五交报告');
+        a.flush();
+        expect(new RecentTextStore(10, file).lookup(['7301234567890123456'])).toBe('周五交报告');
     });
 });
 

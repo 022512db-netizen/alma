@@ -10,6 +10,9 @@
  * silently ignoring it.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
+
 /** Field names an id of a message (or of the message a ref points at) may use. */
 const ID_FIELDS = ['svrid', 'svr_id', 'server_id', 'msg_id', 'msgid', 'message_id', 'new_msg_id', 'client_id'] as const;
 
@@ -32,19 +35,82 @@ export function idsOf(obj: Record<string, unknown> | null | undefined): string[]
     return out;
 }
 
-/** Bounded id → text memory of recent messages (inbound and outbound). */
+/** Id fields whose uint64 values JSON.parse would round. */
+const LOSSLESS_FIELDS = ID_FIELDS.filter(f => f !== 'client_id').join('|');
+const LOSSLESS_RE = new RegExp(`"(${LOSSLESS_FIELDS})"(\\s*:\\s*)(-?\\d+)(?=\\s*[,}\\]])`, 'g');
+
+/**
+ * JSON.parse for iLink responses that keeps message ids exact. Ids are uint64;
+ * as bare JSON numbers JSON.parse rounds them past 2^53, so a message
+ * remembered under its rounded `message_id` never matched the quote's exact
+ * `svr_id` string and every quote of a remembered message came through empty
+ * (Discord: zixiangcode). Inside a JSON string a key's quotes are escaped, so
+ * the pattern can only match a real property.
+ */
+export function parseWeixinJson(text: string): ReturnType<typeof JSON.parse> {
+    return JSON.parse(text.replace(LOSSLESS_RE, (_m, key: string, sep: string, num: string) => `"${key}"${sep}"${num}"`));
+}
+
+/**
+ * Bounded id → text memory of recent messages (inbound and outbound). With a
+ * file it survives restarts: a quote of a message from before Alma restarted
+ * (an update, say) is restored too.
+ */
 export class RecentTextStore {
     private map = new Map<string, string>();
+    private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-    constructor(private readonly limit = 2000) {}
+    constructor(
+        private readonly limit = 2000,
+        private readonly file?: string
+    ) {
+        if (!file) return;
+        try {
+            const entries = JSON.parse(fs.readFileSync(file, 'utf-8')) as unknown;
+            if (Array.isArray(entries)) {
+                for (const e of entries) {
+                    if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string') this.map.set(e[0], e[1]);
+                }
+            }
+            this.trim();
+        } catch {
+            /* none yet */
+        }
+    }
 
     remember(ids: string[], text: string): void {
         const t = text.trim();
-        if (!t) return;
+        if (!t || !ids.length) return;
         for (const id of ids) {
             this.map.delete(id);
             this.map.set(id, t);
         }
+        this.trim();
+        this.scheduleSave();
+    }
+
+    /** Write pending changes now (tests, shutdown). */
+    flush(): void {
+        if (this.saveTimer) clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+        if (!this.file) return;
+        try {
+            fs.mkdirSync(path.dirname(this.file), { recursive: true });
+            const tmp = `${this.file}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify([...this.map]), { encoding: 'utf-8', mode: 0o600 });
+            fs.renameSync(tmp, this.file);
+        } catch {
+            /* best effort */
+        }
+    }
+
+    private scheduleSave(): void {
+        if (!this.file || this.saveTimer) return;
+        this.saveTimer = setTimeout(() => this.flush(), 2_000);
+        this.saveTimer.unref?.();
+    }
+
+    private trim(): void {
         while (this.map.size > this.limit) {
             const oldest = this.map.keys().next().value;
             if (oldest === undefined) break;
