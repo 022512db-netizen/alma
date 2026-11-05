@@ -79,10 +79,13 @@ struct PersonalTyping: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // Her head rises out of the disc; only her shoulders end at its rim.
             face
-                .frame(width: 36, height: 36)
-                .background(Theme.Personal.mascotDisc)
-                .clipShape(Circle())
+                .frame(width: 40, height: 40)
+                .mask(PopOutAvatar())
+                .background(alignment: .bottom) {
+                    Circle().fill(Theme.Personal.mascotDisc).frame(width: 40, height: 40)
+                }
             if let murmur {
                 Text(murmur)
                     .font(.footnote)
@@ -294,13 +297,26 @@ enum PersonalMurmurs {
     }
 }
 
+/// The disc's circle at the bottom of the frame, and everything above its
+/// middle: shoulders end at the rim, her head and hair are never cut.
+struct PopOutAvatar: Shape {
+    func path(in rect: CGRect) -> Path {
+        let d = rect.width
+        let disc = CGRect(x: rect.midX - d / 2, y: rect.maxY - d, width: d, height: d)
+        var p = Path(ellipseIn: disc)
+        p.addRect(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: disc.midY - rect.minY))
+        return p
+    }
+}
+
 /// Her face for the typing disc, from the portrait's own layers (Mascot/:
 /// the line art without eyes, and per eye a white, an iris and a lid, placed
 /// by rig.json), composed the way the portrait page does it. Every layer is
 /// scaled down once; a frame only places a handful of small images.
 enum PersonalTypingFace {
-    /// The head, in the art's 1254-px space: head and hair, with a rim of the disc around her.
-    static let crop = CGRect(x: 194, y: 130, width: 860, height: 860)
+    /// In the art's 1254-px space: her whole head and hair, down to the
+    /// shoulders, which the disc's rim cuts off.
+    static let crop = CGRect(x: 124, y: 50, width: 1000, height: 1000)
 
     private struct Eye {
         let frame: CGRect
@@ -324,7 +340,7 @@ enum PersonalTypingFace {
               let full = UIImage(contentsOfFile: dir.appendingPathComponent("base.png").path)
         else { return nil }
         // Enough pixels for a 36pt disc at 3x, with a little to spare.
-        let k = 140 / crop.width
+        let k = 150 / crop.width
         func shrink(_ img: UIImage, _ rect: CGRect) -> Image {
             let fmt = UIGraphicsImageRendererFormat()
             fmt.scale = 1
