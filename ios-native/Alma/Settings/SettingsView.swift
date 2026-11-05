@@ -1,6 +1,7 @@
 // Phone settings are deliberately small: everything else belongs to the Mac.
 
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
@@ -166,7 +167,13 @@ struct SettingsView: View {
                     }
                 }
                 Section("About") {
+                    // Held, the version copies: it is what people paste into a bug report.
                     LabeledContent("Version", value: Bundle.main.versionString)
+                        .contextMenu {
+                            Button { UIPasteboard.general.string = Bundle.main.versionString } label: {
+                                Label("Copy", systemImage: "doc.on.doc")
+                            }
+                        }
                     LabeledContent("Models available", value: "\(app.models.count)")
                     NavigationLink("Connection log") { ConnectionLogView() }
                 }
