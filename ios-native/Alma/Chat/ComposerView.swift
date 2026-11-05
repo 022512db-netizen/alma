@@ -496,6 +496,10 @@ struct ComposerView: View {
         TextComposition.endComposition()
         justSent = (text.trimmingCharacters(in: .whitespacesAndNewlines), Date())
         text = ""
+        // Typing undo recorded against the sent text must not outlive it
+        // (see AgentComposerField): undone or deleted over once the field is
+        // empty, it edits ranges that are gone and aborts in NSTextStorage.
+        TextComposition.dropUndo()
         tokens = []
         attachments = []
         // Sending an edit leaves the unsent draft where it was.
@@ -857,6 +861,13 @@ struct CameraPicker: UIViewControllerRepresentable {
     static func endComposition() {
         guard let input = firstResponder as? UITextInput, input.markedTextRange != nil else { return }
         input.unmarkText()
+    }
+
+    /// Forget typing undo once the field's text was replaced in code; run
+    /// after SwiftUI has pushed the new text into the field.
+    static func dropUndo() {
+        guard let field = firstResponder else { return }
+        DispatchQueue.main.async { field.undoManager?.removeAllActions() }
     }
 
     /// Break the line at the cursor.
