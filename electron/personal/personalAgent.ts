@@ -1074,11 +1074,17 @@ export class PersonalAgent {
     }
 
     /** One app's new Mac notifications, from the watcher (Settings → Route Mac notifications). */
-    async onNotifications(batch: { bundleId: string; app: string; subject?: string; text: string }): Promise<void> {
+    async onNotifications(batch: { bundleId: string; app: string; subject?: string; text: string; threadKey?: string }): Promise<void> {
         const s = this.settings();
         if (!s.routing.notifications || !this.mainThreadId()) return;
         if (!batch.text.trim() && !batch.subject) return;
-        await this.inbound({ source: 'notification', from: batch.app, subject: batch.subject, text: batch.text || batch.subject || '' });
+        await this.inbound({
+            source: 'notification',
+            from: batch.app,
+            subject: batch.subject,
+            threadKey: batch.threadKey,
+            text: batch.text || batch.subject || '',
+        });
     }
 
     // ── turn events ────────────────────────────────────────────────────

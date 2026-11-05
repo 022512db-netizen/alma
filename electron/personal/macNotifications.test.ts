@@ -185,9 +185,18 @@ describe('batching', () => {
     });
     it('writes one notification plainly and several as a list', () => {
         const one: NotificationBatch = { bundleId: 'x', app: 'X', items: [n(1, 'x', 'Amy', 'Lunch?')] };
-        expect(batchText(one)).toEqual({ subject: 'Amy', text: 'Lunch?' });
+        expect(batchText(one)).toEqual({ subject: 'Amy', text: 'Lunch?', threadKey: 'x:amy' });
         const two: NotificationBatch = { bundleId: 'x', app: 'X', items: [n(1, 'x', 'Amy', 'Lunch?'), { ...n(2, 'x', 'Bob', 'CI red'), subtitle: '#eng' }] };
-        expect(batchText(two)).toEqual({ subject: '2 notifications', text: '- Amy: Lunch?\n- Bob (#eng): CI red' });
+        expect(batchText(two)).toEqual({ subject: '2 notifications', text: '- Amy: Lunch?\n- Bob (#eng): CI red', threadKey: 'x' });
+    });
+    it('keeps one chat on one key however many notifications a batch holds', () => {
+        const batch = (k: number): NotificationBatch => ({
+            bundleId: 'com.tencent.xinwechat',
+            app: 'WeChat',
+            items: Array.from({ length: k }, (_, i) => n(i + 1, 'com.tencent.xinwechat', 'Amy', `m${i}`)),
+        });
+        const keys = [1, 2, 3].map(k => batchText(batch(k)).threadKey);
+        expect(new Set(keys)).toEqual(new Set(['com.tencent.xinwechat:amy']));
     });
 });
 

@@ -33195,9 +33195,9 @@ ${result.logs}
             onStatus: publish,
             onSeen: publish,
             onBatch: batch => {
-                const { subject, text } = batchText(batch);
+                const { subject, text, threadKey } = batchText(batch);
                 agent
-                    .onNotifications({ bundleId: batch.bundleId, app: batch.app, subject, text })
+                    .onNotifications({ bundleId: batch.bundleId, app: batch.app, subject, text, threadKey })
                     .catch(err => console.warn('[Personal] notification routing failed:', err instanceof Error ? err.message : err));
             },
         });

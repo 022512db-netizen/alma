@@ -257,15 +257,24 @@ export function batchByApp(items: MacNotification[], perApp = 10): NotificationB
     return [...groups.values()];
 }
 
-/** The text triage reads for one app's batch. */
-export function batchText(b: NotificationBatch): { subject?: string; text: string } {
+/**
+ * The text triage reads for one app's batch, and the conversation it
+ * belongs to. The key is the chat (the title, which apps such as WeChat set
+ * to the sender or group) when every notification shares one, else the
+ * app: never the count, which changed with each batch and split one chat
+ * into a new thread per batch size.
+ */
+export function batchText(b: NotificationBatch): { subject?: string; text: string; threadKey: string } {
     const line = (n: MacNotification) =>
         [n.title, n.subtitle && n.subtitle !== n.title ? `(${n.subtitle})` : '', n.body ? `: ${n.body}` : ''].join(' ').replace(/\s+:/, ':').trim();
+    const titles = new Set(b.items.map(n => (n.title ?? '').trim().toLowerCase()));
+    const chat = titles.size === 1 ? [...titles][0] : '';
+    const threadKey = chat ? `${b.bundleId}:${chat}` : b.bundleId;
     if (b.items.length === 1) {
         const n = b.items[0];
-        return { subject: n.title, text: [n.subtitle, n.body].filter(Boolean).join('\n') || n.title || '' };
+        return { subject: n.title, text: [n.subtitle, n.body].filter(Boolean).join('\n') || n.title || '', threadKey };
     }
-    return { subject: `${b.items.length} notifications`, text: b.items.map(n => `- ${line(n)}`).join('\n') };
+    return { subject: `${b.items.length} notifications`, text: b.items.map(n => `- ${line(n)}`).join('\n'), threadKey };
 }
 
 // ── the watcher ─────────────────────────────────────────────────────────
