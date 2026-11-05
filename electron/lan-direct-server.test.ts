@@ -166,6 +166,38 @@ describe('LanDirectServer', () => {
     });
 });
 
+describe('lanHosts', () => {
+    const v4 = (address: string) => ({
+        address,
+        netmask: '255.255.255.0',
+        family: 'IPv4' as const,
+        mac: '00:00:00:00:00:00',
+        internal: false,
+        cidr: `${address}/24`,
+    });
+
+    it('leaves out VM, VPN and proxy adapters a phone cannot reach (Discord: ethanhome)', () => {
+        const hosts = lanHosts('HOME-PC', {
+            Mihomo: [v4('198.18.0.1')],
+            Tailscale: [v4('169.254.83.107')],
+            'VMware Network Adapter VMnet1': [v4('192.168.127.1')],
+            'VMware Network Adapter VMnet8': [v4('192.168.128.1')],
+            WLAN: [v4('192.168.0.108')],
+            'vEthernet (WSL)': [v4('172.20.32.1')],
+        });
+        expect(hosts).toEqual(['HOME-PC.local', '192.168.0.108']);
+    });
+
+    it('keeps en0 first and falls back to virtual adapters when nothing else is private', () => {
+        expect(lanHosts('mac.local', { en1: [v4('10.0.0.5')], en0: [v4('192.168.1.9')], bridge100: [v4('192.168.64.1')] })).toEqual([
+            'mac.local',
+            '192.168.1.9',
+            '10.0.0.5',
+        ]);
+        expect(lanHosts('vm', { 'VMware Network Adapter VMnet8': [v4('192.168.128.1')] })).toEqual(['vm.local', '192.168.128.1']);
+    });
+});
+
 describe('ufwEnabled', () => {
     it('reads ENABLED from ufw.conf', () => {
         expect(ufwEnabled('# comment\nENABLED=yes\nLOGLEVEL=low\n')).toBe(true);

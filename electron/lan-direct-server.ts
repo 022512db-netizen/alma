@@ -37,21 +37,35 @@ function isPrivateIPv4(address: string): boolean {
     return false;
 }
 
-/** `${hostname}.local` plus every private IPv4, en0 first. Recomputed per call: DHCP moves addresses. */
-export function lanHosts(): string[] {
+/**
+ * Adapters a phone on the same Wi-Fi can never reach: VM host-only/NAT
+ * networks, container bridges, VPN and proxy TUNs. Their addresses are
+ * private too, and the phone takes the first host whose TCP probe answers; a
+ * proxy app on the phone can answer for any address, so a VMware 192.168.x.1
+ * won the race, its handshake failed and the phone fell back to the relay
+ * while the PC sat on the same Wi-Fi (Discord: ethanhome, Windows 10).
+ */
+const VIRTUAL_ADAPTER =
+    /vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|bridge\d|parallels|vnic|npcap|loopback/i;
+
+type Interfaces = ReturnType<typeof os.networkInterfaces>;
+
+/** `${hostname}.local` plus every private IPv4 of a real adapter, en0 first. Recomputed per call: DHCP moves addresses. */
+export function lanHosts(hostname: string = os.hostname(), networkInterfaces: Interfaces = os.networkInterfaces()): string[] {
     const hosts: string[] = [];
-    const name = os
-        .hostname()
-        .replace(/\.local\.?$/i, '')
-        .split('.')[0];
+    const name = hostname.replace(/\.local\.?$/i, '').split('.')[0];
     if (name) hosts.push(`${name}.local`);
-    const interfaces = Object.entries(os.networkInterfaces()).sort(([a], [b]) => (a === 'en0' ? -1 : b === 'en0' ? 1 : 0));
-    for (const [, addresses] of interfaces) {
+    const interfaces = Object.entries(networkInterfaces).sort(([a], [b]) => (a === 'en0' ? -1 : b === 'en0' ? 1 : 0));
+    const real: string[] = [];
+    const virtual: string[] = [];
+    for (const [adapter, addresses] of interfaces) {
         for (const info of addresses ?? []) {
             if (info.internal || info.family !== 'IPv4' || !isPrivateIPv4(info.address)) continue;
-            if (!hosts.includes(info.address)) hosts.push(info.address);
+            (VIRTUAL_ADAPTER.test(adapter) ? virtual : real).push(info.address);
         }
     }
+    // Only virtual adapters left (a machine on a bridged VM network): better them than nothing.
+    for (const address of real.length ? real : virtual) if (!hosts.includes(address)) hosts.push(address);
     return hosts;
 }
 
