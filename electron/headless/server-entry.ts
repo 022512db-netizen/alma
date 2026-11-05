@@ -50,6 +50,12 @@ function locateResources(): void {
 async function serve(options: CliOptions) {
     if (options.dataDir) process.env.ALMA_DATA_DIR = path.resolve(options.dataDir);
     locateResources();
+    // Like the desktop main process, a stray async error must not take the
+    // whole server down: e.g. @discordjs/ws destroys a shard while its socket
+    // is still CONNECTING and strips its error listener, so the handshake
+    // timeout 30s later is an unhandled 'error' event on an orphaned socket.
+    process.on('unhandledRejection', reason => console.error('[alma-server] unhandledRejection:', reason));
+    process.on('uncaughtException', err => console.error('[alma-server] uncaughtException:', err));
     try {
         const { APIServer } = await import('../server.js');
         const server = new APIServer(options.port);

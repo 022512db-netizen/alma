@@ -216,7 +216,7 @@ export class CodexSessionFinder {
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
-            const open = proc?.rollout ? this.meta(proc.rollout) : null;
+            const open = proc?.rollout ? this.meta(proc.rollout) : proc ? this.newestAfter(p, proc, panes, claimed, registry) : null;
             if (!proc || !open || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
             // A leftover the registry never knew, older than the process, is not where it is now.
             if (registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
@@ -227,6 +227,22 @@ export class CodexSessionFinder {
             out.push({ paneId: p.pane_id, sessionId: open.id });
         }
         return out;
+    }
+
+    /**
+     * Codex 0.165+ writes every TUI's rollout from its app-server daemon, so
+     * the pane's own process has none open and `/new` or `/clear` left the
+     * phone on the old chat (Discord: jamesqvq). Then the thread it is on is
+     * the newest TUI thread in its folder begun after both the process and
+     * the thread it was on, as long as no other Codex pane shares the folder.
+     */
+    private newestAfter(p: Pane, proc: CodexProcess, panes: Pane[], claimed: Set<string>, registry: CodexThread[] | null): Rollout | null {
+        if (!p.cwd || panes.some(o => o.pane_id !== p.pane_id && o.agent === 'codex' && o.cwd === p.cwd)) return null;
+        const current = p.agent_session?.value;
+        const since = proc.started - PROCESS_SLACK_MS;
+        const list = this.recent(since).filter(r => r.cwd === p.cwd);
+        const began = registry?.find(r => r.id === current)?.created ?? list.find(r => r.id === current)?.started ?? since;
+        return list.filter(r => r.id !== current && r.started > began && !claimed.has(r.id)).sort((a, b) => b.started - a.started)[0] ?? null;
     }
 
     /** The Codex process of each of these panes, the newest when there are several. */

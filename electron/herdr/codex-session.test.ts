@@ -304,6 +304,33 @@ describe('CodexSessionFinder', () => {
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'mine' }]);
     });
 
+    it('follows /clear and /new when the app-server daemon holds the rollouts (Codex 0.165+, Discord: jamesqvq)', () => {
+        const dir = home();
+        rollout(dir, 'before', '/p', NOW - 900_000);
+        rollout(dir, 'first', '/p', NOW - 600_000);
+        rollout(dir, 'other-folder', '/q', NOW - 2_000);
+        const procs = () => [{ paneId: 't1', started: NOW - 700_000 }];
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            procs,
+            () => null
+        );
+        // Nothing newer yet: stays put, and never goes back to an older thread.
+        expect(finder.find([codex('t1', '/p', 'first')])).toEqual([]);
+        rollout(dir, 'second', '/p', NOW - 1_000);
+        expect(finder.find([codex('t1', '/p', 'first')])).toEqual([{ paneId: 't1', sessionId: 'second' }]);
+        expect(finder.find([codex('t1', '/p', 'second')])).toEqual([]);
+        // Another Codex pane in the folder could have begun it: nobody is sure.
+        const fresh = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            procs,
+            () => null
+        );
+        expect(fresh.find([codex('t1', '/p', 'first'), codex('t2', '/p', 'x')])).toEqual([]);
+    });
+
     it('names each pane its own thread when Codex runs them all in its app-server daemon (Codex 0.165+)', () => {
         // The first TUI starts the daemon, which keeps that pane's environment
         // and holds every TUI's rollout open; the TUIs hold none.
