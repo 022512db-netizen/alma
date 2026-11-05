@@ -5,7 +5,8 @@
             "denied": "已拒绝。",
             "expired": "这个请求已过期。",
             "approve": "同意",
-            "deny": "拒绝"
+            "deny": "拒绝",
+            "details": "详情"
         }
     },
     "timeClues": {

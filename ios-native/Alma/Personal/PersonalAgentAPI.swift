@@ -188,6 +188,9 @@ struct PersonalNotice: Equatable, Sendable {
     var title: String?
     var jobId: String?
     var runId: String?
+    /// An approval's whole held call. The message says it in one line; the
+    /// bar opens this on tap. Absent on requests from before the Mac sent it.
+    var action: String?
     /// The herdr chat behind the message (a follow-up on a chat Alma handed
     /// work to). Absent on messages from before the Mac sent it.
     var herdrPaneId: String?
@@ -202,6 +205,7 @@ struct PersonalNotice: Equatable, Sendable {
         title = j["title"]?.string
         jobId = j["jobId"]?.string
         runId = j["runId"]?.string
+        action = j["action"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         herdrPaneId = j["herdrPaneId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         herdrWorkspaceId = j["herdrWorkspaceId"]?.string
     }

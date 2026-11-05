@@ -12,6 +12,8 @@ import {
     finalReplyText,
     decide,
     DEFAULT_PERSONAL_SETTINGS,
+    escapeMarkdown,
+    summarizeToolCall,
     fallbackTriage,
     inboundKey,
     normalizePersonalSettings,
@@ -664,6 +666,70 @@ describe('PersonalAgent', () => {
         expect(turns.at(-1)).toMatchObject({ threadId: run.threadId, source: 'dispatch' });
         expect(await agent.gate('Bash', send, { threadId: run.threadId, source: 'dispatch' })).toBeNull();
         expect(await agent.gate('Bash', send, { threadId: run.threadId, source: 'dispatch' })).toMatch(/Held/);
+    });
+
+    describe('approval card', () => {
+        // A PR body in a heredoc, carrying its own fence: the card used to
+        // paste it whole into a ```text block — a screen tall, and the inner
+        // ``` closed the outer fence early.
+        const script = [
+            "cd /tmp/alma-wt && cat > /tmp/pr-body.md <<'EOF'",
+            '## 问题',
+            '',
+            '```',
+            'No Picture yet',
+            '```',
+            '',
+            '- '.repeat(300),
+            'EOF',
+            'gh pr create --body-file /tmp/pr-body.md',
+        ].join('\n');
+
+        it('says in one line what is held and keeps the whole call in the metadata', async () => {
+            const { agent, posted } = setup();
+            const run = await agent.dispatch({ task: 'Open the PR' });
+            await agent.gate('Bash', { command: script, description: 'Open PR' }, { threadId: run.threadId, source: 'dispatch' });
+            const card = posted.find(p => p.meta.type === 'approval')!;
+            expect(card.text).not.toContain('```');
+            expect(card.text).not.toContain('No Picture yet');
+            expect(card.text.split('\n\n')[1]).toBe('Open PR');
+            expect(card.text.split('\n').length).toBeLessThanOrEqual(5);
+            expect(card.meta.action).toContain('No Picture yet');
+            expect(card.meta.action!.startsWith('Open PR: cd /tmp/alma-wt')).toBe(true);
+
+            const [approval] = agent.pendingApprovals();
+            await agent.decideApproval(approval.id, false);
+            expect(card.meta).toMatchObject({ status: 'denied', action: approval.action });
+        });
+
+        it('falls back to the first line of the command, clipped', async () => {
+            const { agent, posted } = setup();
+            const run = await agent.dispatch({ task: 'Open the PR' });
+            const long = `alma telegram send 1 "${'很长的消息'.repeat(80)}"\nsecond line`;
+            await agent.gate('Bash', { command: long }, { threadId: run.threadId, source: 'dispatch' });
+            const summary = posted.find(p => p.meta.type === 'approval')!.text.split('\n\n')[1];
+            expect(summary.startsWith('alma telegram send 1 "很长的消息')).toBe(true);
+            expect(summary.length).toBeLessThanOrEqual(140);
+            expect(summary).not.toContain('second line');
+        });
+    });
+
+    it('summarizeToolCall: description, else the first non-empty line, one line', () => {
+        expect(summarizeToolCall('Bash', { command: script(), description: '  Open\n PR  ' })).toBe('Open PR');
+        expect(summarizeToolCall('Bash', { command: '\n  git push   origin main\nmore' })).toBe('git push origin main');
+        expect(summarizeToolCall('Bash', { command: 'x'.repeat(500) })).toHaveLength(140);
+        expect(summarizeToolCall('Send', { to: 'a', text: 'hi\nthere' })).toBe('Send {"to":"a","text":"hi\\nthere"}');
+        function script() {
+            return "cat <<'EOF'\n```\nEOF";
+        }
+    });
+
+    it('escapeMarkdown keeps a summary one plain line', () => {
+        expect(escapeMarkdown('run `ls` *now* [x](y) <b>')).toBe('run \\`ls\\` \\*now\\* \\[x\\](y) \\<b\\>');
+        expect(escapeMarkdown('# not a heading')).toBe('\\# not a heading');
+        expect(escapeMarkdown('- not a list')).toBe('\\- not a list');
+        expect(escapeMarkdown('1. not a list')).toBe('1\\. not a list');
+        expect(escapeMarkdown('Open PR: a-b.c')).toBe('Open PR: a-b.c');
     });
 
     it('a background run cannot approve itself', async () => {

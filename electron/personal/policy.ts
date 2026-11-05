@@ -215,6 +215,30 @@ export function describeToolCall(toolName: string, input: unknown): string {
     return clip(`${toolName} ${safeStringify(input)}`, 400);
 }
 
+/**
+ * One line a person reads on the approval card: the call's own description,
+ * else the command's first line. The whole call (describeToolCall) stays a
+ * tap away; a script pasted into the card made it a screen tall.
+ */
+export function summarizeToolCall(toolName: string, input: unknown): string {
+    const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+    if (toolName === 'Bash') {
+        const description = oneLine(stringField(input, 'description') ?? '');
+        if (description) return clip(description, 140);
+        const first = (stringField(input, 'command') ?? '').split('\n').find(l => l.trim()) ?? '';
+        return clip(oneLine(first), 140);
+    }
+    return clip(oneLine(`${toolName} ${safeStringify(input)}`), 140);
+}
+
+/** One line shown as is in a markdown paragraph: inline markers escaped, and a leading block marker. */
+export function escapeMarkdown(s: string): string {
+    return s
+        .replace(/[\\`*_[\]<>|~]/g, '\\$&')
+        .replace(/^(\s*)([#+-])/, '$1\\$2')
+        .replace(/^(\s*\d+)([.)])/, '$1\\$2');
+}
+
 // ── Prompt text ─────────────────────────────────────────────────────────
 
 /** What every background run is told about its limits. */

@@ -43,6 +43,8 @@ import {
     conclusionOf,
     decide,
     describeToolCall,
+    escapeMarkdown,
+    summarizeToolCall,
     fallbackTriage,
     inboundKey,
     isBackgroundSource,
@@ -118,6 +120,8 @@ export interface Approval {
     threadId: string;
     category: ActionCategory;
     action: string;
+    /** One line for the card (summarizeToolCall); absent on requests from before it. */
+    summary?: string;
     status: ApprovalStatus;
     createdAt: string;
     decidedAt?: string;
@@ -163,6 +167,8 @@ export interface PersonalNoticeMeta {
     title?: string;
     approvalId?: string;
     category?: ActionCategory;
+    /** An approval's whole held call; the card shows a one-line summary and opens this on tap. */
+    action?: string;
     /** The herdr chat behind the message: the phone's session chip opens it directly. */
     herdrPaneId?: string;
     herdrWorkspaceId?: string;
@@ -486,7 +492,7 @@ export class PersonalAgent {
             return `[Blocked by the user's rules] Background runs may not ${label}. Do not look for another way to do it; finish and say what you would have done.`;
         }
         if (this.consumeGrant(ctx.threadId, category)) return null;
-        const approval = this.requestApproval(ctx.threadId, category, describeToolCall(toolName, input));
+        const approval = this.requestApproval(ctx.threadId, category, describeToolCall(toolName, input), summarizeToolCall(toolName, input));
         return `[Held for the user's approval] This step would ${label}. Request ${approval.id} was sent to the user. Stop here: end your reply with one line saying what you were about to do. If they approve, this run resumes and you may do it then.`;
     }
 
@@ -500,7 +506,7 @@ export class PersonalAgent {
         return true;
     }
 
-    private requestApproval(threadId: string, category: ActionCategory, action: string): Approval {
+    private requestApproval(threadId: string, category: ActionCategory, action: string, summary: string): Approval {
         const run = this.runForThread(threadId);
         const existing = this.pendingApprovals().find(a => a.threadId === threadId && a.category === category && a.action === action);
         if (existing) return existing;
@@ -510,6 +516,7 @@ export class PersonalAgent {
             threadId,
             category,
             action,
+            summary,
             status: 'pending',
             createdAt: new Date().toISOString(),
         };
@@ -518,19 +525,19 @@ export class PersonalAgent {
         this.save();
         if (run) this.updateProgress(run, true);
         const title = run?.title ?? this.host?.threadMetadata(threadId)?.title ?? 'A background run';
+        // What it would do in one line; the whole call rides in the metadata
+        // and the card opens it on tap. A script in a fence here stood a
+        // screen tall, and one carrying its own ``` broke out of the fence.
         const text = [
             `**Needs your OK:** ${title} wants to ${CATEGORY_LABELS[category]}.`,
             '',
-            // Labeled: phones before the auto-detect fix crash on a bare fence.
-            '```text',
-            clip(action, 600),
-            '```',
+            escapeMarkdown(summary),
             '',
             `Approve or decline here, or just tell me. (request ${approval.id}) @[Open the run](alma://thread/${threadId})`,
         ].join('\n');
         this.notify(
             text,
-            { type: 'approval', approvalId: approval.id, runId: run?.id, threadId, category, status: 'pending', title },
+            { type: 'approval', approvalId: approval.id, runId: run?.id, threadId, category, status: 'pending', title, action },
             { title: 'Needs your OK', body: `${title} wants to ${CATEGORY_LABELS[category]}` },
             `approval:${approval.id}`,
             run?.replyTo
@@ -557,6 +564,7 @@ export class PersonalAgent {
                 category: approval.category,
                 status: approval.status,
                 title: run?.title,
+                action: approval.action,
             });
         }
         if (approve) {

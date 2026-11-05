@@ -1,7 +1,8 @@
 // Under a request the Mac's personal agent posted into the main
 // conversation that waits for the user's OK: Approve / Decline. (The run
-// it is about opens from the PersonalSessionChip above it.) Once decided,
-// the Mac rewrites the notice's metadata and the buttons become a
+// it is about opens from the PersonalSessionChip above it.) The message
+// says in one line what is held; the whole call opens from Details. Once
+// decided, the Mac rewrites the notice's metadata and the buttons become a
 // one-line status.
 
 import SwiftUI
@@ -11,6 +12,12 @@ struct PersonalNoticeBar: View {
     let notice: PersonalNotice
     @State private var busy = false
     @State private var failed: String?
+    @State private var showsAction: Bool
+
+    init(notice: PersonalNotice, showsAction: Bool = false) {
+        self.notice = notice
+        _showsAction = State(initialValue: showsAction)
+    }
 
     static func stripRunLink(_ text: String) -> String {
         text.replacing(try! Regex(#"\s*@\[[^\]\n]{1,200}\]\(alma://thread/[^\s()]+\)"#), with: "")
@@ -18,6 +25,9 @@ struct PersonalNoticeBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let action = notice.action {
+                details(action)
+            }
             if notice.isPendingApproval {
                 HStack(spacing: 8) {
                     pill("Approve", primary: true) { decide(true) }
@@ -29,6 +39,39 @@ struct PersonalNoticeBar: View {
             }
             if let failed {
                 Text(failed).font(.footnote).foregroundStyle(Theme.Text.destructive)
+            }
+        }
+    }
+
+    private func details(_ action: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.impact(.light)
+                withAnimation(Motion.snappy) { showsAction.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(showsAction ? 90 : 0))
+                    Text("Details").font(.footnote)
+                }
+                .foregroundStyle(Theme.Text.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsAction ? Text("Expanded") : Text("Collapsed"))
+            if showsAction {
+                Text(action)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Theme.Personal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .personalChip(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.trailing, 40)
+                    .transition(.opacity)
             }
         }
     }

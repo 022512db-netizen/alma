@@ -5,7 +5,8 @@
             "denied": "Declined.",
             "expired": "This request expired.",
             "approve": "Approve",
-            "deny": "Decline"
+            "deny": "Decline",
+            "details": "Details"
         }
     },
     "timeClues": {

@@ -5,7 +5,8 @@
             "denied": "断りました。",
             "expired": "このリクエストは期限切れです。",
             "approve": "許可",
-            "deny": "断る"
+            "deny": "断る",
+            "details": "詳細"
         }
     },
     "timeClues": {

@@ -51,7 +51,7 @@ export interface PersonalApproval {
 
 /** Metadata on a notice the personal agent posted into the main conversation. */
 export interface PersonalNoticeMeta {
-    type: 'report' | 'approval' | 'inbound' | 'progress';
+    type: 'report' | 'approval' | 'inbound' | 'progress' | 'message';
     runId?: string;
     kind?: BackgroundRun['kind'];
     status?: string;
@@ -59,6 +59,8 @@ export interface PersonalNoticeMeta {
     title?: string;
     approvalId?: string;
     category?: ActionCategory;
+    /** An approval's whole held call; the notice text carries a one-line summary. */
+    action?: string;
 }
 
 class PersonalApiClient {

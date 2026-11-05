@@ -95,6 +95,11 @@ struct PersonalRoutineCard: View {
                         tile("Each time", shown.prompt, big: false)
                     }
                 }
+                // The tiles fill the row's height to match each other; the
+                // row takes only the taller one's. Without this the chat's
+                // hold (the newest exchange is offered the reading area)
+                // stretched the card most of a screen tall, blank below.
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)

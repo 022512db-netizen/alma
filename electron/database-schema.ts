@@ -197,7 +197,7 @@ export interface ChatMessageMetadata {
      * Clients draw it as a card (electron/personal/personalAgent.ts).
      */
     personal?: {
-        type: 'report' | 'approval' | 'inbound' | 'progress';
+        type: 'report' | 'approval' | 'inbound' | 'progress' | 'message';
         runId?: string;
         kind?: 'routine' | 'dispatch' | 'inbound';
         status?: string;
@@ -205,6 +205,10 @@ export interface ChatMessageMetadata {
         title?: string;
         approvalId?: string;
         category?: 'web' | 'browser' | 'files' | 'send' | 'spend';
+        /** An approval's whole held call; the text carries a one-line summary. */
+        action?: string;
+        herdrPaneId?: string;
+        herdrWorkspaceId?: string;
     };
     /** Server repair revision for interrupted streaming tool/reasoning parts. */
     _stuckStateFixed?: number;

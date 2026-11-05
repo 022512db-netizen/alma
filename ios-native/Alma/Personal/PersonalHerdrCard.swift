@@ -102,6 +102,11 @@ struct PersonalHerdrCard: View {
                     tile("Workspace", made.workspace, detail: pane?.shortCwd)
                     tile("Status", gone ? String(localized: "Closed") : String(localized: String.LocalizationValue(status.label)), dot: gone ? nil : status)
                 }
+                // The tiles fill the row's height to match each other; the
+                // row takes only the taller one's. Without this the chat's
+                // hold (the newest exchange is offered the reading area)
+                // stretched the card most of a screen tall, blank below.
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
