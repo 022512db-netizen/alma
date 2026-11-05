@@ -12,6 +12,7 @@ import {
     addAttachmentPathNotes,
     appendAttachmentPaths,
     attachmentPathNote,
+    copyToRemoteWorkspace,
     recordTurnAttachments,
     remoteAttachmentPath,
     turnUserMessages,
@@ -90,10 +91,27 @@ describe('an image sent to a model without vision', () => {
             remoteCopy
         );
         expect(remoteCopy).toHaveBeenCalledOnce();
-        const note = (content[1] as { text: string }).text;
+        const note = (content[1] as unknown as { text: string }).text;
         expect(note).toMatch(/is at \/home\/me\/repo\/\.alma-attachments\/[0-9a-f]{16}\/shot\.png \(on this workspace's host/);
         const [msg] = replaceImagesWithUnsupportedNotice([{ role: 'user', content } as ModelMessage], 'm', false);
         expect((msg.content as { text?: string }[])[0].text).toMatch(/图片文件已保存在 \/home\/me\/repo\/\.alma-attachments\/[0-9a-f]{16}\/shot\.png：/);
+    });
+
+    it('keeps the remote copies out of the repo with .alma-attachments/.gitignore', async () => {
+        const files = new Map<string, string | Buffer>();
+        const io = {
+            stat: async (p: string) => (files.has(p) ? { size: Buffer.byteLength(files.get(p)!) } : null),
+            writeFile: vi.fn(async (p: string, c: string | Buffer) => void files.set(p, c)),
+        };
+        const bytes = png(5, 5);
+        const saved = { path: path.join(dir, 'abcdef0123456789', 'shot.png'), mediaType: 'image/png', size: bytes.length };
+        const got = await copyToRemoteWorkspace(io, '/home/me/repo', saved, bytes);
+        expect(got.remotePath).toBe('/home/me/repo/.alma-attachments/abcdef0123456789/shot.png');
+        expect(files.get('/home/me/repo/.alma-attachments/.gitignore')).toMatch(/^\*$/m);
+        expect(files.has('/home/me/repo/.gitignore')).toBe(false);
+        io.writeFile.mockClear();
+        await copyToRemoteWorkspace(io, '/home/me/repo', saved, bytes);
+        expect(io.writeFile).not.toHaveBeenCalled();
     });
 });
 

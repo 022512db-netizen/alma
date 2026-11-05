@@ -65,6 +65,25 @@ export function remoteAttachmentPath(workspaceRoot: string, localPath: string): 
     return path.posix.join(workspaceRoot.replace(/\\/g, '/'), '.alma-attachments', rel.replace(/\\/g, '/'));
 }
 
+export interface RemoteFsLike {
+    stat(p: string): Promise<{ size: number } | null>;
+    writeFile(p: string, content: string | Buffer): Promise<void>;
+}
+
+/**
+ * Copies a saved attachment into a remote workspace's `.alma-attachments/`.
+ * That folder carries its own `.gitignore` (`*`), so the copies never show up
+ * in the repository's `git status` and the repo's own .gitignore is untouched.
+ */
+export async function copyToRemoteWorkspace(io: RemoteFsLike, workspaceRoot: string, saved: SavedAttachment, bytes: Buffer): Promise<SavedAttachment> {
+    const remotePath = remoteAttachmentPath(workspaceRoot, saved.path);
+    const ignore = path.posix.join(workspaceRoot.replace(/\\/g, '/'), '.alma-attachments', '.gitignore');
+    if (!(await io.stat(ignore))) await io.writeFile(ignore, '# Files the user sent to Alma, copied here for the agent. Not part of the repo.\n*\n');
+    const there = await io.stat(remotePath);
+    if (!there || there.size !== bytes.length) await io.writeFile(remotePath, bytes);
+    return { ...saved, remotePath };
+}
+
 function formatSize(bytes: number): string {
     if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;

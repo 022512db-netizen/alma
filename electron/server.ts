@@ -350,6 +350,7 @@ import {
 } from './services/attachmentFiles';
 import {
     addAttachmentPathNotes,
+    copyToRemoteWorkspace,
     filePartsOf,
     recordTurnAttachments,
     remoteAttachmentPath,
@@ -11531,6 +11532,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * kept; the vision relay / non-vision notice decide what becomes of it.
      */
     private withAttachmentPathNotes(content: UserContent): Promise<UserContent> {
+        if (typeof content === 'string') return Promise.resolve(content);
         return addAttachmentPathNotes(content, this.attachmentsDir, (saved, bytes) => this.withRemoteCopy(saved, bytes));
     }
 
@@ -11549,8 +11551,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const key = `${hostId}\0${remotePath}`;
         try {
             if (!this.remoteAttachmentCopies.has(key)) {
-                const there = await wfsStat(remotePath, hostId).catch(() => null);
-                if (!there || there.size !== bytes.length) await wfsWriteFile(remotePath, bytes, { mkdirp: true }, hostId);
+                await copyToRemoteWorkspace(
+                    {
+                        stat: p => wfsStat(p, hostId).catch(() => null),
+                        writeFile: (p, content) => wfsWriteFile(p, content, { mkdirp: true }, hostId),
+                    },
+                    getWorkspaceRoot(),
+                    saved,
+                    bytes
+                );
                 this.remoteAttachmentCopies.add(key);
             }
             return { ...saved, remotePath };
@@ -15668,7 +15677,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
         // The personal agent follows runs it owns (completion, cost, failure)
         // and routes new mail. Never on the critical path of the broadcast.
-        if (this.personalAgent && (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped' || type === 'inbox_item_new')) {
+        if (
+            this.personalAgent &&
+            (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped' || type === 'inbox_item_new')
+        ) {
             try {
                 if (type === 'inbox_item_new') this.routeInboxItemToPersonal(data);
                 else this.personalAgent.onThreadEvent(type, data);
