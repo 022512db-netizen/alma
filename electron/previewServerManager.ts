@@ -53,7 +53,7 @@ interface ServerInstance {
     info: PreviewServerInfo;
 }
 
-class PreviewServerManager {
+export class PreviewServerManager {
     private servers = new Map<string, ServerInstance>();
     private callbacks = new Set<PreviewServerCallback>();
 
@@ -505,7 +505,11 @@ class PreviewServerManager {
      * package.json (vite / dev script), index.html (static via python3), and
      * which package manager's lockfile is present.
      */
-    async detectRemoteProjectType(hostId: string, workspacePath: string): Promise<ProjectConfig & { remoteCommand?: string }> {
+    async detectRemoteProjectType(
+        hostId: string,
+        workspacePath: string,
+        options: { entryFile?: string; staticOnly?: boolean } = {}
+    ): Promise<ProjectConfig & { remoteCommand?: string }> {
         const probeScript = [
             `${remoteCdExpr(workspacePath)} || exit 96`,
             `if [ -f package.json ]; then echo __ALMA_PKG__; cat package.json; echo __ALMA_PKG_END__; fi`,
@@ -533,6 +537,19 @@ class PreviewServerManager {
             }
         }
 
+        const staticServer: ProjectConfig & { remoteCommand?: string } = {
+            type: 'static',
+            command: 'python3 -m http.server',
+            args: [],
+            readyPattern: /Serving HTTP/,
+            defaultPort: 3000,
+            remoteCommand: 'python3 -u -m http.server __PORT__ --bind 127.0.0.1',
+        };
+        const hasPy3 = out.includes('__ALMA_PY3__');
+        // A chosen HTML file is previewable on its own: python3 serves the
+        // workspace and the tab opens that file, no root index.html needed.
+        if (options.staticOnly && hasPy3) return staticServer;
+
         const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
         if (deps?.vite) {
             const runner = pm === 'pnpm' ? 'pnpm exec vite' : pm === 'yarn' ? 'yarn vite' : pm === 'bun' ? 'bun x vite' : 'npx --no-install vite';
@@ -556,16 +573,7 @@ class PreviewServerManager {
                 remoteCommand: runCmd,
             };
         }
-        if (out.includes('__ALMA_INDEX__') && out.includes('__ALMA_PY3__')) {
-            return {
-                type: 'static',
-                command: 'python3 -m http.server',
-                args: [],
-                readyPattern: /Serving HTTP/,
-                defaultPort: 3000,
-                remoteCommand: 'python3 -u -m http.server __PORT__ --bind 127.0.0.1',
-            };
-        }
+        if ((out.includes('__ALMA_INDEX__') || options.entryFile) && hasPy3) return staticServer;
         return {
             type: 'unknown',
             command: '',
@@ -582,13 +590,19 @@ class PreviewServerManager {
      * local project. `-tt` forces a remote tty so killing the local ssh HUPs
      * the remote server instead of orphaning it.
      */
-    async startRemoteServer(workspaceId: string, workspacePath: string, hostId: string): Promise<PreviewServerInfo> {
+    async startRemoteServer(
+        workspaceId: string,
+        workspacePath: string,
+        hostId: string,
+        entryFile?: string,
+        options: { staticOnly?: boolean } = {}
+    ): Promise<PreviewServerInfo> {
         if (this.servers.has(workspaceId)) {
             await this.stopServer(workspaceId);
         }
 
         const host = getRemoteHost(hostId);
-        const config = await this.detectRemoteProjectType(hostId, workspacePath);
+        const config = await this.detectRemoteProjectType(hostId, workspacePath, { entryFile, staticOnly: options.staticOnly });
 
         if (config.type === 'unknown' || !config.remoteCommand) {
             const info: PreviewServerInfo = {
@@ -601,7 +615,7 @@ class PreviewServerManager {
                 pid: null,
                 status: 'error',
                 lastError:
-                    'Could not detect a previewable project on the remote host. Needs a package.json with vite / a dev script (dependencies installed), or an index.html plus python3.',
+                    'Could not detect a previewable project on the remote host. Needs a package.json with vite / a dev script (dependencies installed), or an HTML file plus python3.',
             };
             this.notifyCallbacks(info);
             throw new Error(info.lastError);
@@ -617,7 +631,12 @@ class PreviewServerManager {
             workspaceId,
             workspacePath,
             port: localPort,
-            url: `http://localhost:${localPort}`,
+            // A static server opens the chosen file at its own path, as the
+            // local built-in server does.
+            url:
+                config.type === 'static' && entryFile
+                    ? `http://localhost:${localPort}/${entryFile.split('/').map(encodeURIComponent).join('/')}`
+                    : `http://localhost:${localPort}`,
             projectType: config.type,
             command: `${remoteCommand} (on ${host.name}, forwarded ${localPort} ← ${remotePort})`,
             pid: null,
