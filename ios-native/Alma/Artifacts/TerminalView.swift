@@ -413,7 +413,11 @@ private struct TerminalLineField: UIViewRepresentable {
         field.onKey = onKey
         field.onEmptyDelete = onEmptyDelete
         // Never while composing: that would throw the IME's candidate away.
-        if field.markedTextRange == nil, field.text != text { field.text = text }
+        if field.markedTextRange == nil, field.text != text {
+            field.text = text
+            // Undo for typing over the old text would edit ranges that are gone.
+            field.undoManager?.removeAllActions()
+        }
         if wantsFocus {
             DispatchQueue.main.async {
                 field.becomeFirstResponder()

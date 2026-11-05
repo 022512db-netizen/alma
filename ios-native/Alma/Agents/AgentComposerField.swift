@@ -42,6 +42,11 @@ struct AgentComposerField: UIViewRepresentable {
         view.placeholder.text = placeholder
         if view.text != text {
             view.text = text
+            // Typing undo recorded against the old text must not outlive it:
+            // undone after the text was set here (cleared after a send), it
+            // edits ranges past the end and aborts in NSTextStorage
+            // (TestFlight crash, iPad 26.7, the shortcut bar's Undo).
+            view.undoManager?.removeAllActions()
             view.updatePlaceholder()
         }
     }
