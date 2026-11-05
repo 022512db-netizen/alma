@@ -20,6 +20,12 @@ struct ComposerView: View {
     @State private var showFiles = false
     @State private var attachError: String?
     @State private var dropTargeted = false
+    /// What the + menu offers to paste. Read when the pasteboard changes or
+    /// the app comes back, not while building the menu: SwiftUI builds the
+    /// menu with the view, so a file copied in WeChat while Alma sat in the
+    /// background never showed Paste File (Discord: deentu).
+    @State private var pasteboardHasImages = false
+    @State private var pasteboardHasFilesNow = false
     @FocusState private var focused: Bool
     @Environment(\.personalChat) private var personalChat
     /// A hardware Return just ran: a lost focus until then is put back.
@@ -152,11 +158,11 @@ struct ComposerView: View {
                     Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                         .disabled(!hasVision)
                     Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
-                    if UIPasteboard.general.hasImages {
+                    if pasteboardHasImages {
                         Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
                             .disabled(!hasVision)
                     }
-                    if Self.pasteboardHasFiles {
+                    if pasteboardHasFilesNow {
                         Button(action: pasteFiles) { Label("Paste File", systemImage: "doc.on.clipboard") }
                     }
                 } label: {
@@ -272,6 +278,9 @@ struct ComposerView: View {
             }
         }
         #endif
+        .onAppear(perform: readPasteboard)
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in readPasteboard() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
             #if DEBUG
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
@@ -359,14 +368,31 @@ struct ComposerView: View {
         UIPasteboard.general.types.contains(where: isFileType)
     }
 
+    private func readPasteboard() {
+        pasteboardHasImages = UIPasteboard.general.hasImages
+        pasteboardHasFilesNow = Self.pasteboardHasFiles
+    }
+
+    /// A document's own type (PDF, docx, zip…), not the text, picture or link
+    /// an app may put next to it.
     static func isFileType(_ identifier: String) -> Bool {
-        guard let type = UTType(identifier), !type.isDynamic, type.preferredFilenameExtension != nil else { return false }
-        return !type.conforms(to: .text) && !type.conforms(to: .image) && !type.conforms(to: .url)
+        guard let type = UTType(identifier), !type.isDynamic, type.conforms(to: .data) || type.conforms(to: .content) else { return false }
+        // Rich text copied from Notes or Safari rides as RTFD/web archive.
+        let notFiles: [UTType] = [.text, .image, .url, .rtfd, .flatRTFD, .webArchive]
+        return !notFiles.contains { type.conforms(to: $0) }
+    }
+
+    /// The type to load from each copied item that holds a file.
+    static func fileTypes(_ providers: [NSItemProvider]) -> [(NSItemProvider, String)] {
+        providers.prefix(8).compactMap { p in p.registeredTypeIdentifiers.first(where: isFileType).map { (p, $0) } }
     }
 
     private func pasteFiles() {
-        let providers = UIPasteboard.general.itemProviders.filter { $0.registeredTypeIdentifiers.contains(where: Self.isFileType) }
-        if !accept(providers) { attachError = "The copied file couldn't be read." }
+        // Load the document's own type: an app that also puts the file's name
+        // on the pasteboard as text would otherwise attach that text.
+        let files = Self.fileTypes(UIPasteboard.general.itemProviders)
+        for (provider, type) in files { load(provider, as: type) }
+        if files.isEmpty { attachError = "The copied file couldn't be read." }
     }
 
     /// Photos dragged in from Photos/Safari/Files (or another app in split
@@ -392,26 +418,30 @@ struct ComposerView: View {
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
                 accepted = true
-                let name = provider.suggestedName
-                // The file only exists inside the callback, so it is read there.
-                _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { url, _ in
-                    let data = url.flatMap { try? Data(contentsOf: $0) }
-                    // The temporary copy is often named generically ("text.txt"); the
-                    // sender's name is the one the user recognises.
-                    let ext = url?.pathExtension ?? ""
-                    let filename = name.map { ext.isEmpty || !($0 as NSString).pathExtension.isEmpty ? $0 : "\($0).\(ext)" }
-                        ?? url?.lastPathComponent ?? "file"
-                    Task { @MainActor in
-                        guard let data else {
-                            attachError = "\(filename) couldn't be read."
-                            return
-                        }
-                        add(data: data, filename: filename)
-                    }
-                }
+                load(provider, as: UTType.item.identifier)
             }
         }
         return accepted
+    }
+
+    private func load(_ provider: NSItemProvider, as type: String) {
+        let name = provider.suggestedName
+        // The file only exists inside the callback, so it is read there.
+        _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+            let data = url.flatMap { try? Data(contentsOf: $0) }
+            // The temporary copy is often named generically ("text.txt"); the
+            // sender's name is the one the user recognises.
+            let ext = url?.pathExtension ?? ""
+            let filename = name.map { ext.isEmpty || !($0 as NSString).pathExtension.isEmpty ? $0 : "\($0).\(ext)" }
+                ?? url?.lastPathComponent ?? "file"
+            Task { @MainActor in
+                guard let data else {
+                    attachError = "\(filename) couldn't be read."
+                    return
+                }
+                add(data: data, filename: filename)
+            }
+        }
     }
 
     private func remove(_ a: ComposerAttachment) {
