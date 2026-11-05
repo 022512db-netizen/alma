@@ -1081,11 +1081,14 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 selectFile(relPath);
             },
             // A click that misses the cached tree asks for the tree as it is on
-            // disk now; the fresh tree also replaces the cached one.
+            // disk now. Hidden folders are included: an agent often writes its
+            // output under one (`.scratch/…/report.html`), and a link to it must
+            // open even while the explorer hides them. The fresh tree replaces the
+            // cached one only when it shows what the explorer would.
             workspaceId
                 ? async () => {
-                      const data = await workspaceApiClient.getWorkspaceFiles(workspaceId, { showHiddenFiles: showHiddenFilesRef.current });
-                      if (globalInitializedWorkspaceId === workspaceId) setFileTree(data.files);
+                      const data = await workspaceApiClient.getWorkspaceFiles(workspaceId, { showHiddenFiles: true });
+                      if (globalInitializedWorkspaceId === workspaceId && showHiddenFilesRef.current) setFileTree(data.files);
                       return data.files;
                   }
                 : null
