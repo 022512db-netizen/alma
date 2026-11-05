@@ -226,7 +226,7 @@ import {
     addSSEActivityListener,
     getNetworkSettings,
 } from './network';
-import { ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
+import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 import { parseStoredSettings } from './services/storedSettings';
@@ -22813,12 +22813,16 @@ Never:
 
                         return result;
                     };
+                    // Tags this turn's LLM requests so only their SSE bytes keep this
+                    // turn's watchdog alive (see addSSEActivityListener below).
+                    const sseActivityKey = `${threadId}:${crypto.randomUUID()}`;
                     const streamTextOptions = {
                         model: aiModel,
                         instructions: systemWithCache,
                         messages: currentModelMessages,
                         headers: {
                             ...llmRequestHints(),
+                            [ALMA_ACTIVITY_KEY_HEADER]: sseActivityKey,
                             ...serviceTierHeader(modelServiceTiers, opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode),
                         },
                         // Defensive: v7 throws InvalidPromptError if any history
@@ -23231,15 +23235,10 @@ Never:
                         abortReasonRef: streamAbortReasonRef,
                         // An explicit user idle timeout is exact: no shortcut to a shorter one.
                         chattyTransportTimeoutMs: userIdleTimeout > 0 ? undefined : isCronJob ? STREAM_INACTIVITY_TIMEOUT_MS * 2 : STREAM_INACTIVITY_TIMEOUT_MS,
-                        // The SSE keepalive feed is global: every listener hears
-                        // every turn's bytes. So `sawTransportActivity` alone
-                        // cannot tell our provider's chatter from a concurrent
-                        // thread's, and mistaking one for the other would shorten
-                        // the timeout of a turn whose provider really does think
-                        // in silence. Require that ours is the only generation
-                        // running, which makes the feed unambiguously ours; with
-                        // several in flight we keep the generous timeout.
-                        isTransportChatty: () => sawTransportActivity && this.activeGenerations.size <= 1,
+                        // The SSE keepalive feed is keyed by this turn's
+                        // requests, so `sawTransportActivity` is our provider's
+                        // chatter and nobody else's.
+                        isTransportChatty: () => sawTransportActivity,
                         // Switch to tool-execution timeout while tools are executing.
                         // Tool parts with state 'input-available' means the tool is running.
                         // Tools that produce streaming output (bash, subagents) reset the timer
@@ -23282,10 +23281,12 @@ Never:
                     // Keep inactivity timer alive when raw SSE data is flowing.
                     // readUIMessageStream may not yield for long periods (buffering tool args),
                     // but the API IS sending data — the stream is alive, don't kill it.
-                    // Scoped to THIS turn: unsubscribing removes only this
-                    // listener, so a concurrent thread finishing its own
-                    // generation can no longer silently disarm ours.
-                    const removeSSEActivityListener = addSSEActivityListener(() => {
+                    // Scoped to THIS turn's requests: only bytes of a request
+                    // carrying our activity key count. The feed used to be
+                    // global, so a turn whose provider stream had died was kept
+                    // "generating" for hours by unrelated SSE traffic (title
+                    // generation, memory, other threads) until the 4h watchdog.
+                    const removeSSEActivityListener = addSSEActivityListener(sseActivityKey, () => {
                         sawTransportActivity = true;
                         inactivityTimerResetRef.current?.();
                     });

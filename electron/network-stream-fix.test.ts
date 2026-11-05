@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createParser } from 'eventsource-parser';
-import { createOpenAIStreamFixTransform, isNonObjectDataLine } from './network';
+import { ALMA_ACTIVITY_KEY_HEADER, addSSEActivityListener, createOpenAIStreamFixTransform, isNonObjectDataLine, wrapFetchWithOpenAIStreamFix } from './network';
 
 async function runTransform(input: string): Promise<string> {
     const encoder = new TextEncoder();
@@ -45,5 +45,57 @@ describe('createOpenAIStreamFixTransform', () => {
         const events = parseEvents(out);
         expect(events).toHaveLength(3);
         expect(events.map(e => (e === '[DONE]' ? e : JSON.parse(e).choices[0].delta.content))).toEqual(['Hel', 'lo', '[DONE]']);
+    });
+});
+
+describe('SSE activity keepalive is scoped to its own generation', () => {
+    const sseResponse = () => new Response('data: {"a":1}\n\n: ping\n\n', { headers: { 'content-type': 'text/event-stream' } });
+
+    async function stream(headers?: Record<string, string>) {
+        const fetchFn = wrapFetchWithOpenAIStreamFix((async () => sseResponse()) as typeof fetch);
+        const res = await fetchFn('https://example.test/v1/chat/completions', headers ? { headers } : undefined);
+        await res.text();
+    }
+
+    it('wakes only the listener whose key the request carries', async () => {
+        let mine = 0;
+        let other = 0;
+        const offMine = addSSEActivityListener('turn-a', () => mine++);
+        const offOther = addSSEActivityListener('turn-b', () => other++);
+        try {
+            await stream({ [ALMA_ACTIVITY_KEY_HEADER]: 'turn-a' });
+            expect(mine).toBeGreaterThan(0);
+            expect(other).toBe(0);
+        } finally {
+            offMine();
+            offOther();
+        }
+    });
+
+    it('untagged SSE traffic (title generation, memory) keeps no turn alive', async () => {
+        let calls = 0;
+        const off = addSSEActivityListener('stuck-turn', () => calls++);
+        try {
+            await stream();
+            await stream({ 'x-other': '1' });
+            expect(calls).toBe(0);
+        } finally {
+            off();
+        }
+    });
+
+    it('unsubscribing one listener leaves the others on the same key', async () => {
+        let a = 0;
+        let b = 0;
+        const offA = addSSEActivityListener('turn-c', () => a++);
+        const offB = addSSEActivityListener('turn-c', () => b++);
+        offA();
+        try {
+            await stream({ [ALMA_ACTIVITY_KEY_HEADER]: 'turn-c' });
+            expect(a).toBe(0);
+            expect(b).toBeGreaterThan(0);
+        } finally {
+            offB();
+        }
     });
 });

@@ -7,6 +7,13 @@
  */
 export const ALMA_TIMEOUT_HEADER = 'x-alma-timeout-ms';
 export const ALMA_RETRY_ATTEMPTS_HEADER = 'x-alma-retry-attempts';
+/**
+ * Which generation an LLM request belongs to. The SSE bytes of that request
+ * keep only that generation's inactivity watchdog alive (see
+ * `addSSEActivityListener`); bytes from any other request (title generation,
+ * memory, another thread) no longer count as proof that this turn is alive.
+ */
+export const ALMA_ACTIVITY_KEY_HEADER = 'x-alma-activity-key';
 
 /**
  * The chat's Fast-mode choice for a plugin provider whose model offers the

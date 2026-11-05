@@ -8,8 +8,8 @@ import * as https from 'node:https';
 import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
-import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
-export { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
+import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
+export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 
 /**
  * The session partition shared by every web-facing surface: the artifact
@@ -777,6 +777,8 @@ type FetchOverrides = { almaTimeoutMs?: number; almaRetryAttempts?: number };
 
 function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOverrides {
     const overrides: FetchOverrides = { ...init };
+    // Consumed by wrapFetchWithOpenAIStreamFix before this point; never sent upstream.
+    headers.delete(ALMA_ACTIVITY_KEY_HEADER);
     const timeout = headers.get(ALMA_TIMEOUT_HEADER);
     if (timeout !== null) {
         headers.delete(ALMA_TIMEOUT_HEADER);
@@ -1415,7 +1417,7 @@ export function isNonObjectDataLine(line: string): boolean {
     }
 }
 
-export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Uint8Array> {
+export function createOpenAIStreamFixTransform(activityKey?: string): TransformStream<Uint8Array, Uint8Array> {
     let buffer = '';
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
@@ -1431,7 +1433,7 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                     emitSSEDebug(line, 'api');
                     // Notify that SSE data is flowing — keeps inactivity timer alive
                     // even when readUIMessageStream isn't yielding UIMessage updates
-                    notifySSEActivity();
+                    if (activityKey) notifySSEActivity(activityKey);
                 }
 
                 if (isNonObjectDataLine(line)) {
@@ -1516,10 +1518,18 @@ export function setOnFunctionCallDone(cb: FunctionCallDoneCallback | null) {
  * all. Two threads working at once is exactly when this matters, and exactly
  * when it broke.
  */
-const _sseActivityListeners = new Set<() => void>();
+const _sseActivityListeners = new Map<string, Set<() => void>>();
 
-function notifySSEActivity() {
-    for (const cb of _sseActivityListeners) {
+/**
+ * Keyed by generation. The feed used to be global: every listener heard every
+ * request's bytes, so a turn whose provider stream had died was kept "alive"
+ * for hours by unrelated traffic (title generation, memory, a plugin proxy's
+ * other requests) and only the 4h watchdog ended it.
+ */
+function notifySSEActivity(key: string) {
+    const listeners = _sseActivityListeners.get(key);
+    if (!listeners) return;
+    for (const cb of listeners) {
         try {
             cb();
         } catch {
@@ -1528,10 +1538,32 @@ function notifySSEActivity() {
     }
 }
 
-/** Register a keepalive listener; returns the unsubscribe for that listener only. */
-export function addSSEActivityListener(cb: () => void): () => void {
-    _sseActivityListeners.add(cb);
-    return () => _sseActivityListeners.delete(cb);
+/**
+ * Register a keepalive listener for the requests tagged with `key` (the
+ * ALMA_ACTIVITY_KEY_HEADER value); returns the unsubscribe for that listener only.
+ */
+export function addSSEActivityListener(key: string, cb: () => void): () => void {
+    let listeners = _sseActivityListeners.get(key);
+    if (!listeners) {
+        listeners = new Set();
+        _sseActivityListeners.set(key, listeners);
+    }
+    listeners.add(cb);
+    return () => {
+        const current = _sseActivityListeners.get(key);
+        if (!current) return;
+        current.delete(cb);
+        if (current.size === 0) _sseActivityListeners.delete(key);
+    };
+}
+
+function readActivityKey(init: RequestInit | undefined): string | undefined {
+    if (!init?.headers) return undefined;
+    try {
+        return new Headers(init.headers).get(ALMA_ACTIVITY_KEY_HEADER) ?? undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 export function wrapFetchWithOpenAIStreamFix(originalFetch: typeof fetch): typeof fetch {
@@ -1541,7 +1573,7 @@ export function wrapFetchWithOpenAIStreamFix(originalFetch: typeof fetch): typeo
 
         const contentType = response.headers.get('content-type') || '';
         if (contentType.includes('text/event-stream')) {
-            const transform = createOpenAIStreamFixTransform();
+            const transform = createOpenAIStreamFixTransform(readActivityKey(init));
             const newBody = response.body.pipeThrough(transform);
             return new Response(newBody, {
                 status: response.status,
