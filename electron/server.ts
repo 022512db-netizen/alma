@@ -2859,6 +2859,10 @@ export class APIServer {
     private skillsSyncClients = new Set<WebSocket>();
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    // Threads with a compaction in flight (threadId -> startedAt). Sent in the
+    // WS connect-time generating_snapshot so a client that missed the one-shot
+    // context_compacted event (phone in Doze, dropped socket) can clear its bar.
+    private compactingThreads = new Map<string, number>();
     private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
@@ -15531,6 +15535,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return new Set();
     }
 
+    private liveCompactingThreadIds(): string[] {
+        // A compaction never legitimately runs this long; an entry this old means
+        // a path broadcast start without completion — don't pin clients on it.
+        const cutoff = Date.now() - 15 * 60_000;
+        for (const [id, at] of this.compactingThreads) if (at < cutoff) this.compactingThreads.delete(id);
+        return Array.from(this.compactingThreads.keys());
+    }
+
     private broadcastThreadSync(
         type: string,
         data: any,
@@ -15539,6 +15551,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             exclude?: WebSocket;
         }
     ) {
+        if (type === 'context_compaction_started' && data?.threadId) {
+            this.compactingThreads.set(data.threadId, Date.now());
+        } else if (type === 'context_compacted' && data?.threadId) {
+            this.compactingThreads.delete(data.threadId);
+        }
         // Filter out channel-mapped threads from thread_created/thread_updated broadcasts to UI
         if ((type === 'thread_created' || type === 'thread_updated') && data?.id) {
             if (this.getChannelThreadIds().has(data.id)) return;
@@ -15556,7 +15573,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
         // The personal agent follows runs it owns (completion, cost, failure)
         // and routes new mail. Never on the critical path of the broadcast.
-        if (this.personalAgent && (type === 'generation_completed' || type === 'generation_error' || type === 'inbox_item_new')) {
+        if (this.personalAgent && (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped' || type === 'inbox_item_new')) {
             try {
                 if (type === 'inbox_item_new') this.routeInboxItemToPersonal(data);
                 else this.personalAgent.onThreadEvent(type, data);
@@ -15898,7 +15915,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ws.send(
                         JSON.stringify({
                             type: 'generating_snapshot',
-                            data: { ids: Array.from(this.activeGenerations.keys()) },
+                            data: { ids: Array.from(this.activeGenerations.keys()), compacting: this.liveCompactingThreadIds() },
                         })
                     );
                 } catch (err) {

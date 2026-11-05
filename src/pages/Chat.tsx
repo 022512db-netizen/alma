@@ -2005,6 +2005,11 @@ export function Chat({
                     pendingServerLoadingSyncThreadRef.current = null;
                     handleIsLoadingChange(ids.has(threadId));
                 }
+                // context_compacted is one-shot; a client that was disconnected when
+                // it fired (backgrounded phone) would show "Compacting…" forever.
+                // Servers that predate `compacting` omit it — leave state alone then.
+                const compacting = (message.data as { compacting?: string[] })?.compacting;
+                if (threadId && Array.isArray(compacting)) setIsCompacting(compacting.includes(threadId));
             } else if (message.type === 'message_delta') {
                 // A delta is only ever sent while a turn is running, and deltas are
                 // never dropped — so one arriving for a thread we think is idle is

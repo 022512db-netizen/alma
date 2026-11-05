@@ -323,6 +323,31 @@ export class PersonalAgent {
         }
         if (changed) this.save();
         if (this.state.queue.length) this.scheduleFlush();
+        // The quit-time sweep above only runs at launch; a Mac that is never
+        // restarted needs the same cleanup while it runs.
+        if (!this.staleSweep) {
+            this.staleSweep = setInterval(() => this.failStaleRuns(), 30 * 60_000);
+            this.staleSweep.unref?.();
+        }
+    }
+
+    private staleSweep: ReturnType<typeof setInterval> | null = null;
+
+    private failStaleRuns(): void {
+        let changed = false;
+        for (const r of this.state.runs) {
+            if (r.status === 'running' && r.threadId && this.host?.isGenerating(r.threadId)) continue;
+            if (r.status === 'running' && Date.now() - Date.parse(r.startedAt) > 6 * 3600_000) {
+                r.status = 'failed';
+                r.error = 'Timed out';
+                r.completedAt = new Date().toISOString();
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.save();
+            this.changed();
+        }
     }
 
     // ── settings & summary ─────────────────────────────────────────────
@@ -1127,6 +1152,14 @@ export class PersonalAgent {
             this.tagReply(data);
             this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
         } else if (type === 'generation_error') this.onError(data);
+        else if (type === 'generation_stopped') this.onStopped(data);
+    }
+
+    /** A user stop sends neither completed nor error; without this the run stays "running" forever. */
+    private onStopped(data: ThreadEventData): void {
+        const run = this.runForThread(data.threadId);
+        if (!run || (run.status !== 'running' && run.status !== 'waiting') || (run.kind === 'routine' && !run.resumed)) return;
+        this.finishRun(run, 'failed', undefined, 'Stopped', false);
     }
 
     private onCompleted(data: ThreadEventData): void {

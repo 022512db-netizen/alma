@@ -392,6 +392,15 @@ describe('PersonalAgent', () => {
         expect(pushes).toEqual(['Alma']);
     });
 
+    it('a user-stopped run ends instead of staying running, silently', async () => {
+        const { agent, posted } = setup();
+        const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
+        agent.onThreadEvent('generation_stopped', { threadId: run.threadId! });
+        expect(agent.getRun(run.id)?.status).toBe('failed');
+        expect(agent.getRun(run.id)?.error).toBe('Stopped');
+        expect(posted).toHaveLength(0);
+    });
+
     describe('"on it" ack reaction', () => {
         function ackSetup(over: Partial<PersonalHost> = {}, reactions: Record<string, MessageReaction[]> = {}) {
             const acks: { messageId: string; emoji: string }[] = [];
