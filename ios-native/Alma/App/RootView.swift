@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -70,7 +70,7 @@ struct RootView: View {
 /// The Computer page against a stand-in Mac, no pairing
 /// (ALMA_DEV_SCREEN_WINDOWS): the window picker without a computer.
 private struct DevComputerSurface: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var live: ScreenLiveModel?
 
     var body: some View {
@@ -157,7 +157,7 @@ private struct DevMessageSurfaces: View {
 /// it last showed underneath; this only says it may be out of date and
 /// that the phone is already working on it. A tap retries now.
 private struct ReconnectingNote: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var shown = false
     /// How far below the top safe area the note sits: clear of the page's
     /// navigation bar, measured rather than assumed, since its height
@@ -373,7 +373,7 @@ enum TopChrome {
 /// network: same Mac, a shorter road. It drops in under the status bar and
 /// leaves on its own.
 private struct LocalRouteNote: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var shown: Date?
 
     var body: some View {

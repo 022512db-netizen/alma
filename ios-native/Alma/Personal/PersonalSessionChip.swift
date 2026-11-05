@@ -202,7 +202,7 @@ enum PersonalSessionChipState: Equatable {
 }
 
 struct PersonalSessionChip: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let ref: PersonalSessionRef
     /// The offline hint, shown in place of the status for a moment.
     @State private var hint: String?

@@ -39,7 +39,7 @@ struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
     let deep: Bool
     let onPop: () -> Void
     let onState: (DuoState) -> Void
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     private func hosted<V: View>(_ v: V) -> AnyView { AnyView(v.environment(app).tint(Theme.accent)) }
 

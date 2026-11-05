@@ -48,7 +48,7 @@ struct HerdrChatMade: Equatable, Identifiable {
 }
 
 struct PersonalHerdrCard: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let made: HerdrChatMade
 
     private var pane: HerdrPane? { app.agents?.snapshot.pane(made.paneID) }

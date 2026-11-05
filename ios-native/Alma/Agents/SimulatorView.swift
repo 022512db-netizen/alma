@@ -13,7 +13,7 @@ import WebRTC
 struct SimulatorPickerSheet: View {
     let onPick: (SimulatorDevice) -> Void
 
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     @State private var devices: [SimulatorDevice]?
     @State private var error: String?
@@ -119,7 +119,7 @@ extension View {
 private struct SimulatorLauncher: ViewModifier {
     @Binding var pickerShown: Bool
     @Binding var device: SimulatorDevice?
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     func body(content: Content) -> some View {
         content
@@ -152,7 +152,7 @@ struct SimulatorFullView: View {
     let onClose: () -> Void
     let onSwitch: () -> Void
 
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var live: SimulatorLiveModel
     @State private var panelShown = false
     @State private var typing = false

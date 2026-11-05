@@ -49,7 +49,7 @@ final class RoutinesModel {
 }
 
 struct RoutinesView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var model = RoutinesModel()
     @State private var activity = PersonalActivityModel()
     @State private var open: Routine?
@@ -334,7 +334,7 @@ enum RoutineSchedule {
 /// One routine: what it asks Alma, when, how its last runs went; run it
 /// now or remove it.
 struct RoutineDetailView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     let routine: Routine
     let model: RoutinesModel

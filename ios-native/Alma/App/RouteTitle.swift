@@ -6,7 +6,7 @@
 import SwiftUI
 
 private struct RouteTitle<MenuContent: View>: ViewModifier {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let title: String
     /// Whether the title opens `menu`.
     let menuShown: Bool
@@ -98,7 +98,7 @@ private struct RouteTitleLabel: View {
 /// room for a title: an iPad's sidebar, where a glyph alone between the
 /// glass groups looked stranded.
 struct RouteBadge: ViewModifier {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     func body(content: Content) -> some View {
         content.overlay {
@@ -122,7 +122,7 @@ struct RouteBadge: ViewModifier {
 /// The title as a screen's heading, for a narrow column whose bar has no
 /// room for it beside its buttons: an iPad's sidebar.
 struct RouteHeading<MenuContent: View>: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let title: String
     let menuShown: Bool
     var mark: String?

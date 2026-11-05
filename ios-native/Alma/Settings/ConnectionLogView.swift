@@ -4,7 +4,7 @@
 import SwiftUI
 
 struct ConnectionLogView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var entries: [LogEntry] = []
     @State private var copied = false
 

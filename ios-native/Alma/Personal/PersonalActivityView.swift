@@ -56,7 +56,7 @@ final class PersonalActivityModel {
 }
 
 struct PersonalActivitySection: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let model: PersonalActivityModel
     @State private var showRules = false
 
@@ -247,7 +247,7 @@ struct PersonalActivitySection: View {
 /// What background runs may do, the daily budget, reporting and routing.
 /// The same settings as the Mac's Settings → Personal agent.
 struct PersonalRulesView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     let model: PersonalActivityModel
     @State private var budget = ""

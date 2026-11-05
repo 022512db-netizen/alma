@@ -6,7 +6,7 @@ import SwiftUI
 /// Every workspace, with how many tabs and agents it holds and the most
 /// pressing state among them. A tap opens the workspace's tabs.
 struct SpacesView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var editMode = EditMode.inactive
 
@@ -92,7 +92,7 @@ private struct SpaceRow: View {
 /// Every agent on the Mac, grouped by what it needs: waiting on you first,
 /// then at work, finished, and idle.
 struct AllAgentsView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     private static let groups: [(AgentStatus, String)] = [
         (.blocked, "Needs Input"),

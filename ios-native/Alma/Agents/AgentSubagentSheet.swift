@@ -75,7 +75,7 @@ final class AgentSubagentModel {
 struct AgentSubagentSheet: View {
     let paneID: String
     let tool: HerdrToolCall
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     @State private var model: AgentSubagentModel
 

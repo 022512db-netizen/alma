@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct NewProjectSheet: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     /// The project made (or found), once it is in the list.
     var onCreated: (Workspace) -> Void
@@ -80,7 +80,7 @@ struct NewProjectSheet: View {
 
 /// One folder: its subfolders to step into, and "Use This Folder".
 private struct FolderPage: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     /// Nil: the computer's home folder.
     let path: String?
     let isRoot: Bool

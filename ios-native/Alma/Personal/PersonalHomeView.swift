@@ -55,7 +55,7 @@ struct PersonalColumnButton {
 }
 
 struct PersonalHomeView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.colorScheme) private var colorScheme
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
@@ -380,7 +380,7 @@ extension View {
 private struct PersonalRunsButton: View {
     let runs: PersonalRunsModel
     @Binding var show: Bool
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -400,7 +400,7 @@ private struct PersonalRunsButton: View {
 
 private struct SearchButton: View {
     let action: () -> Void
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     var body: some View {
         GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: action)

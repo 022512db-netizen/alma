@@ -152,7 +152,7 @@ enum PersonalRunsGlyph {
 }
 
 struct PersonalRunsSheet: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     let model: PersonalRunsModel
 

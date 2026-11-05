@@ -5,7 +5,7 @@
 import SwiftUI
 
 struct ProjectOrderView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
 
     /// Projects in the order the list currently shows them.

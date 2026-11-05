@@ -46,7 +46,7 @@ struct RoutineMade: Equatable {
 }
 
 struct PersonalRoutineCard: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let made: RoutineMade
     @State private var model = RoutinesModel()
     @State private var open: Routine?

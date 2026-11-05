@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct PersonalNoticeBar: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let notice: PersonalNotice
     @State private var busy = false
     @State private var failed: String?

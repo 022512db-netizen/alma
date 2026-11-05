@@ -4,7 +4,7 @@
 import SwiftUI
 
 struct ModelPickerView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     /// The open chat, when there is one: picking then switches that chat,
     /// not just the default for new chats.

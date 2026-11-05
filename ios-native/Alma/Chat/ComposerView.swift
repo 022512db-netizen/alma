@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 
 struct ComposerView: View {
     @Bindable var model: ThreadModel
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
     @State private var pickerItems: [PhotosPickerItem] = []

@@ -7,7 +7,7 @@ import SwiftUI
 
 struct QuestionCard: View {
     let part: Part
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
 
     private var pending: PendingQuestion? {
         let mine = (part.threadIdHint?.isEmpty == false) ? app.pendingQuestions(for: part.threadIdHint!) : app.pendingQuestions
@@ -30,7 +30,7 @@ struct QuestionCard: View {
 
 struct PendingQuestionCard: View {
     let request: PendingQuestion
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var answers: [QuestionAnswer] = []
     @State private var sending = false
 

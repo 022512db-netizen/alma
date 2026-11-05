@@ -66,7 +66,7 @@ final class MemoriesModel {
 }
 
 struct MemoryView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var model = MemoriesModel()
     @State private var showAll = false
 
@@ -207,7 +207,7 @@ private struct KeptPanel: View {
 
 /// Every memory, newest first, searchable; swipe one away to forget it.
 struct MemoryListView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let model: MemoriesModel
     @State private var query = ""
 

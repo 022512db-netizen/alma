@@ -27,7 +27,7 @@ private struct RenameThreadSheet: ViewModifier {
 }
 
 private struct RenameThreadForm: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Binding var draft: RenameDraft
     @FocusState private var focused: Bool
 

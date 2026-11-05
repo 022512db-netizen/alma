@@ -191,7 +191,7 @@ struct MascotBadge: View {
     /// 84 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
     var size: CGFloat = 96
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var mood: MascotMood = .idle
     private var vitals: AlmaVitalsModel { .shared }
     /// A feeling she is showing for a moment: from what you just said, from

@@ -31,7 +31,7 @@ private final class WidgetDocumentCache {
 struct WidgetView: View {
     let part: Part
     let html: String
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.colorScheme) private var scheme
     @State private var document: String?

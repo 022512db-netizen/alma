@@ -5,7 +5,7 @@
 import SwiftUI
 
 struct PairingView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     /// Set when adding a Mac from Settings: the page gets a close button
     /// and hands back once paired.
     var onDone: (() -> Void)?

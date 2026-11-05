@@ -10,7 +10,7 @@ enum ThreadsLayout: String, CaseIterable {
 }
 
 struct ThreadsView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The open pages: on a phone the whole stack; on an iPad (two
     /// columns) the first is the page beside the list and the rest are

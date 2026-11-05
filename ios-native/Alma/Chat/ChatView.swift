@@ -7,7 +7,7 @@ import UIKit
 
 struct ChatView: View {
     @Bindable var model: ThreadModel
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     /// Within `bottomSlack` of the end of the conversation.
     @State private var atBottom = true
     /// Whether streaming keeps the reader pinned to the bottom. Off the

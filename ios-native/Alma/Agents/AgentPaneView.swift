@@ -6,7 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AgentPaneView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.scenePhase) private var scenePhase
     /// Regular width (an iPad, an open iPhone Duo, whose bar stands down the
     /// side): room for the menu's actions as buttons of their own.
@@ -362,7 +362,7 @@ extension AgentStatus {
 // MARK: - Chat
 
 private struct AgentChatView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.agentTitleLift) private var titleLift
     let agents: AgentsModel

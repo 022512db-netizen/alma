@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home

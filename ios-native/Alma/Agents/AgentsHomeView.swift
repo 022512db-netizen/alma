@@ -48,7 +48,7 @@ extension EnvironmentValues {
 struct AgentsHomeView: View {
     /// Pins the page to one workspace: the page a space opens.
     var workspaceID: String? = nil
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(\.agentSidebarSelection) private var sidebarSelection
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
@@ -883,7 +883,7 @@ struct AgentWorkingIndicator: View {
 
 /// The panes of a tab with more than one.
 struct AgentTabView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     let tabID: String
 
     var body: some View {

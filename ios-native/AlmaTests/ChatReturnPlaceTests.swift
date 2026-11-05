@@ -106,7 +106,7 @@ final class ChatReturnPlaceTests: XCTestCase {
 /// The personal home's shape: the root page asks the registry for its
 /// model in `body`, so a release while covered rebuilds it.
 private struct ProbeHost: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Bindable var nav: ProbePath
     let threadId: String
 

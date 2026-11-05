@@ -132,7 +132,7 @@ final class SubagentModel {
 struct SubagentDetailView: View {
     let part: Part
     let threadId: String
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var model: SubagentModel?
     @State private var showPrompt = false

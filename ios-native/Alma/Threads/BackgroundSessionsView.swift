@@ -7,7 +7,7 @@
 import SwiftUI
 
 struct BackgroundSessionsView: View {
-    @Environment(AppModel.self) private var app
+    @AppEnvironment private var app
     @State private var query = ""
 
     private var sessions: [ChatThread] {
