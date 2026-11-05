@@ -24,6 +24,8 @@ struct ComposerView: View {
     @Environment(\.personalChat) private var personalChat
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
+    /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
+    @State private var justSent: (text: String, at: Date)?
 
     // `/` and `@` (see ComposerPickers.swift)
     @State private var trigger: ComposerTrigger?
@@ -203,6 +205,12 @@ struct ComposerView: View {
         .animation(Motion.snappy, value: trigger)
         .animation(Motion.snappy, value: model.compaction)
         .onChange(of: text) { _, new in
+            if let sent = justSent, Date().timeIntervalSince(sent.at) < 1.5, !new.isEmpty,
+               new.trimmingCharacters(in: .whitespacesAndNewlines) == sent.text {
+                justSent = nil
+                text = ""
+                return
+            }
             textChanged(new)
             // Text being edited is the old message, not the draft.
             if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens)) }
@@ -432,6 +440,11 @@ struct ComposerView: View {
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
         let wasEditing = model.editing != nil
         let reply = model.takeReply()
+        // A third-party keyboard's voice input (Doubao) leaves its words
+        // marked; clearing the binding alone left them in the field, and the
+        // keyboard committed them back once the message had gone.
+        TextComposition.endComposition()
+        justSent = (text.trimmingCharacters(in: .whitespacesAndNewlines), Date())
         text = ""
         tokens = []
         attachments = []
@@ -788,6 +801,12 @@ struct CameraPicker: UIViewControllerRepresentable {
             input.replace(range, withText: word)
         }
         refocus(field)
+    }
+
+    /// Settle a word an input method is still composing, as it stands.
+    static func endComposition() {
+        guard let input = firstResponder as? UITextInput, input.markedTextRange != nil else { return }
+        input.unmarkText()
     }
 
     /// Break the line at the cursor.
