@@ -33,8 +33,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 32
-        versionName = "1.97"
+        versionCode = 33
+        versionName = "1.98"
     }
 
     // The release key lives outside the repo, in ~/.config/alma-android
