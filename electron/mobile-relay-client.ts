@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from 'crypto';
 import WebSocket from 'ws';
 import { getProxyNodeAgent } from './network';
+import { relayLog } from './mobile-relay-log';
 import { deriveRoutingToken } from '../src/lib/relayE2E/crypto';
 import { RelayE2EResponder } from './relay-e2e-responder';
 import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
@@ -216,10 +217,12 @@ export class MobileRelayClient {
     private setState(state: MobileRelayState): void {
         if (this.state === state) return;
         this.state = state;
+        // The retired codes' clients would only repeat the main one's story.
+        if (!this.config.retired) relayLog(state === 'error' ? 'warn' : 'log', `state ${state}${this.lastError ? ` (${this.lastError})` : ''}`);
         try {
             this.config.onStateChange?.(this.getStatus());
         } catch (error) {
-            console.warn('[MobileRelay] onStateChange threw:', error);
+            relayLog('warn', 'onStateChange threw:', error);
         }
     }
 
@@ -234,7 +237,7 @@ export class MobileRelayClient {
         this.watchdogTimer = setInterval(() => {
             if (this.stopped || this.state === 'connected' || this.state === 'replaced') return;
             if (this.dialStartedAt === null || Date.now() - this.dialStartedAt < DIAL_STUCK_MS) return;
-            console.warn(`[MobileRelay] Still not registered after ${Math.round((Date.now() - this.dialStartedAt) / 1000)} s; dialing again`);
+            relayLog('warn', `Still not registered after ${Math.round((Date.now() - this.dialStartedAt) / 1000)} s; dialing again`);
             this.reconnect();
         }, WATCHDOG_INTERVAL_MS);
         this.watchdogTimer.unref?.();
@@ -344,7 +347,7 @@ export class MobileRelayClient {
             this.registerTimer = null;
             if (this.ws !== ws) return;
             timedOut = true;
-            console.warn(`[MobileRelay] ${REGISTER_TIMEOUT_MESSAGE}`);
+            relayLog('warn', REGISTER_TIMEOUT_MESSAGE);
             // terminate() fires 'close', which schedules the reconnect.
             ws.terminate();
         }, REGISTER_TIMEOUT_MS);
@@ -406,7 +409,7 @@ export class MobileRelayClient {
         this.heartbeatTimer = setInterval(() => {
             if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
             if (awaitingPong) {
-                console.warn('[MobileRelay] Relay stopped answering pings; reconnecting');
+                relayLog('warn', 'Relay stopped answering pings; reconnecting');
                 // terminate() fires 'close' (1006), which schedules the reconnect.
                 ws.terminate();
                 return;
@@ -445,7 +448,7 @@ export class MobileRelayClient {
             return;
         }
         this.lastError = REPLACED_MESSAGE;
-        console.warn(`[MobileRelay] ${REPLACED_MESSAGE}; staying disconnected until reconnect()`);
+        relayLog('warn', `${REPLACED_MESSAGE}; staying disconnected until reconnect()`);
         this.setState('replaced');
     }
 
@@ -609,14 +612,14 @@ export class MobileRelayClient {
                 this.connectedAt = Date.now();
                 this.setState('connected');
                 this.reconnectDelay = RECONNECT_MIN_MS;
-                console.log('[MobileRelay] Connected to relay server');
+                relayLog('log', 'Connected to relay server');
                 break;
             case 'error':
                 // The relay's own reason outranks the timeout's guess.
                 this.clearRegisterTimer();
                 this.lastError = String(frame.message || 'Relay error');
                 this.setState('error');
-                console.error('[MobileRelay] Relay rejected connection:', this.lastError);
+                relayLog('error', 'Relay rejected connection:', this.lastError);
                 break;
             case 'hreq':
                 // In E2E mode every phone request travels inside the encrypted
@@ -737,7 +740,7 @@ export class MobileRelayClient {
             drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
             lan: this.config.lan,
             retired: this.config.retired,
-            onError: message => console.error('[MobileRelay] E2E tunnel error:', message),
+            onError: message => relayLog('error', 'E2E tunnel error:', message),
         });
         this.e2eResponders.set(id, responder);
         // The tunnel "socket" is ready immediately (there's no localhost WS to

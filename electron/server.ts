@@ -354,6 +354,7 @@ import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { finalReplyText } from './personal/policy';
+import { relayLog, setMobileRelayLogDir } from './mobile-relay-log';
 import { normalizeReplyTo } from '../src/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
@@ -32424,6 +32425,7 @@ ${result.logs}
 
     private syncMobileRelayFromSettings(): void {
         try {
+            setMobileRelayLogDir(path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'logs'));
             const cfg = this.readMobileRelaySettings();
             const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
             // The name is in the key so renaming this computer re-registers under the new one.
@@ -32483,9 +32485,9 @@ ${result.logs}
                 client.start();
                 this.retiredMobileRelays.push(client);
             }
-            console.log('[MobileRelay] Client started for', cfg.serverUrl, retiredCodes.length ? `(+${retiredCodes.length} retired)` : '');
+            relayLog('log', 'Client started for', cfg.serverUrl, retiredCodes.length ? `(+${retiredCodes.length} retired)` : '');
         } catch (error) {
-            console.error('[MobileRelay] Failed to sync from settings:', error);
+            relayLog('error', 'Failed to sync from settings:', error);
         }
     }
 
