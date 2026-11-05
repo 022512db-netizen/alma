@@ -29,9 +29,12 @@ import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { Wand2 } from 'lucide-react';
 import { useI18n } from '@/hooks/useI18n';
 import { withGfmOptions } from '@/lib/markdownGfm';
+import { remarkTerminalBreaks } from '@/lib/markdownBreaks';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
+    /** Every newline is a line break: text a terminal agent wrote for a terminal. */
+    hardBreaks?: boolean;
 };
 
 // Special host to mark local file URLs that should bypass rehype-harden
@@ -493,7 +496,7 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
 };
 
 export const Response = memo(
-    ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
+    ({ className, isStreaming = false, hardBreaks = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
         const charCounterRef = useRef(0);
         const { settings } = useSettings();
@@ -594,13 +597,14 @@ export const Response = memo(
         // Build remarkPlugins with singleDollarTextMath setting
         const remarkPlugins = useMemo(() => {
             // Replace the default math plugin with our configured version
-            return Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
+            const plugins = Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
                 if (key === 'math') {
                     return [remarkMath, { singleDollarTextMath }] as const;
                 }
                 return withGfmOptions(key, plugin);
-            }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
-        }, [singleDollarTextMath]);
+            });
+            return (hardBreaks ? [...plugins, remarkTerminalBreaks] : plugins) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
+        }, [singleDollarTextMath, hardBreaks]);
 
         // Build rehypePlugins ONCE — array reference must stay stable to avoid
         // Streamdown's Block memo re-rendering every block on each render.

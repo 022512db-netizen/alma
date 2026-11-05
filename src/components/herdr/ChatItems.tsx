@@ -153,7 +153,7 @@ function UserBubble({ backend, item }: { backend: HerdrBackend; item: HerdrChatI
 function AssistantText({ backend, text }: { backend: HerdrBackend; text: string }) {
     return (
         <div className="flex min-w-0 flex-col gap-2 text-[14.5px] leading-[1.72]">
-            <Response>{text}</Response>
+            <Response hardBreaks>{text}</Response>
             {imagePathsIn(text).map(src => (
                 <RemoteImage key={src} backend={backend} src={src} />
             ))}
