@@ -156,6 +156,9 @@ struct ComposerView: View {
                         Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
                             .disabled(!hasVision)
                     }
+                    if Self.pasteboardHasFiles {
+                        Button(action: pasteFiles) { Label("Paste File", systemImage: "doc.on.clipboard") }
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 19, weight: .regular))
@@ -347,6 +350,23 @@ struct ComposerView: View {
         for image in UIPasteboard.general.images ?? [] {
             Task { await addImage { AttachmentImage.jpeg(from: image) } }
         }
+    }
+
+    /// A file the user copied (a Word document from the share sheet's Copy,
+    /// a PDF from Files): the edit menu offers no Paste for it either.
+    /// Reading the types does not ask for paste permission.
+    static var pasteboardHasFiles: Bool {
+        UIPasteboard.general.types.contains(where: isFileType)
+    }
+
+    static func isFileType(_ identifier: String) -> Bool {
+        guard let type = UTType(identifier), !type.isDynamic, type.preferredFilenameExtension != nil else { return false }
+        return !type.conforms(to: .text) && !type.conforms(to: .image) && !type.conforms(to: .url)
+    }
+
+    private func pasteFiles() {
+        let providers = UIPasteboard.general.itemProviders.filter { $0.registeredTypeIdentifiers.contains(where: Self.isFileType) }
+        if !accept(providers) { attachError = "The copied file couldn't be read." }
     }
 
     /// Photos dragged in from Photos/Safari/Files (or another app in split
