@@ -41,6 +41,23 @@ describe('pickReplyTarget', () => {
         expect(pickReplyTarget(path.slice(0, 2), 'main', { to: 'u2' })).toBeNull();
     });
 
+    it('the interrupted turn answers the message that started it, not one sent mid-turn and handled on its own', () => {
+        // Hand test on 0.4.467: A started a turn, B arrived mid-turn and went to
+        // run r1 (side reply s), then A's answer landed quoting B.
+        const a = user('uA', '查一下磁盘和内存');
+        const b = user('uB', '另外：Downloads 里最大的 3 个文件', { steering: true, personalBusy: true, personalDispatch: 'r1' });
+        const path = [a, b, bot('s', '好，我另开一个任务'), bot('aA', '磁盘剩 71G')];
+        expect(pickReplyTarget(path, 'main', { before: 'aA' })?.messageId).toBe('uA');
+        // Still waiting for its run to be known: handled on its own all the same.
+        const pending = [a, user('uB', 'x', { steering: true, personalBusy: true }), bot('aA')];
+        expect(pickReplyTarget(pending, 'main', { before: 'aA' })?.messageId).toBe('uA');
+        // A steer the turn took in (no run could start) is what that turn answers last.
+        const taken = [a, user('uB', 'x', { steering: true, personalBusy: false }), bot('aA')];
+        expect(pickReplyTarget(taken, 'main', { before: 'aA' })).toBeNull();
+        // The run's own result still quotes B by id.
+        expect(pickReplyTarget(path, 'main', { to: 'uB', always: true })?.messageId).toBe('uB');
+    });
+
     it('skips the system turn that resumed the work (keep-your-promise nudge)', () => {
         const path = [user('u1', '帮我订周五的餐厅'), bot('a0', '好，我去查一下'), user('n', '[System: do it now]', { personalNudge: true }), bot('a1')];
         expect(pickReplyTarget(path, 'main', { before: 'a1' })?.messageId).toBe('u1');

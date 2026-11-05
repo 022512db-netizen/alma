@@ -76,6 +76,19 @@ export interface ReplyTargetOptions {
     always?: boolean;
 }
 
+/**
+ * A message the user sent while a turn was running that is answered on its
+ * own, outside that turn: a side reply and, for work, a background run that
+ * quotes it (server.ts forkBusyMainTurn). The turn it interrupted still
+ * answers the message that started it, so a reply looking back for "the
+ * nearest request" passes over it — otherwise the first message's answer
+ * quotes the second, and the first reads as never answered.
+ */
+function isHandledApart(row: PathRow): boolean {
+    const meta = (row.metadata ?? {}) as Record<string, unknown>;
+    return typeof meta.personalDispatch === 'string' || meta.personalBusy === true;
+}
+
 /** The `replyTo` for a message answering a request on `path`, or null. */
 export function pickReplyTarget(path: readonly PathRow[], threadId: string, opts: ReplyTargetOptions = {}): ChatMessageReplyTo | null {
     let target = -1;
@@ -92,7 +105,7 @@ export function pickReplyTarget(path: readonly PathRow[], threadId: string, opts
         if (opts.before && target >= at) return null;
     } else {
         for (let i = at - 1; i >= 0; i--) {
-            if (isUserRequest(path[i])) {
+            if (isUserRequest(path[i]) && !isHandledApart(path[i])) {
                 target = i;
                 break;
             }
