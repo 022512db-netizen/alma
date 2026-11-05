@@ -226,6 +226,7 @@ import {
     addSSEActivityListener,
     getNetworkSettings,
 } from './network';
+import { settleFinishedStepParts } from './settle-step-parts';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -17155,6 +17156,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * text/reasoning becomes `done`. Pure. Returns null when nothing was mid-flight,
      * so callers can skip the write.
      */
+    /**
+     * A bubble left behind by a steering fold: its step finished, so any
+     * reasoning/text part still marked `streaming` is complete, not cut off.
+     */
+    private settleSteeredBubble(messageStorageId: string): void {
+        try {
+            const row = databaseService.getMessageById(messageStorageId);
+            const parts = settleFinishedStepParts(row?.message.parts as UIPart[] | undefined);
+            if (!row || !parts) return;
+            const updated = databaseService.updateMessageContent(messageStorageId, { ...row.message, parts } as UIMessage);
+            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(updated)));
+        } catch (err) {
+            console.warn('[Steering] failed to settle the steered bubble:', err);
+        }
+    }
+
     private markPartsStopped(parts: UIPart[] | undefined, errorText: string): UIPart[] | null {
         if (!parts?.length) return null;
         let updated = false;
@@ -23746,6 +23763,12 @@ Never:
                                 // drop out of the model context on retry.
                                 messages.push(...steers);
 
+                                // The post-generation settle (reasoning streaming -> done)
+                                // only ever sees the LAST bubble, and we are about to
+                                // retarget away from this one. Settle it now, or its
+                                // trailing reasoning keeps the "thinking" animation on
+                                // forever above the user's interjection.
+                                this.settleSteeredBubble(messageStorageId);
                                 // Finalize stream-tracking for the current assistant bubble and
                                 // start a new one (mirrors the ACP denial continuation above).
                                 streamingDeltaTracker.cleanup(uiMessageId);
