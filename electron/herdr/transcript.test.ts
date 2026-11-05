@@ -590,6 +590,20 @@ describe("Claude Code 2.1's local commands (Discord: lazyeo)", () => {
         expect(writeTranscript(reply, stdout('o1', 'Kept model as `Opus 5.5`')).transcript.agentSettings().model).toBe('Opus 5.5');
     });
 
+    it('shows what Claude Code says about an unknown slash command (Discord: oreoft)', () => {
+        const info = (uuid: string, level: string, content: string) =>
+            JSON.stringify({ type: 'system', subtype: 'informational', uuid, level, content, isMeta: false });
+        const items = writeTranscript(
+            info('i1', 'warning', 'Unknown command: /chat-sse'),
+            info('i2', 'warning', 'Args from unknown skill: 接口做的很差'),
+            info('i3', 'info', 'Something routine')
+        ).transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.kind, i.text])).toEqual([
+            ['notice', 'Unknown command: /chat-sse'],
+            ['notice', 'Args from unknown skill: 接口做的很差'],
+        ]);
+    });
+
     it('still reads the user records older Claude Code wrote', () => {
         const items = writeTranscript(
             `{"type":"user","uuid":"u1","message":{"role":"user","content":"<command-name>/cost</command-name>\\n<command-args></command-args>"}}`,

@@ -242,7 +242,8 @@ export class HerdrTranscript {
             const queued = line.indexOf('"queued_command"') >= 0;
             const recap = line.indexOf('"away_summary"') >= 0;
             const command = line.indexOf('"local_command"') >= 0;
-            if (!queued && !recap && !command && line.indexOf('"message"') < 0) continue;
+            const info = line.indexOf('"informational"') >= 0;
+            if (!queued && !recap && !command && !info && line.indexOf('"message"') < 0) continue;
             let e: {
                 type?: string;
                 subtype?: string;
@@ -251,6 +252,7 @@ export class HerdrTranscript {
                 timestamp?: string;
                 isSidechain?: boolean;
                 isMeta?: boolean;
+                level?: string;
                 isCompactSummary?: boolean;
                 isVisibleInTranscriptOnly?: boolean;
                 message?: { content?: unknown };
@@ -280,6 +282,17 @@ export class HerdrTranscript {
             // where earlier versions wrote user records; both read the same.
             if (command && e?.type === 'system' && e.subtype === 'local_command' && !e.isSidechain && !e.isMeta) {
                 if (typeof e.content === 'string') out.push(...userItems(e.uuid ?? '', e.timestamp || undefined, e.content, []));
+                continue;
+            }
+            // What Claude Code says about the input itself, such as "Unknown
+            // command: /chat-sse" for a message that starts with a slash. The
+            // input is not recorded at all then; without this the message just
+            // vanished from the chat (Discord: oreoft).
+            if (info && e?.type === 'system' && e.subtype === 'informational' && !e.isSidechain && !e.isMeta) {
+                const text = typeof e.content === 'string' ? e.content.replace(RE_ANSI, '').trim() : '';
+                if (text && (e.level === 'warning' || e.level === 'error')) {
+                    out.push({ id: e.uuid ?? '', kind: 'notice', time: e.timestamp || undefined, text: truncate(text, 2000) });
+                }
                 continue;
             }
             if (!e || (e.isSidechain && !this.sidechain) || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
