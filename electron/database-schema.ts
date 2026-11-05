@@ -192,6 +192,12 @@ export interface ChatMessageReplyTo {
 
 export interface ChatMessageMetadata {
     /**
+     * Files the user sent with this message, saved under
+     * `<userData>/attachments/<hash>/<filename>` whatever the model can read
+     * (electron/services/turnAttachments.ts).
+     */
+    attachments?: { filename?: string; path: string; mediaType: string; size: number; width?: number; height?: number }[];
+    /**
      * A notice the personal agent posted into the main conversation: a
      * background run's report, an approval request, or an incoming message.
      * Clients draw it as a card (electron/personal/personalAgent.ts).

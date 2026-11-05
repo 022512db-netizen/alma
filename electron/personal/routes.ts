@@ -6,6 +6,7 @@
 import type { Application, Response } from 'express';
 import type { PersonalAgent, RunKind } from './personalAgent';
 import { PersonalError } from './personalAgent';
+import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 
 /** A herdr chat the personal agent follows (electron/herdr/watch.ts FollowedHerdrChat). */
 export interface PersonalHerdrChat {
@@ -17,7 +18,9 @@ export function registerPersonalRoutes(
     app: Application,
     agent: () => PersonalAgent | null,
     /** The herdr chats it follows, listed beside its runs: work handed to herdr shows while it runs, not only once reported. */
-    herdrChats: () => PersonalHerdrChat[] = () => []
+    herdrChats: () => PersonalHerdrChat[] = () => [],
+    /** The files the user sent in the dispatching turn, saved on this Mac; their paths go into the task. */
+    turnAttachments?: (threadId: string, messageId?: string) => Promise<SavedAttachment[]>
 ): void {
     const fail = (res: Response, err: unknown) => {
         if (err instanceof PersonalError) return res.status(err.status).json({ error: err.message });
@@ -111,9 +114,21 @@ export function registerPersonalRoutes(
     app.post('/api/personal/dispatch', async (req, res) => {
         try {
             const b = req.body ?? {};
+            // A run handed images it is never told about cannot use them.
+            let task = typeof b.task === 'string' ? b.task : '';
+            if (task.trim() && typeof b.sourceThreadId === 'string' && turnAttachments) {
+                try {
+                    task = appendAttachmentPaths(
+                        task,
+                        await turnAttachments(b.sourceThreadId, typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined)
+                    );
+                } catch (err) {
+                    console.warn('[Personal] dispatch attachments:', err instanceof Error ? err.message : err);
+                }
+            }
             const run = await need().dispatch({
                 title: typeof b.title === 'string' ? b.title : undefined,
-                task: typeof b.task === 'string' ? b.task : '',
+                task,
                 model: typeof b.model === 'string' ? b.model : undefined,
                 sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
                 // The turn that dispatched it, so its result quotes what the user asked.

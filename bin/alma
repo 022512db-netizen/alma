@@ -4732,6 +4732,8 @@ Environment:
                 title: flag('--title'),
                 // The conversation handing it over: the personal agent's tasks are followed until they're over.
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
+                // The turn handing it over: the files the user sent with it go into the task.
+                message_id: process.env.ALMA_MESSAGE_ID || undefined,
             };
             body.text = rest.join(' ').trim();
             if (sub === 'send' && !body.pane) {

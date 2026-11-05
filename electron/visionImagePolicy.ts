@@ -1,3 +1,4 @@
+import { ATTACHMENT_NOTE_PREFIX } from './services/turnAttachments';
 import type { ModelMessage, UserContent } from 'ai';
 
 interface ImageFilePartLike {
@@ -12,18 +13,32 @@ function isImageFilePart(part: unknown): part is ImageFilePartLike {
     return candidate.type === 'file' && typeof candidate.mediaType === 'string' && candidate.mediaType.startsWith('image/');
 }
 
+/** The path an "[Attachment saved: … is at <path>. …]" note (turnAttachments.ts) gives, if `part` is one. */
+function savedPathOf(part: unknown): string | undefined {
+    const text = (part as { type?: string; text?: unknown })?.type === 'text' ? (part as { text?: unknown }).text : undefined;
+    if (typeof text !== 'string' || !text.startsWith(ATTACHMENT_NOTE_PREFIX)) return undefined;
+    return / is at (.+?)(?: \(on this workspace's host;|\. Open it with Read)/.exec(text)?.[1];
+}
+
 export function replaceImagesWithUnsupportedNotice(messages: ModelMessage[], modelId: string, visionInput?: boolean): ModelMessage[] {
     const capability = visionInput === false ? '不支持' : '未确认支持';
     return messages.map(message => {
         if (!message || message.role !== 'user' || !Array.isArray(message.content)) return message;
         let changed = false;
-        const content: UserContent = message.content.map(part => {
+        const parts = message.content;
+        const content: UserContent = parts.map((part, i) => {
             if (!isImageFilePart(part)) return part;
             changed = true;
             const label = part.filename ? `「${part.filename}」` : '';
+            // The image itself is on disk (processFilePartsToText saved it and put
+            // the note right after it): say so, so the model can hand the path on.
+            const saved = savedPathOf(parts[i + 1]);
+            const where = saved
+                ? `图片文件已保存在 ${saved}：需要时可以用 Read 打开（如果支持），或把这个路径交给能看图的 agent（委托 herdr / dispatch 时写进任务正文）。`
+                : '';
             return {
                 type: 'text' as const,
-                text: `[无法查看图片${label}：当前模型 ${modelId} ${capability}图片输入，且未配置视觉模型。请不要猜测图片内容。]`,
+                text: `[无法查看图片${label}：当前模型 ${modelId} ${capability}图片输入，且未配置视觉模型。${where}请不要猜测图片内容。]`,
             };
         });
         return changed ? { ...message, content } : message;

@@ -170,7 +170,7 @@ import type {
     SubagentStreamContext,
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
-import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup } from './tools/utils';
+import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot } from './tools/utils';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
@@ -348,6 +348,16 @@ import {
     missingAttachmentNote,
     savedAttachmentNote,
 } from './services/attachmentFiles';
+import {
+    addAttachmentPathNotes,
+    filePartsOf,
+    recordTurnAttachments,
+    remoteAttachmentPath,
+    turnUserMessages,
+    type SavedAttachment,
+} from './services/turnAttachments';
+import { wfsStat, wfsWriteFile } from './remote/workspaceFs';
+import { fileURLToPath } from 'url';
 import { CronService, conversationSnapshotDir, recentConversation } from './services/cronService';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
@@ -7112,6 +7122,8 @@ export class APIServer {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
+            // A task handed over from a conversation names the files the user sent with it.
+            turnAttachments: (threadId, messageId) => this.recordTurnAttachments(threadId, messageId),
             // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
             // The main conversation follows its own herdr tasks and those of the work it dispatched.
             followerOf: threadId => {
@@ -7344,7 +7356,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
         registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
-        registerPersonalRoutes(this.app, () => this.personalAgent, followedHerdrChats);
+        registerPersonalRoutes(
+            this.app,
+            () => this.personalAgent,
+            followedHerdrChats,
+            (threadId, messageId) => this.recordTurnAttachments(threadId, messageId)
+        );
         // Routing Mac notifications needs Full Disk Access; this opens that pane.
         this.app.post('/api/personal/notifications/open-access', async (_req, res) => {
             try {
@@ -11500,10 +11517,88 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 newContent.push(trailingPlaceholder ?? part);
             }
 
-            processedMessages.push({ ...mm, content: newContent });
+            processedMessages.push({ ...mm, content: await this.withAttachmentPathNotes(newContent) });
         }
 
         return processedMessages;
+    }
+
+    /**
+     * Every image the user sent is also a file on disk, named in the context
+     * right after the image: a model without vision then knows there is a
+     * picture and where it is, and any model can hand the path to the agent
+     * it delegates to (herdr, a dispatched run). The image part itself is
+     * kept; the vision relay / non-vision notice decide what becomes of it.
+     */
+    private withAttachmentPathNotes(content: UserContent): Promise<UserContent> {
+        return addAttachmentPathNotes(content, this.attachmentsDir, (saved, bytes) => this.withRemoteCopy(saved, bytes));
+    }
+
+    /** Remote copies already made, `<host>\0<path>`: the history is replayed every turn. */
+    private remoteAttachmentCopies = new Set<string>();
+
+    /**
+     * In a remote workspace the agent's tools run on that host, where a path
+     * on this Mac means nothing: the file is copied into the workspace's
+     * `.alma-attachments/` and the note gives that path too.
+     */
+    private async withRemoteCopy(saved: SavedAttachment, bytes: Buffer): Promise<SavedAttachment> {
+        const hostId = getWorkspaceHostId();
+        if (!hostId) return saved;
+        const remotePath = remoteAttachmentPath(getWorkspaceRoot(), saved.path);
+        const key = `${hostId}\0${remotePath}`;
+        try {
+            if (!this.remoteAttachmentCopies.has(key)) {
+                const there = await wfsStat(remotePath, hostId).catch(() => null);
+                if (!there || there.size !== bytes.length) await wfsWriteFile(remotePath, bytes, { mkdirp: true }, hostId);
+                this.remoteAttachmentCopies.add(key);
+            }
+            return { ...saved, remotePath };
+        } catch (e) {
+            console.warn(`[attachments] could not copy ${saved.path} to remote host ${hostId}:`, e instanceof Error ? e.message : e);
+            return saved;
+        }
+    }
+
+    /** The bytes behind a stored file part's URL: a data URL, a gallery-cache file, a local file, or this server. */
+    private async fileUrlBytes(url: string, mediaType?: string): Promise<Buffer | undefined> {
+        const fromDataUrl = (d: string) => {
+            const comma = d.indexOf(',');
+            if (comma < 0) return undefined;
+            const header = d.slice(0, comma);
+            return /;base64/i.test(header) ? Buffer.from(d.slice(comma + 1), 'base64') : Buffer.from(decodeURIComponent(d.slice(comma + 1)), 'utf-8');
+        };
+        if (url.startsWith('data:')) return fromDataUrl(url);
+        if (url.startsWith('file://')) {
+            try {
+                return await fs.promises.readFile(fileURLToPath(url));
+            } catch {
+                return undefined;
+            }
+        }
+        const inlined = await this.inlineLocalFileUrl(url, mediaType);
+        return inlined ? fromDataUrl(inlined) : undefined;
+    }
+
+    /**
+     * The files the user sent in the turn under way (`messageId`: any message
+     * of that turn, e.g. the reply in progress, ALMA_MESSAGE_ID), saved under
+     * attachments/ and recorded in each message's metadata — whether or not
+     * the model can read them. Used before every generation and whenever the
+     * turn hands work off, so the handed-off task can carry the paths.
+     */
+    recordTurnAttachments(threadId: string, messageId?: string): Promise<SavedAttachment[]> {
+        return recordTurnAttachments(
+            {
+                attachmentsDir: this.attachmentsDir,
+                messages: () => databaseService.getActivePathMessages(threadId),
+                bytesOf: (url, mediaType) => this.fileUrlBytes(url, mediaType),
+                updateMetadata: (id, attachments) => {
+                    databaseService.updateMessageMetadata(id, { attachments });
+                },
+            },
+            messageId
+        );
     }
 
     /**
@@ -21528,6 +21623,11 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
                     )
                 );
+                // The user's files are saved and their paths recorded, whatever
+                // this model can read (turnAttachments.ts).
+                if (turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
+                    await this.recordTurnAttachments(threadId).catch(e => console.warn('[attachments] record failed:', e));
+                }
                 modelMessages = await this.processFilePartsToText(modelMessages, {
                     pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
                 });

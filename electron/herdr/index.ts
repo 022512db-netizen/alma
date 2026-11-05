@@ -6,6 +6,7 @@
 // /api/herdr/chat and /ws/herdr/chat, a pane's screen as it changes on
 // /ws/herdr/screen, and a push when an agent needs you.
 
+import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 import { execFile } from 'child_process';
 import crypto from 'crypto';
 import express, { type Application, type Request, type Response } from 'express';
@@ -242,6 +243,11 @@ export interface HerdrOptions {
     followerOf?: (threadId: string) => string | null;
     /** A followed task's chat stopped: finished, or waiting on an answer. */
     onTaskStopped?: (stop: HerdrTaskStop) => void;
+    /**
+     * The files the user sent in the turn handing a task over (thread, and a
+     * message of that turn), saved on this Mac; their paths go into the task.
+     */
+    turnAttachments?: (threadId: string, messageId?: string) => Promise<SavedAttachment[]>;
     /**
      * The followed chats changed: one was followed or let go, or one's status
      * moved. Debounced; the running-tasks list refetches on it.
@@ -847,6 +853,18 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex or pi' } });
         }
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        // The images (and other files) the user sent with this request: the
+        // agent must get their paths, or it never knows they exist. herdr
+        // runs on this Mac, so a local path is one it can Read.
+        let text = typeof b.text === 'string' ? b.text : '';
+        const fromThread = str(b.thread_id);
+        if (text.trim() && fromThread && options.turnAttachments) {
+            try {
+                text = appendAttachmentPaths(text, await options.turnAttachments(fromThread, str(b.message_id)));
+            } catch (err) {
+                console.warn('[herdr] task attachments:', err instanceof Error ? err.message : err);
+            }
+        }
         try {
             const result = await sendTask(
                 {
@@ -859,7 +877,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                         }),
                 },
                 {
-                    text: typeof b.text === 'string' ? b.text : '',
+                    text,
                     pane: str(b.pane),
                     workspace: str(b.workspace),
                     cwd: str(b.cwd),
@@ -873,7 +891,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 svc.watches.watch({
                     paneId: result.pane_id,
                     threadId: follower,
-                    task: b.text as string,
+                    task: text,
                     workspace: result.workspace,
                     workspaceId: result.workspace_id,
                     agent: result.agent,
