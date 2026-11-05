@@ -114,7 +114,15 @@ struct ThreadsView: View {
     private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
-    private var showsGroups: Bool { layout == .projects && groups.contains(where: \.isProject) }
+    /// Decided from every chat, not the search results: a search that
+    /// narrowed to none would switch the list's style, and the new list
+    /// rebuilt the search field under the typing, which dropped the
+    /// keyboard and a pinyin composition with it (Discord: deentu).
+    private var showsGroups: Bool {
+        guard layout == .projects else { return false }
+        let known = Set(app.workspaces.map(\.id))
+        return app.threads.contains { $0.workspaceId.map(known.contains) ?? false }
+    }
 
     private func setCollapsed(_ id: String, _ on: Bool) {
         Haptics.selection()
