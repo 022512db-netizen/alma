@@ -60,8 +60,27 @@ function sanitizeLegacyError(rawError: string, fallback: string): string {
     return sanitized.join('\n').trim() || fallback;
 }
 
+/**
+ * Anthropic refuses a replayed thinking block whose context changed since it
+ * was produced. The server drops such blocks and retries on its own
+ * (electron/thinkingBinding.ts); if it still surfaces, say what happened in
+ * words a user can act on instead of the provider's beta-header advice.
+ */
+const THINKING_BINDING_PATTERN = /invalid signature in thinking block|bound to a different conversation/i;
+export const THINKING_BINDING_DISPLAY_MESSAGE =
+    "The model's earlier reasoning no longer matches this conversation (the context was compacted or the system prompt changed). Press Retry to continue without it.";
+
+function mentionsThinkingBinding(data: GenerationErrorData | string): boolean {
+    if (typeof data === 'string') return THINKING_BINDING_PATTERN.test(data);
+    const details = data.details ?? data;
+    return [data.error, details.message, details.responseBody, data.message, data.responseBody].some(
+        text => typeof text === 'string' && THINKING_BINDING_PATTERN.test(text)
+    );
+}
+
 export function formatGenerationErrorForDisplay(data: GenerationErrorData | string | null | undefined, fallback: string): string {
     if (!data) return fallback;
+    if (mentionsThinkingBinding(data)) return THINKING_BINDING_DISPLAY_MESSAGE;
     if (typeof data === 'string') return sanitizeLegacyError(data, fallback);
 
     const details = data.details ?? data;

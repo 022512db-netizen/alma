@@ -322,6 +322,18 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
+import {
+    THINKING_BINDING_REJECTED,
+    THINKING_DISABLED_PROVIDER_OPTIONS,
+    dropUnboundThinking,
+    hashSystemPrompt,
+    isThinkingBindingRejection,
+    signaturesInModelMessages,
+    signaturesInUIMessages,
+    signaturesRejectedBy,
+    thinkingBindingLedger,
+    thinkingSignatureOf,
+} from './thinkingBinding';
 import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from './assistant-content';
 import { steeredPrompt } from './steerFold';
 import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
@@ -1073,6 +1085,8 @@ function isRetryableError(error: unknown): boolean {
     const msg = error.message || '';
     // An endpoint refused the turn's images; the retry withholds them.
     if (msg === IMAGE_INPUT_REJECTED) return true;
+    // A replayed thinking block was bound to an older prefix; the retry drops it (thinkingBinding.ts).
+    if (msg === THINKING_BINDING_REJECTED) return true;
     const lower = msg.toLowerCase();
     // Rate limit
     if (msg.includes('429') || lower.includes('rate limit')) return true;
@@ -19541,6 +19555,24 @@ ${memoryList}`;
             console.log(`[Snapshot] Skipping snapshot creation - no workspace path available for thread ${threadId}`);
         }
 
+        // Thinking-block binding (thinkingBinding.ts). These outlive one attempt:
+        // the retry after a rejection must keep thinking off if the open tool
+        // loop lost its blocks, and a second rejection must not loop forever.
+        let thinkingBindingRetries = 0;
+        let thinkingDisabledForGeneration = false;
+        let lastSentModelMessages: ModelMessage[] | undefined;
+        const thinkingBindingRejectionError = (error: unknown): Error | null => {
+            const text = providerErrorText(error);
+            if (!isThinkingBindingRejection(text) || thinkingBindingRetries >= 2 || !lastSentModelMessages) return null;
+            let rejected = signaturesRejectedBy(lastSentModelMessages, text);
+            if (!rejected.length) rejected = signaturesInModelMessages(lastSentModelMessages);
+            if (!rejected.length) return null;
+            thinkingBindingRetries++;
+            thinkingBindingLedger.invalidate(rejected);
+            console.warn(`[ThinkingBinding] ${model} refused ${rejected.length} stale thinking block(s); retrying without them`);
+            return new Error(THINKING_BINDING_REJECTED);
+        };
+
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
             capturedStreamError = null;
@@ -21504,6 +21536,8 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                         const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                                         if (savedTokens > 0) {
                                             messagesWithMemory = compactionResult.compactedMessages;
+                                            // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
+                                            thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
                                             console.log(
                                                 `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
                                                     `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
@@ -21520,6 +21554,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                             if (emergencyResult.compactedMessageCount > 0 && emergencySaved > 0) {
                                                 compactionResult = emergencyResult;
                                                 messagesWithMemory = emergencyResult.compactedMessages;
+                                                thinkingBindingLedger.invalidate(signaturesInUIMessages(emergencyResult.compactedMessages));
                                                 console.log(
                                                     `[AutoCompact] Emergency truncation compacted ${emergencyResult.compactedMessageCount} messages ` +
                                                         `(saved=${emergencySaved})`
@@ -21541,6 +21576,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                                     if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;
+                                        thinkingBindingLedger.invalidate(signaturesInUIMessages(compactionResult.compactedMessages));
                                         console.log(
                                             `[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages (saved=${savedTokens})`
                                         );
@@ -22864,6 +22900,7 @@ Never:
 
                             if (compactionResult) {
                                 console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
+                                thinkingBindingLedger.invalidate(signaturesInModelMessages(compactionResult.messages));
                                 lastPrepareStepCompactionStep = stepNumber;
                                 allowOneExtraStepAfterCompaction = true;
 
@@ -22968,6 +23005,7 @@ Never:
                             const fallbackKeepIndex = getKeepIndexByTurns(messagesForCompaction, fallbackKeepTurns);
                             if (fallbackKeepIndex > 0) {
                                 const truncatedMessages = messagesForCompaction.slice(fallbackKeepIndex);
+                                thinkingBindingLedger.invalidate(signaturesInModelMessages(truncatedMessages));
                                 console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
                                 lastPrepareStepCompactionStep = stepNumber;
                                 allowOneExtraStepAfterCompaction = true;
@@ -22984,6 +23022,8 @@ Never:
                     // Tags this turn's LLM requests so only their SSE bytes keep this
                     // turn's watchdog alive (see addSSEActivityListener below).
                     const sseActivityKey = `${threadId}:${crypto.randomUUID()}`;
+                    // What this call's thinking blocks get bound to (thinkingBinding.ts).
+                    const turnSystemHash = hashSystemPrompt(systemPrompt);
                     const streamTextOptions = {
                         model: aiModel,
                         instructions: systemWithCache,
@@ -23046,6 +23086,10 @@ Never:
                             // reason + usage), written from inside the stream machinery so it
                             // can never be lost by the post-gen result.steps timeout.
                             agentTracingService.recordStep(messageStorageId!, stepResult);
+                            for (const part of stepResult.content ?? []) {
+                                const signature = thinkingSignatureOf(part);
+                                if (signature) thinkingBindingLedger.record(signature, turnSystemHash);
+                            }
                             if (isGeminiTextModel && stepResult.toolCalls) {
                                 const hasAttemptCompletion = stepResult.toolCalls.some((tc: any) => tc.toolName === 'AttemptCompletion');
                                 if (hasAttemptCompletion) {
@@ -23081,8 +23125,21 @@ Never:
                             if (stepArgs.stepNumber > 0) {
                                 stepResult.messages = refreshCacheMarkers(stepResult.messages ?? stepArgs.messages, effectiveProviderType);
                             }
+                            // Replayed thinking whose prefix changed would 400 the whole request.
+                            const bound = dropUnboundThinking(stepResult.messages ?? stepArgs.messages, signature =>
+                                thinkingBindingLedger.isStale(signature, turnSystemHash)
+                            );
+                            if (bound.dropped) {
+                                stepResult.messages = bound.messages;
+                                console.log(
+                                    `[ThinkingBinding] Step ${stepArgs.stepNumber}: dropped ${bound.dropped} thinking block(s) bound to an older prefix` +
+                                        (bound.disableThinking ? '; thinking off for the rest of this turn' : '')
+                                );
+                            }
+                            if (bound.disableThinking) thinkingDisabledForGeneration = true;
                             latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
-                            return stepResult;
+                            lastSentModelMessages = latestStepInputMessages;
+                            return thinkingDisabledForGeneration ? { ...stepResult, providerOptions: THINKING_DISABLED_PROVIDER_OPTIONS } : stepResult;
                         },
                     };
                     console.log(
@@ -24753,6 +24810,8 @@ Never:
 
                         const imageRejected = imageRejectionError(capturedStreamError);
                         if (imageRejected) throw imageRejected;
+                        const thinkingRejected = thinkingBindingRejectionError(capturedStreamError);
+                        if (thinkingRejected) throw thinkingRejected;
 
                         // If this is a retryable error (server_error, network issues, etc.),
                         // throw it so the outer retry loop can handle with exponential backoff
@@ -24838,6 +24897,8 @@ Never:
                 if (!this.isTokenLimitError(errorToCheck)) {
                     const imageRejected = imageRejectionError(errorToCheck);
                     if (imageRejected) throw imageRejected;
+                    const thinkingRejected = thinkingBindingRejectionError(errorToCheck);
+                    if (thinkingRejected) throw thinkingRejected;
                 }
                 if (this.isTokenLimitError(errorToCheck)) {
                     console.log('[TokenLimit] Detected token limit error, throwing for retry with compaction');

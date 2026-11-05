@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatGenerationErrorForDisplay } from './generationError';
+import { THINKING_BINDING_DISPLAY_MESSAGE, formatGenerationErrorForDisplay } from './generationError';
 
 describe('formatGenerationErrorForDisplay', () => {
     it('shows provider message, HTTP status, type and code', () => {
@@ -41,5 +41,15 @@ describe('formatGenerationErrorForDisplay', () => {
         expect(formatGenerationErrorForDisplay('Error: Bad gateway\nrequestBody: {"messages":["private"]}\nstatusCode: 502', 'Generation failed')).toBe(
             'Error: Bad gateway'
         );
+    });
+});
+
+describe('thinking block binding refusal', () => {
+    it('is shown in words a user can act on, not the beta-header advice', () => {
+        const raw =
+            'messages.5.content.0: Invalid signature in thinking block. The block is bound to a different conversation. Remove the block, or set \'thinking.block_binding.prefix_mismatch_behavior\' to "drop_block".';
+        expect(formatGenerationErrorForDisplay({ error: raw }, 'fallback')).toBe(THINKING_BINDING_DISPLAY_MESSAGE);
+        expect(formatGenerationErrorForDisplay(raw, 'fallback')).toBe(THINKING_BINDING_DISPLAY_MESSAGE);
+        expect(formatGenerationErrorForDisplay({ details: { message: raw, statusCode: 400 } }, 'fallback')).toBe(THINKING_BINDING_DISPLAY_MESSAGE);
     });
 });
