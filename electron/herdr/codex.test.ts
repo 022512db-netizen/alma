@@ -36,6 +36,12 @@ describe('Codex rollouts', () => {
             item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /x\n\n<INSTRUCTIONS>…' }] }),
             item({
                 type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: 'The following is the Codex agent history whose request action you are assessing.\n…' }],
+            }),
+            item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Host notice: x\n>>> RETAINED USER INSTRUCTIONS START\nRetained source order: 1' }] }),
+            item({
+                type: 'message',
                 id: 'u1',
                 role: 'user',
                 content: [

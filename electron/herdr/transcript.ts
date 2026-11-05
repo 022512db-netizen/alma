@@ -1297,7 +1297,11 @@ interface CodexItem {
 /** `<environment_context>…</environment_context>` and its kin: what Codex tells the model, not what the user typed. */
 function isCodexContext(text: string): boolean {
     const m = /^\s*<([a-z][a-z0-9_]*)>/.exec(text);
-    return !!m && text.includes(`</${m[1]}>`);
+    if (m && text.includes(`</${m[1]}>`)) return true;
+    // The history Codex rebuilds for its approval reviewer, written as plain
+    // prose: no XML wrapper, but never something the user typed.
+    const head = text.trimStart();
+    return head.startsWith('The following is the Codex agent history') || text.includes('>>> RETAINED USER INSTRUCTIONS START');
 }
 
 /** A Codex tool call as the Claude Code tool it matches, so the phone draws it the same way. */
