@@ -132,6 +132,13 @@ export class DisplayAsleepError extends Error {
 export interface DisplayWakerDeps {
     outputs(): Promise<CompositorOutput[] | null>;
     wake(names: string[]): Promise<void>;
+    /**
+     * Input the idle daemon counts as activity. Powering a monitor on is not
+     * activity: hypridle's lock and screen-off timeouts had already fired, so
+     * they never ran again and the screens stayed on, unlocked, all night
+     * (Discord: kano458). A nudge restarts them.
+     */
+    nudge?(): Promise<void>;
     wait(ms: number): Promise<void>;
     now(): number;
 }
@@ -165,6 +172,7 @@ export function createDisplayWaker(deps: DisplayWakerDeps, opts: { checkEveryMs?
             const now = await deps.outputs();
             asleep = now ? asleepOutputs(now, region) : [];
             if (!asleep.length) {
+                await deps.nudge?.().catch(e => console.warn('[screen-linux] idle nudge failed', e));
                 // Powered on is not yet painted: give the compositor a frame or two.
                 await deps.wait(settleMs);
                 return true;
@@ -211,6 +219,18 @@ export async function wakeHyprOutputs(names: string[], hyprctl: (args: string[])
         }
         if (!woke) throw new Error(`hyprctl couldn't power ${name} on: ${last}`);
     }
+}
+
+/** `hyprctl cursorpos` → the cursor in the layout's logical pixels. */
+export function parseCursorPos(text: string): { x: number; y: number } | null {
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
+/** Where the cursor is, when the compositor says (Hyprland). */
+async function cursorPosition(): Promise<{ x: number; y: number } | null> {
+    if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return null;
+    return parseCursorPos(String(await run('hyprctl', ['cursorpos'], { buffer: true })));
 }
 
 /** Power the named outputs on, the compositor's way. */
@@ -499,6 +519,18 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
     const ensureAwake = createDisplayWaker({
         outputs: compositorOutputs,
         wake: wakeOutputs,
+        nudge: async () => {
+            // A one-pixel jiggle that ends where the cursor was: activity to the
+            // idle daemon, nothing on screen.
+            const at = await cursorPosition();
+            if (!at) return;
+            const p = await ensure();
+            const l = layout();
+            const x = at.x - l.x;
+            const y = at.y - l.y;
+            p.move(x > 0 ? x - 1 : x + 1, y, l.width, l.height);
+            p.move(x, y, l.width, l.height);
+        },
         wait: ms => new Promise(r => setTimeout(r, ms)),
         now: Date.now,
     });

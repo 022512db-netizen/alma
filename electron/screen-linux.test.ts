@@ -233,6 +233,23 @@ describe('display power', async () => {
         expect(f.woke).toHaveLength(1);
     });
 
+    it('nudges the idle daemon once the monitor is on, so it can lock and sleep again (Discord: kano458)', async () => {
+        const f = fake(true);
+        const nudge = vi.fn(async () => undefined);
+        await expect(createDisplayWaker({ ...f.deps, nudge })(right)).resolves.toBe(true);
+        expect(nudge).toHaveBeenCalledTimes(1);
+        // A failed nudge doesn't fail the capture.
+        const g = fake(true);
+        await expect(createDisplayWaker({ ...g.deps, nudge: async () => Promise.reject(new Error('no hyprctl')) })(right)).resolves.toBe(true);
+    });
+
+    it('reads hyprctl cursorpos', async () => {
+        const { parseCursorPos } = await import('./screen-linux');
+        expect(parseCursorPos('1280, 720\n')).toEqual({ x: 1280, y: 720 });
+        expect(parseCursorPos('-10.5, 3')).toEqual({ x: -10.5, y: 3 });
+        expect(parseCursorPos('error')).toBeNull();
+    });
+
     it('says the display is asleep when it will not wake', async () => {
         const f = fake(false);
         const ensure = createDisplayWaker(f.deps, { tries: 3 });
