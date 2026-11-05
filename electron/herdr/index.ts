@@ -526,6 +526,19 @@ class HerdrService {
         );
     }
 
+    /**
+     * A followed chat whose working folder was deleted has nothing left to
+     * check: following it only sends the agent hunting through old session
+     * logs. The watch ends; true when it did.
+     */
+    private workspaceGone(paneId: string): boolean {
+        const p = this.paneSession(paneId);
+        const cwd = p?.foreground_cwd || p?.cwd;
+        if (!cwd || fs.existsSync(cwd)) return false;
+        this.watches.unwatch(paneId);
+        return true;
+    }
+
     private paneStatus(paneId: string): string | null {
         const pane = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent_status?: string | null }[] } | null)?.panes?.find(
             p => p.pane_id === paneId
@@ -535,6 +548,7 @@ class HerdrService {
 
     private async taskStopped(paneId: string, status: string): Promise<HerdrTaskStop | null> {
         if (this.paneStatus(paneId) !== status) return null;
+        if (this.workspaceGone(paneId)) return null;
         const watch = this.watches.stopped(paneId);
         if (!watch) return null;
         return this.stopOf(watch, status);
@@ -554,6 +568,7 @@ class HerdrService {
                 this.watches.active(w.paneId);
                 continue;
             }
+            if (this.workspaceGone(w.paneId)) continue;
             const minutes = Math.round((Date.now() - (w.activeAt ?? w.startedAt)) / 60_000);
             const watch = this.watches.checkedOn(w.paneId);
             if (!watch) continue;
