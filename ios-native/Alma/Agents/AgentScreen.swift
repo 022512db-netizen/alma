@@ -624,10 +624,32 @@ struct TerminalGrid: View {
                     .font(Font(font))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: true)
+                    .background(alignment: .topLeading) { Self.cellBackgrounds(lines[i], cell: TerminalCells.cell(font)) }
             }
         }
         .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
         .textSelection(.enabled)
+    }
+
+    /// A line's cell backgrounds, painted the full height of the row. Text
+    /// fills a run's background only behind its glyphs, so a TUI that paints
+    /// the whole screen (Grok Build, opencode) showed a seam between rows.
+    static func cellBackgrounds(_ line: AttributedString, cell: CGFloat) -> some View {
+        var spans: [(x: CGFloat, width: CGFloat, color: Color)] = []
+        var col = 0
+        for run in line.runs {
+            let cells = TerminalCells.width(of: String(line[run.range].characters))
+            if let bg = run.backgroundColor, cells > 0 {
+                spans.append((CGFloat(col) * cell, CGFloat(cells) * cell, bg))
+            }
+            col += cells
+        }
+        return Canvas { context, size in
+            for s in spans {
+                context.fill(Path(CGRect(x: s.x, y: 0, width: s.width, height: size.height)), with: .color(s.color))
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// Splits styled text at its line breaks; an empty line keeps a space so
