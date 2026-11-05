@@ -269,9 +269,11 @@ struct ThreadsView: View {
     @ViewBuilder
     private func page(_ id: String) -> some View {
         if id == PersonalRoute.threads {
-            // Out of the search button, not in from the edge: the list is
-            // something home holds, and closing it puts it back there.
-            threadList.zoomedIn(from: PersonalRoute.threads, in: personalHomeShown ? searchZoom : nil)
+            // A plain push, not a zoom out of the search button: the zoom's
+            // swipe-down dismiss starts on a scroll at the list's edge, and
+            // when it is cancelled the home page's hidden bar sticks, so the
+            // list is left with no title and no back button (Discord: deentu).
+            threadList
         } else if id == PersonalRoute.home {
             PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
         } else if id == PersonalRoute.memory {
