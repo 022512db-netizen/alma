@@ -338,6 +338,33 @@ export function isCommitment(answer: string | null | undefined): boolean {
 
 // ── Reports ─────────────────────────────────────────────────────────────
 
+/**
+ * The words a run ended on: the text after its last tool call. Joining every
+ * text part put the narration before the tools ("I'll look into this…")
+ * first, and the report kept only that opening, so the main chat heard the
+ * preamble while the answer stayed in the worker thread (Discord: tkai4405).
+ * A run that ends on a tool call, with nothing said after it, keeps all its text.
+ */
+export function finalReplyText(parts: readonly unknown[]): string {
+    type Part = { type?: unknown; text?: unknown };
+    const typeOf = (p: unknown) => (p && typeof p === 'object' ? (p as Part).type : undefined);
+    const isTool = (p: unknown) => {
+        const t = typeOf(p);
+        return typeof t === 'string' && (t.startsWith('tool-') || t === 'dynamic-tool');
+    };
+    const textOf = (xs: readonly unknown[]) =>
+        xs
+            .map(p => (typeOf(p) === 'text' && typeof (p as Part).text === 'string' ? ((p as Part).text as string) : null))
+            .filter((t): t is string => t !== null)
+            .join('\n')
+            .trim();
+    let start = 0;
+    parts.forEach((p, i) => {
+        if (isTool(p)) start = i + 1;
+    });
+    return textOf(parts.slice(start)) || textOf(parts);
+}
+
 /** The conclusion of a run's final reply: its opening, at most ~360 chars. */
 export function conclusionOf(text: string | null | undefined, max = 360): string {
     const t = (text ?? '').replace(/\r/g, '').trim();

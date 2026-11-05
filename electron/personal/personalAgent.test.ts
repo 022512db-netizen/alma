@@ -9,6 +9,7 @@ import { ackReactions } from '../../src/lib/messageReactions';
 import {
     classifyToolCall,
     conclusionOf,
+    finalReplyText,
     decide,
     DEFAULT_PERSONAL_SETTINGS,
     fallbackTriage,
@@ -85,6 +86,35 @@ describe('triage', () => {
         expect(inboundKey({ source: 'email', from: 'A@x.com', subject: 'Re: Plans', text: '' })).toBe(
             inboundKey({ source: 'email', from: 'a@x.com', subject: 'Plans', text: '' })
         );
+    });
+});
+
+describe('finalReplyText', () => {
+    it('reports the answer, not the narration before the tools (Discord: tkai4405)', () => {
+        const parts = [
+            { type: 'step-start' },
+            { type: 'text', text: "I'll look into this and get back to you." },
+            { type: 'tool-bash', toolCallId: 't1', state: 'output-available' },
+            { type: 'step-start' },
+            { type: 'text', text: 'Found 3 flights under $900.\n\nDetails below.' },
+        ];
+        expect(conclusionOf(finalReplyText(parts))).toBe('Found 3 flights under $900.');
+    });
+
+    it('keeps all the text when the run ends on a tool call, and a text-only reply as it is', () => {
+        expect(
+            finalReplyText([
+                { type: 'text', text: 'Checking.' },
+                { type: 'dynamic-tool', toolCallId: 't' },
+            ])
+        ).toBe('Checking.');
+        expect(
+            finalReplyText([
+                { type: 'reasoning', text: 'hmm' },
+                { type: 'text', text: 'Done.' },
+            ])
+        ).toBe('Done.');
+        expect(finalReplyText([])).toBe('');
     });
 });
 

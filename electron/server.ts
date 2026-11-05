@@ -353,6 +353,7 @@ import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } f
 import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
+import { finalReplyText } from './personal/policy';
 import { normalizeReplyTo } from '../src/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
@@ -33069,11 +33070,7 @@ ${result.logs}
             messageText: messageId => {
                 const parts = databaseService.getMessageById(messageId)?.message?.parts;
                 if (!Array.isArray(parts)) return null;
-                return parts
-                    .filter((p: any) => p?.type === 'text' && typeof p.text === 'string')
-                    .map((p: any) => p.text)
-                    .join('\n')
-                    .trim();
+                return finalReplyText(parts);
             },
             pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),
             costOf: (model, usage) => {
