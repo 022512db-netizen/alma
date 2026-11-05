@@ -1,6 +1,6 @@
 // The Screen tab of the workspace sheet: the Mac's desktop, live, with
 // the phone driving it. A thin status line on top, the picture in the
-// middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
+// middle (tap clicks, hold and lift right-clicks, drag scrolls, pinch zooms the
 // view locally; in mouse mode the fingers drive a pointer instead, as on a
 // trackpad: ScreenPointer.swift), and a keyboard bar at the bottom: a row of keys the
 // software keyboard lacks, then the phone's keyboard, typing straight into
@@ -776,7 +776,10 @@ struct ScreenStage: View {
                         case .tap(let p):
                             Haptics.impact(.light)
                             live.click(at: p)
-                        case .longPress(let p), .secondaryTap(let p):
+                        case .longPress(let p):
+                            // The hold already buzzed as it armed.
+                            live.rightClick(at: p)
+                        case .secondaryTap(let p):
                             Haptics.impact(.medium)
                             live.rightClick(at: p)
                         case .scroll(let at, let by):

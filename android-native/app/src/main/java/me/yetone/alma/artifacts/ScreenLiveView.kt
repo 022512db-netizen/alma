@@ -1,6 +1,6 @@
 // The Screen tab of the workspace sheet: the Mac's desktop, live, with
 // the phone driving it. A thin status line on top, the picture in the
-// middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
+// middle (tap clicks, hold and lift right-clicks, drag scrolls, pinch zooms the
 // view locally; in mouse mode it is a trackpad, see ScreenMouse), and a keyboard bar at the bottom: a row of keys the
 // software keyboard lacks, then a field whose keys go straight to
 // whatever has focus.
@@ -773,10 +773,8 @@ fun ScreenStage(
                                 Haptics.impact(Haptics.Impact.Light)
                                 live.click(event.at)
                             }
-                            is PageTouchSurface.Event.LongPress -> {
-                                Haptics.impact(Haptics.Impact.Medium)
-                                live.rightClick(event.at)
-                            }
+                            // The hold already buzzed as it armed.
+                            is PageTouchSurface.Event.LongPress -> live.rightClick(event.at)
                             is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
                         }
                     },

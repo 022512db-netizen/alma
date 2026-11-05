@@ -86,7 +86,8 @@ struct PageTouchSurface: UIViewRepresentable {
     enum Event {
         /// A click: where the finger landed, or at the pointer.
         case tap(CGPoint)
-        /// A finger held still (the Mac screen's right-click).
+        /// A finger held still, then lifted without moving (the Mac
+        /// screen's right-click). Held and then moved, it scrolls.
         case longPress(CGPoint)
         case scroll(at: CGPoint, by: CGVector)
         // Trackpad only:
@@ -94,7 +95,8 @@ struct PageTouchSurface: UIViewRepresentable {
         case move(CGPoint)
         /// Two fingers tapped: a right-click at the pointer.
         case secondaryTap(CGPoint)
-        /// A finger held still long enough that moving it now drags.
+        /// A finger held still long enough: on the trackpad, moving it now
+        /// drags; in touch, lifting it now right-clicks.
         case holdArmed
         /// The held finger moved: the button goes down here…
         case press(CGPoint)
@@ -189,8 +191,15 @@ struct PageTouchSurface: UIViewRepresentable {
 
         private var lastPan: CGPoint = .zero
         private var pinching = false
-        /// A long press fired: the pan that follows is the finger lifting, not a scroll.
+        /// The finger was held still past the long-press time.
         private var holding = false
+        /// Touch: where the hold armed, and whether the finger has scrolled
+        /// since (then lifting it is the end of a scroll, not a right-click).
+        private var holdAt: CGPoint = .zero
+        private var holdScrolled = false
+        /// Touch: when the last hold ended, so the tap recognizer seeing
+        /// the same lift does not click as well.
+        private var holdEndedAt: CFTimeInterval = 0
         private var pinchStartScale: CGFloat = 1
         /// The page-fraction point (0…1 of the box at 1×) under the pinch
         /// midpoint when it began: it stays under the fingers.
@@ -252,6 +261,7 @@ struct PageTouchSurface: UIViewRepresentable {
 
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard g.state == .ended, !pinching, !holding else { return }
+            if pointer == nil, CACurrentMediaTime() - holdEndedAt < 0.3 { return }
             if let pointer {
                 guard twoFinger == .undecided else { return }
                 onEvent(.tap(pointer()))
@@ -267,12 +277,23 @@ struct PageTouchSurface: UIViewRepresentable {
 
         @objc func hold(_ g: UILongPressGestureRecognizer) {
             if let pointer { return trackpadHold(g, pointer: pointer) }
+            // People press and hold before they drag, as on a phone: a
+            // right-click the moment the hold armed put a context menu up
+            // under the scroll that followed (X: HiOrbsen). The hold only
+            // arms (a buzz); lifting without moving right-clicks, moving
+            // scrolls as any drag does.
             switch g.state {
             case .began:
                 guard !pinching else { return }
                 holding = true
-                onEvent(.longPress(pagePoint(g.location(in: g.view))))
-            case .ended, .cancelled, .failed:
+                holdScrolled = false
+                holdAt = pagePoint(g.location(in: g.view))
+                onEvent(.holdArmed)
+            case .ended:
+                if holding, !holdScrolled, !pinching { onEvent(.longPress(holdAt)) }
+                holding = false
+                holdEndedAt = CACurrentMediaTime()
+            case .cancelled, .failed:
                 holding = false
             default:
                 break
@@ -286,11 +307,11 @@ struct PageTouchSurface: UIViewRepresentable {
             case .began:
                 lastPan = t
             case .changed:
-                // While two fingers are down the pinch owns the movement;
-                // after a long press the finger is only lifting off.
-                guard !pinching, !holding else { lastPan = t; return }
+                // While two fingers are down the pinch owns the movement.
+                guard !pinching else { lastPan = t; return }
                 let d = CGSize(width: t.x - lastPan.x, height: t.y - lastPan.y)
                 lastPan = t
+                if holding { holdScrolled = true }
                 slide(by: d, at: g.location(in: g.view))
             default:
                 lastPan = .zero

@@ -153,7 +153,8 @@ data class PageZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero)
 object PageTouchSurface {
     sealed class Event {
         data class Tap(val at: Offset) : Event()
-        /** A finger held still (the Mac screen's right-click). */
+        /** A finger held still, then lifted without moving (the Mac
+         *  screen's right-click). Held and then moved, it scrolls. */
         data class LongPress(val at: Offset) : Event()
         data class Scroll(val at: Offset, val by: Offset) : Event()
     }
@@ -241,6 +242,7 @@ fun PageTouchSurface(
                 var pinching = false
                 var pinched = false
                 var holding = false
+                var holdAt = Offset.Zero
                 var pinchStartScale = 1f
                 var pinchStartDist = 1f
                 var pinchAnchor = Offset.Zero
@@ -255,9 +257,12 @@ fun PageTouchSurface(
                         awaitPointerEvent(PointerEventPass.Initial)
                     }
                     if (event == null) {
-                        // Held still for the long-press time.
+                        // Held still for the long-press time: armed. Lifted
+                        // now, it right-clicks; moved, it still scrolls, as
+                        // people press and hold before they start to drag.
                         holding = true
-                        onEventS.value(PageTouchSurface.Event.LongPress(pagePoint(last)))
+                        holdAt = pagePoint(last)
+                        Haptics.impact(Haptics.Impact.Medium)
                         continue
                     }
                     val pressed = event.changes.filter { it.pressed }
@@ -303,13 +308,15 @@ fun PageTouchSurface(
 
                     if (pressed.isEmpty()) {
                         val up = event.changes.firstOrNull()?.position?.div(density) ?: last
-                        if (!moved && !pinched && !holding) onEventS.value(PageTouchSurface.Event.Tap(pagePoint(up)))
+                        if (!moved && !pinched) {
+                            onEventS.value(if (holding) PageTouchSurface.Event.LongPress(holdAt) else PageTouchSurface.Event.Tap(pagePoint(up)))
+                        }
                         break
                     }
 
-                    // One finger: after a pinch or a long press it is only lifting off.
+                    // One finger: after a pinch it is only lifting off.
                     val p = pressed[0].position / density
-                    if (pinched || holding) { last = p; continue }
+                    if (pinched) { last = p; continue }
                     if (!moved) {
                         if ((p - start).getDistance() * density < slop) continue
                         moved = true
