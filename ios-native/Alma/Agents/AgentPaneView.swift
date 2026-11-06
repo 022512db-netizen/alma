@@ -665,10 +665,7 @@ private struct AgentChatView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if model.hasOlder {
-                            Button {
-                                guard let backend = app.backend else { return }
-                                Task { await model.loadOlder(backend) }
-                            } label: {
+                            Button { loadOlder(proxy) } label: {
                                 if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
                             }
                             .frame(maxWidth: .infinity)
@@ -725,6 +722,18 @@ private struct AgentChatView: View {
             .chatScrollEdges()
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             .environment(\.herdrPaneID, model.paneID)
+            #if DEBUG
+            .task {
+                // "Load earlier" for a simulator run: ALMA_DEV_LOAD_OLDER=1
+                // puts the first row on top, then loads.
+                guard ProcessInfo.processInfo.environment["ALMA_DEV_LOAD_OLDER"] == "1" else { return }
+                try? await Task.sleep(for: .seconds(5))
+                following = false
+                if let first = model.items.first?.id { proxy.scrollTo(first, anchor: .top) }
+                try? await Task.sleep(for: .seconds(3))
+                loadOlder(proxy)
+            }
+            #endif
             .onChange(of: model.appendCount) { _, _ in
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before
@@ -764,6 +773,23 @@ private struct AgentChatView: View {
                 }
                 .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
             }
+        }
+    }
+
+    /// Loads the page before the first row and keeps the reader on the
+    /// row that was on top: rows loaded above it otherwise push it off.
+    private func loadOlder(_ proxy: ScrollViewProxy) {
+        guard let backend = app.backend else { return }
+        let top = model.items.first?.id
+        Task {
+            await model.loadOlder(backend)
+            guard let top else { return }
+            let split = min(model.olderCount, model.items.count)
+            // A loaded tool call can join that row's group, which then goes
+            // by the earlier id.
+            let groups = AgentChatGroup.grouping(model.items[..<split]) + AgentChatGroup.grouping(model.items[split...])
+            let id = groups.first { $0.items.contains { $0.id == top } }?.id ?? top
+            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
         }
     }
 

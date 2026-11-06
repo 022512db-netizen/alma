@@ -366,8 +366,12 @@ struct ThreadsView: View {
             lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
         }
         #if DEBUG && targetEnvironment(simulator)
-        // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs).
-        .task { if ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] != nil { path = [AgentRoute.home] } }
+        // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
+        // a pane over it when set to its `herdr:<pane>` id.
+        .task {
+            guard let v = ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] else { return }
+            path = [AgentRoute.home] + (v.hasPrefix(AgentRoute.panePrefix) ? [v] : [])
+        }
         #endif
     }
 

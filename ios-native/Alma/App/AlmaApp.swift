@@ -24,7 +24,13 @@ struct AlmaApp: App {
             RootView()
                 .environment(app)
                 .preferredColorScheme(Appearance.scheme(appearance))
-                .onAppear { Appearance.apply(appearance) }
+                .onAppear {
+                    Appearance.apply(appearance)
+                    #if DEBUG
+                    // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
+                    if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
+                    #endif
+                }
                 .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
                 .onOpenURL { url in
                     if let link = PairingLink.parse(url.absoluteString) {
