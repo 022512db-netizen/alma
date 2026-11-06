@@ -26,6 +26,7 @@ import {
     type AnsiSpan,
     type TerminalCursor,
 } from '@/lib/herdr/terminal';
+import { changedRows, FOLLOW_INPUT_MS, scrollToShow } from '@/lib/herdr/screenFollow';
 import { useTerminalFace } from './useTerminalFace';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -274,6 +275,7 @@ export const TerminalText = memo(function TerminalText({
     }, [raw]);
     return (
         <div
+            data-terminal-text
             className={cn('select-text whitespace-pre leading-[1.25]', className)}
             style={{ fontSize: fontSize ?? face.fontSize, fontFamily: fontFamily ?? face.fontFamily, fontVariantLigatures: 'none' }}
         >
@@ -358,6 +360,34 @@ function store_(key: string, v: unknown) {
     } catch {
         /* a per-window preference */
     }
+}
+
+/**
+ * Scrolls `el` so what a key press changed is in view: the cursor's row
+ * when the app shows the cursor (a shell, an editor), else the rows that
+ * changed (a picker's selection, a screen that just opened; its top when
+ * all of it doesn't fit). False when there is nothing to follow.
+ */
+function followAnswer(el: HTMLElement, before: string[], rows: string[], line: number): boolean {
+    const text = el.querySelector('[data-terminal-text]');
+    if (!text) return false;
+    let first: Element | null = null;
+    let last: Element | null = null;
+    const cursor = text.querySelector('[data-terminal-cursor]');
+    if (cursor) first = last = cursor.parentElement;
+    else {
+        const changed = changedRows(before, rows);
+        if (!changed) return false;
+        first = text.children[changed[0]] ?? null;
+        last = text.children[Math.min(changed[1], text.children.length - 1)] ?? null;
+    }
+    if (!first || !last) return false;
+    const origin = el.getBoundingClientRect().top - el.scrollTop;
+    const top = first.getBoundingClientRect().top - origin;
+    const bottom = last.getBoundingClientRect().bottom - origin;
+    const to = scrollToShow(top, bottom, el.scrollTop, el.clientHeight, line);
+    if (to !== null) el.scrollTop = to;
+    return true;
 }
 
 export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pane: HerdrPane; autoFocus?: boolean }) {
@@ -466,15 +496,27 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
      * history: that left a streaming screen stuck on a page of old text.
      */
     const lastScroll = useRef({ top: 0, height: 0 });
+    /** When a key last went to the app: the redraw that answers it is followed. */
+    const lastInput = useRef(0);
+    /** The rows drawn last, to see which ones a redraw changed. */
+    const drawnRows = useRef<string[]>([]);
     useLayoutEffect(() => {
         const el = scroller.current;
         if (!el) return;
+        const rows = raw ? raw.split('\n') : [];
+        const before = drawnRows.current;
+        drawnRows.current = rows;
         if (keepFromBottom.current !== null) {
             // History went in above: keep what the user was looking at in place.
             el.scrollTop = el.scrollHeight - keepFromBottom.current;
             keepFromBottom.current = null;
+        } else if (history === null && Date.now() - lastInput.current < FOLLOW_INPUT_MS && followAnswer(el, before, rows, shownSize * 1.25)) {
+            // The pane is often taller than the view: what a key changed is where the user looks
+            // (a picker's selection, a screen that just opened), not the bottom.
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         } else if (pinned.current) el.scrollTop = el.scrollHeight;
         lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [raw, shownSize]);
 
     /** Page Up / Page Down on the view: a screenful less two lines, into history past the top, back to live past the end. */
@@ -514,6 +556,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const send = (next: TerminalInput) => {
         setHistory(null);
         pinned.current = true;
+        lastInput.current = Date.now();
         const last = queue.current.at(-1);
         if (last && 'text' in last && 'text' in next) last.text += next.text;
         else if (last && 'keys' in last && 'keys' in next) last.keys.push(...next.keys);

@@ -201,3 +201,63 @@ describe('ScreenView scrolling', () => {
         expect(v.sent).toEqual([]);
     });
 });
+
+// A pane herdr sized for its own window, taller than the view (Discord: leslie_luo, oreoft).
+describe('ScreenView on a pane taller than the view', () => {
+    const ROW = 20;
+    const picker = (selected: number) =>
+        [
+            ' Resume a previous session',
+            ...Array.from({ length: 30 }, (_, i) => `${i === selected ? '›' : ' '} session ${i}`),
+            ...Array.from({ length: 7 }, () => ''),
+            ` ${selected + 1} / 30 · 100%`,
+            ' enter resume   esc start new',
+        ].join('\n');
+
+    async function tallScreen() {
+        let frame = '$ ';
+        const p = { ...pane(0), agent: 'codex' };
+        const fake = fakeStore(p, () => frame);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { host } = await mount(<ScreenView store={fake.store as any} pane={p} />);
+        await act(async () => new Promise(r => setTimeout(r, 20)));
+        const scroller = host.querySelector<HTMLElement>('.overflow-y-auto')!;
+        const box = { height: 40 * ROW, client: 10 * ROW };
+        layout(scroller, box);
+        // Rows laid out ROW px apart, as a browser would.
+        const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            if (this === scroller) return { top: 0, bottom: box.client } as DOMRect;
+            const rows = this.parentElement?.hasAttribute('data-terminal-text') ? Array.from(this.parentElement.children) : null;
+            const i = rows ? rows.indexOf(this) : -1;
+            const top = i * ROW - scroller.scrollTop;
+            return { top, bottom: top + ROW } as DOMRect;
+        });
+        const input = host.querySelector('textarea')!;
+        const press = async (key: string, next: string) => {
+            frame = next;
+            await act(async () => {
+                input.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }));
+                await new Promise(r => setTimeout(r, 120));
+            });
+        };
+        return { scroller, press, restore: () => rect.mockRestore() };
+    }
+
+    it('shows a picker that just opened from its top, not only its key hints', async () => {
+        const v = await tallScreen();
+        await v.press('Enter', picker(0));
+        expect(v.scroller.scrollTop).toBe(0);
+        v.restore();
+    });
+
+    it('follows the selection the arrow keys move', async () => {
+        const v = await tallScreen();
+        await v.press('Enter', picker(0));
+        for (let i = 1; i <= 15; i++) await v.press('ArrowDown', picker(i));
+        // Row 16 holds the selection (row 0 is the title).
+        const top = v.scroller.scrollTop;
+        expect(16 * ROW).toBeGreaterThanOrEqual(top);
+        expect(17 * ROW).toBeLessThanOrEqual(top + 10 * ROW);
+        v.restore();
+    });
+});
