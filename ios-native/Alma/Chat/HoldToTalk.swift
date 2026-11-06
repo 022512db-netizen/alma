@@ -1,7 +1,7 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
-// let go and the words land in the field, the keyboard up, to read over
-// and correct before sending. Slide up before letting go to throw the
-// recording away. A quick tap is an ordinary tap on the field. VoiceOver
+// let go and the words are sent. Slide up before letting go to throw the
+// recording away. Those are the only two ends. A quick tap is an ordinary
+// tap on the field; a hold let go too soon was a slip and does nothing. VoiceOver
 // gets the field's Dictate action instead, the review-first dictation pill
 // (the words land in the field): holding is no gesture for a screen reader.
 //
@@ -20,19 +20,19 @@ enum HoldToTalk {
     /// the text's (selection, the loupe).
     static let focusedHoldAfter: TimeInterval = 0.3
     /// A hold let go sooner than this, counted from the touch, was a slip.
-    static let minimumHold: TimeInterval = 1
+    static let minimumHold: TimeInterval = 0.5
     /// How far up the finger slides before letting go cancels.
     static let cancelDistance: CGFloat = 60
 
     enum Outcome: Equatable {
         /// Let go before the hold began: an ordinary tap.
         case tap
-        /// Held, but too briefly to be meant.
+        /// Held, but too briefly to be meant: nothing happens.
         case tooShort
         /// Let go in the cancel zone.
         case cancel
-        /// Let go: the words go into the field to edit.
-        case fill
+        /// Let go: the words are sent.
+        case send
     }
 
     static func inCancelZone(_ translation: CGSize) -> Bool {
@@ -43,7 +43,7 @@ enum HoldToTalk {
         guard holding else { return .tap }
         if inCancelZone(translation) { return .cancel }
         if heldFor < minimumHold { return .tooShort }
-        return .fill
+        return .send
     }
 }
 
@@ -227,14 +227,12 @@ struct FocusedFieldHold: UIViewRepresentable {
 enum HoldToTalkWords {
     static var zh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
-    static var release: String { zh ? "松手 编辑" : "Release to edit" }
-    static var releaseToCancel: String { zh ? "松手 取消" : "Release to cancel" }
+    static var release: String { zh ? "松开 发送" : "Release to send" }
+    static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
     static var slideToCancel: String { zh ? "上滑 取消" : "Slide up to cancel" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
     static var listening: String { zh ? "正在听…" : "Listening…" }
     static var sending: String { zh ? "正在识别…" : "Finishing…" }
-    static var tooShort: String { zh ? "说话时间太短" : "Hold longer to talk" }
-    static var nothing: String { zh ? "没有听清" : "Didn't catch that" }
 }
 
 /// In the field's place while the finger is down: the level and how long it
@@ -266,7 +264,7 @@ struct HoldToTalkStrip: View {
 
 /// Above the field while the finger is down, as in WeChat: the composer
 /// grows upward and this fills the new part — a line saying what letting
-/// go will do (the words go into the field to edit), then the words as
+/// go will do (send, or cancel), then the words as
 /// they arrive. It has no glass, edge or
 /// shadow of its own: the composer's glass runs up behind it
 /// (ComposerView), so field and words read as one panel. The finger stays

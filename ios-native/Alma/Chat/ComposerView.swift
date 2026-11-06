@@ -41,9 +41,6 @@ struct ComposerView: View {
     @State private var holdCancelArmed = false
     /// How tall the hold-to-talk card is; the composer's glass grows up by it.
     @State private var holdCardHeight: CGFloat = 0
-    /// The field holds words said by hold to talk: when they are sent, the
-    /// personal chat reads the reply out, as it did when letting go sent them.
-    @State private var heldWords = false
     /// Which press owns the hold: the zone over the resting field, or the
     /// long press on the focused one.
     @State private var holdByZone = true
@@ -387,9 +384,6 @@ struct ComposerView: View {
             dictation.cancel()
             hold = nil
         }
-        .onChange(of: text.isEmpty) { _, empty in
-            if empty { heldWords = false }
-        }
         .onChange(of: hold == nil) { _, ended in
             // The next hold grows from the field again, not from this one's height.
             if ended { holdCardHeight = 0 }
@@ -479,7 +473,7 @@ struct ComposerView: View {
                 dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText)
                 if DevFlags.holdSample == "release" {
                     try? await Task.sleep(for: .seconds(4))
-                    endHold(.fill)
+                    endHold(.send)
                 }
             }
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
@@ -706,8 +700,6 @@ struct ComposerView: View {
         // Sending an edit leaves the unsent draft where it was.
         if wasEditing { restoreDraft() }
         Haptics.impact(.light)
-        let spoken = spoken || heldWords
-        heldWords = false
         if personalChat {
             if spoken {
                 VoiceOut.shared.expectReply(thread: model.threadId, messages: model.messages)
@@ -762,34 +754,28 @@ struct ComposerView: View {
             return
         }
         switch outcome {
-        case .tap, .fill:
+        case .tap, .send:
+            // Let go: the words are sent, as in WeChat. Nothing heard,
+            // nothing sent; the composer just settles back.
             hold = .sending
             Task {
                 let words = await dictation.finish()
                 guard hold == .sending else { return }
                 hold = nil
-                guard !words.isEmpty else {
-                    note(HoldToTalkWords.nothing)
-                    return
-                }
+                guard !words.isEmpty else { return }
                 // Words typed before the hold go with what was said.
-                // They land in the field, keyboard up, to correct before
-                // sending, as in WeChat.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
-                heldWords = true
-                Haptics.selection()
-                focused = true
+                sendSpoken()
             }
         case .cancel:
             Haptics.selection()
             dictation.cancel()
             hold = nil
         case .tooShort:
-            Haptics.notify(.warning)
+            // A slip: nothing happens.
             dictation.cancel()
             hold = nil
-            note(HoldToTalkWords.tooShort)
         }
     }
 

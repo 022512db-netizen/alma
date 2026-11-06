@@ -11,14 +11,14 @@ final class HoldToTalkTests: XCTestCase {
                        "a quick flick up is still a tap")
     }
 
-    func testAHoldUnderASecondIsASlip() {
+    func testAHoldUnderHalfASecondIsASlip() {
         XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.3, translation: still), .tooShort)
-        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.99, translation: still), .tooShort)
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.49, translation: still), .tooShort)
     }
 
-    func testAHoldOfASecondOrMoreSends() {
-        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 1, translation: still), .fill)
-        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 12, translation: CGSize(width: 80, height: -20)), .fill,
+    func testAHoldOfHalfASecondOrMoreSends() {
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.5, translation: still), .send)
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 12, translation: CGSize(width: 80, height: -20)), .send,
                        "drifting sideways or a little up still sends")
     }
 

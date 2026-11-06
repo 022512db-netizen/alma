@@ -78,7 +78,7 @@ enum DevFlags {
     nonisolated(unsafe) static let dictationSample = ProcessInfo.processInfo.environment["ALMA_DEV_DICTATION_SAMPLE"] == "1"
     /// The chat composer shows a hold to talk in progress with the scripted
     /// transcript: "1", "cancel" for the finger in the cancel zone, or
-    /// "release" to let go a moment later (the words land in the field).
+    /// "release" to let go a moment later (the words are sent).
     nonisolated(unsafe) static let holdSample = ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_SAMPLE"] ?? ""
     /// The words that hold sample says, in place of the stock sentence.
     nonisolated(unsafe) static let holdText = ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_TEXT"] ?? ""
