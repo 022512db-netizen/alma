@@ -79,6 +79,14 @@ struct ChatView: View {
     /// navigation bar proposes an unbounded width to `.principal`, so a
     /// long title otherwise runs under the back / folder buttons.
     @State private var paneWidth: CGFloat = 0
+    /// The page's own side insets (an iPhone Duo's rail, a phone held
+    /// sideways). The scroll view spans them and the rows are padded by
+    /// them here, rather than trusting the scroll view's own safe-area
+    /// inset: on the Duo's rail that inset was left from a narrower
+    /// moment, and the rows ran under the rail while the composer kept clear
+    /// (yetone 2026-11-07: "这里都重叠了").
+    @State private var sideInsets = SideInsets()
+    struct SideInsets: Equatable { var leading: CGFloat = 0; var trailing: CGFloat = 0 }
     @State private var tailHeight: CGFloat = 0
     @State private var rescueProxy: ScrollViewProxy?
     /// Bumped to give the scroll view a fresh identity when a nudge could
@@ -565,12 +573,17 @@ struct ChatView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                     .readableColumn()
+                    .padding(.leading, sideInsets.leading)
+                    .padding(.trailing, sideInsets.trailing)
                 }
+                .ignoresSafeArea(.container, edges: .horizontal)
+                .onGeometryChange(for: SideInsets.self) { SideInsets(leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing) } action: { sideInsets = $0 }
                 .chatScrollEdges(floatingTop: personalChat)
                 .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not
                     // at the top of an empty scroll view.
+                    Group {
                     if model.messages.isEmpty {
                         if !model.loaded {
                             if let err = model.loadError {
@@ -589,6 +602,9 @@ struct ChatView: View {
                             EmptyThreadHint()
                         }
                     }
+                    }
+                    .padding(.leading, sideInsets.leading)
+                    .padding(.trailing, sideInsets.trailing)
                 }
                 .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
@@ -632,9 +648,10 @@ struct ChatView: View {
                         if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
                     }
                 }
-                // The scroll view's own size is already the safe region
-                // (the composer and keyboard insets are outside it).
-                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width] } action: { v in
+                // The scroll view's own height is already the safe region
+                // (the composer and keyboard insets are outside it); its
+                // width spans the side insets, which come off.
+                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing] } action: { v in
                     scrollMemo.insetTop = v[1]
                     scrollMemo.insetBottom = v[2]
                     if v[3] != paneWidth {
@@ -788,7 +805,7 @@ struct ChatView: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.pressable)
-                        .padding(.trailing, 16)
+                        .padding(.trailing, 16 + sideInsets.trailing)
                         .padding(.bottom, 8)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }

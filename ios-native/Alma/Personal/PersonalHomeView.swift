@@ -100,12 +100,11 @@ struct PersonalHomeView: View {
         .toolbar(rail ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if rail {
+                // One group, one pane of glass down the rail.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
                     railButton(.routines, "Routines", symbol: "alarm")
-                }
-                ToolbarItem(placement: .topBarTrailing) { runsButton }
-                ToolbarItem(placement: .topBarTrailing) {
+                    runsButton
                     Button(action: onMemory) { Image(systemName: "person") }
                         .accessibilityLabel("About you")
                 }
