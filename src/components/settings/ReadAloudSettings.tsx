@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useSWR from 'swr';
 import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -14,7 +15,16 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Download, Loader2, Play, Square, Trash2, Check } from 'lucide-react';
 import { AppSettings } from '@/types';
-import { ttsSpeechApiClient, type SpeechLang, type TtsModelStatus } from '@/services/ttsSpeechApiClient';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    ttsSpeechApiClient,
+    type MlxEngineId,
+    type SpeechEngineId,
+    type SpeechEngineInfo,
+    type SpeechLang,
+    type TtsModelStatus,
+} from '@/services/ttsSpeechApiClient';
+import { engineLabel } from './speechEngines';
 import { useTtsStatus, toggleSpeak, stopSpeaking } from '@/lib/ttsPlayer';
 
 interface DownloadState {
@@ -61,6 +71,10 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
     const lang = defaultLang(settings?.general?.language);
 
     const [status, setStatus] = useState<TtsModelStatus | null>(null);
+    const { data: engines, mutate: refreshEngines } = useSWR(['tts-speech-engines'], () => ttsSpeechApiClient.getEngines(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 2000,
+    });
     const [progress, setProgress] = useState<Partial<Record<SpeechLang, DownloadState>>>({});
     const mountedRef = useRef(true);
 
@@ -80,6 +94,23 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
         ttsSpeechApiClient
             .subscribeEvents(event => {
                 if (!mountedRef.current) return;
+                if ('engine' in event) {
+                    if (event.type !== 'engine-progress') void refreshEngines();
+                    else
+                        void refreshEngines(
+                            prev =>
+                                prev && {
+                                    ...prev,
+                                    engines: prev.engines.map(e =>
+                                        e.id === event.engine
+                                            ? { ...e, installing: { phase: event.phase, downloaded: event.downloaded, total: event.total } }
+                                            : e
+                                    ),
+                                },
+                            { revalidate: false }
+                        );
+                    return;
+                }
                 if (event.type === 'download-progress') {
                     const total = event.total ?? 0;
                     const downloaded = event.downloaded ?? 0;
@@ -111,7 +142,7 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
             unsubscribe?.();
             stopSpeaking();
         };
-    }, [refreshStatus]);
+    }, [refreshStatus, refreshEngines]);
 
     const updateTts = (updates: Partial<AppSettings['tts']>) => {
         onUpdate({ tts: { ...tts, ...updates } } as Partial<AppSettings>);
@@ -139,6 +170,18 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
             </div>
 
             {!available && <p className="text-xs text-destructive">{i18n.t('settings.readAloud.notAvailable')}</p>}
+
+            {engines?.supported && (
+                <EngineSection
+                    engine={engines.engine}
+                    engines={engines.engines}
+                    onSelect={engine => {
+                        updateTts({ engine });
+                        void refreshEngines();
+                    }}
+                    onChanged={() => void refreshEngines()}
+                />
+            )}
 
             <div className="flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
@@ -288,4 +331,156 @@ function VoiceRow({
             )}
         </div>
     );
+}
+
+function EngineSection({
+    engine,
+    engines,
+    onSelect,
+    onChanged,
+}: {
+    engine: SpeechEngineId;
+    engines: SpeechEngineInfo[];
+    onSelect: (engine: SpeechEngineId) => void;
+    onChanged: () => void;
+}) {
+    // Qwen3-TTS comes from the older local-voice setup; only offer it where it is there.
+    const choices: SpeechEngineId[] = [...engines.filter(e => e.installable || e.installed || e.id === engine).map(e => e.id), 'sherpa'];
+    const selected = engines.find(e => e.id === engine);
+
+    return (
+        <div className="space-y-2">
+            <div className="flex items-center justify-between gap-4">
+                <div className="text-sm">{i18n.t('settings.readAloud.engine')}</div>
+                <Select value={engine} onValueChange={v => onSelect(v as SpeechEngineId)}>
+                    <SelectTrigger className="w-40">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {choices.map(id => (
+                            <SelectItem key={id} value={id}>
+                                {engineLabel(id)}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </div>
+            {selected && <EngineRow info={selected} onChanged={onChanged} />}
+        </div>
+    );
+}
+
+function EngineRow({ info, onChanged }: { info: SpeechEngineInfo; onChanged: () => void }) {
+    const [busy, setBusy] = useState(false);
+    const testId = `tts-test-engine-${info.id}`;
+    const testStatus = useTtsStatus(testId);
+    const id: MlxEngineId = info.id;
+    const installing = info.installing;
+    const percent =
+        installing && installing.phase === 'download' && installing.total > 0 ? Math.min(100, Math.floor((installing.downloaded / installing.total) * 100)) : 0;
+
+    const act = async (fn: () => Promise<void>) => {
+        setBusy(true);
+        try {
+            await fn();
+        } catch {
+            // engine-error events surface failures as toasts
+        } finally {
+            setBusy(false);
+            onChanged();
+        }
+    };
+
+    return (
+        <div className="rounded-md border border-border/50 px-3 py-2">
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-sm">
+                    <span>{engineLabel(id)}</span>
+                    {info.installed ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-green-500/15 px-2 py-0.5 text-[11px] text-green-600 dark:text-green-400">
+                            <Check className="size-3" /> {i18n.t('settings.readAloud.installed')}
+                        </span>
+                    ) : (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                            {installing ? i18n.t('settings.readAloud.notInstalled') : `~${formatGB(info.approxBytes)}`}
+                        </span>
+                    )}
+                </div>
+                <div className="flex items-center gap-2">
+                    {installing ? (
+                        <>
+                            <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+                                <Loader2 className="size-3 animate-spin" />
+                                {installing.phase === 'runtime' ? i18n.t('settings.readAloud.starting') : `${percent}%`}
+                            </span>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7"
+                                disabled={busy}
+                                onClick={() => act(() => ttsSpeechApiClient.cancelEngineInstall(id))}
+                            >
+                                {i18n.t('common.cancel')}
+                            </Button>
+                        </>
+                    ) : info.installed ? (
+                        <>
+                            <Button size="sm" variant="outline" className="h-7" onClick={() => toggleSpeak(testId, ENGINE_SAMPLE)}>
+                                {testStatus === 'loading' ? (
+                                    <Loader2 className="mr-1 size-3 animate-spin" />
+                                ) : testStatus === 'playing' ? (
+                                    <Square className="mr-1 size-3" />
+                                ) : (
+                                    <Play className="mr-1 size-3" />
+                                )}
+                                {testStatus === 'idle' ? i18n.t('settings.readAloud.test') : i18n.t('common.stop')}
+                            </Button>
+                            {info.installable && (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        act(async () => {
+                                            stopSpeaking();
+                                            await ttsSpeechApiClient.removeEngine(id);
+                                        })
+                                    }
+                                    title={i18n.t('settings.readAloud.removeVoice')}
+                                >
+                                    {busy ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+                                </Button>
+                            )}
+                        </>
+                    ) : info.installable ? (
+                        <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => act(() => ttsSpeechApiClient.installEngine(id))}>
+                            <Download className="mr-1 size-3" />
+                            {i18n.t('settings.readAloud.download')}
+                        </Button>
+                    ) : null}
+                </div>
+            </div>
+            {installing && (
+                <div className="mt-2 space-y-1">
+                    <Progress
+                        value={installing.phase === 'runtime' ? 100 : percent}
+                        className="h-1.5"
+                        indicatorClassName={installing.phase === 'runtime' ? 'animate-pulse' : ''}
+                    />
+                    {installing.phase === 'download' && installing.total > 0 && (
+                        <div className="text-[11px] text-muted-foreground">
+                            {i18n.t('settings.readAloud.downloadOf', { downloaded: formatMB(installing.downloaded), total: formatMB(installing.total) })}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+const ENGINE_SAMPLE = '你好，我来为你朗读回复。今天的天气不错，适合出去走走。';
+
+function formatGB(bytes: number): string {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }

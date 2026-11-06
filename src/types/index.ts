@@ -362,6 +362,8 @@ export interface AppSettings {
         // On-device "Read Aloud" (sherpa-onnx) toggles
         autoReadReplies?: boolean; // auto-speak completed assistant replies
         readNotifications?: boolean; // read background notifications aloud
+        // Read Aloud voice engine; unset = CosyVoice 2 on Apple Silicon, sherpa elsewhere
+        engine?: 'cosyvoice2' | 'cosyvoice3' | 'qwen3' | 'sherpa';
     };
 
     // Web Search settings

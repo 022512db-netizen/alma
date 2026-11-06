@@ -25,6 +25,40 @@ export interface TtsDownloadEvent {
     message?: string;
 }
 
+export type SpeechEngineId = 'cosyvoice2' | 'cosyvoice3' | 'qwen3' | 'sherpa';
+export type MlxEngineId = Exclude<SpeechEngineId, 'sherpa'>;
+
+export interface EngineInstallState {
+    phase: 'runtime' | 'download';
+    downloaded: number;
+    total: number;
+}
+
+export interface SpeechEngineInfo {
+    id: MlxEngineId;
+    installable: boolean;
+    installed: boolean;
+    installing: EngineInstallState | null;
+    approxBytes: number;
+    running: boolean;
+}
+
+export interface SpeechEnginesStatus {
+    /** Apple Silicon: the MLX engines can run here. */
+    supported: boolean;
+    /** The engine settings ask for (default applied). */
+    engine: SpeechEngineId;
+    /** The engine reading right now (sherpa while the chosen one isn't ready). */
+    active: SpeechEngineId;
+    engines: SpeechEngineInfo[];
+}
+
+export type TtsEngineEvent =
+    | ({ type: 'engine-progress'; engine: MlxEngineId } & EngineInstallState)
+    | { type: 'engine-ready' | 'engine-error' | 'engine-cancelled'; engine: MlxEngineId; message?: string };
+
+export type TtsSpeechEvent = TtsDownloadEvent | TtsEngineEvent;
+
 class TtsSpeechApiClient {
     private baseURL: string | null = null;
 
@@ -92,13 +126,33 @@ class TtsSpeechApiClient {
         return res.json();
     }
 
+    async getEngines(): Promise<SpeechEnginesStatus> {
+        const base = await this.getBaseURL();
+        const res = await fetchWithTimeout(`${base}/api/tts/speech/engines`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+    }
+
+    /** Start installing an engine in the background; progress comes as engine-* events. */
+    async installEngine(id: MlxEngineId): Promise<void> {
+        await this.post(`/api/tts/speech/engines/${id}/install`, {});
+    }
+
+    async cancelEngineInstall(id: MlxEngineId): Promise<void> {
+        await this.post(`/api/tts/speech/engines/${id}/cancel`, {});
+    }
+
+    async removeEngine(id: MlxEngineId): Promise<void> {
+        await this.post(`/api/tts/speech/engines/${id}/remove`, {});
+    }
+
     /** Subscribe to model download/ready/error events via SSE. Returns an unsubscribe fn. */
-    async subscribeEvents(onEvent: (event: TtsDownloadEvent) => void): Promise<() => void> {
+    async subscribeEvents(onEvent: (event: TtsSpeechEvent) => void): Promise<() => void> {
         const base = await this.getBaseURL();
         const source = new EventSource(`${base}/api/tts/speech/events`);
         source.onmessage = e => {
             try {
-                onEvent(JSON.parse(e.data) as TtsDownloadEvent);
+                onEvent(JSON.parse(e.data) as TtsSpeechEvent);
             } catch {
                 // ignore malformed events
             }

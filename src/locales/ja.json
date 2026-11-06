@@ -2217,7 +2217,9 @@
             "loading": "読み込み中…",
             "test": "テスト",
             "removeVoice": "この音声を削除",
-            "download": "ダウンロード"
+            "download": "ダウンロード",
+            "engine": "音声エンジン",
+            "engineStandard": "標準"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

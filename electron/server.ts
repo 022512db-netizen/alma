@@ -85,6 +85,9 @@ import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } fr
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
+import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
+import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
+import { configuredEngine, installEnv } from './tts/mlx/runtime';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -6621,6 +6624,57 @@ export class APIServer {
             }
         });
 
+        // Read Aloud voice engines (CosyVoice etc. on Apple Silicon; sherpa everywhere).
+        this.app.get('/api/tts/speech/engines', (_req, res) => {
+            const rt = sherpaTts.speechRuntime();
+            res.json({
+                supported: mlxSupported(),
+                engine: configuredEngine(),
+                active: rt.activeEngine() ?? 'sherpa',
+                engines: MLX_ENGINE_IDS.map(id => ({
+                    id,
+                    installable: MLX_ENGINES[id].installable,
+                    installed: engineInstalled(id),
+                    installing: installState(id),
+                    approxBytes: MLX_ENGINES[id].approxBytes,
+                    running: rt.running(id),
+                })),
+            });
+        });
+
+        this.app.post('/api/tts/speech/engines/:id/install', (req, res) => {
+            const id = req.params.id;
+            if (!isMlxEngineId(id) || !MLX_ENGINES[id].installable) {
+                res.status(400).json({ error: 'unknown engine' });
+                return;
+            }
+            installEngine(id, installEnv(), sherpaTts.ttsEvents).catch(() => {
+                // reported through engine-error events
+            });
+            res.json({ ok: true });
+        });
+
+        this.app.post('/api/tts/speech/engines/:id/cancel', (req, res) => {
+            const id = req.params.id;
+            if (isMlxEngineId(id)) cancelInstall(id);
+            res.json({ ok: true });
+        });
+
+        this.app.post('/api/tts/speech/engines/:id/remove', (req, res) => {
+            try {
+                const id = req.params.id;
+                if (!isMlxEngineId(id) || !MLX_ENGINES[id].installable) {
+                    res.status(400).json({ error: 'unknown engine' });
+                    return;
+                }
+                sherpaTts.speechRuntime().stop(id);
+                removeEngine(id);
+                res.json({ ok: true });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
         // Which on-device voice models are present on disk.
         this.app.get('/api/tts/speech/model-status', async (_req, res) => {
             res.json({ ...sherpaTts.getModelStatus(), available: await sherpaTts.isSherpaAvailable() });
@@ -6647,6 +6701,8 @@ export class APIServer {
             sherpaTts.ttsEvents.on('model-ready', onReady);
             sherpaTts.ttsEvents.on('model-error', onError);
             sherpaTts.ttsEvents.on('model-cancelled', onCancelled);
+            const engineEvents = ['engine-progress', 'engine-ready', 'engine-error', 'engine-cancelled'].map(type => [type, send(type)] as const);
+            for (const [type, fn] of engineEvents) sherpaTts.ttsEvents.on(type, fn);
 
             const keepAlive = setInterval(() => res.write(': ping\n\n'), 25000);
             _req.on('close', () => {
@@ -6655,6 +6711,7 @@ export class APIServer {
                 sherpaTts.ttsEvents.off('model-ready', onReady);
                 sherpaTts.ttsEvents.off('model-error', onError);
                 sherpaTts.ttsEvents.off('model-cancelled', onCancelled);
+                for (const [type, fn] of engineEvents) sherpaTts.ttsEvents.off(type, fn);
             });
         });
 

@@ -1,0 +1,4 @@
+zh-female.wav is asset/zero_shot_prompt.wav from FunAudioLLM/CosyVoice
+(https://github.com/FunAudioLLM/CosyVoice), Apache License 2.0.
+zh-female.txt is its transcript. CosyVoice clones the voice of this clip
+(zero-shot); it is Read Aloud's default voice for the CosyVoice engines.

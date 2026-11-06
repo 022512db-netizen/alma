@@ -2328,7 +2328,9 @@
             "loading": "加载中…",
             "test": "试听",
             "removeVoice": "移除此语音",
-            "download": "下载"
+            "download": "下载",
+            "engine": "语音引擎",
+            "engineStandard": "标准"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",

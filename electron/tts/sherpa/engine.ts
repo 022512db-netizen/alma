@@ -29,6 +29,8 @@ import {
     ttsModelPresentForLang,
 } from './models';
 import { sherpaWorker } from './worker-client';
+import { createSpeechRuntime, type SpeechRuntime } from '../mlx/runtime';
+import type { SynthResult } from '../mlx/worker-client';
 
 /** Build the sherpa OfflineTts config for a language (sent to the worker). */
 function configForLang(lang: SpeechLang): unknown {
@@ -139,12 +141,8 @@ async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal): Promi
     }
 }
 
-/** Clean + synthesize text, returning a 16-bit mono WAV buffer. */
-export async function synthesizeSpeechWav(text: string): Promise<Buffer> {
-    const clean = stripMarkdownForSpeech(text);
-    if (clean === '') {
-        throw new Error('no speakable text');
-    }
+/** Sherpa (MeloTTS / Kokoro) on already-cleaned text: the always-available voice. */
+async function sherpaSamples(clean: string): Promise<SynthResult> {
     const lang = dominantSpeechLang(clean) as SpeechLang;
     try {
         await ensureReadyForLang(lang);
@@ -153,6 +151,28 @@ export async function synthesizeSpeechWav(text: string): Promise<Buffer> {
         throw err;
     }
     const { sampleRate, samples } = await sherpaWorker.synth(lang, configForLang(lang), clean);
+    return { sampleRate, samples };
+}
+
+/**
+ * The engine router: CosyVoice (or another MLX engine picked in settings) on
+ * Apple Silicon when installed, sherpa otherwise and whenever it fails.
+ */
+let runtime: SpeechRuntime | null = null;
+export function speechRuntime(): SpeechRuntime {
+    if (!runtime) runtime = createSpeechRuntime(sherpaSamples, ttsEvents);
+    return runtime;
+}
+
+/** Clean + synthesize text, returning a 16-bit mono WAV buffer. */
+export async function synthesizeSpeechWav(text: string): Promise<Buffer> {
+    const clean = stripMarkdownForSpeech(text);
+    if (clean === '') {
+        throw new Error('no speakable text');
+    }
+    const rt = speechRuntime();
+    rt.autoInstall();
+    const { sampleRate, samples } = rt.activeEngine() ? await rt.synthesize(clean) : await sherpaSamples(clean);
     if (!samples || samples.length === 0) {
         throw new Error('tts produced no audio');
     }
@@ -167,6 +187,7 @@ export async function synthesizeSpeech(text: string): Promise<string> {
 
 /** True when on-device speech can run and at least one voice model is on disk. */
 export async function canSynthesizeNow(): Promise<boolean> {
+    if (speechRuntime().activeEngine()) return true;
     return (await isSherpaAvailable()) && anyModelPresent();
 }
 
@@ -177,6 +198,8 @@ export function splitSpeechText(text: string): string[] {
 
 /** Background-download models for the languages present in `text`, but only if already on disk. */
 export function prewarm(text: string): void {
+    speechRuntime().autoInstall();
+    speechRuntime().prewarm();
     const langs = new Set<SpeechLang>();
     for (const chunk of splitSpeechSentences(text)) {
         langs.add(dominantSpeechLang(chunk) as SpeechLang);

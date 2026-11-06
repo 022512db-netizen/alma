@@ -11,7 +11,8 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import i18n from '@/lib/i18n';
-import { ttsSpeechApiClient, type SpeechLang, type TtsDownloadEvent } from '@/services/ttsSpeechApiClient';
+import { ttsSpeechApiClient, type SpeechLang, type TtsEngineEvent, type TtsSpeechEvent } from '@/services/ttsSpeechApiClient';
+import { engineLabel } from '@/components/settings/speechEngines';
 
 function langLabel(lang: SpeechLang): string {
     return i18n.t(lang === 'zh' ? 'settings.readAloud.voiceChinese' : 'settings.readAloud.voiceEnglish');
@@ -58,7 +59,42 @@ export function TtsDownloadNotifications() {
 
         const toastIdFor = (lang: SpeechLang) => `tts-model-download-${lang}`;
 
-        const handle = (event: TtsDownloadEvent) => {
+        // A Read Aloud engine (CosyVoice) installing, often in the background.
+        const handleEngine = (event: TtsEngineEvent) => {
+            const id = `tts-engine-${event.engine}`;
+            const label = engineLabel(event.engine);
+            switch (event.type) {
+                case 'engine-progress': {
+                    const preparing = event.phase === 'runtime';
+                    const percent = event.total > 0 ? Math.min(100, Math.floor((event.downloaded / event.total) * 100)) : 0;
+                    const detail = preparing
+                        ? i18n.t('ttsDownload.starting')
+                        : i18n.t('ttsDownload.progress', { downloaded: formatBytes(event.downloaded), total: formatBytes(event.total) });
+                    toast(<DownloadToast label={label} percent={percent} detail={detail} loading={false} />, {
+                        id,
+                        duration: Infinity,
+                        className: 'tts-download-toast',
+                        style: { width: '320px' },
+                    });
+                    break;
+                }
+                case 'engine-ready':
+                    toast.success(i18n.t('ttsDownload.ready', { label }), { id, duration: 3000 });
+                    break;
+                case 'engine-error':
+                    toast.error(i18n.t('ttsDownload.failed', { label }), { id, description: event.message, duration: 6000 });
+                    break;
+                case 'engine-cancelled':
+                    toast.dismiss(id);
+                    break;
+            }
+        };
+
+        const handle = (event: TtsSpeechEvent) => {
+            if ('engine' in event) {
+                handleEngine(event);
+                return;
+            }
             const lang = event.lang;
             const id = toastIdFor(lang);
             const label = langLabel(lang);

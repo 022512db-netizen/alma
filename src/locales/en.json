@@ -2330,7 +2330,9 @@
             "loading": "Loading…",
             "test": "Test",
             "removeVoice": "Remove this voice",
-            "download": "Download"
+            "download": "Download",
+            "engine": "Voice engine",
+            "engineStandard": "Standard"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",
