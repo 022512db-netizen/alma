@@ -74,6 +74,9 @@ enum DevFlags {
     nonisolated(unsafe) static let annotateSample = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE_SAMPLE"] == "1"
     /// The microphone plays back a scripted transcript (no mic on a simulator).
     nonisolated(unsafe) static let dictationSample = ProcessInfo.processInfo.environment["ALMA_DEV_DICTATION_SAMPLE"] == "1"
+    /// The chat composer shows a hold to talk in progress with the scripted
+    /// transcript: "1", or "cancel" for the finger in the cancel zone.
+    nonisolated(unsafe) static let holdSample = ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_SAMPLE"] ?? ""
     /// Pretend the Mac pushed its clipboard over shortly after the Screen page opens.
     nonisolated(unsafe) static let clipboardSample = ProcessInfo.processInfo.environment["ALMA_DEV_CLIPBOARD_SAMPLE"] == "1"
     /// Open the chat's subagents: "list", or "detail" for the newest one.
@@ -111,6 +114,7 @@ enum DevFlags {
     static let annotate = false
     static let annotateSample = false
     static let dictationSample = false
+    static let holdSample = ""
     static let clipboardSample = false
     #endif
 }

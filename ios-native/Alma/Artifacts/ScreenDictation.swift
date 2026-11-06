@@ -36,8 +36,15 @@ final class Dictation {
     private(set) var level: Double = 0
 
     var isActive: Bool { state == .starting || state == .listening || state == .finishing }
+    /// The last start failed because the microphone (or speech
+    /// recognition) is turned off for Alma in Settings.
+    private(set) var accessDenied = false
 
     @ObservationIgnored private var pipe: (any DictationPipe)?
+    /// Bumped by every start and cancel: a start that awaited the
+    /// permission prompt while a hold was let go must not open the
+    /// microphone afterwards.
+    @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var sample: Task<Void, Never>?
 
     // MARK: Lifecycle
@@ -47,9 +54,15 @@ final class Dictation {
         stopSample()
         transcript = ""
         level = 0
+        accessDenied = false
         state = .starting
+        attempt &+= 1
+        let mine = attempt
         let engine = DictationEngine.current
-        guard await Self.authorize(speech: engine == .apple) else {
+        let allowed = await Self.authorize(speech: engine == .apple)
+        guard mine == attempt else { return }
+        guard allowed else {
+            accessDenied = true
             state = .failed(engine == .apple
                 ? "Allow Alma to use the microphone and speech recognition in Settings."
                 : "Allow Alma to use the microphone in Settings.")
@@ -73,6 +86,7 @@ final class Dictation {
             }
             pipe = DoubaoPipe(keys: keys)
         } else if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await Self.analyzerLocale() {
+            guard mine == attempt else { return }
             pipe = AnalyzerPipe(locale: locale)
         } else if let recognizer = Self.recognizer(), recognizer.isAvailable {
             pipe = AudioPipe(recognizer: recognizer)
@@ -120,6 +134,7 @@ final class Dictation {
     }
 
     func cancel() {
+        attempt &+= 1
         stopSample()
         pipe?.stop()
         pipe = nil
@@ -130,6 +145,7 @@ final class Dictation {
 
     func dismissFailure() {
         if case .failed = state { state = .idle }
+        accessDenied = false
     }
 
     // MARK: Setup
@@ -440,6 +456,8 @@ struct DictationPill: View {
     /// computer, or put them in a composer.
     var sendSymbol = "arrow.up"
     var sendLabel: LocalizedStringKey = "Type on the computer"
+    /// Drawn inside a field that has its own background.
+    var plain = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -525,7 +543,7 @@ struct DictationPill: View {
         .frame(minHeight: 36)
         .padding(.vertical, 2)
         .background {
-            if prominent {
+            if prominent || plain {
                 Color.clear
             } else {
                 Capsule().fill(Theme.Surface.composer)
@@ -535,7 +553,7 @@ struct DictationPill: View {
 }
 
 /// Four thin bars that rise with the voice.
-private struct LevelMeter: View {
+struct LevelMeter: View {
     let level: Double
     let active: Bool
     let tint: Color

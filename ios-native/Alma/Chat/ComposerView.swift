@@ -33,6 +33,16 @@ struct ComposerView: View {
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
     @State private var justSent: (text: String, at: Date)?
 
+    // Voice (see HoldToTalk.swift)
+    @State private var dictation = Dictation()
+    enum HoldPhase { case recording, sending }
+    @State private var hold: HoldPhase?
+    @State private var holdStartedAt = Date()
+    @State private var holdCancelArmed = false
+    /// A word under the field after a hold that sent nothing.
+    @State private var holdNote: LocalizedStringKey?
+    @State private var holdNoteTask: Task<Void, Never>?
+
     // `/` and `@` (see ComposerPickers.swift)
     @State private var trigger: ComposerTrigger?
     /// Start offset of an `@` run the reader closed or completed: it stays
@@ -65,6 +75,14 @@ struct ComposerView: View {
     @MainActor private static var keptAttachments: [String: [ComposerAttachment]] = [:]
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
+    /// Tap-started dictation: the pill takes the field's place.
+    private var tapDictating: Bool { hold == nil && dictation.state != .idle }
+    /// An empty field offers the microphone where Send would be. A hold in
+    /// progress keeps it, whatever else changes: it owns the touch.
+    private var showsMic: Bool {
+        if hold != nil { return true }
+        return !canSend && !(model.isGenerating && !personalChat) && model.editing == nil && !tapDictating
+    }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
@@ -109,73 +127,106 @@ struct ComposerView: View {
                     .padding(.top, 4)
                 }
             }
+            if hold == .recording || holdNote != nil {
+                Text(holdNote ?? (holdCancelArmed ? "Release to cancel" : "Release to send, slide up to cancel"))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(holdCancelArmed && holdNote == nil ? Theme.Text.destructive : Theme.Personal.muted)
+                    .contentTransition(.opacity)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
             // One glass capsule: the field, then + and send inside it.
             HStack(alignment: .bottom, spacing: 2) {
-                // The model lives in the title; the field is just a field.
-                TextField(model.editing == nil ? "Message Alma" : "Edit message", text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .font(.message)
-                    .foregroundStyle(Theme.Personal.ink)
-                    .focused($focused)
-                    // Return on a hardware keyboard sends, as on a Mac;
-                    // Shift-Return breaks the line. The on-screen keyboard
-                    // types no key presses. Return while an input method
-                    // composes (pinyin's "hello") commits the word as typed:
-                    // left to SwiftUI, the field ended editing and the word
-                    // and the cursor were gone.
-                    // Esc on a hardware keyboard drops the reply, as on the Mac.
-                    .onKeyPress(.escape) {
-                        guard model.replying != nil, model.editing == nil else { return .ignored }
-                        cancelReply()
-                        return .handled
-                    }
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
-                        // iPadOS 27 ends editing a beat after the commit
-                        // (pseudoyu: the word lands, the cursor doesn't);
-                        // FocusState hears of it and takes it back.
-                        holdFocusUntil = Date().addingTimeInterval(0.6)
-                        if TextComposition.isComposing {
-                            TextComposition.commitComposition()
-                            return .handled
-                        }
-                        TextComposition.keepEditing()
-                        if press.modifiers.contains(.shift) {
-                            TextComposition.insertNewline()
-                            return .handled
-                        }
-                        // Never Stop: an empty field's Return does nothing.
-                        if canSend { primaryAction() }
-                        return .handled
-                    }
-                    .padding(.leading, 12)
-                    .padding(.vertical, 7)
-                    .frame(minHeight: 36)
-
-                Menu {
-                    Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
-                        .disabled(!hasVision)
-                    Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                        .disabled(!hasVision)
-                    Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
-                    if pasteboardHasImages {
-                        Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
-                            .disabled(!hasVision)
-                    }
-                    if pasteboardHasFilesNow {
-                        Button(action: pasteFiles) { Label("Paste File", systemImage: "doc.on.clipboard") }
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .regular))
+                if let hold {
+                    HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdCancelArmed, sending: hold == .sending)
+                } else if tapDictating {
+                    // Tapped: the words gather here, then go into the field
+                    // to read over and send.
+                    DictationPill(dictation: dictation, onSend: { words in
+                        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        text = typed.isEmpty ? words : typed + " " + words
+                        focused = true
+                    }, sendSymbol: "checkmark", sendLabel: "Use these words", plain: true)
+                } else {
+                    // The model lives in the title; the field is just a field.
+                    TextField(model.editing == nil ? "Message Alma" : "Edit message", text: $text, axis: .vertical)
+                        .lineLimit(1...6)
+                        .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
+                        .focused($focused)
+                        // Return on a hardware keyboard sends, as on a Mac;
+                        // Shift-Return breaks the line. The on-screen keyboard
+                        // types no key presses. Return while an input method
+                        // composes (pinyin's "hello") commits the word as typed:
+                        // left to SwiftUI, the field ended editing and the word
+                        // and the cursor were gone.
+                        // Esc on a hardware keyboard drops the reply, as on the Mac.
+                        .onKeyPress(.escape) {
+                            guard model.replying != nil, model.editing == nil else { return .ignored }
+                            cancelReply()
+                            return .handled
+                        }
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+                            // iPadOS 27 ends editing a beat after the commit
+                            // (pseudoyu: the word lands, the cursor doesn't);
+                            // FocusState hears of it and takes it back.
+                            holdFocusUntil = Date().addingTimeInterval(0.6)
+                            if TextComposition.isComposing {
+                                TextComposition.commitComposition()
+                                return .handled
+                            }
+                            TextComposition.keepEditing()
+                            if press.modifiers.contains(.shift) {
+                                TextComposition.insertNewline()
+                                return .handled
+                            }
+                            // Never Stop: an empty field's Return does nothing.
+                            if canSend { primaryAction() }
+                            return .handled
+                        }
+                        .padding(.leading, 12)
+                        .padding(.vertical, 7)
+                        .frame(minHeight: 36)
                 }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Attach")
 
-                if canSend || (model.isGenerating && !personalChat) {
+                if hold == nil && !tapDictating {
+                    Menu {
+                        Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
+                            .disabled(!hasVision)
+                        Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+                            .disabled(!hasVision)
+                        Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
+                        if pasteboardHasImages {
+                            Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
+                                .disabled(!hasVision)
+                        }
+                        if pasteboardHasFilesNow {
+                            Button(action: pasteFiles) { Label("Paste File", systemImage: "doc.on.clipboard") }
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(Theme.Personal.ink)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Attach")
+                }
+
+                if showsMic {
+                    HoldToTalkButton(holding: hold != nil, cancelArmed: holdCancelArmed,
+                                     onTap: startTapDictation,
+                                     onHoldBegan: beginHold,
+                                     onMove: { armed in
+                                         holdCancelArmed = armed
+                                         Haptics.selection()
+                                     },
+                                     onRelease: endHold,
+                                     onInterrupted: interruptHold)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else if canSend || (model.isGenerating && !personalChat) {
                     Button(action: primaryAction) {
                         Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                             .font(.system(size: 15, weight: .bold))
@@ -203,6 +254,8 @@ struct ComposerView: View {
                     .allowsHitTesting(false)
             }
             .animation(Motion.snappy, value: dropTargeted)
+            .animation(Motion.snappy, value: hold)
+            .animation(Motion.snappy, value: tapDictating)
             .animation(Motion.snappy, value: canSend)
             .animation(Motion.snappy, value: model.isGenerating)
             .padding(.horizontal, Theme.Spacing.gutter)
@@ -213,6 +266,22 @@ struct ComposerView: View {
         .animation(Motion.snappy, value: model.replying)
         .animation(Motion.snappy, value: trigger)
         .animation(Motion.snappy, value: model.compaction)
+        .animation(Motion.snappy, value: hold == .recording)
+        .animation(Motion.snappy, value: holdNote != nil)
+        .alert("Microphone is off", isPresented: Binding(get: { dictation.accessDenied }, set: { if !$0 { dictation.dismissFailure() } })) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(DictationEngine.current == .apple
+                 ? "Allow Alma to use the microphone and speech recognition in Settings to talk instead of typing."
+                 : "Allow Alma to use the microphone in Settings to talk instead of typing.")
+        }
+        .onDisappear {
+            dictation.cancel()
+            hold = nil
+        }
         .onChange(of: text) { _, new in
             if let sent = justSent, Date().timeIntervalSince(sent.at) < 1.5, !new.isEmpty,
                new.trimmingCharacters(in: .whitespacesAndNewlines) == sent.text {
@@ -283,6 +352,13 @@ struct ComposerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
             #if DEBUG
+            if !DevFlags.holdSample.isEmpty {
+                try? await Task.sleep(for: .seconds(2))
+                holdStartedAt = Date().addingTimeInterval(-3)
+                holdCancelArmed = DevFlags.holdSample == "cancel"
+                hold = .recording
+                dictation.startSample("明天早上九点提醒我给妈妈打电话")
+            }
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
             if attachments.isEmpty, !DevFlags.dropFiles.isEmpty { _ = accept(DevFlags.dropFiles.compactMap { url in NSItemProvider(contentsOf: url).map { $0.suggestedName = url.deletingPathExtension().lastPathComponent; return $0 } }) }
             if !DevFlags.autoSendText.isEmpty {
@@ -506,6 +582,81 @@ struct ComposerView: View {
         if wasEditing { restoreDraft() }
         Haptics.impact(.light)
         Task { await model.send(text: t, files: files, replyTo: reply) }
+    }
+
+    // MARK: Voice
+
+    private func startTapDictation() {
+        Haptics.impact(.light)
+        focused = false
+        Task { await dictation.start() }
+    }
+
+    private func beginHold() {
+        Haptics.impact(.medium)
+        holdNoteTask?.cancel()
+        holdNote = nil
+        holdCancelArmed = false
+        holdStartedAt = Date()
+        hold = .recording
+        Task { await dictation.start() }
+    }
+
+    private func endHold(_ outcome: HoldToTalk.Outcome) {
+        if outcome == .tap {
+            startTapDictation()
+            return
+        }
+        guard hold == .recording else { return }
+        holdCancelArmed = false
+        // Couldn't listen (no permission, no model): the pill says why,
+        // with its × to dismiss; a refused microphone also gets the alert.
+        if case .failed = dictation.state {
+            hold = nil
+            if !dictation.accessDenied { Haptics.notify(.error) }
+            return
+        }
+        switch outcome {
+        case .tap, .send:
+            hold = .sending
+            Task {
+                let words = await dictation.finish()
+                guard hold == .sending else { return }
+                hold = nil
+                guard !words.isEmpty else {
+                    note("Didn't catch that")
+                    return
+                }
+                text = words
+                primaryAction()
+            }
+        case .cancel:
+            Haptics.selection()
+            dictation.cancel()
+            hold = nil
+        case .tooShort:
+            Haptics.notify(.warning)
+            dictation.cancel()
+            hold = nil
+            note("Hold longer to talk")
+        }
+    }
+
+    private func interruptHold() {
+        guard hold == .recording else { return }
+        holdCancelArmed = false
+        if case .failed = dictation.state {} else { dictation.cancel() }
+        hold = nil
+    }
+
+    private func note(_ message: LocalizedStringKey) {
+        holdNote = message
+        holdNoteTask?.cancel()
+        holdNoteTask = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            holdNote = nil
+        }
     }
 
     // MARK: `/` and `@`
