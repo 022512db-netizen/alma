@@ -242,3 +242,84 @@ export class ClaudeSessionFinder {
         return out;
     }
 }
+
+// After /fork, or once Claude Code's agents view has been opened, the pane
+// shows a background "job" (Discord: oreoft). `sessions/<pid>.json` still
+// names the session the Claude started with, plus `parkedJobId`: the job its
+// own talk moved to, which goes on in that job's transcript. A fork opened
+// from the agents view shows in the same pane and writes its own. Which job is
+// on screen is told only by the name on the composer's top border.
+
+/** A background job of Claude Code's, from `<config>/jobs/<short>/state.json`. */
+export interface ClaudeJob {
+    short: string;
+    sessionId: string;
+    name: string | null;
+    cwd: string | null;
+    updatedAt: number;
+}
+
+const JOB_SESSION = /^[\w-]{8,}$/;
+
+/** The jobs in a Claude config folder. */
+export function claudeJobs(configDir: string): ClaudeJob[] {
+    let names: string[];
+    try {
+        names = fs.readdirSync(path.join(configDir, 'jobs'));
+    } catch {
+        return [];
+    }
+    const out: ClaudeJob[] = [];
+    for (const short of names) {
+        try {
+            const j = JSON.parse(fs.readFileSync(path.join(configDir, 'jobs', short, 'state.json'), 'utf8')) as Record<string, unknown>;
+            if (typeof j.sessionId !== 'string' || !JOB_SESSION.test(j.sessionId)) continue;
+            const updated = typeof j.updatedAt === 'string' ? Date.parse(j.updatedAt) : typeof j.updatedAt === 'number' ? j.updatedAt : 0;
+            out.push({
+                short,
+                sessionId: j.sessionId,
+                name: typeof j.name === 'string' ? j.name : null,
+                cwd: typeof j.cwd === 'string' ? j.cwd : null,
+                updatedAt: Number.isFinite(updated) ? updated : 0,
+            });
+        } catch {
+            /* not a job, or being rewritten */
+        }
+    }
+    return out;
+}
+
+/** The name on the composer's top border (`──── Greeting ⑂ ─`), the last such line on screen; null when none. */
+export function claudeBorderTitle(screen: string): string | null {
+    let title: string | null = null;
+    for (const line of screen.split('\n')) {
+        const m = line.match(/^\s*─{3,} (.+?) ─{1,3}\s*$/);
+        const name = m?.[1].trim();
+        if (name && !name.includes('─')) title = name;
+    }
+    return title;
+}
+
+/**
+ * The session on screen in a Claude whose session file names `sessionId` and
+ * `parkedJobId`: the job the border names, in the Claude's folder (its own
+ * parked job first, then the newest); without a name or a match, the parked
+ * job when `hasTranscript` finds its transcript; else `sessionId`.
+ */
+export function claudeShownSession(
+    file: { sessionId: string; cwd: string | null; parkedJobId?: string | null },
+    jobs: ClaudeJob[],
+    title: string | null,
+    hasTranscript: (sessionId: string) => boolean
+): string {
+    if (!file.parkedJobId) return file.sessionId;
+    const parked = jobs.find(j => j.short === file.parkedJobId) ?? null;
+    if (title) {
+        const here = file.cwd ? samePath(file.cwd) : null;
+        const named = jobs.filter(j => j.name === title && (!here || !j.cwd || samePath(j.cwd) === here));
+        const pick = parked && named.includes(parked) ? parked : named.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        if (pick) return pick.sessionId;
+    }
+    if (parked && hasTranscript(parked.sessionId)) return parked.sessionId;
+    return file.sessionId;
+}

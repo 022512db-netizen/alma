@@ -2,7 +2,17 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport, claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
+import {
+    ClaudeSessionFinder,
+    claudeBorderTitle,
+    claudeConfigDirs,
+    claudeJobs,
+    claudeSessionReport,
+    claudeSessionsByFolder,
+    claudeShownSession,
+    liveClaudeSessions,
+    type ClaudeJob,
+} from './claude-session';
 
 const A = '/work/a';
 const B = '/work/b';
@@ -62,6 +72,51 @@ describe('Claude sessions for panes herdr left unnamed (Discord: mamba)', () => 
         const live = liveClaudeSessions([path.join(home, '.claude')], pid => pid !== 200);
         expect(live.map(s => s.id)).toEqual(['sess-live']);
         fs.rmSync(home, { recursive: true, force: true });
+    });
+});
+
+describe('the session on screen after /fork (Discord: oreoft)', () => {
+    const job = (short: string, name: string, updatedAt = 0, cwd = '/work/a'): ClaudeJob => ({ short, sessionId: `${short}-0000`, name, cwd, updatedAt });
+    const file = { sessionId: 'orig1234-0000', cwd: '/work/a', parkedJobId: 'park1234' };
+    const jobs = [job('park1234', 'Greeting'), job('fork1234', 'Greeting ⑂'), job('else1234', 'Greeting ⑂', 5, '/work/b')];
+    const has = () => true;
+
+    it('reads the name on the composer border', () => {
+        expect(claudeBorderTitle('⏺ banana\n────────────── Greeting ⑂ ─\n❯ \n──────────────\n')).toBe('Greeting ⑂');
+        expect(claudeBorderTitle('──────────────\n❯ hi\n──────────────\n')).toBeNull();
+    });
+
+    it('takes the session file as it is until Claude parks its talk', () => {
+        expect(claudeShownSession({ ...file, parkedJobId: null }, jobs, 'Greeting ⑂', has)).toBe('orig1234-0000');
+    });
+
+    it('follows the job the border names, in the folder, the parked one first', () => {
+        expect(claudeShownSession(file, jobs, 'Greeting ⑂', has)).toBe('fork1234-0000');
+        expect(claudeShownSession(file, jobs, 'Greeting', has)).toBe('park1234-0000');
+        expect(claudeShownSession(file, [...jobs, job('newr1234', 'Greeting', 9)], 'Greeting', has)).toBe('park1234-0000');
+    });
+
+    it('falls back to the parked job, then the file, without a name it knows', () => {
+        expect(claudeShownSession(file, jobs, null, has)).toBe('park1234-0000');
+        expect(claudeShownSession(file, jobs, 'Other', has)).toBe('park1234-0000');
+        expect(claudeShownSession(file, jobs, null, () => false)).toBe('orig1234-0000');
+        expect(claudeShownSession(file, [], null, has)).toBe('orig1234-0000');
+    });
+
+    it('reads jobs from <config>/jobs, skipping bad ones', () => {
+        const config = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-jobs-'));
+        fs.mkdirSync(path.join(config, 'jobs', 'aaaa1111'), { recursive: true });
+        fs.writeFileSync(
+            path.join(config, 'jobs', 'aaaa1111', 'state.json'),
+            JSON.stringify({ sessionId: 'aaaa1111-0000', name: 'Hi', cwd: '/w', updatedAt: '2026-11-06T18:29:00.000Z' })
+        );
+        fs.mkdirSync(path.join(config, 'jobs', 'bad'), { recursive: true });
+        fs.writeFileSync(path.join(config, 'jobs', 'bad', 'state.json'), '{nope');
+        fs.writeFileSync(path.join(config, 'jobs', 'pins.json'), '{}');
+        expect(claudeJobs(config)).toEqual([
+            { short: 'aaaa1111', sessionId: 'aaaa1111-0000', name: 'Hi', cwd: '/w', updatedAt: Date.parse('2026-11-06T18:29:00.000Z') },
+        ]);
+        fs.rmSync(config, { recursive: true, force: true });
     });
 });
 

@@ -21,7 +21,15 @@ import {
 import { renderRepaintScreen, type RepaintCursor } from './core-screen';
 import { piSessionIn } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
-import { samePath } from './claude-session';
+import { claudeBorderTitle, claudeJobs, claudeShownSession, samePath, type ClaudeJob } from './claude-session';
+
+/** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
+interface ClaudeFileSession {
+    id: string;
+    cwd: string | null;
+    parkedJobId: string | null;
+    dir: string;
+}
 import { claudeProcessConfigDirsAsync, findClaudeTranscript, findCodexTranscript, findPiTranscript } from './transcript';
 
 /** The doc Herdr.app keeps its window in. */
@@ -277,7 +285,11 @@ export class HerdrCoreSource {
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
     /** Claude session files read, by path. */
-    private claudeFiles = new Map<string, { mtime: number; session: { id: string; cwd: string | null } | null }>();
+    private claudeFiles = new Map<string, { mtime: number; session: ClaudeFileSession | null }>();
+    /** The job name on each Claude's composer border, read off its screen while the Claude has parked its talk (see claudeShownSession). */
+    private claudeTitles = new Map<string, { at: number; title: string | null }>();
+    /** Each config folder's jobs, read at most every 2 s. */
+    private claudeJobLists = new Map<string, { at: number; jobs: ClaudeJob[] }>();
     /** Claude sessions found for terminals whose pid has no session file, by address. */
     private claudeFound = new Map<string, string>();
     /** The processes running, from the last `ps`, and each one's children. */
@@ -341,6 +353,8 @@ export class HerdrCoreSource {
         this.dropLeftStatus(terminals);
         this.findSessions(terminals);
         this.inferStatus(terminals);
+        const addresses = new Set(terminals.map(t => t.address));
+        for (const a of this.claudeTitles.keys()) if (!addresses.has(a)) this.claudeTitles.delete(a);
         return {
             version: 'herdr-core',
             ...coreSnapshot(
@@ -374,7 +388,8 @@ export class HerdrCoreSource {
     /** The agent session in a terminal: Claude Code says so by pid; others were found and labelled. */
     sessionOf(t: CoreTerminal, agent: string | null): AgentSession | null {
         if (agent === 'claude') {
-            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)?.id ?? this.claudeFound.get(t.address);
+            const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
+            const id = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
             return id ? { agent: 'claude', kind: 'id', value: id } : null;
         }
         const label = t.labels?.[SESSION_LABEL];
@@ -393,8 +408,40 @@ export class HerdrCoreSource {
         return [...new Set([process.env.CLAUDE_CONFIG_DIR, path.join(this.home, '.claude'), ...extra].filter((d): d is string => !!d))];
     }
 
+    /**
+     * The session on a Claude's screen. Once it has parked its talk (after
+     * /fork or its agents view; Discord: oreoft) that is a job's, named on the
+     * composer border, which is read off the screen in the background.
+     */
+    private claudeShown(address: string, file: ClaudeFileSession): string {
+        if (!file.parkedJobId) {
+            this.claudeTitles.delete(address);
+            return file.id;
+        }
+        const now = Date.now();
+        const seen = this.claudeTitles.get(address);
+        if (!seen || seen.at < now - 2_000) {
+            this.claudeTitles.set(address, { at: now, title: seen?.title ?? null });
+            (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
+                r => this.claudeTitles.set(address, { at: Date.now(), title: claudeBorderTitle(r?.text ?? '') }),
+                () => {}
+            );
+        }
+        let list = this.claudeJobLists.get(file.dir);
+        if (!list || list.at < now - 2_000) {
+            list = { at: now, jobs: claudeJobs(file.dir) };
+            this.claudeJobLists.set(file.dir, list);
+        }
+        return claudeShownSession(
+            { sessionId: file.id, cwd: file.cwd, parkedJobId: file.parkedJobId },
+            list.jobs,
+            this.claudeTitles.get(address)?.title ?? null,
+            id => !!findClaudeTranscript(id, file.cwd ?? undefined, this.home, [file.dir])
+        );
+    }
+
     /** Claude Code writes `<config>/sessions/<pid>.json` with the session it is in now. */
-    private claudeSession(pid: number): { id: string; cwd: string | null } | null {
+    private claudeSession(pid: number): ClaudeFileSession | null {
         if (!pid) return null;
         for (const dir of this.claudeDirs()) {
             const file = path.join(dir, 'sessions', `${pid}.json`);
@@ -405,9 +452,10 @@ export class HerdrCoreSource {
                     if (cached.session) return cached.session;
                     continue;
                 }
-                const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; cwd?: unknown };
+                const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; cwd?: unknown; parkedJobId?: unknown };
                 const id = typeof j.sessionId === 'string' && /^[\w-]{8,}$/.test(j.sessionId) ? j.sessionId : null;
-                const session = id ? { id, cwd: typeof j.cwd === 'string' ? j.cwd : null } : null;
+                const parked = typeof j.parkedJobId === 'string' && /^[\w-]{4,}$/.test(j.parkedJobId) ? j.parkedJobId : null;
+                const session = id ? { id, cwd: typeof j.cwd === 'string' ? j.cwd : null, parkedJobId: parked, dir } : null;
                 this.claudeFiles.set(file, { mtime, session });
                 if (session) return session;
             } catch {

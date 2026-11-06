@@ -356,6 +356,41 @@ describe('HerdrCoreSource', () => {
         expect(snap.workspaces).toEqual([expect.objectContaining({ label: 'App' })]);
     });
 
+    it('follows the job on screen once Claude has parked its talk after /fork (Discord: oreoft)', async () => {
+        const config = path.join(dir, '.claude');
+        fs.mkdirSync(path.join(config, 'sessions'), { recursive: true });
+        fs.writeFileSync(
+            path.join(config, 'sessions', '42.json'),
+            JSON.stringify({ pid: 42, sessionId: '0a1c1234-0000', cwd: '/work/app', parkedJobId: 'fa2c1234' })
+        );
+        const job = (short: string, sessionId: string, name: string) => {
+            fs.mkdirSync(path.join(config, 'jobs', short), { recursive: true });
+            fs.writeFileSync(
+                path.join(config, 'jobs', short, 'state.json'),
+                JSON.stringify({ sessionId, name, cwd: '/work/app', updatedAt: '2026-11-06T18:29:00.000Z' })
+            );
+        };
+        job('fa2c1234', 'fa2c1234-0000', 'Greeting');
+        job('f0ed1234', 'f0ed1234-0000', 'Greeting ⑂');
+        fs.mkdirSync(path.join(config, 'projects', '-work-app'), { recursive: true });
+        fs.writeFileSync(path.join(config, 'projects', '-work-app', 'fa2c1234-0000.jsonl'), '{}\n');
+        core.terminals.set('t1', claude('t1', { labels: { 'herdr.space': 'sp1' } }));
+        const session = async () => (await source.snapshot()).panes[0]?.agent_session?.value;
+        // Before the screen is read: the parked job, where the talk goes on.
+        core.readText = 'Hi\n';
+        expect(await session()).toBe('fa2c1234-0000');
+        // The fork opened in the pane.
+        core.readText = '⏺ banana\n──────────────── Greeting ⑂ ─\n❯ \n────────────────\n';
+        (source as unknown as { claudeTitles: Map<string, unknown> }).claudeTitles.clear();
+        await source.snapshot();
+        await vi.waitFor(async () => expect(await session()).toBe('f0ed1234-0000'));
+        // Back to its own talk.
+        core.readText = '──────────────── Greeting ─\n❯ \n';
+        (source as unknown as { claudeTitles: Map<string, unknown> }).claudeTitles.clear();
+        await source.snapshot();
+        await vi.waitFor(async () => expect(await session()).toBe('fa2c1234-0000'));
+    });
+
     it("finds Claude's session by folder when hc reports the shell's pid (Discord: Laute)", async () => {
         const sessions = path.join(dir, '.claude', 'sessions');
         fs.mkdirSync(sessions, { recursive: true });
