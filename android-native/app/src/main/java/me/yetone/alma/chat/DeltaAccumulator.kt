@@ -26,6 +26,15 @@ class DeltaAccumulator(message: ChatMessage) {
 
     private fun commit() { message = message.copy(parts = parts.toList()) }
 
+    /**
+     * A delta that never arrived (the socket dropped mid-turn) leaves every
+     * later one waiting in [pending] for good: the reasoning stops at its
+     * first token and the tool rows spin until the turn's final snapshot.
+     * Past this many waiting deltas the gap is not a reordering; the owner
+     * refetches and `reconcile(authoritative = true)` steps over it.
+     */
+    val isStalled: Boolean get() = pending.size >= 20
+
     /** Apply a batch; returns true when the message changed. */
     fun apply(deltas: List<MessageDelta>): Boolean {
         var changed = false
@@ -152,6 +161,12 @@ class DeltaAccumulator(message: ChatMessage) {
             }
             commit()
         } else {
+            // A fetched snapshot is the new base: deltas stuck behind a gap
+            // are already in it, so continue from the newest one seen.
+            if (authoritative) pending.keys.maxOrNull()?.let { newest ->
+                lastSeq = maxOf(lastSeq, newest)
+                pending.clear()
+            }
             val next = snapshot.parts.map { np ->
                 val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
                 if (old != null) np.copy(streamingOutput = old.streamingOutput) else np

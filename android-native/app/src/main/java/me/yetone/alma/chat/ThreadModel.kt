@@ -74,6 +74,7 @@ class ThreadModel private constructor(
     private val ledger = ThreadLedger()
     private val accumulators = HashMap<String, DeltaAccumulator>()
     private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
+    private var lastGapResync = 0L
     private var activePath: List<String> = emptyList()
     private var loadJob: Job? = null
     private var creation: CompletableDeferred<Boolean>? = null
@@ -652,6 +653,11 @@ class ThreadModel private constructor(
                 if (acc.apply(deltas)) {
                     replace(acc.message)
                     streamTick += 1
+                }
+                if (acc.isStalled && System.currentTimeMillis() - lastGapResync > 3_000) {
+                    lastGapResync = System.currentTimeMillis()
+                    Log.chat.info("delta gap for …${id.takeLast(6)}: resync")
+                    resync()
                 }
             }
             "message_updated", "message_sync", "message_streaming" -> {

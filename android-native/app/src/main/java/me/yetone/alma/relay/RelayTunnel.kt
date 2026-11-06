@@ -103,6 +103,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var watchingNetwork = false
     private var lastNetwork: NetworkSnapshot? = null
     private val lanFailures = mutableMapOf<String, Long>()
+    /** When the current link was installed; null while there is none. */
+    private var installedAt: Long? = null
     private var lanUpgrade: Job? = null
     private var tryingDirect = false
     val routeSwitch = RouteSwitchMarker()
@@ -139,6 +141,19 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         /** How long a switch waits for a moment with nothing in flight. */
         const val LAN_SWITCH_WAIT = 15_000L
         const val LAN_FAILURE_MEMORY = 180_000L
+        /**
+         * A direct link that dies this soon after its handshake counts as a
+         * direct failure too. The handshake alone proves little: when the LAN
+         * socket dropped right after it (a firewall or access point killing
+         * the flow, a responder erroring on the first frame), the phone
+         * redialed direct, handshook again and dropped again, forever, and
+         * never fell back to a relay that would have worked.
+         */
+        const val DIRECT_FLAP_WINDOW = 30_000L
+
+        /** Whether a failure of the ready tunnel marks this network's direct road as failed. */
+        fun directLinkFlapped(route: TunnelRoute?, installedAt: Long?, now: Long): Boolean =
+            route == TunnelRoute.Direct && installedAt != null && now - installedAt < DIRECT_FLAP_WINDOW
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
 
@@ -347,6 +362,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private fun fail(reason: String) {
         Log.relay.error("tunnel failed: $reason")
+        val since = installedAt
+        val net = network.current
+        if (since != null && net != null && directLinkFlapped(route, since, now())) {
+            Log.relay.info("route: direct link died ${now() - since}ms after its handshake; relay on this network for now")
+            noteLanFailure(net)
+        }
         teardown(reason)
     }
 
@@ -372,6 +393,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         pendingOpens.clear()
         sockets.values.forEach { it.finish() }
         sockets.clear()
+        installedAt = null
         setRoute(null)
         setState(TunnelState.Closed(reason))
     }
@@ -471,6 +493,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         sendStream = l.send
         recvStream = l.recv
         lastProgress = now()
+        installedAt = now()
         val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
         receiveLoop = scope.launch {
             for (m in l.ws.incoming) {
