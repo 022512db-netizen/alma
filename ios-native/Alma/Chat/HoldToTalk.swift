@@ -285,15 +285,21 @@ struct HoldToTalkCard: View {
     private var window: CGFloat { lineHeight * 3 + Self.leading * 2 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text(status)
-                    .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
-                    .contentTransition(.opacity)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                HStack(spacing: 6) {
+                    if showsDot {
+                        ListeningDot(tint: cancelArmed ? Theme.Personal.muted : Theme.accent, breathing: !cancelArmed)
+                            .transition(.opacity)
+                    }
+                    Text(status)
+                        .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
+                        .contentTransition(.opacity)
+                }
                 Spacer(minLength: 0)
                 if !sending && !cancelArmed {
                     Text(HoldToTalkWords.slideToCancel)
-                        .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+                        .foregroundStyle(Theme.Personal.muted)
                         .transition(.opacity)
                 }
             }
@@ -311,7 +317,7 @@ struct HoldToTalkCard: View {
                     .mask {
                         if wordsHeight > window + 1 {
                             // The oldest of the three lines fades out.
-                            LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0), .init(color: .black, location: 0.34)],
+                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.5)],
                                            startPoint: .top, endPoint: .bottom)
                         } else {
                             Color.black
@@ -326,7 +332,7 @@ struct HoldToTalkCard: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) {
             // The seam with the field below.
@@ -343,6 +349,13 @@ struct HoldToTalkCard: View {
         .accessibilityIdentifier("holdToTalkCard")
     }
 
+    /// The microphone is open: not finishing, not failed.
+    private var showsDot: Bool {
+        if sending { return false }
+        if case .failed = dictation.state { return false }
+        return true
+    }
+
     private var status: String {
         if sending { return HoldToTalkWords.sending }
         if cancelArmed { return HoldToTalkWords.releaseToCancel }
@@ -357,5 +370,26 @@ struct HoldToTalkCard: View {
         guard !dictation.transcript.isEmpty else { return nil }
         return Text(dictation.transcript)
             .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
+    }
+}
+
+/// The status line's one ornament: a 6pt dot that breathes while the
+/// microphone is open. Still under Reduce Motion, and when told to rest.
+private struct ListeningDot: View {
+    let tint: Color
+    let breathing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(tint)
+            .frame(width: 6, height: 6)
+            .opacity(!reduceMotion && dim ? 0.35 : 1)
+            .animation(breathing && !reduceMotion ? .easeInOut(duration: 1.1).repeatForever(autoreverses: true) : .default, value: dim)
+            .onAppear { dim = breathing }
+            // A new value in a plain animation is what stops the repeat.
+            .onChange(of: breathing) { _, now in dim = now }
+            .accessibilityHidden(true)
     }
 }

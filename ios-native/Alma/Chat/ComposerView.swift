@@ -320,23 +320,13 @@ struct ComposerView: View {
             .padding(8)
             .frame(minHeight: 52)
             .background {
-                // Held: the field turns pressed, as in WeChat.
-                UnevenRoundedRectangle(topLeadingRadius: holdLift > 0 ? 0 : 26, bottomLeadingRadius: 26,
-                                       bottomTrailingRadius: 26, topTrailingRadius: holdLift > 0 ? 0 : 26, style: .continuous)
-                    .fill(Theme.Personal.ink)
-                    .opacity(hold == .recording && !holdCancelArmed ? 0.05 : 0)
-            }
-            .background {
                 // One glass for the field and, while held, the card above:
                 // it grows up from the field's top edge without moving the
-                // field or the list.
+                // field or the list. Nothing tints the field's part of it
+                // (nor the whole, slid up to cancel): card and field read as
+                // one continuous pane, the hairline the only seam.
                 Color.clear
                     .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .overlay {
-                        // Slid up to cancel: the whole panel dims.
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .fill(Color.black.opacity(holdCancelArmed && hold == .recording ? 0.14 : 0))
-                    }
                     .padding(.top, -holdLift)
                     .allowsHitTesting(false)
             }
