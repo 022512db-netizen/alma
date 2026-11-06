@@ -20,6 +20,10 @@ enum InnerFrame {
     /// `hreq` with `stream: true` and no "b", the body in `hbody` frames,
     /// then `hreqend`; the Mac paces it with `hack {n}`. See frames.ts.
     static let streamedBodiesField = "sb"
+    /// Handshake `hi` field that offers / accepts the response window: we
+    /// acknowledge the `hchunk` bytes we take in with `hrack {n}`, and the
+    /// Mac keeps only a window of response body unacknowledged. See frames.ts.
+    static let responseWindowField = "rw"
     private static let marker: UInt8 = 0x00
 
     static func encode(_ frame: [String: Any], binary: Bool) -> Data {

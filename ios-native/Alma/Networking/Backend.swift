@@ -165,11 +165,20 @@ final class RelayBackend: Backend, @unchecked Sendable {
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         let (head, stream) = try await tunnel.request(method: method, path: path, headers: identity?.headers(headers) ?? headers, body: body)
-        var data = Data()
-        for try await chunk in stream { data.append(chunk) }
-        let response = HTTPResponse(status: head.status, headers: head.headers, body: data)
+        let response = HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream))
         identity?.inspect(response)
         return response
+    }
+
+    /// The whole body, or CancellationError. A stream read by a cancelled
+    /// task just ends, so the body used to come back cut short (often empty)
+    /// as if it were complete: a thread load superseded by a newer one then
+    /// failed with "Bad thread payload" instead of quietly giving way.
+    static func readBody(_ stream: AsyncThrowingStream<Data, Error>) async throws -> Data {
+        var data = Data()
+        for try await chunk in stream { data.append(chunk) }
+        try Task.checkCancellation()
+        return data
     }
 
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {

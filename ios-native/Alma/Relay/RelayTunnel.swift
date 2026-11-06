@@ -19,6 +19,30 @@ struct RelayResponseHead: Sendable {
     let headers: [String: String]
 }
 
+/// Response body bytes taken in but not yet acknowledged to the Mac (the
+/// response window, `rw: 1`). The Mac keeps at most 256 KB unacknowledged
+/// over every response together; acknowledging in 64 KB steps keeps it
+/// sending, and what is left at the end of a response goes out with it.
+/// Bytes of a response nobody waits for any more count all the same, or the
+/// Mac's window would shrink by every cancelled request.
+struct ResponseAcks: Equatable {
+    static let step = 64 * 1024
+    private(set) var pending = 0
+
+    /// `n` more body bytes arrived: the count to acknowledge now, if any.
+    mutating func received(_ n: Int) -> Int? {
+        pending += n
+        return pending >= Self.step ? flush() : nil
+    }
+
+    /// A response ended: whatever is left.
+    mutating func flush() -> Int? {
+        guard pending > 0 else { return nil }
+        defer { pending = 0 }
+        return pending
+    }
+}
+
 /// A WebSocket carried inside the tunnel.
 final class TunneledSocket: Sendable {
     let id: String
@@ -222,6 +246,9 @@ actor RelayTunnel {
     private var binaryFrames = false
     /// The Mac agreed to streamed request bodies in its handshake `hi`.
     private var streamedBodies = false
+    /// The Mac paces response bodies by our acknowledgements (`rw: 1`).
+    private var responseWindow = false
+    private var responseAcks = ResponseAcks()
 
     // Multiplexing
     private var counter = 0
@@ -454,6 +481,8 @@ actor RelayTunnel {
         recvStream = nil
         binaryFrames = false
         streamedBodies = false
+        responseWindow = false
+        responseAcks = ResponseAcks()
         uploads = [:]
         let uploading = uploadWaiters
         uploadWaiters = [:]
@@ -488,6 +517,7 @@ actor RelayTunnel {
         let recv: AeadStream
         let binary: Bool
         let streamedBodies: Bool
+        let responseWindow: Bool
 
         func cancel() {
             task.cancel(with: .normalClosure, reason: nil)
@@ -553,6 +583,7 @@ actor RelayTunnel {
                     "n": Base64URL.encode(myNonce),
                     InnerFrame.binaryField: 1,
                     InnerFrame.streamedBodiesField: 1,
+                    InnerFrame.responseWindowField: 1,
                 ]
                 do {
                     try await task.send(.string(json(hi)))
@@ -602,7 +633,9 @@ actor RelayTunnel {
                         // An older Mac ignores our offer and doesn't echo it: stay on JSON.
                         let binary = (obj[InnerFrame.binaryField] as? Int) == 1
                         let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
-                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c), binary: binary, streamedBodies: streamed)
+                        let windowed = (obj[InnerFrame.responseWindowField] as? Int) == 1
+                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
+                                    binary: binary, streamedBodies: streamed, responseWindow: windowed)
                     case "err":
                         if obj["message"] as? String == "pairing-replaced",
                            let proof = (obj["proof"] as? String).flatMap(Base64URL.decode),
@@ -643,6 +676,8 @@ actor RelayTunnel {
         recvStream = link.recv
         binaryFrames = link.binary
         streamedBodies = link.streamedBodies
+        responseWindow = link.responseWindow
+        responseAcks = ResponseAcks()
         lastProgress = .now
         installedAt = .now
         let task = link.task
@@ -1002,19 +1037,22 @@ actor RelayTunnel {
             call.head = nil
             httpCalls[id] = call
         case "hchunk":
-            guard let call = httpCalls[id], let bytes = frame["b"] as? Data else { return }
-            call.body.yield(bytes)
+            guard let bytes = frame["b"] as? Data else { return }
+            if responseWindow { acknowledge(responseAcks.received(bytes.count)) }
+            httpCalls[id]?.body.yield(bytes)
         case "hack":
             guard let acked = uploads[id], let n = frame["n"] as? Int, n > 0 else { return }
             uploads[id] = acked + n
             uploadWaiters.removeValue(forKey: id)?.resume()
         case "hend":
             wakeUpload(id)
+            if responseWindow { acknowledge(responseAcks.flush()) }
             guard let call = httpCalls.removeValue(forKey: id) else { return }
             call.head?.resume(throwing: RelayError.upstream("Upstream ended before response head"))
             call.body.finish()
         case "herr":
             wakeUpload(id)
+            if responseWindow { acknowledge(responseAcks.flush()) }
             guard let call = httpCalls.removeValue(forKey: id) else { return }
             let msg = frame["message"] as? String ?? "Upstream error"
             call.head?.resume(throwing: RelayError.upstream(msg))
@@ -1037,6 +1075,11 @@ actor RelayTunnel {
         default:
             break
         }
+    }
+
+    private func acknowledge(_ n: Int?) {
+        guard let n else { return }
+        Task { [weak self] in try? await self?.sendFrame(["t": "hrack", "n": n]) }
     }
 
     // MARK: Outbound
@@ -1085,25 +1128,32 @@ actor RelayTunnel {
         }
         let encoded = InnerFrame.encode(frame, binary: binaryFrames)
         let sent = ContinuousClock.now
-        let head: RelayResponseHead = try await withCheckedThrowingContinuation { c in
-            httpCalls[id] = HTTPCall(head: c, body: continuation)
-            // `streamed` is a var: the tasks take its value, not the variable.
-            Task { [weak self, streamed] in
-                do {
-                    try await self?.sendEncoded(encoded)
-                    if let streamed { try await self?.upload(id, streamed) }
-                } catch {
-                    await self?.failCall(id, error)
+        // A caller that gives up (a newer load of the same thread) stops
+        // waiting now and tells the Mac to stop, instead of keeping the
+        // request, and the body the Mac is pouring down, alive to the end.
+        let head: RelayResponseHead = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { c in
+                httpCalls[id] = HTTPCall(head: c, body: continuation)
+                // `streamed` is a var: the tasks take its value, not the variable.
+                Task { [weak self, streamed] in
+                    do {
+                        try await self?.sendEncoded(encoded)
+                        if let streamed { try await self?.upload(id, streamed) }
+                    } catch {
+                        await self?.failCall(id, error)
+                    }
+                }
+                Task { [weak self] in
+                    await Self.sleepAwake(for: Self.stallProbeAfter)
+                    await self?.probeIfStalled(id, since: sent)
+                }
+                Task { [weak self, streamed] in
+                    await Self.sleepAwake(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
+                    await self?.timeOutHead(id)
                 }
             }
-            Task { [weak self] in
-                await Self.sleepAwake(for: Self.stallProbeAfter)
-                await self?.probeIfStalled(id, since: sent)
-            }
-            Task { [weak self, streamed] in
-                await Self.sleepAwake(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
-                await self?.timeOutHead(id)
-            }
+        } onCancel: {
+            Task { [weak self] in await self?.abandon(id) }
         }
         return (head, stream)
     }
@@ -1147,6 +1197,13 @@ actor RelayTunnel {
         wakeUpload(id)
         call.head?.resume(throwing: error)
         call.body.finish(throwing: error)
+    }
+
+    /// The caller was cancelled while it waited for the head.
+    private func abandon(_ id: String) async {
+        guard let call = httpCalls[id], call.head != nil else { return }
+        failCall(id, CancellationError())
+        try? await sendFrame(["t": "hcancel", "id": id])
     }
 
     private func cancelRequest(_ id: String) async {

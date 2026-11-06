@@ -266,6 +266,11 @@ final class ThreadModel {
             if firstLoad { restoreOutbox(snapshot: snapshot) }
             await settleUnacked(snapshot: snapshot)
         } catch {
+            // A newer load took over; its answer is the one that counts.
+            if Task.isCancelled || error is CancellationError {
+                Log.chat.info("fetch \(self.threadId) cancelled after \(Date().timeIntervalSince(requestedAt).secs)")
+                return
+            }
             Log.chat.error("fetch \(self.threadId) failed: \(error.localizedDescription)")
             if !loaded { loadError = error.localizedDescription }
         }
