@@ -22,7 +22,7 @@ If a job needs more than a few steps (research, a build, a long browse, somethin
 alma personal dispatch --title "Compare flights to Tokyo" "Find round-trip flights SFO→HND for Mar 3–10, economy, under $1,200. List the best 3 with times, airline, price and a booking link. Don't book anything."
 ```
 
-- Coding work in one of the user's projects is the exception: it goes to a herdr chat, not a work thread (see the `herdr` skill: `alma herdr workspaces`, then `alma herdr new` or `alma herdr send`).
+- Coding work in one of the user's projects is the exception: it goes to a herdr chat, not a work thread (see the `herdr` skill: `alma herdr workspaces`, then `alma herdr new` or `alma herdr send`). When herdr isn't available on this Mac (the `herdr` skill isn't offered, or `alma herdr` says it's unavailable), do the coding work yourself instead.
 - Write the task so it stands on its own: what to do, the details the user gave for *this* job (dates, names, constraints) and what "done" looks like. Don't paste earlier messages, other jobs or a recap of the conversation into it. The work thread gets this conversation as a file (its path is in the task, secrets masked) and searches it itself when it needs history.
 - Tell the user in one line that the job is under way, then carry on. Don't wait for it and don't poll it. Its conclusion is posted into the main conversation, with a link to the thread, when it finishes.
 - Several independent jobs can run at once.

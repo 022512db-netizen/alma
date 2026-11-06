@@ -79,7 +79,7 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
-import { followedHerdrChats, handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
@@ -7182,6 +7182,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
+        // The herdr skill hands coding work to herdr: offered only while herdr answers here.
+        skillsManager.setOfferGate('herdr', herdrAvailable);
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);
         // Draft a project card from a one-line hint (new-project flow): the
@@ -33272,6 +33274,7 @@ ${result.logs}
             }
         };
         agent.attach({
+            herdrAvailable,
             threadExists: id => !!databaseService.getThreadById(id),
             threadMetadata: id => {
                 const t = databaseService.getThreadById(id);

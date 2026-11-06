@@ -102,6 +102,11 @@ class SkillsManager {
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
     private getDisabledFolders: () => ExternalSkillFolder[] = () => [];
+    /**
+     * Skills that are only offered while something they drive is there
+     * (by lowercase name), e.g. `herdr` only while herdr answers on this Mac.
+     */
+    private offerGates = new Map<string, () => boolean>();
 
     // Cache management: avoid re-scanning filesystem on every message
     private lastLoadTime = 0;
@@ -601,14 +606,33 @@ class SkillsManager {
      * Get enabled skills only
      */
     getEnabledSkills(): Skill[] {
-        return this.getAllSkills().filter(s => s.enabled);
+        return this.getAllSkills().filter(s => s.enabled && this.offered(s));
     }
 
     /**
      * Get enabled skills that have always-inject flag set
      */
     getAlwaysInjectSkills(): Skill[] {
-        return this.getAllSkills().filter(s => s.enabled && s.alwaysInject);
+        return this.getAllSkills().filter(s => s.enabled && s.alwaysInject && this.offered(s));
+    }
+
+    /**
+     * Offer the skill named `name` only while `offered()` is true. A skill
+     * that drives something absent (herdr not installed) would otherwise be
+     * picked and send the model to a tool that isn't there.
+     */
+    setOfferGate(name: string, offered: () => boolean): void {
+        this.offerGates.set(name.toLowerCase().trim(), offered);
+    }
+
+    private offered(skill: Skill): boolean {
+        const gate = this.offerGates.get(skill.name.toLowerCase());
+        if (!gate) return true;
+        try {
+            return gate();
+        } catch {
+            return true;
+        }
     }
 
     /**
@@ -684,7 +708,7 @@ class SkillsManager {
 
         if (skillIds && skillIds.length > 0) {
             // Include only specified skills
-            skillsToInclude = skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled);
+            skillsToInclude = skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled && this.offered(s));
         } else {
             // Include all enabled skills
             skillsToInclude = this.getEnabledSkills();
@@ -722,7 +746,7 @@ class SkillsManager {
      * Get skills for a specific thread based on thread's skill IDs
      */
     getSkillsForThread(skillIds: string[]): Skill[] {
-        return skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled);
+        return skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled && this.offered(s));
     }
 
     /**

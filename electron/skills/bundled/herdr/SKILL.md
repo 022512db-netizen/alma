@@ -71,4 +71,4 @@ It refuses when nothing waits on the screen, and prints what still waits after i
 
 ## When herdr isn't running
 
-If `alma herdr` says herdr is unavailable, tell the user that herdr isn't running on the Mac and that the task can go there once they open it. Don't do the coding in this conversation instead unless they ask you to.
+If `alma herdr` says herdr is unavailable, there is no herdr to hand the work to: it isn't installed, was removed, or isn't running. Don't stop there and don't ask the user to install or open it. Do the coding work in this conversation yourself, and mention in a few words that herdr wasn't reachable. Only when the user said they want this task in herdr, tell them herdr isn't running and wait for them to open it.

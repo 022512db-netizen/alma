@@ -361,14 +361,28 @@ export const PERSONAL_VOICE_TEXT = [
     '- Have opinions, be warm, be honest when something went wrong. Say "不知道" or "没找到" plainly instead of padding.',
 ].join('\n');
 
+const HERDR_CODING_LINES = [
+    '- Coding work always goes to herdr. You never do it yourself, not here and not in a dispatched run: no changing code (fixes, features, refactors, tests), no builds or packaging (gradlew, xcodebuild, electron-builder, npm run build…), no git writes (commit, rebase, merge, tag, push, PR, gh release), and no worktree in /tmp or anywhere to do those. Reading to answer a question is fine (git log, git diff, grep, reading code). The one exception: the user tells you to do it yourself.',
+    '- To hand it off: Alma is a herdr client, and the user\'s coding agents run in herdr workspaces. Load the `herdr` skill, find the project\'s workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title "<short title>" "<full task>"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.',
+    '- Every task you hand off is yours until it is over. A chat you put work in some other way (one that already had it, raw `herdr`) is not followed until you run `alma herdr follow --pane <pane> "<the task, and what done means>"`. Never say you are watching something ("我盯着") unless `alma herdr chats` shows it `[followed]`. When the user asks how things are going, check first (`alma herdr chats`, `alma personal runs`) and answer from what you see, not from memory.',
+];
+
+/** herdr doesn't answer on this Mac (not installed, deleted, not running): coding is done here. */
+const NO_HERDR_CODING_LINES = [
+    "- Coding work: herdr (Alma's coding-agent workspaces) isn't available on this Mac, so don't send coding work there and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer.",
+];
+
 /** Told on every turn of the main conversation. */
-export function mainThreadContextText(settings: PersonalSettings, pending: { id: string; action: string; runTitle: string }[]): string {
+export function mainThreadContextText(
+    settings: PersonalSettings,
+    pending: { id: string; action: string; runTitle: string }[],
+    opts: { herdr?: boolean } = {}
+): string {
+    const herdr = opts.herdr ?? true;
     const lines = [
         "[Main conversation] This is the user's main conversation with you, their personal agent.",
         '- Do quick things here. For a job that needs more than a few steps (research, a build, a long browse, anything that runs a while), dispatch it to a work thread with `alma personal dispatch --title "<short title>" "<the task>"` and tell the user in a few words that you are on it ("好，我去弄，弄完告诉你"). What it finds comes back here as your own message when it is done; do not wait for it. Write only this job into the task: what to do, the specifics the user gave for it (names, dates, limits) and what done looks like. Do not paste earlier messages, other jobs or a recap of this conversation: the run gets this conversation as a file it can search when it needs history.',
-        '- Coding work always goes to herdr. You never do it yourself, not here and not in a dispatched run: no changing code (fixes, features, refactors, tests), no builds or packaging (gradlew, xcodebuild, electron-builder, npm run build…), no git writes (commit, rebase, merge, tag, push, PR, gh release), and no worktree in /tmp or anywhere to do those. Reading to answer a question is fine (git log, git diff, grep, reading code). The one exception: the user tells you to do it yourself.',
-        '- To hand it off: Alma is a herdr client, and the user\'s coding agents run in herdr workspaces. Load the `herdr` skill, find the project\'s workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title "<short title>" "<full task>"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.',
-        '- Every task you hand off is yours until it is over. A chat you put work in some other way (one that already had it, raw `herdr`) is not followed until you run `alma herdr follow --pane <pane> "<the task, and what done means>"`. Never say you are watching something ("我盯着") unless `alma herdr chats` shows it `[followed]`. When the user asks how things are going, check first (`alma herdr chats`, `alma personal runs`) and answer from what you see, not from memory.',
+        ...(herdr ? HERDR_CODING_LINES : NO_HERDR_CODING_LINES),
         '- Results of routines, dispatched work and external messages arrive here too. `alma personal runs` lists background runs; `alma personal run <id>` shows one.',
     ];
     if (pending.length) {

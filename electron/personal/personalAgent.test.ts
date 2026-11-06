@@ -93,6 +93,13 @@ describe('main conversation prompt', () => {
         expect(text).toMatch(/gh release/);
         expect(text).toMatch(/worktree/);
     });
+
+    it('does not route coding to herdr when herdr is not on this Mac', () => {
+        const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr: false });
+        expect(text).not.toMatch(/Coding work always goes to herdr/);
+        expect(text).not.toMatch(/alma herdr new/);
+        expect(text).toMatch(/do it yourself/);
+    });
 });
 
 describe('decide', () => {
@@ -713,6 +720,12 @@ describe('PersonalAgent', () => {
         // Other threads and the user's own routines are not the personal agent's.
         expect(await agent.gate('Bash', { command: 'git push' }, { threadId: 'elsewhere', source: undefined })).toBeNull();
         expect(await agent.gate('Bash', { command: 'git push' }, { threadId: 'elsewhere', source: 'cron' })).toBeNull();
+    });
+
+    it('lets coding work through when herdr is not available', async () => {
+        const { agent } = setup({ herdrAvailable: () => false });
+        expect(await agent.gate('Bash', { command: 'git commit -am "x"' }, { threadId: 'main', source: undefined })).toBeNull();
+        expect(agent.contextFor('main', undefined)).not.toMatch(/Coding work always goes to herdr/);
     });
 
     it('holds, then resumes on approval and allows the step once', async () => {

@@ -772,6 +772,14 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
 let service: HerdrService | null = null;
 
 /** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
+/**
+ * Whether herdr answers on this Mac right now. False when it was never
+ * installed, was removed, or isn't running: coding work isn't routed to it.
+ */
+export function herdrAvailable(): boolean {
+    return !!service?.hub.isOnline();
+}
+
 export function followedHerdrChats(): FollowedHerdrChat[] {
     try {
         return service?.followed() ?? [];

@@ -239,6 +239,12 @@ export interface PersonalHost {
      */
     conversationFile?(threadId: string, name: string): string | null;
     /**
+     * Whether herdr answers on this Mac. When it doesn't (never installed,
+     * deleted, not running), coding work is not routed to it: the agent does
+     * it itself. Unset = available.
+     */
+    herdrAvailable?(): boolean;
+    /**
      * Put `emoji` on a user message as Alma's "on it" ack, only when it has
      * no reaction yet (messageReactions.ts ackReactions), stored and synced
      * to every client. True when it was written.
@@ -441,7 +447,7 @@ export class PersonalAgent {
         const s = this.settings();
         if (s.threadId && threadId === s.threadId && !isBackgroundSource(source)) {
             const pending = this.pendingApprovals().map(a => ({ id: a.id, action: a.action, runTitle: this.runTitle(a.runId) }));
-            return mainThreadContextText(s, pending);
+            return mainThreadContextText(s, pending, { herdr: this.herdrAvailable() });
         }
         if (this.isBackgroundTurn(threadId, source)) return backgroundRulesText(s);
         return null;
@@ -510,6 +516,8 @@ export class PersonalAgent {
      */
     private codingGate(toolName: string, input: unknown, threadId: string): string | null {
         if (toolName !== 'Bash') return null;
+        // No herdr to hand it to: the work is done here, not refused.
+        if (!this.herdrAvailable()) return null;
         const s = this.settings();
         const personal = (!!s.threadId && threadId === s.threadId) || !!this.host?.threadMetadata(threadId)?.personalRun;
         if (!personal) return null;
@@ -517,6 +525,10 @@ export class PersonalAgent {
         if (command.includes(DIRECT_CODING_MARKER)) return null;
         const kind = codingCommandKind(command);
         return kind ? codingWorkBlockText(command, kind) : null;
+    }
+
+    private herdrAvailable(): boolean {
+        return this.host?.herdrAvailable?.() ?? true;
     }
 
     private consumeGrant(threadId: string, category: ActionCategory): boolean {
