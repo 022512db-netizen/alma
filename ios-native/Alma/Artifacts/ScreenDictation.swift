@@ -56,7 +56,15 @@ final class Dictation {
     @ObservationIgnored var startTimeout: Duration = .seconds(12)
     @ObservationIgnored var settleTimeout: Duration = .seconds(3)
 
+    /// Every dictation alive, for `anyActive`.
+    private static let all = NSHashTable<Dictation>.weakObjects()
+
+    /// Some dictation has the microphone (or is about to): reading aloud
+    /// (VoiceOut) must not take the audio session from it.
+    static var anyActive: Bool { all.allObjects.contains { $0.isActive } }
+
     init() {
+        Self.all.add(self)
         // A call, Siri or another app taking the microphone stops the
         // engine under us; without this the pill sat "listening" to
         // nothing and the next tap was ignored as already active.
@@ -82,6 +90,8 @@ final class Dictation {
 
     func start() async {
         guard !isActive else { return }
+        // Talking over her reading stops it; the session goes to the microphone.
+        VoiceOut.shared.stop()
         stopSample()
         transcript = ""
         level = 0

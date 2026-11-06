@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.apple.rawValue
+    @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = true
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false
@@ -159,12 +160,18 @@ struct SettingsView: View {
                 } footer: {
                     Text("Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.")
                 }
-                Section("Voice Input") {
+                Section {
                     NavigationLink {
                         VoiceInputSettings()
                     } label: {
                         LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .apple).title)
                     }
+                    Toggle("Read Alma's replies aloud", isOn: $voiceOutAutoRead)
+                        .tint(Theme.accent)
+                } header: {
+                    Text("Voice")
+                } footer: {
+                    Text("When you hold to talk, she answers out loud. Her speaker reads any reply.")
                 }
                 Section("About") {
                     // Held, the version copies: it is what people paste into a bug report.

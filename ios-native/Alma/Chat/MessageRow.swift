@@ -675,11 +675,17 @@ private struct AssistantRow: View {
         // So does a chat she handed coding work to in herdr.
         let chats = streaming ? [] : HerdrChatMade.find(in: message.parts)
         let lastText = made == nil && chats.isEmpty ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
+        // Her speaker, by the last bubble of a finished reply.
+        let speakerGroup = streaming || !SpeechText.hasContent(message.plainText) ? nil
+            : shown.last { switch $0 { case .text, .completion: return true; default: return false } }?.id
         SwiftUI.Group {
             ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
                     switch g {
-                    case .text, .completion: groupView(g, isLast: false).modifier(PersonalBubble(fill: g.id == lastText))
+                    case .text, .completion:
+                        groupView(g, isLast: false).modifier(PersonalBubble(
+                            fill: g.id == lastText,
+                            accessory: g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil))
                     default: groupView(g, isLast: false)
                     }
                 }

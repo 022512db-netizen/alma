@@ -52,13 +52,23 @@ struct PersonalStamp: View {
 /// with it edge to edge.
 struct PersonalBubble: ViewModifier {
     var fill = false
+    /// Her speaker, in the bubble's bottom-right corner on a line of its
+    /// own, so a full last line of text never runs under it. (Not in the
+    /// gutter: the jump-to-bottom button floats there.)
+    var accessory: AnyView?
 
     func body(content: Content) -> some View {
         content
             .foregroundStyle(Theme.Personal.ink)
+            .padding(.bottom, accessory == nil ? 0 : 18)
             .padding(.horizontal, 15)
             .padding(.vertical, 10)
-            .frame(maxWidth: fill ? .infinity : nil, alignment: .leading)
+            .frame(minWidth: accessory == nil ? nil : 64, maxWidth: fill ? .infinity : nil, alignment: .leading)
+            .overlay(alignment: .bottomTrailing) {
+                if let accessory {
+                    accessory.padding(.trailing, 6).padding(.bottom, 2)
+                }
+            }
             .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
             .padding(.trailing, 40)
             .frame(maxWidth: .infinity, alignment: .leading)

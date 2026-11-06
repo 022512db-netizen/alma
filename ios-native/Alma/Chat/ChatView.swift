@@ -123,6 +123,18 @@ struct ChatView: View {
         }
     }
 
+    /// A message said out loud gets its reply read out, once the turn is
+    /// over and her last words have landed (VoiceOut).
+    private func readSpokenReply() {
+        guard personalChat, VoiceOut.shared.isAwaitingReply(thread: model.threadId) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !model.isGenerating else { return }
+            VoiceOut.shared.turnEnded(thread: model.threadId, messages: model.messages,
+                                      source: app.api.map { MacVoice(backend: $0.backend) })
+        }
+    }
+
     /// The messages that open with a time stamp. A walk over the whole
     /// conversation: `body` takes it once per render and hands it to every
     /// row. As a property read inside each row it was rebuilt per row —
@@ -889,6 +901,7 @@ struct ChatView: View {
         .onChange(of: model.isGenerating) { _, generating in
             // The turn just ended: pick up whatever it wrote.
             if !generating { Task { await model.workspace.loadChanges() } }
+            if !generating { readSpokenReply() }
             // A closed thumbnail stays closed for the turn, not for good.
             if generating {
                 screenPIPDismissed = false
@@ -921,8 +934,14 @@ struct ChatView: View {
             // Leaving the app on this page counts as having seen its reply.
             if phase == .background { ReadMarks.markSeen(model) }
         }
+        // A reply the Mac posts whole after the turn (or with none running).
+        .onChange(of: model.messages.last?.id) { _, _ in
+            if !model.isGenerating { readSpokenReply() }
+        }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
+            // Leaving the conversation ends her reading (and the wait for one).
+            if personalChat { VoiceOut.shared.leave(thread: model.threadId) }
             ReadMarks.markSeen(model)
             if app.visibleThread === model { app.visibleThread = nil }
             // Not released here: a page pushed over this one (a session

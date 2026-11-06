@@ -42,6 +42,8 @@ enum DevFlags {
     nonisolated(unsafe) static let steerText = ProcessInfo.processInfo.environment["ALMA_DEV_STEER_TEXT"] ?? ""
     /// Type this and send it once the launch attachments are in (a slow-uplink photo send run).
     nonisolated(unsafe) static let autoSendText = ProcessInfo.processInfo.environment["ALMA_DEV_AUTOSEND"] ?? ""
+    /// The auto-sent text counts as spoken (hold to talk): its reply is read out.
+    nonisolated(unsafe) static let autoSendSpoken = ProcessInfo.processInfo.environment["ALMA_DEV_AUTOSEND_SPOKEN"] == "1"
     /// Show a drawn stand-in desktop as soon as the Mac screen binds.
     nonisolated(unsafe) static let screenFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FAKE_FRAME"] == "1"
     /// Treat the Mac as sitting behind its lock screen (the unlock card).
@@ -103,6 +105,7 @@ enum DevFlags {
     static let browserFakeFrame = false
     static let steerText = ""
     static let autoSendText = ""
+    static let autoSendSpoken = false
     static let screenFakeFrame = false
     static let screenLocked = false
     static let screenWindows = ""

@@ -239,7 +239,7 @@ struct ComposerView: View {
                 }
 
                 if hold == nil && (canSend || (model.isGenerating && !personalChat)) {
-                    Button(action: primaryAction) {
+                    Button { primaryAction() } label: {
                         Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.Personal.onPrimary)
@@ -389,7 +389,7 @@ struct ComposerView: View {
             if !DevFlags.autoSendText.isEmpty {
                 try? await Task.sleep(for: .seconds(3))
                 text = DevFlags.autoSendText
-                primaryAction()
+                primaryAction(spoken: DevFlags.autoSendSpoken)
             }
             #endif
         }
@@ -580,7 +580,9 @@ struct ComposerView: View {
     /// you send joins the turn she is on.
     private var showsStop: Bool { model.isGenerating && !canSend && !personalChat }
 
-    private func primaryAction() {
+    /// `spoken`: the words were said (hold to talk), so in the personal
+    /// chat the reply is read out when it comes (VoiceOut).
+    private func primaryAction(spoken: Bool = false) {
         if showsStop {
             Haptics.impact(.rigid)
             Task { await model.stop() }
@@ -606,6 +608,13 @@ struct ComposerView: View {
         // Sending an edit leaves the unsent draft where it was.
         if wasEditing { restoreDraft() }
         Haptics.impact(.light)
+        if personalChat {
+            if spoken {
+                VoiceOut.shared.expectReply(thread: model.threadId, messages: model.messages)
+            } else {
+                VoiceOut.shared.forgetReply(thread: model.threadId)
+            }
+        }
         Task { await model.send(text: t, files: files, replyTo: reply) }
     }
 
@@ -658,7 +667,7 @@ struct ComposerView: View {
                 // Words typed before the hold go with what was said.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
-                primaryAction()
+                primaryAction(spoken: true)
             }
         case .cancel:
             Haptics.selection()
