@@ -18,7 +18,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yetone.alma.agents.AgentGlyph
@@ -54,6 +55,19 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
             val (how, pane, agent, ws) = it.destructured
             HerdrChatMade(pane, agent, ws, reused = how == "continued")
         }.distinctBy { it.paneID }.toList()
+
+        /**
+         * The folder the chat works in, by name, when the workspace's own name
+         * doesn't already say it. The name is what tells a project apart; the
+         * path above it (`~/workspace/projects/`) is the same on every card.
+         */
+        fun folder(cwd: String?, workspace: String): String? {
+            var c = cwd?.takeIf { it.isNotEmpty() } ?: return null
+            while (c.length > 1 && c.endsWith("/")) c = c.dropLast(1)
+            val home = c == "~" || Regex("/(Users|home)/[^/]+").matches(c)
+            val name = if (c == "/") "/" else if (home) "~" else c.substringAfterLast('/')
+            return if (name.equals(workspace, ignoreCase = true)) null else name
+        }
 
         /** A tool part's output as plain text (also read for dispatched runs). */
         fun text(v: JsonValue): String = when (v) {
@@ -109,20 +123,45 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
             }
             T(
                 headline, sysFont(16, FontWeight.SemiBold).copy(fontSize = 16.5.sp), Theme.Personal.ink,
-                Modifier.padding(top = 7.dp, bottom = 11.dp), maxLines = 3,
+                Modifier.padding(top = 7.dp, bottom = 11.dp), maxLines = 2,
             )
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tile("Workspace", made.workspace, detail = pane?.shortCwd)
+            TileRow {
+                Tile("Workspace", made.workspace, detail = HerdrChatMade.folder(pane?.cwd, made.workspace))
                 Tile("Status", statusText, dot = if (gone) null else status)
             }
         }
     }
 }
 
+/**
+ * Two equal columns while each tile reads whole in half the row; stacked
+ * when a long name would otherwise break or be cut.
+ */
 @Composable
-private fun RowScope.Tile(key: String, value: String, detail: String? = null, dot: AgentStatus? = null) {
+private fun TileRow(content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val n = measurables.size.coerceAtLeast(1)
+        val col = (width - gap * (n - 1)) / n
+        if (measurables.all { it.maxIntrinsicWidth(Constraints.Infinity) <= col }) {
+            val h = measurables.maxOf { it.maxIntrinsicHeight(col) }
+            val placeables = measurables.map { it.measure(Constraints.fixed(col, h)) }
+            layout(width, h) { placeables.forEachIndexed { i, p -> p.place(i * (col + gap), 0) } }
+        } else {
+            val placeables = measurables.map { it.measure(Constraints.fixed(width, it.maxIntrinsicHeight(width))) }
+            layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1)) {
+                var y = 0
+                placeables.forEach { it.place(0, y); y += it.height + gap }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(key: String, value: String, detail: String? = null, dot: AgentStatus? = null) {
     Column(
-        Modifier.weight(1f).fillMaxHeight()
+        Modifier
             .personalChip(RoundedCornerShape(12.dp))
             .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -132,8 +171,13 @@ private fun RowScope.Tile(key: String, value: String, detail: String? = null, do
             if (dot != null && dot != AgentStatus.Idle && dot != AgentStatus.Unknown) {
                 Box(Modifier.size(7.dp).background(dot.color, CircleShape))
             }
-            T(value, sysFont(15, FontWeight.SemiBold), Theme.Personal.ink, maxLines = 1)
+            T(value, sysFont(15, FontWeight.SemiBold), Theme.Personal.ink, maxLines = 2)
         }
-        detail?.let { T(it, sysFont(12), Theme.Personal.muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
+        detail?.let {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Sym("folder", 10.dp, Theme.Personal.muted, Modifier.padding(top = 1.dp))
+                T(it, sysFont(12), Theme.Personal.muted, maxLines = 2)
+            }
+        }
     }
 }
