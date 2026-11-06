@@ -79,15 +79,11 @@ import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.RemoteImage
-import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
-import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableRow
-import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.task.list.items.TaskListItemMarker
-import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.BulletList
 import org.commonmark.node.Code
@@ -108,7 +104,6 @@ import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.ThematicBreak
-import org.commonmark.parser.Parser
 
 data class MarkdownBlock(val id: Int, val text: String, val isCode: Boolean)
 
@@ -228,14 +223,10 @@ private object MdCache {
     private val code = me.yetone.alma.support.Lru<Triple<String, String, Boolean>, androidx.compose.ui.text.AnnotatedString>(200)
 
     fun blocks(text: String) = split.getOrPut(text) { MarkdownSplitter.split(text) }
-    fun doc(text: String) = docs.getOrPut(text) { mdParser.parse(CJKStrong.rescue(text)) }
+    fun doc(text: String) = docs.getOrPut(text) { MarkdownParse.parse(text) }
     fun highlighted(text: String, language: String, dark: Boolean) =
         code.getOrPut(Triple(text, language, dark)) { Highlighter.attributed(expandTabs(text), language, dark) }
 }
-
-private val mdParser: Parser = Parser.builder()
-    .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create()))
-    .build()
 
 /**
  * Whether markdown hosts its own text selection. A message row turns it off:
@@ -260,7 +251,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
                 if (block.isCode) {
                     CodeBlockView(block.text, streaming && block.id == blocks.size - 1)
                 } else {
-                    val doc = if (streaming) remember(block.text) { mdParser.parse(CJKStrong.rescue(block.text)) } else MdCache.doc(block.text)
+                    val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
                     // Per block, not on the stack: one selection host per block keeps long replies cheap.
                     if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
                 }
