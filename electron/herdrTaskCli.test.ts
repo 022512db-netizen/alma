@@ -45,3 +45,42 @@ describe('alma herdr new prints the card line at both ends', () => {
         expect(parseHerdrChats(stdout)).toEqual(card); // once, not twice
     });
 });
+
+// A chat whose agent exited (or never started) must still be listed, marked,
+// or a dispatch that failed looks like it never happened.
+describe('alma herdr chats lists panes with no agent', () => {
+    let server: Server;
+    let base: string;
+    beforeAll(async () => {
+        server = createServer(async (req, res) => {
+            for await (const _ of req) void _;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+                JSON.stringify({
+                    workspaces: [
+                        {
+                            workspace_id: 'w2',
+                            label: 'alma',
+                            folder: '/tmp/alma',
+                            chats: [
+                                { pane_id: 'w2:p1', tab_id: 't1', tab: 'Tab 1', agent: 'claude', status: 'idle', title: 'old', cwd: '/tmp/alma' },
+                                { pane_id: 'w2:p9', tab_id: 't9', tab: 'Tab 9', agent: null, status: 'unknown', title: '', cwd: '/tmp/alma' },
+                            ],
+                        },
+                    ],
+                })
+            );
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    });
+    afterAll(async () => {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    });
+
+    it('marks the agentless pane instead of hiding it', async () => {
+        const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'chats', 'w2'], { env: { ...process.env, ALMA_API_URL: base } });
+        expect(stdout).toMatch(/w2:p1\s+claude\s+idle/);
+        expect(stdout).toMatch(/w2:p9\s+none\s+no agent/);
+    });
+});

@@ -38,7 +38,7 @@ function snapshot() {
     } as Record<string, unknown[]>;
 }
 
-function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; promptError?: Error } = {}) {
+function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; promptError?: Error; screen?: string } = {}) {
     const snap = snapshot();
     const calls: { method: string; params: Record<string, unknown> }[] = [];
     let notReady = options.notReadyTimes ?? 0;
@@ -56,6 +56,7 @@ function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; pr
                 snap.panes.push({ pane_id: 'w7:p1', workspace_id: 'w7', tab_id: 'w7:t1' });
                 return { workspace: { workspace_id: 'w7' }, root_pane: { pane_id: 'w7:p1' } };
             }
+            if (method === 'pane.read') return { read: { text: options.screen ?? '' } };
             if (method === 'agent.start' && shellBusy > 0) {
                 shellBusy--;
                 throw new HerdrRpcError('invalid', 'pane is not an available shell');
@@ -161,6 +162,19 @@ describe('sendTask', () => {
         await sendTask(deps, { text: 'go', pane: 'w2:p1' });
         expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
         expect(calls[1].params.text).toBe('\u001b[200~go\u001b[201~');
+    });
+
+    it('reports a new agent stuck on its trust screen as blocked, and types nothing into it', async () => {
+        const screen = ['Is this a project you created or one you trust?', '❯ 1. Yes, I trust this folder', '  2. No, exit'].join('\n');
+        const { deps, calls } = fakeDeps({ notReadyTimes: 1_000, screen });
+        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog' })).rejects.toMatchObject({
+            code: 'agent_blocked',
+            message: expect.stringContaining('w7:p1'),
+        });
+        const methods = calls.map(c => c.method);
+        expect(methods).not.toContain('agent.prompt');
+        expect(methods).not.toContain('pane.send_text');
+        expect(methods).not.toContain('pane.send_keys');
     });
 
     it('says where the task should go when it was not told', async () => {

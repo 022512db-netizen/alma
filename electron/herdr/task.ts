@@ -9,6 +9,7 @@
  * that chat.
  */
 import { HerdrRpcError } from './client';
+import { trustPrompt } from './prompt';
 
 export type TaskAgent = 'claude' | 'codex' | 'pi';
 
@@ -173,14 +174,42 @@ async function paste(deps: TaskDeps, pane: string, text: string): Promise<void> 
 
 const PROMPT_SETTLE_MS = 60_000;
 
+async function screenText(deps: TaskDeps, pane: string): Promise<string> {
+    try {
+        const r = (await deps.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } } | null;
+        return r?.read?.text ?? '';
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * A new agent stuck on its "trust this folder?" screen takes no task, and
+ * typing the task into that screen answers it (Esc says No, and the agent
+ * exits). Say so, naming the pane, instead of reporting a started chat.
+ */
+async function failIfTrustPrompt(deps: TaskDeps, pane: string): Promise<void> {
+    const question = trustPrompt(await screenText(deps, pane));
+    if (!question) return;
+    throw new HerdrRpcError(
+        'agent_blocked',
+        `the new chat ${pane} is waiting on the user at "${question}", so the task was not sent. ` +
+            `Ask the user whether to trust that folder; then \`alma herdr answer --pane ${pane} --option 1\` and \`alma herdr send --pane ${pane} "<task>"\``
+    );
+}
+
 async function prompt(deps: TaskDeps, target: string, pane: string, text: string, waitReady: boolean): Promise<void> {
     for (let waited = 0; ; waited += 500) {
+        // A new agent: never type into its trust screen (checked before each try,
+        // and before falling back to pasting).
+        if (waitReady) await failIfTrustPrompt(deps, pane);
         try {
             await deps.call('agent.prompt', { target, text }, 30_000);
             return;
         } catch (err) {
             const message = errText(err);
             const notReady = err instanceof HerdrRpcError && err.code === 'agent_not_ready';
+            if (waitReady && (notReady || (err instanceof HerdrRpcError && err.code === 'agent_blocked'))) await failIfTrustPrompt(deps, pane);
             if (notReady && waitReady && waited < PROMPT_SETTLE_MS) {
                 await deps.sleep(500);
                 continue;

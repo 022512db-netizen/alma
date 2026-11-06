@@ -54,3 +54,16 @@ describe('offer gates', () => {
         expect(skillsManager.getEnabledSkills().map(s => s.name)).toContain('herdr');
     });
 });
+
+describe('skills context for agents without a Skill tool', () => {
+    it('lists each SKILL.md absolute path only when asked', async () => {
+        skillsManager.setDisabledFoldersSource(() => []);
+        await skillsManager.loadSkills();
+        const skill = skillsManager.getEnabledSkills()[0];
+        expect(skillsManager.buildSkillsContext([skill.id])).toBe(`- "${skill.name}": ${skill.description}`);
+        const withPaths = skillsManager.buildSkillsContext([skill.id], { withPaths: true });
+        expect(withPaths).toBe(`- "${skill.name}": ${skill.description} (read: ${path.join(skill.path, 'SKILL.md')})`);
+        expect(fs.existsSync(path.join(skill.path, 'SKILL.md'))).toBe(true);
+        expect(path.isAbsolute(withPaths.match(/read: (.*)\)$/)![1])).toBe(true);
+    });
+});

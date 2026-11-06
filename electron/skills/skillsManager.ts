@@ -701,9 +701,12 @@ class SkillsManager {
 
     /**
      * Build skills context for system prompt injection
-     * Only includes metadata - AI should call Skill tool to get full content
+     * Only includes metadata - AI should call Skill tool to get full content.
+     * `withPaths` adds each skill's SKILL.md absolute path, for agents that have
+     * no Skill tool (ACP): without it they search the disk by name and can land
+     * on an unrelated same-name skill (e.g. herdr's own ~/.agents/skills/herdr).
      */
-    buildSkillsContext(skillIds?: string[]): string {
+    buildSkillsContext(skillIds?: string[], opts?: { withPaths?: boolean }): string {
         let skillsToInclude: Skill[];
 
         if (skillIds && skillIds.length > 0) {
@@ -719,7 +722,12 @@ class SkillsManager {
         }
 
         // Build skills list with metadata only
-        const skillsList = skillsToInclude.map(skill => `- "${skill.name}": ${skill.description}`).join('\n');
+        const skillsList = skillsToInclude
+            .map(skill => {
+                const line = `- "${skill.name}": ${skill.description}`;
+                return opts?.withPaths ? `${line} (read: ${path.join(skill.path, 'SKILL.md')})` : line;
+            })
+            .join('\n');
 
         return skillsList;
     }

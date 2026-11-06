@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { permissionPrompt } from './prompt';
+import { permissionPrompt, trustPrompt } from './prompt';
 
 const screen = [
     '╭──────────────────────────────────────────────╮',
@@ -33,5 +33,31 @@ describe('permissionPrompt', () => {
         expect(p?.question).toBe('Do you want to proceed?');
         expect(Buffer.byteLength(p!.screen, 'utf8')).toBeLessThanOrEqual(1_500);
         expect(p?.screen).toContain('Do you want to proceed?');
+    });
+});
+
+describe('trustPrompt', () => {
+    it("finds Claude Code's and Codex's trust-this-folder screens", () => {
+        const claude = [
+            ' Accessing workspace:',
+            '',
+            ' /Users/me/code/blog',
+            '',
+            ' Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open',
+            ' source project, or work from your team). If not, take a moment to review what\'s in this folder first.',
+            '',
+            ' ❯ 1. Yes, I trust this folder',
+            '   2. No, exit',
+            '',
+            ' Enter to confirm · Esc to cancel',
+        ].join('\n');
+        expect(trustPrompt(claude)).toMatch(/^Quick safety check: Is this a project you created or one you trust\?/);
+        const codex = ['> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.', '', '› 1. Yes, continue', '  2. No, quit'].join('\n');
+        expect(trustPrompt(codex)).toMatch(/Do you trust the contents of this directory\?/);
+    });
+
+    it('ignores other questions and a ready agent', () => {
+        expect(trustPrompt(screen)).toBeNull();
+        expect(trustPrompt('> Try "fix the trust check in this folder"\n? for shortcuts')).toBeNull();
     });
 });

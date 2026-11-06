@@ -21131,9 +21131,16 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // Add Skills context if any skills are selected (either manually or via auto-selection)
                 if (effectiveSkillIds.length > 0) {
-                    const skillsContext = skillsManager.buildSkillsContext(effectiveSkillIds);
+                    // ACP agents (Codex, Claude Code via ACP) have no Skill tool: give them
+                    // each SKILL.md path so they read Alma's skill instead of searching the
+                    // disk and finding an unrelated same-name one.
+                    const skillsByPath = provider?.type === 'acp';
+                    const skillsContext = skillsManager.buildSkillsContext(effectiveSkillIds, { withPaths: skillsByPath });
                     if (skillsContext) {
                         systemPrompt = `${systemPrompt}\n\n<available_skills>\n${skillsContext}\n</available_skills>`;
+                        if (skillsByPath) {
+                            systemPrompt += `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
+                        }
                         const skillNames = effectiveSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
                         console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
                     }

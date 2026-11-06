@@ -4717,8 +4717,9 @@ Environment:
                 console.log(`${w.workspace_id}  "${w.label}"  ${short(w.folder)}  ${agents.length} chat${agents.length === 1 ? '' : 's'} (${free} free)`);
                 if (!all && !only) continue;
                 for (const c of w.chats) {
-                    if (!c.agent) continue;
-                    console.log(`    ${c.pane_id.padEnd(10)} ${c.agent.padEnd(6)} ${c.status.padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${c.followed ? '  [followed]' : ''}`);
+                    // A pane with no agent is listed too: a just-opened chat whose
+                    // agent exited (e.g. answered "No" on its trust screen) must not vanish.
+                    console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent ? c.status : 'no agent (a shell, or its agent exited)').padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${c.followed ? '  [followed]' : ''}`);
                 }
             }
             return;
