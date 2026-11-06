@@ -63,6 +63,8 @@ const RAW_KEYS: Record<string, string> = {
     'shift+tab': '\x1b[Z',
 };
 const TYPED_RECENTLY_MS = 4_000;
+/** How long a found Codex rollout is trusted before looking for a newer one. */
+const TRANSCRIPT_RECHECK_MS = 60_000;
 
 /** The bytes for `keys`, or null when one of them has no fixed bytes. */
 export function rawKeys(keys: unknown): string | null {
@@ -293,7 +295,7 @@ export class HerdrCoreSource {
     /** Each terminal's turn as its agent's transcript tells it, where hc reports no status. */
     private turns = new Map<string, { file: string; mtime: number; turn: Turn | null; state: string | null; since: number }>();
     /** Transcript files found, by agent and session. */
-    private transcripts = new Map<string, string>();
+    private transcripts = new Map<string, { file: string; at: number }>();
     /** Terminals whose screen asks the person to allow something, and when each screen was last read. */
     private asking = new Map<string, boolean>();
     private screenReadAt = new Map<string, number>();
@@ -746,7 +748,10 @@ export class HerdrCoreSource {
     private transcriptFile(agent: string, session: { kind: string; value: string }, cwd: string | undefined): string | null {
         const key = `${agent}:${session.kind}:${session.value}`;
         const known = this.transcripts.get(key);
-        if (known && fs.existsSync(known)) return known;
+        // A Codex session resumed after an interrupt goes on in a new file;
+        // look again now and then so the chat follows it.
+        const fresh = agent !== 'codex' || Date.now() - (known?.at ?? 0) < TRANSCRIPT_RECHECK_MS;
+        if (known && fresh && fs.existsSync(known.file)) return known.file;
         const file =
             agent === 'claude'
                 ? findClaudeTranscript(session.value, cwd, this.home, this.claudeDirs())
@@ -755,7 +760,8 @@ export class HerdrCoreSource {
                   : agent === 'pi'
                     ? findPiTranscript(session.kind, session.value, this.home)
                     : null;
-        if (file) this.transcripts.set(key, file);
+        if (file) this.transcripts.set(key, { file, at: Date.now() });
+        else if (known && fs.existsSync(known.file)) return known.file;
         return file;
     }
 

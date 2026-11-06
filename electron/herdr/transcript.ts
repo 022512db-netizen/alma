@@ -1357,30 +1357,47 @@ export function codexTool(p: CodexItem): { name: string; input: Record<string, u
 /**
  * The rollout file Codex writes for a session, from the thread ID its
  * herdr integration reports: `rollout-<time>-<id>.jsonl` in a folder per
- * day under ~/.codex/sessions. Newest days first; a pane's session is
- * almost always recent.
+ * day under ~/.codex/sessions. A session Codex resumes after an interrupt
+ * goes on in `rollout-<time>-<id>_<new id>.jsonl` (Discord: wyang1991), so
+ * those count too, and of all the files the one written last wins: the
+ * original stops at the interrupt.
  */
 export function findCodexTranscript(id: string, home = os.homedir()): string | null {
     if (!validSessionId(id)) return null;
     const root = path.join(home, '.codex', 'sessions');
-    const desc = (dir: string) => {
+    const list = (dir: string) => {
         try {
-            return fs.readdirSync(dir).sort().reverse();
+            return fs.readdirSync(dir);
         } catch {
             return [];
         }
     };
-    const suffix = `-${id}.jsonl`;
-    for (const y of desc(root)) {
-        for (const m of desc(path.join(root, y))) {
-            for (const d of desc(path.join(root, y, m))) {
+    const mine = (f: string) =>
+        f.startsWith('rollout-') && f.endsWith('.jsonl') && (f.endsWith(`-${id}.jsonl`) || f.includes(`-${id}_`) || f.endsWith(`_${id}.jsonl`));
+    let best: string | null = null;
+    let bestAt = -Infinity;
+    for (const y of list(root)) {
+        for (const m of list(path.join(root, y))) {
+            for (const d of list(path.join(root, y, m))) {
                 const dir = path.join(root, y, m, d);
-                const f = desc(dir).find(f => f.startsWith('rollout-') && f.endsWith(suffix));
-                if (f) return path.join(dir, f);
+                for (const f of list(dir)) {
+                    if (!mine(f)) continue;
+                    const file = path.join(dir, f);
+                    let at: number;
+                    try {
+                        at = fs.statSync(file).mtimeMs;
+                    } catch {
+                        continue;
+                    }
+                    if (at > bestAt || (at === bestAt && best !== null && file > best)) {
+                        best = file;
+                        bestAt = at;
+                    }
+                }
             }
         }
     }
-    return null;
+    return best;
 }
 
 /**

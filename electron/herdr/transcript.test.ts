@@ -9,6 +9,7 @@ import {
     claudeConfigDirOf,
     findClaudeSubagent,
     findClaudeTranscript,
+    findCodexTranscript,
     settleBackgroundSubagents,
     validSessionId,
     type HerdrChatItem,
@@ -613,5 +614,44 @@ describe("Claude Code 2.1's local commands (Discord: lazyeo)", () => {
             ['notice', 'input', '/cost'],
             ['notice', 'output', 'Total cost: $0.12'],
         ]);
+    });
+});
+
+describe('findCodexTranscript (Discord: wyang1991)', () => {
+    const ID = '01a17d4b-d881-7a32-9c4e-1f2a3b4c5d6e';
+    const NEW = '01a17d4d-0000-7a32-9c4e-1f2a3b4c5d6e';
+    function home(files: Array<[string, number]>): string {
+        const h = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-codex-home-'));
+        dirs.push(h);
+        for (const [rel, mtime] of files) {
+            const file = path.join(h, '.codex', 'sessions', rel);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, '{}\n');
+            fs.utimesSync(file, mtime / 1000, mtime / 1000);
+        }
+        return h;
+    }
+
+    it('follows a session resumed after an interrupt into its continuation file', () => {
+        const h = home([
+            [`2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`, Date.parse('2026-10-27T20:30:00Z')],
+            [`2026/10/27/rollout-2026-10-27T20-20-20-${ID}_${NEW}.jsonl`, Date.parse('2026-11-06T17:42:00Z')],
+        ]);
+        expect(findCodexTranscript(ID, h)).toMatch(new RegExp(`${ID}_${NEW}\\.jsonl$`));
+        expect(findCodexTranscript(NEW, h)).toMatch(new RegExp(`${ID}_${NEW}\\.jsonl$`));
+    });
+
+    it('takes the file written last, not the one whose name sorts last', () => {
+        const h = home([
+            [`2026/11/01/rollout-2026-11-01T10-00-00-${ID}_${NEW}.jsonl`, Date.parse('2026-11-06T10:00:00Z')],
+            [`2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`, Date.parse('2026-10-27T20:30:00Z')],
+        ]);
+        expect(findCodexTranscript(ID, h)).toMatch(/2026\/11\/01\//);
+    });
+
+    it('still finds a plain rollout and nothing for an unknown id', () => {
+        const h = home([[`2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`, Date.parse('2026-10-27T20:30:00Z')]]);
+        expect(findCodexTranscript(ID, h)).toMatch(new RegExp(`${ID}\\.jsonl$`));
+        expect(findCodexTranscript(NEW, h)).toBeNull();
     });
 });
