@@ -174,6 +174,8 @@ class ThreadModel private constructor(
     }
     var compaction by mutableStateOf<Compaction?>(null); private set
     private var compactionClear: Job? = null
+    /** Dividers in view when the running compaction began; see [CompactionHeal]. */
+    private var compactionBaseline: Set<String>? = null
 
     suspend fun compact() {
         val api = app.api
@@ -199,12 +201,40 @@ class ThreadModel private constructor(
     }
 
     private fun updateCompaction(c: Compaction?) {
+        if (c == Compaction.Running) {
+            if (compaction != Compaction.Running) compactionBaseline = if (loaded) CompactionHeal.indicatorIds(messages) else null
+        } else {
+            compactionBaseline = null
+        }
         compaction = c
         compactionClear?.cancel()
         if (c == null || c == Compaction.Running) return
         compactionClear = app.scope.launch {
             delay(4000)
             compaction = null
+        }
+    }
+
+    /**
+     * The strip waits on a one-shot `context_compacted`; a socket that was down
+     * when it fired never delivers it. A divider that was not there when the
+     * compaction began means it finished.
+     */
+    private fun healCompaction() {
+        if (compaction != Compaction.Running) return
+        val done = CompactionHeal.finishedBy(compactionBaseline, messages) ?: return
+        Log.chat.info("compaction $threadId: divider ${done.id} arrived without context_compacted; clearing")
+        updateCompaction(Compaction.Done(CompactionHeal.savedTokens(done)))
+    }
+
+    /** The server's connect-time `generating_snapshot`, which lists the threads still compacting. */
+    fun applyGeneratingSnapshot(data: JsonValue) {
+        val compacting = CompactionHeal.snapshotSaysCompacting(data, threadId) ?: return
+        if (compacting) {
+            if (compaction != Compaction.Running) updateCompaction(Compaction.Running)
+        } else if (compaction == Compaction.Running) {
+            Log.chat.info("compaction $threadId: snapshot says idle; clearing")
+            updateCompaction(null)
         }
     }
 
@@ -232,6 +262,7 @@ class ThreadModel private constructor(
             messages = r.messages
             activePath = t.activePath
             for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = true)
+            healCompaction()
             Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
             val firstLoad = !loaded
             loaded = true
@@ -547,6 +578,7 @@ class ThreadModel private constructor(
 
     fun handle(e: ThreadEvent) {
         apply(e)
+        healCompaction()
         trace(e)
     }
 

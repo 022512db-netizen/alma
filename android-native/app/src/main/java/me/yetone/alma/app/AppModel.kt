@@ -715,6 +715,7 @@ class AppModel {
             "generating_snapshot" -> {
                 generatingIds = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
                 threads = threads.map { it.copy(isGenerating = it.id in generatingIds) }
+                for (m in openThreadModels()) m.applyGeneratingSnapshot(e.data)
             }
             "thread_generating" -> {
                 val id = e.data["id"]?.string
