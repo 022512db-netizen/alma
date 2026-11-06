@@ -342,6 +342,12 @@ class ACPSessionManager {
                         /* status reporting must never break the notification flow */
                     }
                     if (isAcpCompactionStatusOnly(compaction)) return Promise.resolve();
+                    // The failure line stays in the reply, with its reason code split
+                    // from the message ("too_few_groupsPrompt is too long").
+                    if (compaction?.kind === 'failed') {
+                        const update = params.update as unknown as { content: { text: string } };
+                        params = { ...params, update: { ...update, content: { ...update.content, text: `\n\n${compaction.text}` } } } as unknown as typeof params;
+                    }
                     try {
                         const rawUpdate = params?.update as
                             | {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
+import { acpCompactionStatus, formatAcpCompactionFailure, isAcpCompactionStatusOnly } from './acp-compaction-status';
 
 const chunk = (text: string) => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
 
@@ -16,6 +16,16 @@ describe('acpCompactionStatus', () => {
         expect(withReason).toEqual({ kind: 'failed', text: 'Compacting failed: prompt is too long' });
         expect(isAcpCompactionStatusOnly(withReason)).toBe(false);
         expect(acpCompactionStatus(chunk('\n\nCompacting failed.'))).toEqual({ kind: 'failed', text: 'Compacting failed.' });
+    });
+
+    it('splits a reason code glued to the error message', () => {
+        expect(acpCompactionStatus(chunk('\n\nCompacting failed: too_few_groupsPrompt is too long'))).toEqual({
+            kind: 'failed',
+            text: 'Compacting failed: Prompt is too long (too_few_groups)',
+        });
+        expect(formatAcpCompactionFailure('Compacting failed: prompt is too long')).toBe('Compacting failed: prompt is too long');
+        expect(formatAcpCompactionFailure('Compacting failed: too_few_groups')).toBe('Compacting failed: too_few_groups');
+        expect(formatAcpCompactionFailure('Compacting failed.')).toBe('Compacting failed.');
     });
 
     it('leaves ordinary model text alone', () => {

@@ -179,6 +179,7 @@ import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
+import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
@@ -23024,10 +23025,24 @@ Never:
                     const sseActivityKey = `${threadId}:${crypto.randomUUID()}`;
                     // What this call's thinking blocks get bound to (thinkingBinding.ts).
                     const turnSystemHash = hashSystemPrompt(systemPrompt);
+                    // ACP: a fresh agent session gets this whole history flattened into ONE
+                    // prompt. Unbounded, a long thread overflows the window and Claude Code's
+                    // own compaction can't split a single message (too_few_groups), so every
+                    // later turn fails too. Keep the replay within budget (acp-replay-budget.ts).
+                    let turnMessages = currentModelMessages;
+                    if (isAcpProvider) {
+                        const replay = boundAcpReplayMessages(currentModelMessages, { maxTokens: acpReplayBudgetTokens(contextWindow) });
+                        if (replay.messages !== currentModelMessages) {
+                            console.log(
+                                `[ACP] Bounded the history replay: ${replay.omittedMessages} oldest messages left out, ${replay.clippedParts} parts clipped`
+                            );
+                            turnMessages = replay.messages;
+                        }
+                    }
                     const streamTextOptions = {
                         model: aiModel,
                         instructions: systemWithCache,
-                        messages: currentModelMessages,
+                        messages: turnMessages,
                         headers: {
                             ...llmRequestHints(),
                             [ALMA_ACTIVITY_KEY_HEADER]: sseActivityKey,

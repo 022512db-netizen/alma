@@ -29,8 +29,20 @@ export function acpCompactionStatus(update: unknown): AcpCompactionStatus | null
     const text = u.content.text.trim();
     if (text === STARTED) return { kind: 'started' };
     if (text === COMPLETED) return { kind: 'completed' };
-    if (FAILED.test(text)) return { kind: 'failed', text };
+    if (FAILED.test(text)) return { kind: 'failed', text: formatAcpCompactionFailure(text) };
     return null;
+}
+
+/**
+ * Claude Code reports some compaction failures as a reason code glued to the
+ * API error ("too_few_groupsPrompt is too long"), and the adapter prints that
+ * verbatim. Split them: "Compacting failed: Prompt is too long (too_few_groups)".
+ */
+export function formatAcpCompactionFailure(text: string): string {
+    const match = /^(Compacting failed:\s*)([a-z0-9]+(?:_[a-z0-9]+)+)(?=[A-Z])(.+)$/s.exec(text.trim());
+    if (!match) return text.trim();
+    const [, prefix, code, message] = match;
+    return `${prefix}${message.trim()} (${code})`;
 }
 
 /** Status lines that Alma shows with its own indicator rather than as reply text. */
