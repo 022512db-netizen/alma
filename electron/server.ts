@@ -185,6 +185,7 @@ import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } fr
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
+import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
 import { findPresentationStateByOutputPath, getPresentationStatePath } from './presentations/store';
@@ -8548,7 +8549,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             error: modelCount > 0 ? undefined : 'No models discovered',
                         };
                     } finally {
-                        tempProvider.cleanup();
+                        disposeAcpProvider(tempProvider);
                     }
                 } catch (error) {
                     testResult = {
@@ -10217,7 +10218,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 break;
                             } catch (attemptError) {
                                 try {
-                                    tempProvider.cleanup();
+                                    disposeAcpProvider(tempProvider);
                                 } catch {
                                     /* ignore cleanup errors */
                                 }
@@ -10313,7 +10314,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 ];
                             }
                         } finally {
-                            tempProvider.cleanup();
+                            disposeAcpProvider(tempProvider);
                         }
                     } catch (error) {
                         console.error('Error discovering ACP models:', error);

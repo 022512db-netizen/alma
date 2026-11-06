@@ -10,6 +10,7 @@ import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnl
 import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
 import { disposeAcpProvider } from './acp-dispose';
+import { guardAcpModel } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -191,7 +192,31 @@ interface ACPSession {
     handlerSetUp: boolean;
     /** Alma's id of the model this session is running, for keying what the agent reports about it. */
     currentModelId?: string;
+    /** Prompt turns the agent has not ended yet (acp-turn-guard). An agent with one is never reaped. */
+    activePrompts: number;
+    /** Last time a prompt started or ended (or the session was created) — the idle clock. */
+    lastActiveAt: number;
 }
+
+/**
+ * An ACP agent with no prompt in flight for this long is killed; the next turn
+ * in its thread starts a fresh agent and replays the (bounded) history.
+ *
+ * Sessions are per thread, and threads are rarely deleted: every personal
+ * dispatch run and every herdr follow wake-up is its own thread, so without
+ * this each one left a codex-acp tree (~215 MB, 6 processes) running until
+ * Alma quit (Discord: jplay0647 — 33 sets, 6.8 GB overnight).
+ */
+export const ACP_IDLE_TTL_MS = 10 * 60_000;
+/** At most this many idle agents are kept warm; older idle ones go first. */
+export const ACP_MAX_IDLE_SESSIONS = 4;
+/**
+ * The cap never takes an agent that went idle this recently: a session that was
+ * just created or reused is idle too while its first prompt is being set up
+ * (an npx cold start alone can take 90 s).
+ */
+export const ACP_MIN_IDLE_FOR_CAP_MS = 2 * 60_000;
+const ACP_REAP_INTERVAL_MS = 60_000;
 
 /**
  * MCP server configuration types for ACP provider
@@ -266,6 +291,7 @@ class ACPSessionManager {
     private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
     // Callback for the agent's own compaction status (shown with Alma's indicator)
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
+    private reapTimer: ReturnType<typeof setInterval> | null = null;
 
     setCompactionStatusCallback(callback: ACPCompactionStatusCallback | null): void {
         this.compactionStatusCallback = callback;
@@ -799,17 +825,15 @@ class ACPSessionManager {
                     console.log(`[ACP] Old env: ${JSON.stringify(oldEnv || {})}`);
                     console.log(`[ACP] New env: ${JSON.stringify(newEnv || {})}`);
                 }
-                // Clean up existing session
-                try {
-                    existingSession.provider.cleanup();
-                } catch (error) {
-                    console.error(`[ACP] Error cleaning up old session:`, error);
-                }
+                // Clean up existing session (the whole agent tree, see acp-dispose.ts —
+                // provider.cleanup() only SIGTERMs the npx wrapper)
+                disposeAcpProvider(existingSession.provider, { log: msg => console.log(msg) });
                 this.sessions.delete(sessionKey);
                 // Remove any command update listeners
                 this.commandUpdateListeners.delete(sessionKey);
             } else {
                 console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
+                existingSession.lastActiveAt = Date.now();
                 return existingSession.provider;
             }
         }
@@ -873,9 +897,13 @@ class ACPSessionManager {
             config,
             availableCommands: [],
             handlerSetUp: false,
+            activePrompts: 0,
+            lastActiveAt: Date.now(),
         };
 
         this.sessions.set(sessionKey, session);
+        this.guardSession(sessionKey, session);
+        this.ensureReaper();
 
         // Store linkedProviderId -> targetModelId mapping for Codex ACP Responses API proxy
         if (config.linkedProviderId && config.targetModelId) {
@@ -890,6 +918,68 @@ class ACPSessionManager {
         // from server.ts, as the internal client is only available after connection
 
         return provider;
+    }
+
+    /**
+     * Carry Stop through to the agent and keep the idle clock (acp-turn-guard.ts).
+     * An abort sends session/cancel; an agent that ignores it is killed.
+     */
+    private guardSession(sessionKey: string, session: ACPSession): void {
+        let model: unknown;
+        try {
+            model = session.provider.languageModel();
+        } catch {
+            return;
+        }
+        guardAcpModel(model, {
+            onPromptStart: () => {
+                session.activePrompts++;
+                session.lastActiveAt = Date.now();
+            },
+            onPromptSettled: () => {
+                session.activePrompts = Math.max(0, session.activePrompts - 1);
+                session.lastActiveAt = Date.now();
+                // A run that just ended may push the idle count over the cap.
+                this.reapIdleSessions();
+            },
+            onCancelIgnored: () => {
+                if (this.sessions.get(sessionKey) !== session) return;
+                console.warn(`[ACP] Agent kept running after session/cancel — killing it (${sessionKey})`);
+                this.disposeSession(sessionKey, session);
+            },
+            log: msg => console.log(`${msg} (${sessionKey})`),
+        });
+    }
+
+    private disposeSession(sessionKey: string, session: ACPSession, opts: { immediate?: boolean } = {}): void {
+        disposeAcpProvider(session.provider, { log: msg => console.log(`${msg} (session ${sessionKey})`), immediate: opts.immediate });
+        if (this.sessions.get(sessionKey) === session) this.sessions.delete(sessionKey);
+        this.commandUpdateListeners.delete(sessionKey);
+    }
+
+    private ensureReaper(): void {
+        if (this.reapTimer) return;
+        this.reapTimer = setInterval(() => this.reapIdleSessions(), ACP_REAP_INTERVAL_MS);
+        this.reapTimer.unref?.();
+    }
+
+    /**
+     * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
+     * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight.
+     * Returns the keys it reaped.
+     */
+    reapIdleSessions(now: number = Date.now()): string[] {
+        const idle = [...this.sessions.entries()].filter(([, s]) => s.activePrompts === 0).sort((a, b) => a[1].lastActiveAt - b[1].lastActiveAt);
+        const reaped: string[] = [];
+        idle.forEach(([key, session], index) => {
+            const idleFor = now - session.lastActiveAt;
+            const overCap = idle.length - index > ACP_MAX_IDLE_SESSIONS && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
+            if (!overCap && idleFor < ACP_IDLE_TTL_MS) return;
+            console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${overCap ? ', over idle cap' : ''})`);
+            this.disposeSession(key, session);
+            reaped.push(key);
+        });
+        return reaped;
     }
 
     /**
@@ -963,11 +1053,16 @@ class ACPSessionManager {
     async cleanupAllSessions(): Promise<void> {
         console.log(`[ACP] Cleaning up all ${this.sessions.size} sessions`);
 
-        for (const [key, session] of this.sessions.entries()) {
-            disposeAcpProvider(session.provider, { log: msg => console.log(`${msg} (session ${key})`) });
+        // Quit: there is no later tick to escalate SIGTERM, so the trees are SIGKILLed now.
+        for (const [key, session] of [...this.sessions.entries()]) {
+            this.disposeSession(key, session, { immediate: true });
         }
 
         this.sessions.clear();
+        if (this.reapTimer) {
+            clearInterval(this.reapTimer);
+            this.reapTimer = null;
+        }
     }
 
     /**

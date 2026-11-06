@@ -55,6 +55,33 @@ function getPackageRunner() {
     return _cachedRunner;
 }
 
+/**
+ * Why a request to Alma failed, in words that do not lie.
+ *
+ * fetch() hides the real reason in err.cause (ECONNREFUSED, EPERM, ...). A
+ * catch-all "Cannot connect … Is Alma running?" sent an agent in a sandbox
+ * with network access off (codex: EPERM on 127.0.0.1) chasing an Alma that was
+ * running fine. Only a refused/reset connection means Alma is not there.
+ */
+function describeConnectError(err, url = BASE_URL) {
+    const cause = err && typeof err === 'object' && err.cause && typeof err.cause === 'object' ? err.cause : err;
+    const code = (cause && cause.code) || (err && err.code) || '';
+    const detail = (cause && cause.message) || (err && err.message) || String(err);
+    const lines = [];
+    if (code === 'EPERM' || code === 'EACCES') {
+        lines.push(`Error: Connection to Alma at ${url} was blocked (${code}: ${detail}).`);
+        lines.push('This process is not allowed to open network connections — most likely a sandbox with network access off. Alma itself may be running fine.');
+    } else if (code === 'ECONNREFUSED') {
+        lines.push(`Error: Cannot connect to Alma at ${url} (ECONNREFUSED: nothing is listening).`);
+        lines.push('Is Alma running? Start it with: npm run dev (in the alma directory)');
+    } else if (code) {
+        lines.push(`Error: Request to Alma at ${url} failed (${code}: ${detail}).`);
+    } else {
+        lines.push(`Error: Request to Alma at ${url} failed: ${detail}`);
+    }
+    return lines.join('\n');
+}
+
 async function api(method, path, body) {
     const opts = {
         method,
@@ -73,8 +100,7 @@ async function api(method, path, body) {
         if (ct.includes('application/json')) return await resp.json();
         return await resp.text();
     } catch (err) {
-        console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
-        console.error('Is Alma running? Start it with: npm run dev (in the alma directory)');
+        console.error(describeConnectError(err));
         process.exit(1);
     }
 }
@@ -89,7 +115,7 @@ async function apiRaw(method, path) {
         }
         return resp;
     } catch (err) {
-        console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
+        console.error(describeConnectError(err));
         process.exit(1);
     }
 }
@@ -857,8 +883,8 @@ Environment:
         try {
             await fetch(`${BASE_URL}/api/settings`);
             console.log(`✅ Alma is running at ${BASE_URL}`);
-        } catch {
-            console.log(`❌ Alma is not running at ${BASE_URL}`);
+        } catch (err) {
+            console.log(`❌ ${describeConnectError(err).replace(/^Error: /, '')}`);
             process.exit(1);
         }
         // If running inside a thread, also surface current thread + project
@@ -1462,8 +1488,8 @@ Environment:
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text }),
                     });
-                } catch {
-                    console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
+                } catch (err) {
+                    console.error(describeConnectError(err));
                     process.exit(1);
                 }
                 const result = await resp.json().catch(() => ({}));
@@ -9747,8 +9773,7 @@ Options:
         try {
             ws = new WS(wsUrl);
         } catch (err) {
-            console.error(`Error: Cannot connect to Alma WebSocket at ${wsUrl}`);
-            console.error('Is Alma running? Start it with: npm run dev (in the alma directory)');
+            console.error(describeConnectError(err, wsUrl));
             // Clean up thread
             try {
                 await api('DELETE', `/api/threads/${threadId}`);
