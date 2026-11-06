@@ -114,7 +114,7 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
         }
 
         let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
-        try mic.start(format: format, onLevel: onLevel) { [weak self] buffer in
+        try mic.start(format: format, onLevel: onLevel, onLost: onError) { [weak self] buffer in
             guard let self, let data = buffer.int16ChannelData?[0] else { return }
             let bytes = Data(bytes: data, count: Int(buffer.frameLength) * 2)
             self.lock.lock()

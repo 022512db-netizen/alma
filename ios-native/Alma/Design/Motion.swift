@@ -135,6 +135,16 @@ extension View {
         return AnyView(safeAreaInset(edge: .top, spacing: 0, content: band))
     }
 
+    /// The composer pinned under a scroll view, as a bar for the same
+    /// reason: rows blur out as they pass behind it rather than showing
+    /// through the glass and crowding what is being typed or dictated.
+    func bottomBand<Band: View>(@ViewBuilder _ band: () -> Band) -> AnyView {
+        if #available(iOS 26.1, *) {
+            return AnyView(safeAreaBar(edge: .bottom, spacing: 0, content: band))
+        }
+        return AnyView(safeAreaInset(edge: .bottom, spacing: 0, content: band))
+    }
+
     /// Soft scroll-edge fade under floating chrome instead of a hard line.
     @ViewBuilder
     func softScrollEdges() -> some View {

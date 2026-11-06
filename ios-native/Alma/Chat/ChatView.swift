@@ -804,7 +804,7 @@ struct ChatView: View {
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .bottomBand {
             ComposerView(model: model)
                 .readableColumn()
         }

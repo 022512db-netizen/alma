@@ -46,6 +46,37 @@ final class Dictation {
     /// microphone afterwards.
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var sample: Task<Void, Never>?
+    /// The pipe's start() has returned. The meter goes live earlier, on
+    /// the microphone's first audio, while the recognizer may still be
+    /// loading behind it.
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+    /// Tests: a pipe in place of the chosen engine (no permission asked).
+    @ObservationIgnored var testPipe: (() -> any DictationPipe)?
+    @ObservationIgnored var startTimeout: Duration = .seconds(12)
+    @ObservationIgnored var settleTimeout: Duration = .seconds(3)
+
+    init() {
+        // A call, Siri or another app taking the microphone stops the
+        // engine under us; without this the pill sat "listening" to
+        // nothing and the next tap was ignored as already active.
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began else { return }
+                MainActor.assumeIsolated { self?.lost("Stopped: a call or another app took the microphone.") }
+            },
+            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+                if #available(iOS 26, *) { Task { await AnalyzerCache.shared.reset() } }
+                MainActor.assumeIsolated { self?.lost("The phone's audio restarted. Try again.") }
+            },
+        ]
+    }
+
+    deinit {
+        for o in observers { NotificationCenter.default.removeObserver(o) }
+    }
 
     // MARK: Lifecycle
 
@@ -55,11 +86,15 @@ final class Dictation {
         transcript = ""
         level = 0
         accessDenied = false
+        ready = false
         state = .starting
         attempt &+= 1
         let mine = attempt
+        watchStart(mine)
         let engine = DictationEngine.current
-        let allowed = await Self.authorize(speech: engine == .apple)
+        // Asking again is a round trip through the permission daemon on
+        // every tap; once granted, a status read is enough.
+        let allowed = testPipe != nil || Self.authorized(speech: engine == .apple) ? true : await Self.authorize(speech: engine == .apple)
         guard mine == attempt else { return }
         guard allowed else {
             accessDenied = true
@@ -69,11 +104,12 @@ final class Dictation {
             return
         }
         let pipe: any DictationPipe
-        if let missing = engine.models.first(where: { !$0.isInstalled }) {
+        if let testPipe {
+            pipe = testPipe()
+        } else if let missing = engine.models.first(where: { !$0.isInstalled }) {
             state = .failed("Download the \(missing.title) model in Settings → Voice Input.")
             return
-        }
-        if engine == .senseVoice {
+        } else if engine == .senseVoice {
             pipe = OfflinePipe.senseVoice()
         } else if engine == .streaming {
             pipe = StreamingPipe()
@@ -85,7 +121,7 @@ final class Dictation {
                 return
             }
             pipe = DoubaoPipe(keys: keys)
-        } else if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await Self.analyzerLocale() {
+        } else if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await AnalyzerCache.shared.locale() {
             guard mine == attempt else { return }
             pipe = AnalyzerPipe(locale: locale)
         } else if let recognizer = Self.recognizer(), recognizer.isAvailable {
@@ -98,7 +134,15 @@ final class Dictation {
         do {
             try await pipe.start(
                 onText: { [weak self] text in Task { @MainActor in self?.transcript = text } },
-                onLevel: { [weak self] level in Task { @MainActor in self?.level = level } },
+                onLevel: { [weak self] level in
+                    Task { @MainActor in
+                        guard let self, self.pipe === pipe else { return }
+                        self.level = level
+                        // The microphone is open: the meter and the clock
+                        // answer now.
+                        if self.state == .starting { self.state = .listening }
+                    }
+                },
                 onError: { [weak self] message in
                     Task { @MainActor in
                         guard let self, self.pipe === pipe, self.isActive else { return }
@@ -116,15 +160,29 @@ final class Dictation {
             return
         }
         // start() may have been cancelled meanwhile.
-        if self.pipe === pipe { state = .listening }
+        if self.pipe === pipe {
+            ready = true
+            if state == .starting { state = .listening }
+        }
     }
 
     /// Stop listening and hand back what was heard, once the engine has
     /// settled the last words. Empty if dictation was cancelled meanwhile.
     func finish() async -> String {
-        if state == .listening, let pipe {
+        // Let go while the recognizer was still loading behind an open
+        // microphone: give it a moment to take the audio it has buffered.
+        let mine = attempt
+        var waited = 0
+        while state == .listening, !ready, pipe != nil, waited < 100 {
+            try? await Task.sleep(for: .milliseconds(30))
+            waited += 1
+        }
+        guard mine == attempt else { return "" }
+        if state == .listening, ready, let pipe {
             state = .finishing
-            let settled = await pipe.finish()
+            // A recognizer that never settles must not hold the words (or
+            // the next start) hostage: after a few seconds, keep what was shown.
+            let settled = await Self.settle(pipe, within: settleTimeout)
             guard self.pipe === pipe, state == .finishing else { return "" }
             if let settled { transcript = settled }
         }
@@ -148,7 +206,73 @@ final class Dictation {
         accessDenied = false
     }
 
+    /// The audio went away under an active dictation.
+    private func lost(_ message: String) {
+        guard isActive, sample == nil else { return }
+        attempt &+= 1
+        pipe?.stop()
+        pipe = nil
+        transcript = ""
+        level = 0
+        state = .failed(message)
+    }
+
+    /// A start that hasn't got the microphone going in a while is stuck
+    /// (a hung permission or model request): fail it, so the next tap
+    /// starts afresh instead of being ignored as already active.
+    private func watchStart(_ mine: Int) {
+        let timeout = startTimeout
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard let self, self.attempt == mine, !self.ready, self.isActive, self.level == 0 else { return }
+            self.lost("Dictation didn't start. Try again.")
+        }
+    }
+
+    nonisolated private static func settle(_ pipe: any DictationPipe, within limit: Duration) async -> String? {
+        await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            let once = OnceResume(c)
+            Task { once.resume(await pipe.finish()) }
+            Task {
+                try? await Task.sleep(for: limit)
+                once.resume(nil)
+            }
+        }
+    }
+
+    /// Get the chosen engine ready before the first tap, so pressing the
+    /// microphone opens it at once: Apple's transcriber with its model
+    /// loaded and an analyzer prepared, or a local model loaded. Only for
+    /// a reader who has already allowed dictation: it never prompts, and
+    /// never fetches a model nobody asked for.
+    static func prewarm() {
+        let engine = DictationEngine.current
+        guard authorized(speech: engine == .apple) else { return }
+        switch engine {
+        case .apple:
+            if #available(iOS 26, *), SpeechTranscriber.isAvailable {
+                Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
+            }
+        case .senseVoice, .fireRed, .streaming:
+            guard engine.models.allSatisfy(\.isInstalled) else { return }
+            DispatchQueue.global(qos: .utility).async {
+                switch engine {
+                case .senseVoice: _ = try? OfflineASR.senseVoice()
+                case .fireRed: _ = try? OfflineASR.fireRed(); _ = try? Punctuator.shared()
+                default: _ = try? StreamingASR.shared(); _ = try? Punctuator.shared()
+                }
+            }
+        case .doubao:
+            break
+        }
+    }
+
     // MARK: Setup
+
+    nonisolated private static func authorized(speech: Bool) -> Bool {
+        (!speech || SFSpeechRecognizer.authorizationStatus() == .authorized)
+            && AVAudioApplication.shared.recordPermission == .granted
+    }
 
     /// Nonisolated on purpose: the TCC reply arrives on a background
     /// queue, and a closure created inside a main-actor method would be
@@ -181,7 +305,7 @@ final class Dictation {
     /// The phone's first language the on-device transcriber knows,
     /// otherwise English.
     @available(iOS 26, *)
-    private static func analyzerLocale() async -> Locale? {
+    nonisolated static func analyzerLocale() async -> Locale? {
         let wanted = Locale.preferredLanguages.map(Locale.init(identifier:)) + [Locale.current]
         for l in wanted {
             if let match = await SpeechTranscriber.supportedLocale(equivalentTo: l) { return match }
@@ -214,6 +338,104 @@ final class Dictation {
     private func stopSample() {
         sample?.cancel()
         sample = nil
+    }
+}
+
+/// Resumes a continuation with whichever answer comes first.
+private final class OnceResume: @unchecked Sendable {
+    private let lock = NSLock()
+    private var c: CheckedContinuation<String?, Never>?
+    init(_ c: CheckedContinuation<String?, Never>) { self.c = c }
+    func resume(_ value: String?) {
+        let pending = lock.withLock { () -> CheckedContinuation<String?, Never>? in
+            defer { c = nil }
+            return c
+        }
+        pending?.resume(returning: value)
+    }
+}
+
+/// What Apple's transcriber needs before it can take audio, worked out
+/// once instead of on every tap: the language, its model on the phone,
+/// the audio format, and a spare analyzer already prepared for the next
+/// dictation (its model kept loaded for the life of the app). Building
+/// these per tap is what kept the pill on "Starting…" for a second or more.
+@available(iOS 26, *)
+actor AnalyzerCache {
+    static let shared = AnalyzerCache()
+
+    private var cachedLocale: Locale?
+    private var installed: Set<String> = []
+    private var formats: [String: AVAudioFormat] = [:]
+    private var spare: (locale: Locale, analyzer: SpeechAnalyzer, transcriber: SpeechTranscriber)?
+    private var warming: Task<Void, Never>?
+
+    func locale() async -> Locale? {
+        if let cachedLocale { return cachedLocale }
+        let found = await Dictation.analyzerLocale()
+        cachedLocale = found
+        return found
+    }
+
+    /// The audio format, if a dictation in this language has been set up before.
+    func format(for locale: Locale) -> AVAudioFormat? { formats[locale.identifier] }
+
+    /// A transcriber and its analyzer, ready for audio: the spare when
+    /// there is one, otherwise made now.
+    func take(_ locale: Locale) async throws -> (SpeechAnalyzer, SpeechTranscriber, AVAudioFormat) {
+        if let s = spare, s.locale == locale, let format = formats[locale.identifier] {
+            spare = nil
+            return (s.analyzer, s.transcriber, format)
+        }
+        return try await make(locale)
+    }
+
+    func prewarm() async {
+        if let warming { return await warming.value }
+        let task = Task {
+            guard self.spare == nil, let locale = await self.locale(),
+                  let made = try? await self.make(locale) else { return }
+            self.keep(locale, made.0, made.1)
+        }
+        warming = task
+        await task.value
+        warming = nil
+    }
+
+    /// The phone's audio was reset; what was prepared against it is stale.
+    func reset() {
+        spare = nil
+        formats = [:]
+    }
+
+    private func keep(_ locale: Locale, _ analyzer: SpeechAnalyzer, _ transcriber: SpeechTranscriber) {
+        if spare == nil { spare = (locale, analyzer, transcriber) }
+    }
+
+    private func make(_ locale: Locale) async throws -> (SpeechAnalyzer, SpeechTranscriber, AVAudioFormat) {
+        // Volatile results for the words as they come; no fastResults,
+        // which trades accuracy for speed and made the settled words worse.
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        if !installed.contains(locale.identifier) {
+            // The language's model, once per phone; the system keeps it.
+            if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                try await install.downloadAndInstall()
+            }
+            installed.insert(locale.identifier)
+        }
+        let format: AVAudioFormat
+        if let known = formats[locale.identifier] {
+            format = known
+        } else {
+            guard let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+                throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "Speech recognition can't take this audio."])
+            }
+            formats[locale.identifier] = best
+            format = best
+        }
+        let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        try? await analyzer.prepareToAnalyze(in: format)
+        return (analyzer, transcriber, format)
     }
 }
 
@@ -260,28 +482,98 @@ struct LevelGauge {
 
 private func startRecordingSession() throws {
     let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
-    try session.setActive(true, options: .notifyOthersOnDeactivation)
+    if session.category != .record || session.mode != .measurement {
+        try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+    }
+    do {
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+    } catch {
+        // A session an interruption left half-active refuses until it is
+        // let go once; a call still holding the microphone refuses again.
+        try? session.setActive(false)
+        do {
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch {
+            throw NSError(domain: "Dictation", code: 5, userInfo: [NSLocalizedDescriptionKey:
+                "The microphone is busy with a call or another app."])
+        }
+    }
+    guard session.isInputAvailable else {
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
+    }
 }
 
 /// The microphone, converted to the format a recognizer takes, with the
 /// meter's level on the side. Buffers arrive on the audio thread.
 final class MicTap: @unchecked Sendable {
     private let engine = AVAudioEngine()
+    private let lock = NSLock()
     private var gauge = LevelGauge()
     private var running = false
+    private var format: AVAudioFormat?
+    private var onLevel: (@Sendable (Double) -> Void)?
+    private var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    private var onLost: (@Sendable (String) -> Void)?
+    private var changes: NSObjectProtocol?
 
     func start(format: AVAudioFormat,
                onLevel: @escaping @Sendable (Double) -> Void,
+               onLost: (@Sendable (String) -> Void)? = nil,
                onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         try startRecordingSession()
+        lock.lock()
+        self.format = format
+        self.onLevel = onLevel
+        self.onBuffer = onBuffer
+        self.onLost = onLost
+        running = true
+        do {
+            try install()
+            engine.prepare()
+            try engine.start()
+        } catch {
+            lock.unlock()
+            stop()
+            throw error
+        }
+        changes = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            self?.reroute()
+        }
+        lock.unlock()
+    }
+
+    /// AirPods connecting, a headset pulled: the engine stops itself and
+    /// the microphone's format may change. Pick up the new one and go on;
+    /// before, the words simply stopped coming.
+    private func reroute() {
+        lock.lock()
+        guard running else {
+            lock.unlock()
+            return
+        }
+        engine.inputNode.removeTap(onBus: 0)
+        do {
+            try install()
+            engine.prepare()
+            try engine.start()
+            lock.unlock()
+        } catch {
+            let onLost = self.onLost
+            lock.unlock()
+            stop()
+            onLost?("The microphone stopped. Try again.")
+        }
+    }
+
+    /// Called with the lock held.
+    private func install() throws {
         let mic = engine.inputNode
         let micFormat = mic.outputFormat(forBus: 0)
-        guard micFormat.sampleRate > 0, micFormat.channelCount > 0,
+        guard let format, let onLevel, let onBuffer, micFormat.sampleRate > 0, micFormat.channelCount > 0,
               let converter = AVAudioConverter(from: micFormat, to: format) else {
             throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
         }
-        running = true
         mic.installTap(onBus: 0, bufferSize: 1024, format: micFormat) { [weak self] buffer, _ in
             guard let self, self.running else { return }
             if let level = self.gauge.take(buffer) { onLevel(level) }
@@ -303,20 +595,20 @@ final class MicTap: @unchecked Sendable {
             }
             if error == nil, out.frameLength > 0 { onBuffer(out) }
         }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            stop()
-            throw error
-        }
     }
 
     func stop() {
-        guard running else { return }
+        lock.lock()
+        guard running else {
+            lock.unlock()
+            return
+        }
         running = false
+        if let changes { NotificationCenter.default.removeObserver(changes) }
+        changes = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        lock.unlock()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
@@ -329,7 +621,7 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
     private let mic = MicTap()
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var analyzer: SpeechAnalyzer?
-    private var results: Task<Void, Never>?
+    private var results: Task<String, Never>?
     private var stopped = false
 
     init(locale: Locale) { self.locale = locale }
@@ -337,19 +629,22 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
     func start(onText: @escaping @Sendable (String) -> Void,
                onLevel: @escaping @Sendable (Double) -> Void,
                onError: @escaping @Sendable (String) -> Void) async throws {
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        // The language's model, once per phone; the system keeps it.
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await install.downloadAndInstall()
-        }
-        guard !stopped else { return }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "Speech recognition can't take this audio."])
-        }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        self.analyzer = analyzer
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         self.input = input
+        let feed: @Sendable (AVAudioPCMBuffer) -> Void = { [weak self] buffer in
+            self?.input?.yield(AnalyzerInput(buffer: buffer))
+        }
+        // The format is known from an earlier dictation: open the
+        // microphone first, the stream holding the audio until the analyzer
+        // takes it, so the meter moves at once.
+        var open = false
+        if let format = await AnalyzerCache.shared.format(for: locale) {
+            try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed)
+            open = true
+        }
+        let (analyzer, transcriber, format) = try await AnalyzerCache.shared.take(locale)
+        guard !stopped else { return }
+        self.analyzer = analyzer
 
         results = Task { [weak self] in
             var settled = AttributedString()
@@ -365,12 +660,28 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
             } catch {
                 if self?.stopped == false { onError(error.localizedDescription) }
             }
+            return String(settled.characters)
         }
 
-        try mic.start(format: format, onLevel: onLevel) { [weak self] buffer in
-            self?.input?.yield(AnalyzerInput(buffer: buffer))
-        }
+        if !open { try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed) }
+        guard !stopped else { return }
         try await analyzer.start(inputSequence: stream)
+    }
+
+    /// Ends the audio and waits for the transcriber to settle every word:
+    /// the revised, final words are better than the last ones shown.
+    func finish() async -> String? {
+        mic.stop()
+        input?.finish()
+        input = nil
+        guard let analyzer, let results else { return nil }
+        do {
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+        } catch {
+            return nil
+        }
+        let text = await results.value
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
     func stop() {
@@ -385,6 +696,8 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
             Task { await analyzer.cancelAndFinishNow() }
         }
         analyzer = nil
+        // Ready the next one.
+        Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
     }
 }
 
@@ -395,6 +708,8 @@ private final class AudioPipe: DictationPipe, @unchecked Sendable {
     private var task: SFSpeechRecognitionTask?
     private var stopped = false
     private var gauge = LevelGauge()
+    private let lock = NSLock()
+    private var settled: CheckedContinuation<String?, Never>?
 
     init(recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
 
@@ -405,6 +720,7 @@ private final class AudioPipe: DictationPipe, @unchecked Sendable {
 
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.taskHint = .dictation
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -421,14 +737,37 @@ private final class AudioPipe: DictationPipe, @unchecked Sendable {
 
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self, !self.stopped else { return }
-            if let result { onText(result.bestTranscription.formattedString) }
+            if let result {
+                onText(result.bestTranscription.formattedString)
+                if result.isFinal { self.resumeSettled(result.bestTranscription.formattedString) }
+            }
             if let error {
+                self.resumeSettled(nil)
                 // Ending the audio ourselves also comes back as an error.
                 let ns = error as NSError
                 let cancelled = ns.domain == "kLSRErrorDomain" && ns.code == 301
                 if !cancelled { onError(error.localizedDescription) }
             }
         }
+    }
+
+    /// Ends the audio and waits for the recognizer's final words.
+    func finish() async -> String? {
+        guard !stopped, task != nil else { return nil }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        return await withCheckedContinuation { c in
+            lock.withLock { settled = c }
+            request.endAudio()
+        }
+    }
+
+    private func resumeSettled(_ text: String?) {
+        let c = lock.withLock { () -> CheckedContinuation<String?, Never>? in
+            defer { settled = nil }
+            return settled
+        }
+        c?.resume(returning: text)
     }
 
     func stop() {
@@ -439,6 +778,7 @@ private final class AudioPipe: DictationPipe, @unchecked Sendable {
         request.endAudio()
         task?.cancel()
         task = nil
+        resumeSettled(nil)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
@@ -469,7 +809,7 @@ struct DictationPill: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            LevelMeter(level: dictation.level, active: dictation.state == .listening, tint: prominent ? .white : Theme.accent)
+            LevelMeter(level: dictation.level, active: dictation.state == .listening || dictation.state == .starting, tint: prominent ? .white : Theme.accent)
                 .frame(width: 22, height: 18)
                 .padding(.leading, 12)
 

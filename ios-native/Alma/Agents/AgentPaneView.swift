@@ -271,8 +271,9 @@ extension AgentPaneView {
 
 /// With the bar along the side (iPhone Duo), what stays on top is a strip
 /// 82pt tall holding only the title, and no inset or title shrinks it. So
-/// the strip's backdrop goes, a soft edge stands in for it, and the chat
-/// starts up under the strip's empty lower part, just below the title.
+/// the strip's backdrop goes and a soft edge stands in for it. The chat
+/// starts below the strip, not up under it: a lifted chat ran its first
+/// rows behind the title wherever the backdrop still drew.
 private struct RailTitleStrip: ViewModifier {
     let on: Bool
 
@@ -280,7 +281,6 @@ private struct RailTitleStrip: ViewModifier {
         // One tree either way: the chat keeps its state as the bar moves.
         if #available(iOS 26.0, *) {
             content
-                .environment(\.agentTitleLift, on ? 24 : 0)
                 .toolbarBackgroundVisibility(on ? .hidden : .automatic, for: .navigationBar)
                 .scrollEdgeEffectStyle(on ? .soft : nil, for: .top)
         } else {
@@ -289,10 +289,6 @@ private struct RailTitleStrip: ViewModifier {
     }
 }
 
-extension EnvironmentValues {
-    /// How far the chat may start up under the title strip.
-    @Entry var agentTitleLift: CGFloat = 0
-}
 
 /// "Restart" and "Restart & Continue": quit the agent and open the same
 /// session again, the second sending 继续 once it's back.
@@ -364,7 +360,6 @@ extension AgentStatus {
 private struct AgentChatView: View {
     @AppEnvironment private var app
     @Environment(Lightbox.self) private var lightbox: Lightbox?
-    @Environment(\.agentTitleLift) private var titleLift
     let agents: AgentsModel
     let pane: HerdrPane
     @State private var model: AgentChatModel
@@ -438,7 +433,7 @@ private struct AgentChatView: View {
                 transcript
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 8) {
                 if !model.queued.isEmpty {
@@ -712,7 +707,6 @@ private struct AgentChatView: View {
                 }
             }
             .coordinateSpace(.named("agentChat"))
-            .contentMargins(.top, -titleLift, for: .scrollContent)
             // The scroll view's own size is the reading area; the composer's
             // inset is outside it.
             // A short conversation sits at the top and doesn't move as the
@@ -1571,6 +1565,8 @@ private struct AgentComposer: View {
             Task { await upload(UIImage(data: result.data), result.data, result.mediaType) }
         }
         .onAppear {
+            // Speech ready before the microphone is touched.
+            Dictation.prewarm()
             guard !restored else { return }
             restored = true
             let draft = AgentComposerDrafts.load(pane.id)

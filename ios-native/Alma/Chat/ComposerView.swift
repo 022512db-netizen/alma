@@ -368,7 +368,11 @@ struct ComposerView: View {
             }
         }
         #endif
-        .onAppear(perform: readPasteboard)
+        .onAppear {
+            readPasteboard()
+            // Speech ready before the field is held.
+            Dictation.prewarm()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in readPasteboard() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {

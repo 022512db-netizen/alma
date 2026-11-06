@@ -126,7 +126,7 @@ struct HoldToTalkStrip: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            LevelMeter(level: dictation.level, active: dictation.state == .listening && !cancelArmed,
+            LevelMeter(level: dictation.level, active: (dictation.state == .listening || dictation.state == .starting) && !cancelArmed,
                        tint: cancelArmed ? Theme.Text.destructive : Theme.accent)
                 .frame(width: 22, height: 18)
             Group {

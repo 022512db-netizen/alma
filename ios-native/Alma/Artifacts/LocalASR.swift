@@ -485,13 +485,20 @@ final class OfflinePipe: DictationPipe, @unchecked Sendable {
     func start(onText: @escaping @Sendable (String) -> Void,
                onLevel: @escaping @Sendable (Double) -> Void,
                onError: @escaping @Sendable (String) -> Void) async throws {
-        try await prepare(onText: onText)
-        guard !lock.withLock({ stopped }) else { return }
+        // The microphone first: audio gathers while the model loads (the
+        // decoder waits for it), so the meter moves at once.
         let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(Self.rate), channels: 1, interleaved: false)!
-        try mic.start(format: format, onLevel: onLevel) { [weak self] buffer in
+        try mic.start(format: format, onLevel: onLevel, onLost: onError) { [weak self] buffer in
             guard let self, let data = buffer.floatChannelData?[0] else { return }
             self.take(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength)))
         }
+        do {
+            try await prepare(onText: onText)
+        } catch {
+            mic.stop()
+            throw error
+        }
+        guard !lock.withLock({ stopped }) else { return }
         let interval = self.interval
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -618,7 +625,7 @@ final class StreamingPipe: DictationPipe, @unchecked Sendable {
         try await prepare(onText: onText)
         guard !lock.withLock({ stopped }) else { return }
         let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(Self.rate), channels: 1, interleaved: false)!
-        try mic.start(format: format, onLevel: onLevel) { [weak self] buffer in
+        try mic.start(format: format, onLevel: onLevel, onLost: onError) { [weak self] buffer in
             guard let self, let data = buffer.floatChannelData?[0] else { return }
             self.take(Array(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength))))
         }
