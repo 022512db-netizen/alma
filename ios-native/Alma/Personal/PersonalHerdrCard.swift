@@ -36,6 +36,17 @@ struct HerdrChatMade: Equatable, Identifiable {
         return out
     }
 
+    /// The folder the chat works in, by name, when the workspace's own name
+    /// doesn't already say it. The name is what tells a project apart; the
+    /// path above it (`~/workspace/projects/`) is the same on every card.
+    static func folder(cwd: String?, workspace: String) -> String? {
+        guard var cwd, !cwd.isEmpty else { return nil }
+        while cwd.count > 1, cwd.hasSuffix("/") { cwd.removeLast() }
+        let home = cwd == "~" || cwd.wholeMatch(of: /\/(Users|home)\/[^\/]+/) != nil
+        let name = cwd == "/" ? "/" : home ? "~" : (cwd as NSString).lastPathComponent
+        return name.caseInsensitiveCompare(workspace) == .orderedSame ? nil : name
+    }
+
     /// A tool part's output as plain text (also read for dispatched runs).
     static func text(_ v: JSONValue) -> String {
         switch v {
@@ -59,12 +70,26 @@ struct PersonalHerdrCard: View {
     }
 
     var body: some View {
+        HerdrCardFace(made: made, pane: pane, gone: gone) {
+            Haptics.impact(.light)
+            app.open(threadId: AgentRoute.pane(made.paneID), push: true)
+        }
+    }
+}
+
+/// The card itself, from what herdr says of the chat.
+struct HerdrCardFace: View {
+    let made: HerdrChatMade
+    let pane: HerdrPane?
+    let gone: Bool
+    var open: () -> Void = {}
+
+    var body: some View {
         let kind = AgentKind(rawValue: pane?.agent ?? made.agent)
         let status = pane?.agentStatus ?? .unknown
         Button {
             guard !gone else { return }
-            Haptics.impact(.light)
-            app.open(threadId: AgentRoute.pane(made.paneID), push: true)
+            open()
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -94,14 +119,13 @@ struct PersonalHerdrCard: View {
                     .font(.system(size: 16.5, weight: .semibold))
                     .foregroundStyle(Theme.Personal.ink)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(3)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 7)
                     .padding(.bottom, 11)
-                HStack(alignment: .top, spacing: 8) {
-                    tile("Workspace", made.workspace, detail: pane?.shortCwd)
-                    tile("Status", gone ? String(localized: "Closed") : String(localized: String.LocalizationValue(status.label)), dot: gone ? nil : status)
-                }
+                let workspace = tile("Workspace", made.workspace, detail: HerdrChatMade.folder(cwd: pane?.cwd, workspace: made.workspace))
+                let state = tile("Status", gone ? String(localized: "Closed") : String(localized: String.LocalizationValue(status.label)), dot: gone ? nil : status)
+                TileRow { workspace; state }
                 // The tiles fill the row's height to match each other; the
                 // row takes only the taller one's. Without this the chat's
                 // hold (the newest exchange is offered the reading area)
@@ -141,19 +165,63 @@ struct PersonalHerdrCard: View {
                 Text(value)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.Personal.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             if let detail {
-                Text(detail)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.Personal.muted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                Label(detail, systemImage: "folder")
+                    .labelStyle(FolderLabel())
+                    .lineLimit(2)
             }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .personalChip(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+private struct FolderLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            configuration.icon.font(.system(size: 10))
+            configuration.title.font(.system(size: 12))
+        }
+        .foregroundStyle(Theme.Personal.muted)
+    }
+}
+
+/// Two equal columns while each tile reads whole in half the row; stacked
+/// when a long name would otherwise break or be cut.
+private struct TileRow: Layout {
+    var spacing: CGFloat = 8
+
+    private func column(_ width: CGFloat?, _ subviews: Subviews) -> CGFloat? {
+        guard let width, !subviews.isEmpty else { return nil }
+        let col = (width - spacing * CGFloat(subviews.count - 1)) / CGFloat(subviews.count)
+        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= col + 0.5 } ? col : nil
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0))
+        if let col = column(width, subviews) {
+            return CGSize(width: width, height: subviews.map { $0.sizeThatFits(ProposedViewSize(width: col, height: nil)).height }.max() ?? 0)
+        }
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if let col = column(bounds.width, subviews) {
+            for (i, v) in subviews.enumerated() {
+                v.place(at: CGPoint(x: bounds.minX + CGFloat(i) * (col + spacing), y: bounds.minY), proposal: ProposedViewSize(width: col, height: bounds.height))
+            }
+            return
+        }
+        var y = bounds.minY
+        for v in subviews {
+            let h = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: h))
+            y += h + spacing
+        }
     }
 }
