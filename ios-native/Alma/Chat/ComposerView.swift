@@ -44,6 +44,9 @@ struct ComposerView: View {
     /// The field holds words said by hold to talk: when they are sent, the
     /// personal chat reads the reply out, as it did when letting go sent them.
     @State private var heldWords = false
+    /// Which press owns the hold: the zone over the resting field, or the
+    /// long press on the focused one.
+    @State private var holdByZone = true
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
@@ -84,12 +87,24 @@ struct ComposerView: View {
     /// Tap-started dictation: the pill takes the field's place.
     private var tapDictating: Bool { hold == nil && dictation.state != .idle }
     /// The field at rest is also the hold-to-talk button (as in WeChat),
-    /// empty or not; once it has the keyboard, a long press is the text's
-    /// again (cursor, selection, Paste). A hold in progress keeps the zone,
-    /// whatever else changes: it owns the touch.
+    /// empty or not. With the keyboard up, `FocusedFieldHold` takes the long
+    /// press instead, so taps and drags stay the text's (cursor, selection).
+    /// A hold in progress keeps the press that began it: it owns the touch.
     private var holdZone: Bool {
-        if hold != nil { return true }
-        return !focused && !voiceOver && model.editing == nil && !tapDictating && !(model.isGenerating && !personalChat)
+        if hold != nil { return holdByZone }
+        return !focused && holdAvailable
+    }
+    /// Holding the field talks in any state, keyboard up or not, typed
+    /// words or not (as in WeChat); not for VoiceOver, an edit, a tapped
+    /// dictation, or while a reply runs that a send would not steer.
+    private var holdAvailable: Bool {
+        !voiceOver && model.editing == nil && !tapDictating && !(model.isGenerating && !personalChat)
+    }
+    /// The focused field's hold (`FocusedFieldHold`): on while the keyboard
+    /// is up, and through the hold it started.
+    private var focusedHold: Bool {
+        if hold != nil { return !holdByZone }
+        return focused && holdAvailable
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -147,9 +162,7 @@ struct ComposerView: View {
                 // branch, and the press zone would be rebuilt (losing the
                 // touch) the moment the field turns into the strip.
                 ZStack(alignment: .leading) {
-                if let hold {
-                    HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdCancelArmed, sending: hold == .sending)
-                } else if tapDictating {
+                if tapDictating {
                     // Tapped: the words gather here, then go into the field
                     // to read over and send.
                     DictationPill(dictation: dictation, onSend: { words in
@@ -158,6 +171,8 @@ struct ComposerView: View {
                         focused = true
                     }, sendSymbol: "checkmark", sendLabel: "Use these words", plain: true)
                 } else {
+                    // Held, the field stays (hidden) under the strip: the
+                    // focused field's long press must keep its view.
                     // The model lives in the title; the field is just a field.
                     // At rest the empty field says it can be held (WeChat's
                     // 「按住 说话」); with the keyboard up it is a plain field.
@@ -206,7 +221,7 @@ struct ComposerView: View {
                         .accessibilityIdentifier("composerField")
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
-                                Text(model.editing != nil ? "Edit message" : holdZone ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                                Text(model.editing != nil ? "Edit message" : holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
                                     .font(.message)
                                     .foregroundStyle(Color(uiColor: .placeholderText))
                                     .lineLimit(1)
@@ -220,13 +235,19 @@ struct ComposerView: View {
                                     #endif
                             }
                         }
+                        .opacity(hold == nil ? 1 : 0)
+                        .allowsHitTesting(hold == nil)
+                        .accessibilityHidden(hold != nil)
+                    if let hold {
+                        HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdCancelArmed, sending: hold == .sending)
+                    }
                 }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay {
                     if holdZone {
                         HoldToTalkZone(onTap: { focused = true },
-                                       onHoldBegan: beginHold,
+                                       onHoldBegan: { beginHold(byZone: true) },
                                        onMove: { armed in
                                            holdCancelArmed = armed
                                            Haptics.selection()
@@ -234,6 +255,17 @@ struct ComposerView: View {
                                        onRelease: endHold,
                                        onInterrupted: interruptHold)
                     }
+                }
+                .background {
+                    // Keyboard up: a long press on the field talks too.
+                    FocusedFieldHold(enabled: focusedHold,
+                                     onBegan: { beginHold(byZone: false) },
+                                     onMove: { armed in
+                                         holdCancelArmed = armed
+                                         Haptics.selection()
+                                     },
+                                     onEnded: endHold,
+                                     onCancelled: interruptHold)
                 }
 
                 if hold == nil && !tapDictating {
@@ -696,8 +728,11 @@ struct ComposerView: View {
     /// height while held, nothing otherwise.
     private var holdLift: CGFloat { hold == nil ? 0 : holdCardHeight }
 
-    private func beginHold() {
+    private func beginHold(byZone: Bool) {
         Haptics.impact(.medium)
+        holdByZone = byZone
+        // As in WeChat, the keyboard goes away for the recording.
+        focused = false
         holdNoteTask?.cancel()
         holdNote = nil
         holdCancelArmed = false

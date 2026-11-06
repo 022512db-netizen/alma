@@ -10,11 +10,15 @@
 // Input.
 
 import SwiftUI
+import UIKit
 
 enum HoldToTalk {
     /// Held this long, a press is a hold and the microphone opens; shorter
     /// is a tap.
     static let holdAfter: Duration = .milliseconds(250)
+    /// The same, on the focused field, where a press that moves first is
+    /// the text's (selection, the loupe).
+    static let focusedHoldAfter: TimeInterval = 0.3
     /// A hold let go sooner than this, counted from the touch, was a slip.
     static let minimumHold: TimeInterval = 1
     /// How far up the finger slides before letting go cancels.
@@ -115,6 +119,106 @@ struct HoldToTalkZone: View {
         pressedAt = nil
         began = false
         lastArmed = false
+    }
+}
+
+/// The focused field's hold-to-talk. With the keyboard up the field owns
+/// its touches (cursor, selection, the loupe), so nothing may lie over it:
+/// instead a long press is watched from the window, for touches inside
+/// this view's frame (put it behind the field), alongside the text view's
+/// own gestures. Still for `HoldToTalk.focusedHoldAfter` and it is a hold;
+/// moving first leaves the touch to the text (drag-select, the loupe).
+struct FocusedFieldHold: UIViewRepresentable {
+    var enabled: Bool
+    let onBegan: () -> Void
+    let onMove: (_ cancelArmed: Bool) -> Void
+    let onEnded: (_ outcome: HoldToTalk.Outcome) -> Void
+    let onCancelled: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Anchor {
+        let v = Anchor()
+        v.isUserInteractionEnabled = false
+        v.coordinator = context.coordinator
+        context.coordinator.anchor = v
+        return v
+    }
+
+    func updateUIView(_ v: Anchor, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.recognizer.isEnabled = enabled
+    }
+
+    static func dismantleUIView(_ v: Anchor, coordinator: Coordinator) {
+        coordinator.recognizer.view?.removeGestureRecognizer(coordinator.recognizer)
+    }
+
+    final class Anchor: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.attach(to: window)
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: FocusedFieldHold?
+        weak var anchor: UIView?
+        private var start = CGPoint.zero
+        private var touchedAt = Date()
+        private var armed = false
+
+        lazy var recognizer: UILongPressGestureRecognizer = {
+            let r = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
+            r.minimumPressDuration = HoldToTalk.focusedHoldAfter
+            r.allowableMovement = 10
+            r.delaysTouchesBegan = false
+            r.delaysTouchesEnded = false
+            r.isEnabled = false
+            r.delegate = self
+            return r
+        }()
+
+        func attach(to window: UIWindow?) {
+            guard recognizer.view !== window else { return }
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            window?.addGestureRecognizer(recognizer)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let anchor, anchor.window != nil, !anchor.isHidden else { return false }
+            return anchor.bounds.contains(touch.location(in: anchor))
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        private func translation(_ r: UIGestureRecognizer) -> CGSize {
+            let p = r.location(in: nil)
+            return CGSize(width: p.x - start.x, height: p.y - start.y)
+        }
+
+        @objc private func handle(_ r: UILongPressGestureRecognizer) {
+            switch r.state {
+            case .began:
+                start = r.location(in: nil)
+                touchedAt = Date().addingTimeInterval(-HoldToTalk.focusedHoldAfter)
+                armed = false
+                parent?.onBegan()
+            case .changed:
+                let now = HoldToTalk.inCancelZone(translation(r))
+                if now != armed {
+                    armed = now
+                    parent?.onMove(now)
+                }
+            case .ended:
+                parent?.onEnded(HoldToTalk.outcome(holding: true, heldFor: Date().timeIntervalSince(touchedAt), translation: translation(r)))
+            case .cancelled:
+                parent?.onCancelled()
+            default:
+                break
+            }
+        }
     }
 }
 
