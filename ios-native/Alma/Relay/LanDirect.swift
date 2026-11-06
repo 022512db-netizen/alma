@@ -69,25 +69,41 @@ enum LanCandidateStore {
 
 /// The phone's current network, as far as LAN-direct cares.
 struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
-    /// The path runs over Wi-Fi or wired Ethernet, where the Mac may be.
-    /// A VPN on the phone (Surge, Clash, a WireGuard tunnel) puts its own
-    /// `.other` interface on the path; the phone is still on the Wi-Fi under
-    /// it, so a path through a tunnel counts when a Wi-Fi or Ethernet
-    /// interface is up. The probe keeps cellular out either way.
+    /// The Mac may be reachable directly: the path runs over Wi-Fi or wired
+    /// Ethernet, or through a VPN on the phone (Surge, Clash, Tailscale, a
+    /// WireGuard tunnel; its `.other` interface sits on the path). A VPN over
+    /// Wi-Fi still has the Wi-Fi under it; one over cellular may route to
+    /// the Mac's network (Surge's Ponte, a home WireGuard), so it is worth a
+    /// probe too. Cellular alone never is.
     let local: Bool
+    /// Through a VPN with no Wi-Fi/Ethernet under it: the direct road, if
+    /// any, rides cellular, so its sockets must be allowed onto it.
+    let tunnelOnly: Bool
     /// Tells one network from another: the local interfaces and their
     /// gateways. SSIDs need an entitlement; a gateway change is close enough.
     let key: String
 
     init(_ path: NWPath) {
-        let satisfied = path.status == .satisfied
-        let lanInterfaces = path.availableInterfaces.filter { $0.type == .wifi || $0.type == .wiredEthernet }
-        let overLan = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
-        let tunnelOverLan = path.usesInterfaceType(.other) && !lanInterfaces.isEmpty
-        local = satisfied && (overLan || tunnelOverLan)
-        let interfaces = lanInterfaces.map(\.name)
-        let gateways = path.gateways.map { "\($0)" }.sorted()
-        key = satisfied ? (interfaces + ["gw"] + gateways).joined(separator: ",") : "offline"
+        self.init(
+            satisfied: path.status == .satisfied,
+            interfaces: path.availableInterfaces.map { ($0.type, $0.name) },
+            usesLan: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet),
+            usesTunnel: path.usesInterfaceType(.other),
+            gateways: path.gateways.map { "\($0)" }
+        )
+    }
+
+    init(satisfied: Bool, interfaces: [(NWInterface.InterfaceType, String)], usesLan: Bool, usesTunnel: Bool, gateways: [String]) {
+        let lan = interfaces.filter { $0.0 == .wifi || $0.0 == .wiredEthernet }.map(\.1)
+        tunnelOnly = satisfied && usesTunnel && lan.isEmpty
+        local = satisfied && (usesLan || usesTunnel)
+        if !satisfied {
+            key = "offline"
+        } else if tunnelOnly {
+            key = (["tunnel"] + interfaces.filter { $0.0 == .other }.map(\.1)).joined(separator: ",")
+        } else {
+            key = (lan + ["gw"] + gateways.sorted()).joined(separator: ",")
+        }
     }
 
     var description: String { "\(local ? "local" : "not local") [\(key)]" }
@@ -139,10 +155,12 @@ enum LanProbe {
     /// The first candidate host that accepts a TCP connection within
     /// `timeout`, all tried at once. A host on another network, a Mac that
     /// is off and a denied Local Network permission all come back nil.
-    static func firstReachable(_ c: LanCandidates, timeout: Duration) async -> String? {
+    /// `overCellular`: the phone reaches its LAN only through a VPN riding
+    /// cellular, so the probe may use it.
+    static func firstReachable(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false) async -> String? {
         await withTaskGroup(of: String?.self) { group in
             for host in c.hosts {
-                group.addTask { await reachable(host: host, port: c.port, timeout: timeout) ? host : nil }
+                group.addTask { await reachable(host: host, port: c.port, timeout: timeout, overCellular: overCellular) ? host : nil }
             }
             for await result in group {
                 if let result {
@@ -154,11 +172,12 @@ enum LanProbe {
         }
     }
 
-    private static func reachable(host: String, port: Int, timeout: Duration) async -> Bool {
+    private static func reachable(host: String, port: Int, timeout: Duration, overCellular: Bool) async -> Bool {
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return false }
         let params = NWParameters.tcp
-        // A private address must never wander out over cellular.
-        params.prohibitedInterfaceTypes = [.cellular]
+        // A private address must never wander out over bare cellular; under
+        // a VPN on cellular the VPN routes it.
+        if !overCellular { params.prohibitedInterfaceTypes = [.cellular] }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let once = Once()
         let queue = DispatchQueue(label: "alma.lan-probe", qos: .userInitiated)

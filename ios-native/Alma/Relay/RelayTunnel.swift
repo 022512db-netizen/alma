@@ -140,6 +140,10 @@ actor RelayTunnel {
     /// isn't there costs at most this before the relay is dialled.
     static let lanProbeTimeout: Duration = .milliseconds(700)
     static let lanHandshakeTimeout: Duration = .seconds(3)
+    /// Through a VPN on cellular the Mac sits a mobile round trip or two
+    /// away (Surge's Ponte goes through a server), so wait longer there.
+    static let tunnelProbeTimeout: Duration = .milliseconds(1500)
+    static let tunnelHandshakeTimeout: Duration = .seconds(6)
     /// While on the relay over Wi-Fi, when to look for the Mac nearby: soon
     /// after falling back (a Mac that is restarting answers again within
     /// seconds), then every `lanUpgradeInterval`.
@@ -314,7 +318,8 @@ actor RelayTunnel {
 
     /// Straight to the Mac when it is on this network and answers, else the
     /// relay. The direct attempt costs at most a TCP probe (`lanProbeTimeout`)
-    /// plus a short handshake, and is skipped outright off Wi-Fi/Ethernet,
+    /// plus a short handshake, and is skipped outright off Wi-Fi/Ethernet
+    /// (a VPN on cellular checks direct only after the relay is up),
     /// without cached candidates, or where it failed a moment ago.
     func connect() async throws {
         switch state {
@@ -411,22 +416,29 @@ actor RelayTunnel {
     private func dialDirect(epoch myEpoch: Int) async -> Link? {
         guard let candidates = LanCandidateStore.load(code: code) else { return nil }
         guard let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else {
-            Log.relay.info("route: relay (not on Wi-Fi/Ethernet)")
+            Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN)")
             return nil
         }
         if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
             Log.relay.info("route: relay (direct failed on this network recently)")
             return nil
         }
+        // A VPN on cellular rarely reaches the Mac, and a proxy app answers
+        // TCP for any address, so a direct try there could hold a connect
+        // for seconds. The relay first; `tryDirect` moves over once ready.
+        if net.tunnelOnly {
+            Log.relay.info("route: relay first (VPN on cellular; direct is checked once ready)")
+            return nil
+        }
         let started = ContinuousClock.now
-        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout) else {
+        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly) else {
             Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.hosts.joined(separator: ", ")):\(candidates.port))")
             noteLanFailure(net)
             return nil
         }
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return nil }
         do {
-            let link = try await dial(url, route: .direct, timeout: Self.lanHandshakeTimeout)
+            let link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
             lanFailures[net.key] = nil
             Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started)")
             return link
@@ -436,6 +448,14 @@ actor RelayTunnel {
             noteLanFailure(net)
             return nil
         }
+    }
+
+    private static func probeTimeout(_ net: NetworkSnapshot) -> Duration {
+        net.tunnelOnly ? tunnelProbeTimeout : lanProbeTimeout
+    }
+
+    private static func handshakeTimeout(_ net: NetworkSnapshot) -> Duration {
+        net.tunnelOnly ? tunnelHandshakeTimeout : lanHandshakeTimeout
     }
 
     private func noteLanFailure(_ net: NetworkSnapshot) {
@@ -545,20 +565,21 @@ actor RelayTunnel {
 
     /// Open `url` and run the handshake over it, relay or direct alike.
     /// Cancelled by a teardown while in flight.
-    private func dial(_ url: URL, route: TunnelRoute, timeout: Duration) async throws -> Link {
+    private func dial(_ url: URL, route: TunnelRoute, timeout: Duration, overCellular: Bool = false) async throws -> Link {
         let code = code
-        let attempt = Task { try await Self.handshake(url: url, code: code, route: route, timeout: timeout) }
+        let attempt = Task { try await Self.handshake(url: url, code: code, route: route, timeout: timeout, overCellular: overCellular) }
         dialing = attempt
         defer { if dialing == attempt { dialing = nil } }
         return try await attempt.value
     }
 
-    private nonisolated static func handshake(url: URL, code: String, route: TunnelRoute, timeout: Duration) async throws -> Link {
+    private nonisolated static func handshake(url: URL, code: String, route: TunnelRoute, timeout: Duration, overCellular: Bool) async throws -> Link {
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = false
         config.timeoutIntervalForRequest = 20
-        // The Mac's LAN address means nothing over cellular.
-        if route == .direct { config.allowsCellularAccess = false }
+        // The Mac's LAN address means nothing over bare cellular; through a
+        // VPN riding cellular it can (see NetworkSnapshot.tunnelOnly).
+        if route == .direct, !overCellular { config.allowsCellularAccess = false }
         let session = URLSession(configuration: config)
         let task = session.webSocketTask(with: url)
         task.maximumMessageSize = 64 * 1024 * 1024
@@ -748,17 +769,20 @@ actor RelayTunnel {
         }
     }
 
-    /// On the relay over Wi-Fi/Ethernet: if the Mac answers directly, move
+    /// On the relay over Wi-Fi/Ethernet or a VPN: if the Mac answers directly, move
     /// onto the direct road. Built before the relay is let go, and switched
     /// to only once nothing is mid-flight, so the switch costs the sockets
     /// one quick redial and loses no request.
     private func tryDirect(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect else { return }
         guard let net = network.current, net.local, let candidates = LanCandidateStore.load(code: code) else { return }
+        // Through a VPN on cellular, a road that just failed is left alone
+        // for a while: the check costs mobile data and a few seconds of radio.
+        if net.tunnelOnly, let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory { return }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout) else {
+        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly) else {
             Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
             noteLanFailure(net)
             return
@@ -766,7 +790,7 @@ actor RelayTunnel {
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
         let link: Link
         do {
-            link = try await dial(url, route: .direct, timeout: Self.lanHandshakeTimeout)
+            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
         } catch {
             guard epoch == myEpoch else { return }
             Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
@@ -935,7 +959,7 @@ actor RelayTunnel {
         lanFailures.removeAll()
         guard case .connecting = state, relayDialEpoch == epoch, !tryingDirect,
               let candidates = LanCandidateStore.load(code: code),
-              let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else { return }
+              let net = await network.current(waitingUpTo: .milliseconds(300)), net.local, !net.tunnelOnly else { return }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
