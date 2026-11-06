@@ -896,7 +896,7 @@ struct AgentTabView: View {
                         Text(pane.displayName).foregroundStyle(Theme.Text.primary).lineLimit(1)
                         HStack(spacing: 4) {
                             AgentGlyph(agent: pane.agent)
-                            Text(pane.shortCwd ?? "").lineLimit(1)
+                            PathLine(pane.shortCwd ?? "")
                         }
                         .font(.caption)
                         .foregroundStyle(Theme.Text.secondary)

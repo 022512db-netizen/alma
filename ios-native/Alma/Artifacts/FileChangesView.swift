@@ -17,7 +17,7 @@ struct FileChangesView: View {
                     HStack(spacing: 8) {
                         DiffCount(added: group.added, removed: group.removed)
                         if !group.folder.isEmpty {
-                            Text(group.folder).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                            PathLine(group.folder).foregroundStyle(.secondary)
                         }
                     }
                     .font(.footnote)

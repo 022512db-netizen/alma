@@ -281,11 +281,11 @@ struct ChangeRow: View {
                 Text(group.name).font(.body).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 6) {
                     if !group.folder.isEmpty {
-                        Text(group.folder).lineLimit(1).truncationMode(.head)
+                        PathLine(group.folder)
                     }
                     if group.writes.count > 1 {
                         if !group.folder.isEmpty { Text("·") }
-                        Text("\(group.writes.count) changes")
+                        Text("\(group.writes.count) changes").lineLimit(1).fixedSize()
                     }
                 }
                 .font(.footnote).foregroundStyle(.secondary)
