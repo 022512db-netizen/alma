@@ -40,7 +40,7 @@ struct ComposerView: View {
     @State private var holdStartedAt = Date()
     @State private var holdCancelArmed = false
     /// A word under the field after a hold that sent nothing.
-    @State private var holdNote: LocalizedStringKey?
+    @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -131,13 +131,11 @@ struct ComposerView: View {
                     .padding(.top, 4)
                 }
             }
-            if hold == .recording || holdNote != nil {
-                Text(holdNote ?? (holdCancelArmed ? "Release to cancel" : "Release to send, slide up to cancel"))
+            if let holdNote, hold == nil {
+                Text(holdNote)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(holdCancelArmed && holdNote == nil ? Theme.Text.destructive : Theme.Personal.muted)
-                    .contentTransition(.opacity)
+                    .foregroundStyle(Theme.Personal.muted)
                     .transition(.opacity)
-                    .accessibilityAddTraits(.updatesFrequently)
             }
             // One glass capsule: the field, then + and send inside it.
             HStack(alignment: .bottom, spacing: 2) {
@@ -157,7 +155,10 @@ struct ComposerView: View {
                     }, sendSymbol: "checkmark", sendLabel: "Use these words", plain: true)
                 } else {
                     // The model lives in the title; the field is just a field.
-                    TextField(model.editing == nil ? "Message Alma" : "Edit message", text: $text, axis: .vertical)
+                    // At rest the empty field says it can be held (WeChat's
+                    // 「按住 说话」); with the keyboard up it is a plain field.
+                    // Drawn here: a focused field keeps the prompt it had.
+                    TextField("", text: $text, axis: .vertical)
                         .lineLimit(1...6)
                         .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
@@ -197,6 +198,24 @@ struct ComposerView: View {
                         .padding(.vertical, 7)
                         .frame(minHeight: 36)
                         .accessibilityAction(named: "Dictate", startTapDictation)
+                        .accessibilityLabel(model.editing != nil ? "Edit message" : "Message Alma")
+                        .accessibilityIdentifier("composerField")
+                        .overlay(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text(model.editing != nil ? "Edit message" : holdZone ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                                    .font(.message)
+                                    .foregroundStyle(Color(uiColor: .placeholderText))
+                                    .lineLimit(1)
+                                    .padding(.leading, 12)
+                                    .padding(.vertical, 7)
+                                    .allowsHitTesting(false)
+                                    #if DEBUG
+                                    .accessibilityIdentifier("composerPlaceholder")
+                                    #else
+                                    .accessibilityHidden(true)
+                                    #endif
+                            }
+                        }
                 }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,6 +284,18 @@ struct ComposerView: View {
                     .allowsHitTesting(false)
             }
             .scaleEffect(hold == .recording && !reduceMotion ? 1.02 : 1)
+            .overlay(alignment: .top) {
+                // Held: the WeChat card, standing on the capsule's top edge.
+                if let hold {
+                    // A zero-height frame on the top edge, the card hanging
+                    // up from it: above the field, whatever its height.
+                    HoldToTalkCard(dictation: dictation, cancelArmed: holdCancelArmed, sending: hold == .sending)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 12)
+                        .frame(height: 0, alignment: .bottom)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { focused = true }
             .overlay {
@@ -661,7 +692,7 @@ struct ComposerView: View {
                 guard hold == .sending else { return }
                 hold = nil
                 guard !words.isEmpty else {
-                    note("Didn't catch that")
+                    note(HoldToTalkWords.nothing)
                     return
                 }
                 // Words typed before the hold go with what was said.
@@ -677,7 +708,7 @@ struct ComposerView: View {
             Haptics.notify(.warning)
             dictation.cancel()
             hold = nil
-            note("Hold longer to talk")
+            note(HoldToTalkWords.tooShort)
         }
     }
 
@@ -688,7 +719,7 @@ struct ComposerView: View {
         hold = nil
     }
 
-    private func note(_ message: LocalizedStringKey) {
+    private func note(_ message: String) {
         holdNote = message
         holdNoteTask?.cancel()
         holdNoteTask = Task {

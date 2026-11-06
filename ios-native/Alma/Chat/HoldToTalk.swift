@@ -116,8 +116,24 @@ struct HoldToTalkZone: View {
     }
 }
 
-/// In the field's place while the finger is down: the level, the words as
-/// they arrive and how long it has been.
+/// The words of hold-to-talk, in Chinese when the phone is (the app has no
+/// string catalog yet; these follow WeChat's wording).
+enum HoldToTalkWords {
+    static var zh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
+    static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
+    static var title: String { zh ? "我正在使用语音输入法" : "Using voice input" }
+    static var release: String { zh ? "松手 发送" : "Release to send" }
+    static var releaseToCancel: String { zh ? "松手 取消" : "Release to cancel" }
+    static var cancel: String { zh ? "取消" : "Cancel" }
+    static var starting: String { zh ? "正在准备…" : "Starting…" }
+    static var listening: String { zh ? "正在听…" : "Listening…" }
+    static var sending: String { zh ? "正在发送…" : "Sending…" }
+    static var tooShort: String { zh ? "说话时间太短" : "Hold longer to talk" }
+    static var nothing: String { zh ? "没有听清" : "Didn't catch that" }
+}
+
+/// In the field's place while the finger is down: the level and how long it
+/// has been. The words are in the card above (`HoldToTalkCard`).
 struct HoldToTalkStrip: View {
     let dictation: Dictation
     let startedAt: Date
@@ -125,35 +141,89 @@ struct HoldToTalkStrip: View {
     let sending: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            LevelMeter(level: dictation.level, active: (dictation.state == .listening || dictation.state == .starting) && !cancelArmed,
+        ZStack {
+            LevelMeter(level: dictation.level, active: (dictation.state == .listening || dictation.state == .starting) && !cancelArmed && !sending,
                        tint: cancelArmed ? Theme.Text.destructive : Theme.accent)
                 .frame(width: 22, height: 18)
-            Group {
-                if case .failed(let message) = dictation.state {
-                    Text(message).foregroundStyle(Theme.Text.destructive)
-                } else if dictation.transcript.isEmpty {
-                    // The hint above says what letting go will do.
-                    Text(sending ? "Sending…" : dictation.state == .starting ? "Starting…" : "Listening…")
-                        .foregroundStyle(cancelArmed ? Theme.Text.destructive : Theme.Personal.muted)
-                } else {
-                    Text(dictation.transcript)
-                        .foregroundStyle(cancelArmed ? Theme.Text.destructive : Theme.Personal.ink)
-                        .truncationMode(.head)
-                }
-            }
-            .font(.message)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
             if !sending {
                 Text(timerInterval: startedAt...Date.distantFuture, countsDown: false)
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(Theme.Personal.muted)
                     .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 36)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Above the field while the finger is down, as in WeChat: what it is, the
+/// words as they arrive, and what letting go will do — send, or (slid up)
+/// cancel. It floats over the list and never over the field; the finger
+/// stays on the field, so the card takes no touches.
+struct HoldToTalkCard: View {
+    let dictation: Dictation
+    let cancelArmed: Bool
+    let sending: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(HoldToTalkWords.title)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Personal.muted)
+            words
+                .font(.message)
+                .lineLimit(1...6)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
+                .multilineTextAlignment(.leading)
+            HStack {
+                Text(sending ? HoldToTalkWords.sending : cancelArmed ? HoldToTalkWords.releaseToCancel : HoldToTalkWords.release)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(cancelArmed ? Theme.Text.destructive : Theme.Personal.ink)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 12)
+                if !sending {
+                    Text(HoldToTalkWords.cancel)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(cancelArmed ? Color.white : Theme.Personal.muted)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(cancelArmed ? Theme.Text.destructive : Theme.Personal.hairline))
+                        .scaleEffect(cancelArmed ? 1.08 : 1)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Theme.Personal.chip)
+                .shadow(color: Theme.Personal.shadow, radius: 16, y: 6)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(cancelArmed ? Theme.Text.destructive : Theme.Personal.hairline, lineWidth: cancelArmed ? 1.5 : 1)
+        }
+        .animation(Motion.snappy, value: cancelArmed)
+        .animation(.easeOut(duration: 0.15), value: dictation.transcript)
+        .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityIdentifier("holdToTalkCard")
+    }
+
+    @ViewBuilder private var words: some View {
+        if case .failed(let message) = dictation.state {
+            Text(message).foregroundStyle(Theme.Text.destructive)
+        } else if dictation.transcript.isEmpty {
+            Text(dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.listening)
+                .foregroundStyle(Theme.Personal.muted)
+        } else {
+            Text(dictation.transcript)
+                .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
+        }
     }
 }

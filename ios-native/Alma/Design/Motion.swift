@@ -135,14 +135,15 @@ extension View {
         return AnyView(safeAreaInset(edge: .top, spacing: 0, content: band))
     }
 
-    /// The composer pinned under a scroll view, as a bar for the same
-    /// reason: rows blur out as they pass behind it rather than showing
-    /// through the glass and crowding what is being typed or dictated.
-    func bottomBand<Band: View>(@ViewBuilder _ band: () -> Band) -> AnyView {
-        if #available(iOS 26.1, *) {
-            return AnyView(safeAreaBar(edge: .bottom, spacing: 0, content: band))
+    /// The composer pinned under a scroll view: rows blur out as they pass
+    /// behind it rather than showing through the glass and crowding what is
+    /// being typed or dictated. An inset with its own fade, not a
+    /// safeAreaBar: inside a bar (iOS 26.3) the composer's FocusState never
+    /// turned true, so a focused field still took holds as hold-to-talk.
+    func bottomBand<Band: View>(@ViewBuilder _ band: () -> Band) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            band().background(alignment: .top) { BottomEdgeFade() }
         }
-        return AnyView(safeAreaInset(edge: .bottom, spacing: 0, content: band))
     }
 
     /// Soft scroll-edge fade under floating chrome instead of a hard line.
@@ -333,5 +334,21 @@ private struct PressLook: ViewModifier {
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
             .opacity(pressed ? 0.85 : 1)
             .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: pressed)
+    }
+}
+
+/// Behind a bottom band: frosted where the band is, fading out above it.
+private struct BottomEdgeFade: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .padding(.top, -20)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
