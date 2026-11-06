@@ -1,8 +1,9 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
 // let go and the words are sent. Slide up before letting go to throw the
-// recording away. While still talking, the card above has Cancel and Edit,
-// for a second finger: Edit stops and puts the words in the field to
-// correct first. A quick tap is an ordinary tap on the field; a hold let go
+// recording away. While still talking, the card above has Cancel and Edit:
+// slide the holding finger onto one and let go there, or press it with a
+// second finger. Edit stops and puts the words in the field to correct
+// first. A quick tap is an ordinary tap on the field; a hold let go
 // too soon was a slip and does nothing. VoiceOver
 // gets the field's Dictate action instead, the review-first dictation pill
 // (the words land in the field): holding is no gesture for a screen reader.
@@ -26,13 +27,36 @@ enum HoldToTalk {
     /// How far up the finger slides before letting go cancels.
     static let cancelDistance: CGFloat = 60
 
+    /// The card's buttons take the holding finger over at least this much,
+    /// whatever their drawn size,
+    static let minimumTarget: CGFloat = 44
+    /// and this much beyond: the finger hides what it is on.
+    static let targetSlop: CGFloat = 8
+
+    /// Where the holding finger is, and so what letting go there does.
+    enum Aim: Equatable {
+        /// Anywhere else: send.
+        case none
+        /// Slid up past `cancelDistance`, not on a button: cancel.
+        case slideCancel
+        /// On the card's Cancel.
+        case cancelButton
+        /// On the card's Edit.
+        case editButton
+
+        var cancels: Bool { self == .slideCancel || self == .cancelButton }
+        var onButton: Bool { self == .cancelButton || self == .editButton }
+    }
+
     enum Outcome: Equatable {
         /// Let go before the hold began: an ordinary tap.
         case tap
         /// Held, but too briefly to be meant: nothing happens.
         case tooShort
-        /// Let go in the cancel zone.
+        /// Let go in the cancel zone or on Cancel.
         case cancel
+        /// Let go on Edit: the words go into the field.
+        case edit
         /// Let go: the words are sent.
         case send
     }
@@ -41,11 +65,47 @@ enum HoldToTalk {
         translation.height <= -cancelDistance
     }
 
-    static func outcome(holding: Bool, heldFor: TimeInterval, translation: CGSize) -> Outcome {
+    /// A button's frame grown to what a finger can hit.
+    static func hitArea(_ frame: CGRect) -> CGRect {
+        guard !frame.isNull, !frame.isEmpty else { return .null }
+        return frame.insetBy(dx: -(max(0, (minimumTarget - frame.width) / 2) + targetSlop),
+                             dy: -(max(0, (minimumTarget - frame.height) / 2) + targetSlop))
+    }
+
+    /// The buttons first (the nearer one where their areas meet), then the
+    /// slide up. `point` and the frames are in window points.
+    static func aim(at point: CGPoint, translation: CGSize, cancel: CGRect, edit: CGRect) -> Aim {
+        let onCancel = hitArea(cancel).contains(point), onEdit = hitArea(edit).contains(point)
+        if onCancel && onEdit {
+            func d(_ r: CGRect) -> CGFloat { hypot(point.x - r.midX, point.y - r.midY) }
+            return d(cancel) <= d(edit) ? .cancelButton : .editButton
+        }
+        if onCancel { return .cancelButton }
+        if onEdit { return .editButton }
+        return inCancelZone(translation) ? .slideCancel : .none
+    }
+
+    static func outcome(holding: Bool, heldFor: TimeInterval, aim: Aim) -> Outcome {
         guard holding else { return .tap }
-        if inCancelZone(translation) { return .cancel }
+        if aim.cancels { return .cancel }
         if heldFor < minimumHold { return .tooShort }
-        return .send
+        return aim == .editButton ? .edit : .send
+    }
+}
+
+/// Where the card's Cancel and Edit are while it shows: their own views,
+/// measured in the window when the holding finger moves.
+@MainActor enum HoldToTalkTargets {
+    static weak var cancel: UIView?
+    static weak var edit: UIView?
+
+    static func aim(at point: CGPoint, translation: CGSize) -> HoldToTalk.Aim {
+        HoldToTalk.aim(at: point, translation: translation, cancel: frame(cancel), edit: frame(edit))
+    }
+
+    private static func frame(_ v: UIView?) -> CGRect {
+        guard let v, v.window != nil, !v.isHidden else { return .null }
+        return v.convert(v.bounds, to: nil)
     }
 }
 
@@ -58,7 +118,7 @@ enum HoldToTalk {
 struct HoldToTalkZone: View {
     let onTap: () -> Void
     let onHoldBegan: () -> Void
-    let onMove: (_ cancelArmed: Bool) -> Void
+    let onMove: (_ aim: HoldToTalk.Aim) -> Void
     let onRelease: (_ outcome: HoldToTalk.Outcome) -> Void
     /// The system took the touch (an alert, the app leaving).
     let onInterrupted: () -> Void
@@ -67,7 +127,7 @@ struct HoldToTalkZone: View {
     @State private var pressedAt: Date?
     @State private var holdTimer: Task<Void, Never>?
     @State private var began = false
-    @State private var lastArmed = false
+    @State private var lastAim = HoldToTalk.Aim.none
 
     var body: some View {
         Color.clear
@@ -101,15 +161,16 @@ struct HoldToTalkZone: View {
                     return
                 }
                 guard began else { return }
-                let armed = HoldToTalk.inCancelZone(value.translation)
-                if armed != lastArmed {
-                    lastArmed = armed
-                    onMove(armed)
+                let aim = HoldToTalkTargets.aim(at: value.location, translation: value.translation)
+                if aim != lastAim {
+                    lastAim = aim
+                    onMove(aim)
                 }
             }
             .onEnded { value in
                 let held = pressedAt.map { Date().timeIntervalSince($0) } ?? 0
-                let outcome = HoldToTalk.outcome(holding: began, heldFor: held, translation: value.translation)
+                let aim = began ? HoldToTalkTargets.aim(at: value.location, translation: value.translation) : .none
+                let outcome = HoldToTalk.outcome(holding: began, heldFor: held, aim: aim)
                 reset()
                 onRelease(outcome)
             }
@@ -120,7 +181,7 @@ struct HoldToTalkZone: View {
         holdTimer = nil
         pressedAt = nil
         began = false
-        lastArmed = false
+        lastAim = .none
     }
 }
 
@@ -133,7 +194,7 @@ struct HoldToTalkZone: View {
 struct FocusedFieldHold: UIViewRepresentable {
     var enabled: Bool
     let onBegan: () -> Void
-    let onMove: (_ cancelArmed: Bool) -> Void
+    let onMove: (_ aim: HoldToTalk.Aim) -> Void
     let onEnded: (_ outcome: HoldToTalk.Outcome) -> Void
     let onCancelled: () -> Void
 
@@ -169,7 +230,7 @@ struct FocusedFieldHold: UIViewRepresentable {
         weak var anchor: UIView?
         private var start = CGPoint.zero
         private var touchedAt = Date()
-        private var armed = false
+        private var aim = HoldToTalk.Aim.none
 
         lazy var recognizer: UILongPressGestureRecognizer = {
             let r = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
@@ -195,9 +256,9 @@ struct FocusedFieldHold: UIViewRepresentable {
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-        private func translation(_ r: UIGestureRecognizer) -> CGSize {
+        private func aimNow(_ r: UIGestureRecognizer) -> HoldToTalk.Aim {
             let p = r.location(in: nil)
-            return CGSize(width: p.x - start.x, height: p.y - start.y)
+            return HoldToTalkTargets.aim(at: p, translation: CGSize(width: p.x - start.x, height: p.y - start.y))
         }
 
         @objc private func handle(_ r: UILongPressGestureRecognizer) {
@@ -205,16 +266,16 @@ struct FocusedFieldHold: UIViewRepresentable {
             case .began:
                 start = r.location(in: nil)
                 touchedAt = Date().addingTimeInterval(-HoldToTalk.focusedHoldAfter)
-                armed = false
+                aim = .none
                 parent?.onBegan()
             case .changed:
-                let now = HoldToTalk.inCancelZone(translation(r))
-                if now != armed {
-                    armed = now
+                let now = aimNow(r)
+                if now != aim {
+                    aim = now
                     parent?.onMove(now)
                 }
             case .ended:
-                parent?.onEnded(HoldToTalk.outcome(holding: true, heldFor: Date().timeIntervalSince(touchedAt), translation: translation(r)))
+                parent?.onEnded(HoldToTalk.outcome(holding: true, heldFor: Date().timeIntervalSince(touchedAt), aim: aimNow(r)))
             case .cancelled:
                 parent?.onCancelled()
             default:
@@ -231,6 +292,7 @@ enum HoldToTalkWords {
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
     static var release: String { zh ? "松开 发送" : "Release to send" }
     static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
+    static var releaseToEdit: String { zh ? "松开 编辑" : "Release to edit" }
     static var cancel: String { zh ? "取消" : "Cancel" }
     static var edit: String { zh ? "编辑" : "Edit" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
@@ -270,12 +332,12 @@ struct HoldToTalkStrip: View {
 /// go will do (send, or cancel), Cancel and Edit, then the words as
 /// they arrive. It has no glass, edge or
 /// shadow of its own: the composer's glass runs up behind it
-/// (ComposerView), so field and words read as one panel. The holding finger
-/// stays on the field; only the two buttons take touches, from another
-/// finger, while it holds.
+/// (ComposerView), so field and words read as one panel. Only the two
+/// buttons take part: the holding finger slid onto one (`aim`), or another
+/// finger pressing it.
 struct HoldToTalkCard: View {
     let dictation: Dictation
-    let cancelArmed: Bool
+    let aim: HoldToTalk.Aim
     let sending: Bool
     let onCancel: () -> Void
     let onEdit: () -> Void
@@ -297,7 +359,7 @@ struct HoldToTalkCard: View {
                             .transition(.opacity)
                     }
                     Text(status)
-                        .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
+                        .foregroundStyle(aim == .none ? Theme.Personal.muted : Theme.Personal.ink)
                         .contentTransition(.opacity)
                 }
                 .font(.caption2.weight(.medium))
@@ -306,8 +368,10 @@ struct HoldToTalkCard: View {
                 Spacer(minLength: 0)
                 if !sending {
                     HStack(spacing: 6) {
-                        CardButton(title: HoldToTalkWords.cancel, id: "holdToTalkCancel", action: onCancel)
-                        CardButton(title: HoldToTalkWords.edit, id: "holdToTalkEdit", action: onEdit)
+                        CardButton(title: HoldToTalkWords.cancel, id: "holdToTalkCancel", target: .cancelButton,
+                                   armed: aim == .cancelButton, action: onCancel)
+                        CardButton(title: HoldToTalkWords.edit, id: "holdToTalkEdit", target: .editButton,
+                                   armed: aim == .editButton, action: onEdit)
                     }
                     .transition(.opacity)
                 }
@@ -349,7 +413,7 @@ struct HoldToTalkCard: View {
                 .frame(height: 0.5)
                 .padding(.horizontal, 14)
         }
-        .animation(Motion.snappy, value: cancelArmed)
+        .animation(Motion.snappy, value: aim)
         .animation(.easeOut(duration: 0.15), value: dictation.transcript)
         .animation(Motion.snappy, value: sending)
         .accessibilityElement(children: .contain)
@@ -364,9 +428,12 @@ struct HoldToTalkCard: View {
         return true
     }
 
+    private var cancelArmed: Bool { aim.cancels }
+
     private var status: String {
         if sending { return HoldToTalkWords.sending }
         if cancelArmed { return HoldToTalkWords.releaseToCancel }
+        if aim == .editButton { return HoldToTalkWords.releaseToEdit }
         if dictation.state == .starting { return HoldToTalkWords.starting }
         return dictation.transcript.isEmpty ? HoldToTalkWords.listening : HoldToTalkWords.release
     }
@@ -381,24 +448,29 @@ struct HoldToTalkCard: View {
     }
 }
 
-/// Cancel or Edit in the card: a small capsule, pressed by a second finger
-/// while the first holds the field. The card hangs above the composer's
-/// band, outside its frame, where SwiftUI never sees a touch: the press is
-/// taken from the window instead (`WindowTap`), which also gets it while
-/// another finger is down.
+/// Cancel or Edit in the card: a small capsule. The holding finger slid
+/// onto it arms it (an ink capsule, as the primary button, a size up) and
+/// letting go there does it; a second finger can also press it. The card
+/// hangs above the composer's band, outside its frame, where SwiftUI never
+/// sees a touch: the press is taken from the window instead (`WindowTap`),
+/// which also gets it while another finger is down, and whose view is the
+/// one the holding finger is measured against (`HoldToTalkTargets`).
 private struct CardButton: View {
     let title: String
     let id: String
+    let target: HoldToTalk.Aim
+    let armed: Bool
     let action: () -> Void
 
     var body: some View {
         Text(title)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.Personal.ink)
+            .font(.footnote.weight(armed ? .semibold : .medium))
+            .foregroundStyle(armed ? Theme.Personal.onPrimary : Theme.Personal.ink)
             .padding(.horizontal, 14)
             .frame(minHeight: 30)
-            .background(Theme.Personal.ink.opacity(0.07), in: Capsule())
-            .background { WindowTap(action: action) }
+            .background(armed ? AnyShapeStyle(Theme.Personal.primary) : AnyShapeStyle(Theme.Personal.ink.opacity(0.07)), in: Capsule())
+            .background { WindowTap(target: target, action: action) }
+            .scaleEffect(armed ? 1.12 : 1)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
@@ -410,6 +482,7 @@ private struct CardButton: View {
 /// `FocusedFieldHold` watches the field: it fires whatever lies on top
 /// there and whatever other touch is under way.
 private struct WindowTap: UIViewRepresentable {
+    let target: HoldToTalk.Aim
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -419,6 +492,11 @@ private struct WindowTap: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         v.coordinator = context.coordinator
         context.coordinator.anchor = v
+        switch target {
+        case .cancelButton: HoldToTalkTargets.cancel = v
+        case .editButton: HoldToTalkTargets.edit = v
+        default: break
+        }
         return v
     }
 
@@ -428,6 +506,8 @@ private struct WindowTap: UIViewRepresentable {
 
     static func dismantleUIView(_ v: Anchor, coordinator: Coordinator) {
         coordinator.recognizer.view?.removeGestureRecognizer(coordinator.recognizer)
+        if HoldToTalkTargets.cancel === v { HoldToTalkTargets.cancel = nil }
+        if HoldToTalkTargets.edit === v { HoldToTalkTargets.edit = nil }
     }
 
     final class Anchor: UIView {

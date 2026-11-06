@@ -43,7 +43,8 @@ struct ComposerView: View {
     enum HoldPhase { case recording, sending }
     @State private var hold: HoldPhase?
     @State private var holdStartedAt = Date()
-    @State private var holdCancelArmed = false
+    /// Where the holding finger is: what letting go does (HoldToTalk.Aim).
+    @State private var holdAim = HoldToTalk.Aim.none
     /// How tall the hold-to-talk card is; the composer's glass grows up by it.
     @State private var holdCardHeight: CGFloat = 0
     /// The field holds words said by hold to talk and put there by Edit:
@@ -255,7 +256,7 @@ struct ComposerView: View {
                         .allowsHitTesting(hold == nil)
                         .accessibilityHidden(hold != nil)
                     if let hold {
-                        HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdCancelArmed, sending: hold == .sending)
+                        HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdAim.cancels, sending: hold == .sending)
                     }
                 }
                 }
@@ -264,10 +265,7 @@ struct ComposerView: View {
                     if holdZone {
                         HoldToTalkZone(onTap: { focused = true },
                                        onHoldBegan: { beginHold(byZone: true) },
-                                       onMove: { armed in
-                                           holdCancelArmed = armed
-                                           Haptics.selection()
-                                       },
+                                       onMove: aimHold,
                                        onRelease: endHold,
                                        onInterrupted: interruptHold)
                     }
@@ -276,10 +274,7 @@ struct ComposerView: View {
                     // Keyboard up: a long press on the field talks too.
                     FocusedFieldHold(enabled: focusedHold,
                                      onBegan: { beginHold(byZone: false) },
-                                     onMove: { armed in
-                                         holdCancelArmed = armed
-                                         Haptics.selection()
-                                     },
+                                     onMove: aimHold,
                                      onEnded: endHold,
                                      onCancelled: interruptHold)
                 }
@@ -343,7 +338,7 @@ struct ComposerView: View {
                 // from it; it is uncovered as the glass grows.
                 ZStack(alignment: .bottom) {
                     if let hold {
-                        HoldToTalkCard(dictation: dictation, cancelArmed: holdCancelArmed, sending: hold == .sending,
+                        HoldToTalkCard(dictation: dictation, aim: holdAim, sending: hold == .sending,
                                        onCancel: { endHold(.cancel) }, onEdit: editHold)
                             .fixedSize(horizontal: false, vertical: true)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -367,7 +362,7 @@ struct ComposerView: View {
             }
             .animation(Motion.snappy, value: dropTargeted)
             .animation(Motion.snappy, value: hold)
-            .animation(Motion.snappy, value: holdCancelArmed)
+            .animation(Motion.snappy, value: holdAim)
             .animation(Motion.snappy, value: tapDictating)
             .animation(Motion.snappy, value: canSend)
             .animation(Motion.snappy, value: model.isGenerating)
@@ -483,7 +478,12 @@ struct ComposerView: View {
             if !DevFlags.holdSample.isEmpty {
                 try? await Task.sleep(for: .seconds(2))
                 holdStartedAt = Date().addingTimeInterval(-3)
-                holdCancelArmed = DevFlags.holdSample == "cancel"
+                holdAim = switch DevFlags.holdSample {
+                case "cancel": .slideCancel
+                case "cancelButton": .cancelButton
+                case "editButton": .editButton
+                default: .none
+                }
                 hold = .recording
                 dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText)
                 if DevFlags.holdSample == "release" {
@@ -747,7 +747,7 @@ struct ComposerView: View {
         focused = false
         holdNoteTask?.cancel()
         holdNote = nil
-        holdCancelArmed = false
+        holdAim = .none
         holdStartedAt = Date()
         hold = .recording
         #if DEBUG
@@ -756,13 +756,22 @@ struct ComposerView: View {
         Task { await dictation.start() }
     }
 
+    /// The holding finger moved somewhere that changes what letting go
+    /// does. Onto a button: a firm tick; anything else, in or out: a light
+    /// one, so both arriving and leaving are felt.
+    private func aimHold(_ aim: HoldToTalk.Aim) {
+        guard hold == .recording, aim != holdAim else { return }
+        holdAim = aim
+        if aim.onButton { Haptics.impact(.rigid) } else { Haptics.selection() }
+    }
+
     private func endHold(_ outcome: HoldToTalk.Outcome) {
         if outcome == .tap {
             focused = true
             return
         }
         guard hold == .recording else { return }
-        holdCancelArmed = false
+        holdAim = .none
         // Couldn't listen (no permission, no model): the pill says why,
         // with its × to dismiss; a refused microphone also gets the alert.
         if case .failed = dictation.state {
@@ -789,6 +798,8 @@ struct ComposerView: View {
             Haptics.selection()
             dictation.cancel()
             hold = nil
+        case .edit:
+            editHold()
         case .tooShort:
             // A slip: nothing happens.
             dictation.cancel()
@@ -802,7 +813,7 @@ struct ComposerView: View {
     /// with nothing more to do (`endHold` wants a recording).
     private func editHold() {
         guard hold == .recording else { return }
-        holdCancelArmed = false
+        holdAim = .none
         if case .failed = dictation.state {
             hold = nil
             return
@@ -882,7 +893,7 @@ struct ComposerView: View {
 
     private func interruptHold() {
         guard hold == .recording else { return }
-        holdCancelArmed = false
+        holdAim = .none
         if case .failed = dictation.state {} else { dictation.cancel() }
         hold = nil
     }
