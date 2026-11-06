@@ -253,6 +253,17 @@ contextBridge.exposeInMainWorld('almaRemoteHandoff', {
     openSaved: (id: string) => ipcRenderer.invoke('remote-handoff-saved-open', id),
     forget: (id: string) => ipcRenderer.invoke('remote-handoff-saved-forget', id),
 });
+// Launch target (electron/remoteLaunch.ts): the "couldn't reach <host>, back on this computer" notice.
+contextBridge.exposeInMainWorld('almaRemoteLaunch', {
+    pendingNotice: () => ipcRenderer.invoke('remote-launch-pending-notice'),
+    onFailed: (callback: (notice: { hostId: string; host: string; error: string }) => void) => {
+        const handler = (_: unknown, notice: { hostId: string; host: string; error: string }) => callback(notice);
+        ipcRenderer.on('remote-launch-failed', handler);
+        return () => ipcRenderer.removeListener('remote-launch-failed', handler);
+    },
+    retry: (hostId: string) => ipcRenderer.invoke('remote-launch-retry', hostId),
+    relaunch: () => ipcRenderer.invoke('remote-launch-relaunch'),
+});
 // An iOS simulator popped out of the agent chat, docked back, or saved (see electron/simulator-window.ts).
 contextBridge.exposeInMainWorld('almaSimulator', {
     popOut: (target: { host: string; udid: string; name?: string }) => ipcRenderer.invoke('simulator-window-open', target) as Promise<boolean>,

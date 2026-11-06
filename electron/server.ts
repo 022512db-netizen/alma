@@ -470,6 +470,7 @@ import {
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
+import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
@@ -3370,6 +3371,18 @@ export class APIServer {
      * Acquire a lock for settings operations to prevent race conditions.
      * Returns a release function that must be called when done.
      */
+    /** Main-process writes of `remoteLaunch` (last host / window), under the settings lock. */
+    async patchRemoteLaunch(patch: Partial<RemoteLaunchSettings>): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
+        try {
+            const existing = databaseService.getSettings();
+            if (!existing) return;
+            databaseService.saveSettings(patchRemoteLaunchJson(existing.settingsData, patch));
+        } finally {
+            releaseLock();
+        }
+    }
+
     private async acquireSettingsLock(): Promise<() => void> {
         // Wait for any existing lock to be released
         await this.settingsLock;
@@ -15396,6 +15409,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     delete settingsData[key];
                 }
             }
+
+            // remoteLaunch.lastHostId/lastWindow belong to main (the window the user
+            // was last in); a renderer's settings copy must not roll them back.
+            keepServerOwnedRemoteLaunch(settingsData, existingData);
 
             // Deep merge: new settings take precedence, but preserve ALL existing settings
             // This prevents partial updates (e.g. updating tts) from wiping other sections (e.g. telegram)

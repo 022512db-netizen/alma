@@ -297,6 +297,16 @@ export interface AppSettings {
         e2eEncryption?: boolean;
     };
 
+    // What opens on launch / Dock click (electron/remoteLaunch.ts). `lastHostId`
+    // and `lastWindow` are written by main only; a settings save keeps the stored ones.
+    remoteLaunch?: {
+        openOnLaunch: 'lastRemote' | 'local' | 'ask';
+        // This computer runs no Alma backend and connects straight to a remembered host.
+        clientOnly: boolean;
+        lastHostId?: string | null;
+        lastWindow?: 'local' | 'remote';
+    };
+
     // Team host (团队主机) — this desktop hosts channels other Almas can join
     // over the LAN. Members hold their own membership row outside settings.
     team?: {

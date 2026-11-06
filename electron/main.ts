@@ -53,6 +53,18 @@ import { syncLinuxDesktopIcon } from './services/linuxDesktopIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { RemoteHostStore } from './remoteHandoffHosts';
 import {
+    CLIENT_ONLY_FLAG,
+    clientOnlyRequested,
+    decideLaunchTarget,
+    languageFromSettingsJson,
+    remoteLaunchCopy,
+    remoteLaunchFromSettingsJson,
+    withTimeout,
+    type RemoteLaunchSettings,
+} from './remoteLaunch';
+import { patchRemoteLaunchDirect, readSettingsJsonDirect, settingsDbPath } from './remoteLaunchStore';
+import { parseRemoteHandoffPairing } from '../src/lib/remoteHandoff';
+import {
     configureHerdrRemote,
     herdrRemoteConnect,
     herdrRemoteForget,
@@ -390,7 +402,12 @@ if (!gotTheLock) {
             }
             win.show();
             win.focus();
+            return;
         }
+        // No local window (a host window instead, or nothing): same as a Dock click.
+        const hostWindow = [...remoteHostWindows.values()].find(w => !w.isDestroyed());
+        if (hostWindow) focusWindow(hostWindow);
+        else if (apiServerReady || clientOnlyMode) void openLaunchTarget();
     });
 }
 
@@ -1305,6 +1322,8 @@ function installApplicationMenu() {
                 { label: 'Move to Next Display', accelerator: 'Ctrl+Alt+Cmd+Right', click: () => moveFocusedWindowToNextDisplay(1) },
                 { label: 'Move to Previous Display', accelerator: 'Ctrl+Alt+Cmd+Left', click: () => moveFocusedWindowToNextDisplay(-1) },
                 { type: 'separator' },
+                { label: 'Alma on This Computer', click: () => void showLocalWindow() },
+                { type: 'separator' },
                 { role: 'front' },
             ],
         },
@@ -1597,6 +1616,7 @@ async function createWindow(options: { hidden?: boolean } = {}) {
         if (win && !win.isDestroyed()) {
             win.webContents.send('window-focus-changed', true);
         }
+        noteFocusedWindow('local');
     });
 
     win.on('blur', () => {
@@ -1661,12 +1681,19 @@ app.on('window-all-closed', async () => {
 app.on('activate', () => {
     // On OS X it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (!win || win.isDestroyed()) {
-        createWindow();
-    } else {
+    if (win && !win.isDestroyed()) {
         win.show();
         win.focus();
+        return;
     }
+    // A host window already open: the Dock click brings it forward.
+    const hostWindow = [...remoteHostWindows.values()].find(w => !w.isDestroyed());
+    if (hostWindow) {
+        focusWindow(hostWindow);
+        return;
+    }
+    // Nothing open: the launch target again (the last host, the local window, or ask).
+    if (app.isReady() && (apiServerReady || clientOnlyMode)) void openLaunchTarget();
 });
 
 // Window control IPC handlers - use sender's window so they work for all windows
@@ -2170,7 +2197,8 @@ ipcMain.handle('app-quit-and-install', () => {
 });
 
 // Settings window management IPC handlers
-const openHandoff = (pairingLink: string) => openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL);
+const openHandoff = (pairingLink: string, label?: string) =>
+    openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL, label);
 let remoteHostStore: RemoteHostStore | null = null;
 const getRemoteHostStore = () => {
     if (remoteHostStore) return remoteHostStore;
@@ -2196,13 +2224,297 @@ const getRemoteHostStore = () => {
     return remoteHostStore;
 };
 ipcMain.handle('remote-handoff-open', async (_event, pairingLink: string, options?: { remember?: boolean; label?: string }) => {
-    await openHandoff(pairingLink);
+    const target = await openHandoff(pairingLink, options?.remember ? options.label?.trim() || undefined : undefined);
     // Remember only after the window opened, so a broken link is never saved.
-    if (options?.remember) getRemoteHostStore().remember(pairingLink, options.label);
+    if (options?.remember) trackRemoteHostWindow(getRemoteHostStore().remember(pairingLink, options.label).id, target);
 });
 ipcMain.handle('remote-handoff-can-remember', () => getRemoteHostStore().canRemember());
 ipcMain.handle('remote-handoff-saved-list', () => getRemoteHostStore().list());
-ipcMain.handle('remote-handoff-saved-open', (_event, id: string) => openHandoff(getRemoteHostStore().open(id)));
+ipcMain.handle('remote-handoff-saved-open', async (_event, id: string) => {
+    const existing = remoteHostWindows.get(id);
+    if (existing && !existing.isDestroyed()) {
+        focusWindow(existing);
+        return;
+    }
+    const label = getRemoteHostStore()
+        .list()
+        .find(h => h.id === id)?.label;
+    trackRemoteHostWindow(id, await openHandoff(getRemoteHostStore().open(id), label));
+});
+
+// ── Launch target: this computer's Alma, a remembered host, or (client-only) only hosts ──
+// See electron/remoteLaunch.ts. A host window is opened only after its host answered,
+// so a launch never shows an empty window; an unreachable host falls back to the
+// local window with a notice (or, client-only, to a dialog that can always leave).
+let clientOnlyMode = false;
+let apiServerReady = false;
+const remoteHostWindows = new Map<string, BrowserWindow>();
+const REMOTE_LAUNCH_PROBE_MS = 10_000;
+
+function focusWindow(target: BrowserWindow): void {
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+}
+
+function readStoredSettingsJson(): string | null {
+    if (apiServerReady) {
+        try {
+            return databaseService.getSettings()?.settingsData ?? null;
+        } catch {
+            // Fall through to a direct read.
+        }
+    }
+    return readSettingsJsonDirect(settingsDbPath(app.getPath('userData')));
+}
+
+function readRemoteLaunch(): RemoteLaunchSettings {
+    return remoteLaunchFromSettingsJson(readStoredSettingsJson());
+}
+
+function launchCopy() {
+    return remoteLaunchCopy(languageFromSettingsJson(readStoredSettingsJson()) || app.getLocale());
+}
+
+let lastNotedWindow: string | null = null;
+function saveRemoteLaunch(patch: Partial<RemoteLaunchSettings>): void {
+    if (apiServerReady && apiServer) {
+        void apiServer.patchRemoteLaunch(patch).catch(error => console.warn('[RemoteLaunch] save failed:', error));
+    } else {
+        // Client-only: a small write to an existing settings row; never creates a database.
+        patchRemoteLaunchDirect(settingsDbPath(app.getPath('userData')), patch);
+    }
+}
+
+/** Remembers which window the user is in, so the next launch / Dock click reopens it. */
+function noteFocusedWindow(kind: 'local' | 'remote', hostId?: string): void {
+    if (isIntentionalQuit) return; // windows closing on quit move focus around
+    if (kind === 'local' && clientOnlyMode) return;
+    const key = kind === 'remote' ? `remote:${hostId}` : 'local';
+    if (key === lastNotedWindow) return;
+    lastNotedWindow = key;
+    saveRemoteLaunch(kind === 'remote' ? { lastWindow: 'remote', lastHostId: hostId ?? null } : { lastWindow: 'local' });
+}
+
+function trackRemoteHostWindow(hostId: string, target: BrowserWindow): void {
+    remoteHostWindows.set(hostId, target);
+    target.on('focus', () => noteFocusedWindow('remote', hostId));
+    target.once('closed', () => {
+        if (remoteHostWindows.get(hostId) === target) remoteHostWindows.delete(hostId);
+    });
+    noteFocusedWindow('remote', hostId);
+}
+
+/** Proves the host's Alma answers through its pairing link before a window is shown for it. */
+async function probeRemoteHost(link: string): Promise<void> {
+    const tunnel = makeHostTunnel(link, 'launch');
+    try {
+        const res = await withTimeout(tunnel.fetch('/api/health', { signal: AbortSignal.timeout(REMOTE_LAUNCH_PROBE_MS) }), REMOTE_LAUNCH_PROBE_MS);
+        if (!res.ok) throw new Error(`The host answered ${res.status}`);
+    } finally {
+        tunnel.close();
+    }
+}
+
+/** Opens (or focuses) a remembered host's window, only once the host is reachable. */
+async function openRemoteHost(hostId: string): Promise<void> {
+    const existing = remoteHostWindows.get(hostId);
+    if (existing && !existing.isDestroyed()) {
+        focusWindow(existing);
+        return;
+    }
+    const store = getRemoteHostStore();
+    const label = store.list().find(h => h.id === hostId)?.label;
+    const link = store.link(hostId);
+    await probeRemoteHost(link);
+    store.open(hostId);
+    trackRemoteHostWindow(hostId, await openHandoff(link, label));
+}
+
+interface RemoteLaunchNotice {
+    hostId: string;
+    host: string;
+    error: string;
+}
+let pendingRemoteLaunchNotice: RemoteLaunchNotice | null = null;
+let remoteLaunchNoticeListening = false;
+function showRemoteLaunchNotice(notice: RemoteLaunchNotice): void {
+    if (remoteLaunchNoticeListening && win && !win.isDestroyed()) {
+        pendingRemoteLaunchNotice = null;
+        win.webContents.send('remote-launch-failed', notice);
+    } else {
+        pendingRemoteLaunchNotice = notice;
+    }
+}
+ipcMain.handle('remote-launch-pending-notice', () => {
+    remoteLaunchNoticeListening = true;
+    const notice = pendingRemoteLaunchNotice;
+    pendingRemoteLaunchNotice = null;
+    return notice;
+});
+ipcMain.handle('remote-launch-retry', (_event, hostId: string) => openRemoteHost(hostId));
+ipcMain.handle('remote-launch-state', () => ({ clientOnly: clientOnlyMode }));
+ipcMain.handle('remote-launch-relaunch', () => relaunchAlma(process.argv.slice(1)));
+
+function relaunchAlma(args: string[]): void {
+    app.relaunch({ args });
+    app.quit();
+}
+
+/** Leaves client-only mode for good: the setting goes off and Alma restarts with its own backend. */
+function runAlmaLocally(): void {
+    patchRemoteLaunchDirect(settingsDbPath(app.getPath('userData')), { clientOnly: false });
+    relaunchAlma(process.argv.slice(1).filter(arg => arg !== CLIENT_ONLY_FLAG));
+}
+
+async function showLocalWindow(): Promise<void> {
+    if (win && !win.isDestroyed()) {
+        focusWindow(win);
+        return;
+    }
+    await createWindow();
+}
+
+/** A pairing link the user copied, remembered as a host (client-only setup without the local Settings). */
+function hostFromClipboard(): string | null {
+    const link = clipboard.readText().trim();
+    const store = getRemoteHostStore();
+    if (!parseRemoteHandoffPairing(link) || !store.canRemember()) return null;
+    return store.remember(link).id;
+}
+
+/** Native host picker; null when cancelled. */
+async function pickHost(message: string, includeLocal: boolean): Promise<string | 'local' | null> {
+    const copy = launchCopy();
+    const hosts = getRemoteHostStore().list().slice(0, 8);
+    const buttons = [...hosts.map(h => h.label), ...(includeLocal ? [copy.thisComputer] : []), copy.cancel];
+    const { response } = await dialog.showMessageBox({ type: 'question', title: copy.askTitle, message, buttons, cancelId: buttons.length - 1, defaultId: 0 });
+    if (response < hosts.length) return hosts[response].id;
+    if (includeLocal && response === hosts.length) return 'local';
+    return null;
+}
+
+/**
+ * Client-only: keep trying hosts until one opens, the user chooses to run Alma
+ * locally, or quits. Never a dead end — every dialog can leave client-only mode.
+ */
+async function connectClientOnly(firstHostId: string | null, firstError?: string): Promise<void> {
+    let hostId = firstHostId;
+    let error = firstError;
+    for (;;) {
+        const copy = launchCopy();
+        if (hostId && !error) {
+            try {
+                await openRemoteHost(hostId);
+                return;
+            } catch (err) {
+                error = err instanceof Error ? err.message : String(err);
+            }
+        }
+        const hosts = getRemoteHostStore().list();
+        const clipboardOk = !!parseRemoteHandoffPairing(clipboard.readText().trim()) && getRemoteHostStore().canRemember();
+        const label = hosts.find(h => h.id === hostId)?.label;
+        const actions: Array<{ label: string; run: () => Promise<'retry' | 'done'> | 'retry' | 'done' }> = [];
+        if (hostId) actions.push({ label: copy.retry, run: () => 'retry' });
+        if (hosts.length > (hostId ? 1 : 0))
+            actions.push({
+                label: copy.otherHost,
+                run: async (): Promise<'retry'> => {
+                    const picked = await pickHost(copy.chooseHost, false);
+                    if (picked && picked !== 'local') hostId = picked;
+                    return 'retry';
+                },
+            });
+        if (clipboardOk)
+            actions.push({
+                label: copy.useClipboardLink,
+                run: () => {
+                    hostId = hostFromClipboard() ?? hostId;
+                    return 'retry';
+                },
+            });
+        actions.push({
+            label: copy.runLocally,
+            run: () => {
+                runAlmaLocally();
+                return 'done';
+            },
+        });
+        actions.push({
+            label: copy.quit,
+            run: () => {
+                app.quit();
+                return 'done';
+            },
+        });
+        const { response } = await dialog.showMessageBox({
+            type: hostId ? 'warning' : 'info',
+            title: 'Alma',
+            message: hostId ? copy.cannotReach(label ?? hostId) : copy.noHostMessage,
+            detail: hostId ? `${error ?? ''}\n\n${copy.clientOnlyDetail}`.trim() : copy.noHostDetail,
+            buttons: actions.map(a => a.label),
+            defaultId: 0,
+            cancelId: actions.length - 1,
+            noLink: true,
+        });
+        if ((await actions[response].run()) === 'done') return;
+        error = undefined;
+    }
+}
+
+let launching: Promise<void> | null = null;
+/** What opens on launch, and on a Dock click / second launch with no window open. */
+function openLaunchTarget(): Promise<void> {
+    if (launching) return launching;
+    launching = (async () => {
+        const settings = readRemoteLaunch();
+        const store = getRemoteHostStore();
+        const hosts = store.list().map(h => ({ id: h.id, label: h.label }));
+        const target = decideLaunchTarget(settings, hosts, clientOnlyMode);
+        if (clientOnlyMode) {
+            await connectClientOnly(target.kind === 'remote' ? target.hostId : null);
+            return;
+        }
+        let hostId: string | null = null;
+        if (target.kind === 'remote') hostId = target.hostId;
+        else if (target.kind === 'ask') {
+            const picked = await pickHost(launchCopy().askMessage, true);
+            if (picked && picked !== 'local') hostId = picked;
+        }
+        if (!hostId) {
+            await showLocalWindow();
+            return;
+        }
+        try {
+            await openRemoteHost(hostId);
+        } catch (err) {
+            const error = err instanceof Error ? err.message : String(err);
+            console.warn(`[RemoteLaunch] ${hostId} unreachable, opening this computer's Alma:`, error);
+            await showLocalWindow();
+            showRemoteLaunchNotice({ hostId, host: hosts.find(h => h.id === hostId)?.label ?? hostId, error });
+        }
+    })().finally(() => {
+        launching = null;
+    });
+    return launching;
+}
+
+/** Client-only menu: the remembered hosts, and the way back to running Alma locally. */
+function installClientOnlyMenu(): void {
+    const copy = launchCopy();
+    const hostItems: MenuItemConstructorOptions[] = getRemoteHostStore()
+        .list()
+        .map(h => ({ label: h.label, click: () => void connectClientOnly(h.id) }));
+    const hostsMenu: MenuItemConstructorOptions = {
+        label: copy.hostsMenu,
+        submenu: [...hostItems, ...(hostItems.length ? [{ type: 'separator' as const }] : []), { label: copy.runLocally, click: runAlmaLocally }],
+    };
+    const template: MenuItemConstructorOptions[] =
+        process.platform === 'darwin'
+            ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, hostsMenu, { role: 'windowMenu' }]
+            : [{ role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, hostsMenu];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 ipcMain.handle('remote-handoff-saved-forget', (_event, id: string) => {
     herdrRemoteForget(id);
     getRemoteHostStore().forget(id);
@@ -5804,6 +6116,18 @@ app.whenReady().then(async () => {
     // Install CLI wrapper to /usr/local/bin/alma (packaged app only)
     installCliWrapper();
 
+    // Client-only (Settings → Remote Access, or --client-only): this computer
+    // runs no Alma backend — no API server, no local database writes, no
+    // agents — and goes straight to a remembered host.
+    clientOnlyMode = clientOnlyRequested(process.argv, readRemoteLaunch());
+    if (clientOnlyMode) {
+        logStartup('Client-only mode: not starting the local backend');
+        installClientOnlyMenu();
+        await openLaunchTarget();
+        initializeAutoUpdater();
+        return;
+    }
+
     // Start API server. If this fails, the renderer has nothing to talk to —
     // every fetch becomes a connection error, `apiServer.getPort()` falls
     // back to the constructor default of 23001 (nothing is listening there),
@@ -5887,8 +6211,12 @@ app.whenReady().then(async () => {
         }
     }
 
-    createWindow();
-    logStartup('Window created');
+    apiServerReady = true;
+    installApplicationMenu();
+    // The local window, or straight into the host the user was last in (no
+    // local window flashes first; an unreachable host falls back to it).
+    void openLaunchTarget();
+    logStartup('Launch window opening');
 
     // Create system tray (unless the user hid the icon in Settings)
     if (readTrayIconHiddenSetting()) {

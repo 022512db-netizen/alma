@@ -4,7 +4,7 @@ import { RelayE2EClient } from '../src/lib/relayE2E/client';
 import { randomUUID } from 'node:crypto';
 import { parseRemoteHandoffPairing, remoteHandoffHash } from '../src/lib/remoteHandoff';
 
-export async function openRemoteHandoffWindow(link: string, rendererDirectory: string, devURL?: string): Promise<void> {
+export async function openRemoteHandoffWindow(link: string, rendererDirectory: string, devURL?: string, label?: string): Promise<BrowserWindow> {
     const pairing = parseRemoteHandoffPairing(link);
     if (!pairing) throw new Error('Use an end-to-end encrypted Alma pairing link from your own host (Remote Access settings).');
     const target = new BrowserWindow({
@@ -12,7 +12,7 @@ export async function openRemoteHandoffWindow(link: string, rendererDirectory: s
         height: 860,
         minWidth: 800,
         minHeight: 600,
-        title: 'Alma — Project handoff',
+        title: label ? `Alma — ${label}` : 'Alma — Project handoff',
         autoHideMenuBar: true,
         show: false,
         // No persist: prefix, preload, Node or office-computer IPC. Closing
@@ -20,6 +20,8 @@ export async function openRemoteHandoffWindow(link: string, rendererDirectory: s
         webPreferences: { partition: `alma-handoff-${randomUUID()}`, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
     });
     target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // A remembered host's window is titled with its name, not the page's generic title.
+    if (label) target.on('page-title-updated', event => event.preventDefault());
     target.webContents.on('will-navigate', event => event.preventDefault());
     target.once('ready-to-show', () => {
         if (!target.isDestroyed()) target.show();
@@ -59,6 +61,7 @@ export async function openRemoteHandoffWindow(link: string, rendererDirectory: s
         } else {
             await target.loadFile(`${rendererDirectory}/connected.html`, { hash });
         }
+        return target;
     } catch (error) {
         if (!target.isDestroyed()) target.close();
         throw error;

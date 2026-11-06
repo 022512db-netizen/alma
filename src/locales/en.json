@@ -49,7 +49,19 @@
         "open": "Open",
         "forget": "Forget this host",
         "remember": "Remember this host on this computer",
-        "labelPlaceholder": "Name (optional), e.g. Office Mac"
+        "labelPlaceholder": "Name (optional), e.g. Office Mac",
+        "launch": "On launch, open",
+        "launchLastRemote": "The host I was last in",
+        "launchLocal": "This computer",
+        "launchAsk": "Ask every time",
+        "clientOnly": "Use this computer only as a client",
+        "clientOnlyHint": "Alma here runs no agents or local services and connects straight to a remembered host.",
+        "clientOnlyNeedsHost": "Remember a host first.",
+        "restartToApply": "Restart Alma to apply",
+        "restart": "Restart now",
+        "unreachable": "Couldn’t reach {{host}}, opened this computer’s Alma instead",
+        "retry": "Retry",
+        "retryFailed": "Still can’t reach {{host}}"
     },
     "dateReference": {
         "invalid": "Invalid date reference",

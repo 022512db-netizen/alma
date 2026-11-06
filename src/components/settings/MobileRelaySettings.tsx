@@ -19,6 +19,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { mobileRelayApiClient } from '@/services';
 import { useI18n, useSettings } from '@/hooks';
 
@@ -58,6 +59,72 @@ interface RelayStatus {
     lanFirewall?: { name: 'ufw' | 'firewalld' | 'windows'; port: number } | null;
     /** The machine's own name, shown when no Device name is set. */
     autoDeviceName?: string;
+}
+
+type LaunchOpen = NonNullable<AppSettings['remoteLaunch']>['openOnLaunch'];
+
+/**
+ * What opens on launch / Dock click, and client-only mode (electron/remoteLaunch.ts).
+ * Saved on change; client-only takes effect after a restart, since it decides
+ * whether this computer's backend starts at all.
+ */
+function RemoteLaunchFields({ hostCount }: { hostCount: number }) {
+    const { t } = useI18n();
+    const { settings, updateSettings } = useSettings();
+    const current = settings?.remoteLaunch;
+    const openOnLaunch: LaunchOpen = current?.openOnLaunch ?? 'lastRemote';
+    const clientOnly = current?.clientOnly === true;
+    // The mode this process started in; a different saved value needs a restart.
+    const [startedClientOnly] = useState(clientOnly);
+    const [error, setError] = useState<string | null>(null);
+    const save = async (patch: Partial<NonNullable<AppSettings['remoteLaunch']>>) => {
+        setError(null);
+        try {
+            await updateSettings({ remoteLaunch: { openOnLaunch, clientOnly, ...patch } });
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        }
+    };
+    return (
+        <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+                <span className="text-left text-sm">{t('remoteHandoff.launch')}</span>
+                <Select value={openOnLaunch} onValueChange={value => void save({ openOnLaunch: value as LaunchOpen })} disabled={clientOnly}>
+                    <SelectTrigger className="w-48" size="sm">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="lastRemote">{t('remoteHandoff.launchLastRemote')}</SelectItem>
+                        <SelectItem value="local">{t('remoteHandoff.launchLocal')}</SelectItem>
+                        <SelectItem value="ask">{t('remoteHandoff.launchAsk')}</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                    <div className="text-left text-sm">{t('remoteHandoff.clientOnly')}</div>
+                    <p className="mt-0.5 text-left text-xs text-muted-foreground">
+                        {hostCount === 0 && !clientOnly ? t('remoteHandoff.clientOnlyNeedsHost') : t('remoteHandoff.clientOnlyHint')}
+                    </p>
+                </div>
+                <Switch
+                    checked={clientOnly}
+                    disabled={hostCount === 0 && !clientOnly}
+                    onCheckedChange={checked => void save({ clientOnly: checked })}
+                    aria-label={t('remoteHandoff.clientOnly')}
+                />
+            </div>
+            {clientOnly !== startedClientOnly && window.almaRemoteLaunch && (
+                <div className="flex items-center justify-between gap-4 rounded-md bg-muted px-3 py-2">
+                    <span className="text-left text-xs text-muted-foreground">{t('remoteHandoff.restartToApply')}</span>
+                    <Button size="sm" variant="outline" onClick={() => void window.almaRemoteLaunch?.relaunch()}>
+                        {t('remoteHandoff.restart')}
+                    </Button>
+                </div>
+            )}
+            {error && <p className="text-left text-xs text-destructive">{error}</p>}
+        </div>
+    );
 }
 
 /** Must match MAX_DEVICE_NAME_LENGTH in electron/mobile-identity.ts. */
@@ -585,6 +652,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                                     ))}
                                 </div>
                             )}
+                            <RemoteLaunchFields hostCount={savedHosts?.length ?? 0} />
                             <Input
                                 type="password"
                                 autoComplete="off"

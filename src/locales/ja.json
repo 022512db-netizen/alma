@@ -49,7 +49,19 @@
         "open": "開く",
         "forget": "このホストを削除",
         "remember": "このコンピューターでこのホストを記憶する",
-        "labelPlaceholder": "名前（任意）例：オフィスの Mac"
+        "labelPlaceholder": "名前（任意）例：オフィスの Mac",
+        "launch": "起動時に開く",
+        "launchLastRemote": "前回使ったホスト",
+        "launchLocal": "このコンピューター",
+        "launchAsk": "毎回確認する",
+        "clientOnly": "このコンピューターをクライアント専用にする",
+        "clientOnlyHint": "ここではエージェントやローカルサービスを動かさず、記憶したホストに直接接続します。",
+        "clientOnlyNeedsHost": "先にホストを記憶してください。",
+        "restartToApply": "Alma を再起動すると反映されます",
+        "restart": "今すぐ再起動",
+        "unreachable": "{{host}} に接続できないため、このコンピューターの Alma を開きました",
+        "retry": "再試行",
+        "retryFailed": "{{host}} にまだ接続できません"
     },
     "dateReference": {
         "invalid": "無効な日付参照",

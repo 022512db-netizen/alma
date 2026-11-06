@@ -71,6 +71,12 @@ interface Window {
         openSaved: (id: string) => Promise<void>;
         forget: (id: string) => Promise<void>;
     };
+    almaRemoteLaunch?: {
+        pendingNotice: () => Promise<{ hostId: string; host: string; error: string } | null>;
+        onFailed: (callback: (notice: { hostId: string; host: string; error: string }) => void) => () => void;
+        retry: (hostId: string) => Promise<void>;
+        relaunch: () => Promise<void>;
+    };
     almaHerdrRemote: {
         info: () => Promise<{ token: string; canRemember: boolean; hosts: import('./remoteHandoffHosts').SavedRemoteHost[] }>;
         add: (pairingLink: string, label?: string) => Promise<import('./remoteHandoffHosts').SavedRemoteHost>;

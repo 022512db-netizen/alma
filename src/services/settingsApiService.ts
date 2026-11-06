@@ -189,6 +189,10 @@ const defaultSettings: AppSettings = {
         connectCode: '',
         e2eEncryption: true,
     },
+    remoteLaunch: {
+        openOnLaunch: 'lastRemote',
+        clientOnly: false,
+    },
     team: {
         host: {
             enabled: false,

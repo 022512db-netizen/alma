@@ -49,7 +49,19 @@
         "open": "打开",
         "forget": "移除此主机",
         "remember": "在此电脑上记住此主机",
-        "labelPlaceholder": "名称（可选），例如 办公室 Mac"
+        "labelPlaceholder": "名称（可选），例如 办公室 Mac",
+        "launch": "启动时打开",
+        "launchLastRemote": "上次用的主机",
+        "launchLocal": "这台电脑",
+        "launchAsk": "每次都问",
+        "clientOnly": "这台电脑只作为客户端",
+        "clientOnlyHint": "本机不运行 Agent 和本地服务，启动后直接连到记住的主机。",
+        "clientOnlyNeedsHost": "先记住一台主机。",
+        "restartToApply": "重启 Alma 后生效",
+        "restart": "立即重启",
+        "unreachable": "连不上 {{host}}，已切回本地",
+        "retry": "重试",
+        "retryFailed": "仍然连不上 {{host}}"
     },
     "dateReference": {
         "invalid": "无效的日期引用",

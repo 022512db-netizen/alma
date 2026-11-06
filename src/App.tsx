@@ -29,6 +29,7 @@ import { NavigationHistoryRecorder } from '@/components/HistoryNav';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from 'sonner';
+import { RemoteLaunchNotice } from '@/components/RemoteLaunchNotice';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useAppshotShortcut } from '@/hooks/useAppshotShortcut';
@@ -510,6 +511,7 @@ function AppWithProviders() {
                                                     <ThreadGenerationCacheSync />
                                                     <AppContent />
                                                     <Toaster position="top-center" theme="system" />
+                                                    <RemoteLaunchNotice />
                                                     <PluginInputBoxModal />
                                                     <PluginQuickPickModal />
                                                     <PluginConfirmModal />
