@@ -76,6 +76,33 @@ describe('TerminalText while a screen streams', () => {
     });
 });
 
+// A painted screen at a fractional scale (Discord: xunflash, KDE Wayland at 125%).
+describe('TerminalText on a painted screen', () => {
+    it('paints each run the full height of a row a whole number of device pixels tall', async () => {
+        const was = window.devicePixelRatio;
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 });
+        try {
+            const { host } = await mount(<TerminalText raw={'\x1b[44m header \x1b[0m plain\n\x1b[41m   \x1b[0m'} fontSize={13} />);
+            const text = host.querySelector<HTMLElement>('[data-terminal-text]')!;
+            expect(text.style.lineHeight).toBe('16px');
+            const rows = rowsOf(host);
+            expect(rows.map(r => r.style.height)).toEqual(['16px', '16px']);
+            const painted = Array.from(host.querySelectorAll<HTMLElement>('span')).filter(s => s.style.background);
+            expect(painted.length).toBe(2);
+            for (const s of painted) {
+                expect(s.style.display).toBe('inline-block');
+                expect(s.style.height).toBe('16px');
+                expect(s.style.verticalAlign).toBe('top');
+            }
+            // Text without a background stays inline, so it selects and copies as text.
+            const plain = Array.from(host.querySelectorAll<HTMLElement>('span')).find(s => s.textContent === ' plain')!;
+            expect(plain.style.display).toBe('');
+        } finally {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: was });
+        }
+    });
+});
+
 // A screen view over a store whose screen is read by polling (no socket).
 function fakeStore(pane: HerdrPane, screen: () => string) {
     const reads: string[] = [];

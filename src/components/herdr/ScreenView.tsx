@@ -27,6 +27,7 @@ import {
     type TerminalCursor,
 } from '@/lib/herdr/terminal';
 import { changedRows, FOLLOW_INPUT_MS, scrollToShow } from '@/lib/herdr/screenFollow';
+import { rowPitch, watchDevicePixelRatio } from '@/lib/herdr/rowPitch';
 import { useTerminalFace } from './useTerminalFace';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -193,12 +194,15 @@ type CursorLook = 'block' | 'outline';
 /**
  * One row. Drawn again only when what it draws changes (`sig`), or, on the
  * cursor's row, how the cursor looks: a streaming screen repaints the rows
- * that changed and leaves the rest alone.
+ * that changed and leaves the rest alone. A run with a background is a box
+ * the full height of the row (`pitch`), so a painted screen has no seams
+ * between rows.
  */
 const TerminalRow = memo(
-    function TerminalRow({ spans, cursor, blink }: { spans: AnsiSpan[]; sig: string; cursor?: CursorLook; blink?: boolean }) {
+    function TerminalRow({ spans, cursor, blink, pitch }: { spans: AnsiSpan[]; sig: string; cursor?: CursorLook; blink?: boolean; pitch: number }) {
+        const box = { display: 'inline-block', height: pitch, verticalAlign: 'top' } as const;
         return (
-            <div className="min-h-[1.25em]">
+            <div style={{ height: pitch }}>
                 {spans.map((s, k) => {
                     const c = spanColors(s.style);
                     if (s.style.cursor) {
@@ -211,6 +215,7 @@ const TerminalRow = memo(
                                 className={cursor === 'block' ? cn('herdr-cursor-block', blink && 'herdr-cursor-blink') : 'herdr-cursor-outline'}
                                 style={
                                     {
+                                        ...box,
                                         '--cell-fg': fg,
                                         '--cell-bg': c.background ?? 'transparent',
                                         '--cursor-fg': bg,
@@ -231,6 +236,7 @@ const TerminalRow = memo(
                         <span
                             key={k}
                             style={{
+                                ...(c.background ? box : null),
                                 color: c.color,
                                 background: c.background,
                                 opacity: c.opacity,
@@ -246,8 +252,15 @@ const TerminalRow = memo(
             </div>
         );
     },
-    (a, b) => a.sig === b.sig && a.cursor === b.cursor && a.blink === b.blink
+    (a, b) => a.sig === b.sig && a.cursor === b.cursor && a.blink === b.blink && a.pitch === b.pitch
 );
+
+/** The display's scale, followed as the window moves between screens. */
+function useDevicePixelRatio(): number {
+    const [dpr, setDpr] = useState(() => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1));
+    useEffect(() => watchDevicePixelRatio(setDpr), []);
+    return dpr;
+}
 
 /** ANSI text drawn in the terminal face, one row per line. */
 export const TerminalText = memo(function TerminalText({
@@ -268,6 +281,9 @@ export const TerminalText = memo(function TerminalText({
     className?: string;
 }) {
     const face = useTerminalFace();
+    const dpr = useDevicePixelRatio();
+    const size = fontSize ?? face.fontSize;
+    const pitch = rowPitch(size, dpr);
     const rows = useMemo(() => {
         const lines = ansiLines(raw);
         const keys = rowKeys(lines);
@@ -276,11 +292,18 @@ export const TerminalText = memo(function TerminalText({
     return (
         <div
             data-terminal-text
-            className={cn('select-text whitespace-pre leading-[1.25]', className)}
-            style={{ fontSize: fontSize ?? face.fontSize, fontFamily: fontFamily ?? face.fontFamily, fontVariantLigatures: 'none' }}
+            className={cn('select-text whitespace-pre', className)}
+            style={{ fontSize: size, lineHeight: `${pitch}px`, fontFamily: fontFamily ?? face.fontFamily, fontVariantLigatures: 'none' }}
         >
             {rows.map(r => (
-                <TerminalRow key={r.key} sig={r.sig} spans={r.spans} cursor={r.hasCursor ? cursor : undefined} blink={r.hasCursor ? blink : undefined} />
+                <TerminalRow
+                    key={r.key}
+                    sig={r.sig}
+                    spans={r.spans}
+                    cursor={r.hasCursor ? cursor : undefined}
+                    blink={r.hasCursor ? blink : undefined}
+                    pitch={pitch}
+                />
             ))}
         </div>
     );
@@ -451,9 +474,19 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         })();
     };
 
+    // Measured again whenever the probe's width changes: a terminal face that loads after the
+    // view opened left the cell the fallback font's, so Fit didn't fill the view until a resize.
     useLayoutEffect(() => {
-        const w = probe.current?.getBoundingClientRect().width;
-        if (w) setCell(w / 10 / fontSize);
+        const el = probe.current;
+        if (!el) return;
+        const measure = () => {
+            const w = el.getBoundingClientRect().width;
+            if (w) setCell(w / 10 / fontSize);
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
     }, [fontSize, face.fontFamily]);
 
     useEffect(() => {
@@ -473,6 +506,8 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const columns = feed.cols ?? Math.max(feed.widest, 80);
     const fitSize = viewport > 0 ? Math.min(22, Math.max(5, viewport / (columns * cell))) : fontSize;
     const shownSize = mode === 'fit' ? fitSize : fontSize;
+    const dpr = useDevicePixelRatio();
+    const line = rowPitch(shownSize, dpr);
     const windowColumns = viewport > 0 ? Math.floor(viewport / (fontSize * cell)) : columns;
 
     const shown = history ?? feed.text;
@@ -510,20 +545,19 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
             // History went in above: keep what the user was looking at in place.
             el.scrollTop = el.scrollHeight - keepFromBottom.current;
             keepFromBottom.current = null;
-        } else if (history === null && Date.now() - lastInput.current < FOLLOW_INPUT_MS && followAnswer(el, before, rows, shownSize * 1.25)) {
+        } else if (history === null && Date.now() - lastInput.current < FOLLOW_INPUT_MS && followAnswer(el, before, rows, line)) {
             // The pane is often taller than the view: what a key changed is where the user looks
             // (a picker's selection, a screen that just opened), not the bottom.
             pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         } else if (pinned.current) el.scrollTop = el.scrollHeight;
         lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [raw, shownSize]);
+    }, [raw, line]);
 
     /** Page Up / Page Down on the view: a screenful less two lines, into history past the top, back to live past the end. */
     const pageView = (dir: 'up' | 'down') => {
         const el = scroller.current;
         if (!el) return;
-        const line = shownSize * 1.25;
         const step = Math.max(line, el.clientHeight - 2 * line);
         if (dir === 'up') {
             // The scroll event that follows unpins the view, and loads history once it reaches the top.
