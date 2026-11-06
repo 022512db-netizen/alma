@@ -34,9 +34,11 @@ const SESSION_LABEL = 'alma.session';
  * rollout or the wrong resumed thread; it was never looked at again, so the
  * update did not help that terminal (Discord: mars_chat). Such a label is
  * checked once more, and replaced when the finder now names a thread.
+ * codex-2's finder could hand one of two Codex panes in a folder the
+ * other's thread (Discord: antigenus).
  */
 const FOUND_BY_LABEL = 'alma.session.by';
-const FOUND_BY = 'codex-2';
+const FOUND_BY = 'codex-3';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];

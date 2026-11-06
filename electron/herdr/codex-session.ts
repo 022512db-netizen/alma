@@ -124,62 +124,41 @@ export class CodexSessionFinder {
         const since = Math.min(...this.firstSeen.values(), ...[...own.values()].map(p => p.started)) - LEAD_MS;
         const rollouts = this.recent(since).filter(r => !claimed.has(r.id) && !this.reported.has(r.id));
         const out: { paneId: string; sessionId: string }[] = [];
+        const given = new Set<string>();
+        const cwdOf = (paneId: string) => waiting.find(w => w.pane_id === paneId)?.cwd;
+        // Whether this waiting pane's Codex could be the one that began the
+        // thread: one in its folder with no thread yet, running when the
+        // thread began. A Codex with a rollout open, or resumed by command
+        // line, has its thread already.
+        const couldBegin = (q: Pane, r: Rollout) => {
+            if (given.has(q.pane_id) || q.cwd !== r.cwd) return false;
+            const proc = own.get(q.pane_id);
+            if (!proc) return r.started >= (this.firstSeen.get(q.pane_id) ?? t) - LEAD_MS;
+            if (proc.resume || proc.resumed) return false;
+            if (proc.rollout && !stale.has(q.pane_id) && this.meta(proc.rollout)) return false;
+            return r.started >= proc.started - PROCESS_SLACK_MS;
+        };
+        // No other pane's Codex could have begun the thread. Codex 0.165+
+        // writes every TUI's rollout from its app-server daemon, so a pane's
+        // process has none open, and two Codex panes in one folder both fit
+        // a thread either of them began. Handing the newest process the first
+        // thread after it gave that pane the other's chat whenever the older
+        // Codex wrote first, and left the other pane empty or on the first
+        // one's thread (Discord: antigenus).
+        const alone = (paneId: string, r: Rollout) => !waiting.some(q => q.pane_id !== paneId && couldBegin(q, r));
         const give = (paneId: string, sessionId: string) => {
             this.reported.add(sessionId);
             claimed.add(sessionId);
+            given.add(paneId);
             out.push({ paneId, sessionId });
         };
 
-        // Panes whose Codex process is known: the newest picks first, so an
-        // older Codex never takes a thread a newer one started.
-        for (const p of [...own.values()].sort((a, b) => b.started - a.started)) {
-            const open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
-            if (open) {
-                if (!claimed.has(open.id)) give(p.paneId, open.id);
-                continue;
-            }
-            if (p.resume) {
-                if (!claimed.has(p.resume)) give(p.paneId, p.resume);
-                continue;
-            }
-            if (p.resumed) continue;
-            const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
-            const first = rollouts
-                .filter(r => r.tui && r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
-                .sort((a, b) => a.started - b.started)[0];
-            if (first) give(p.paneId, first.id);
-        }
-
-        // Resumed from the picker or `--last`: the thread began before the
-        // process, in a day folder of its own, and has been written since it
-        // started. Any thread that began after belongs to another Codex in
-        // the folder, so it is never the answer. A plain `codex` that started
-        // no thread of its own may have resumed one from the TUI's /resume
-        // picker, which leaves no trace in its command line; and a resumed
-        // thread may have begun in an ACP client, so its originator is not
-        // codex-tui (Discord: Fu Hsi).
-        const resumed = [...own.values()].filter(
-            p => !out.some(o => o.paneId === p.paneId) && (p.resumed || (!p.resume && (!p.rollout || stale.has(p.paneId))))
-        );
-        if (resumed.length > 0) {
-            const written = registry
-                ? registry.filter(r => !r.archived).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
-                : this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
-            const options = new Map(
-                resumed.map(p => {
-                    const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
-                    const list = written.filter(
-                        r => r.cwd === cwd && r.started < p.started && (r.written ?? 0) >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id)
-                    );
-                    return [p.paneId, list] as const;
-                })
-            );
-            for (const [paneId, list] of options) {
-                if (list.length !== 1) continue;
-                const id = list[0].id;
-                if ([...options].some(([other, l]) => other !== paneId && l.some(r => r.id === id))) continue;
-                give(paneId, id);
-            }
+        // A pane that gets its thread no longer competes for the others, so
+        // its folder-mates are looked at again until nothing changes.
+        for (let more = true; more; ) {
+            const before = out.length;
+            this.matchProcesses(own, stale, rollouts, registry, claimed, given, cwdOf, alone, give, t);
+            more = out.length > before;
         }
 
         const fits = new Map(
@@ -192,12 +171,77 @@ export class CodexSessionFinder {
         );
         for (const [paneId, list] of fits) {
             if (list.length !== 1) continue;
-            const id = list[0].id;
             // Another pane that could have it too: neither is sure.
-            if ([...fits].some(([other, l]) => other !== paneId && l.some(r => r.id === id))) continue;
-            give(paneId, id);
+            if (!alone(paneId, list[0])) continue;
+            give(paneId, list[0].id);
         }
         return [...switched, ...out];
+    }
+
+    /** One pass over the panes whose Codex process is known and that have no thread yet. */
+    private matchProcesses(
+        own: Map<string, CodexProcess>,
+        stale: Set<string>,
+        rollouts: Rollout[],
+        registry: CodexThread[] | null,
+        claimed: Set<string>,
+        given: Set<string>,
+        cwdOf: (paneId: string) => string | null | undefined,
+        alone: (paneId: string, r: Rollout) => boolean,
+        give: (paneId: string, sessionId: string) => void,
+        t: number
+    ): void {
+        const pending = [...own.values()].filter(p => !given.has(p.paneId)).sort((a, b) => b.started - a.started);
+        for (const p of pending) {
+            const open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
+            if (open) {
+                if (!claimed.has(open.id)) give(p.paneId, open.id);
+                else given.add(p.paneId);
+                continue;
+            }
+            if (p.resume) {
+                if (!claimed.has(p.resume)) give(p.paneId, p.resume);
+                else given.add(p.paneId);
+                continue;
+            }
+            if (p.resumed) continue;
+            const cwd = cwdOf(p.paneId);
+            const first = rollouts
+                .filter(r => r.tui && r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
+                .sort((a, b) => a.started - b.started)[0];
+            if (first && alone(p.paneId, first)) give(p.paneId, first.id);
+        }
+
+        // Resumed from the picker or `--last`: the thread began before the
+        // process, in a day folder of its own, and has been written since it
+        // started. Any thread that began after belongs to another Codex in
+        // the folder, so it is never the answer. A plain `codex` that started
+        // no thread of its own may have resumed one from the TUI's /resume
+        // picker, which leaves no trace in its command line; and a resumed
+        // thread may have begun in an ACP client, so its originator is not
+        // codex-tui (Discord: Fu Hsi).
+        const resumed = [...own.values()].filter(p => !given.has(p.paneId) && (p.resumed || (!p.resume && (!p.rollout || stale.has(p.paneId)))));
+        if (resumed.length === 0) return;
+        const written = registry
+            ? registry.filter(r => !r.archived).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
+            : this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
+        const options = new Map(
+            resumed.map(p => {
+                const cwd = cwdOf(p.paneId);
+                const list = written.filter(
+                    r => r.cwd === cwd && r.started < p.started && (r.written ?? 0) >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id)
+                );
+                return [p.paneId, list] as const;
+            })
+        );
+        for (const [paneId, list] of options) {
+            if (list.length !== 1) continue;
+            const r = list[0];
+            if ([...options].some(([other, l]) => other !== paneId && l.some(o => o.id === r.id))) continue;
+            // Begun by another pane's Codex that is still waiting for its thread: that one's.
+            if (!alone(paneId, r)) continue;
+            give(paneId, r.id);
+        }
     }
 
     /**

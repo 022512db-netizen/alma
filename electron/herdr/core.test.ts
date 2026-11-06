@@ -720,7 +720,7 @@ describe('HerdrCoreSource', () => {
         core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'codex:id:wrong' }, foreground: fg }));
         core.terminals.set(
             't2',
-            term('t2', { labels: { 'herdr.space': 'sp1', 'alma.session': 'codex:id:kept', 'alma.session.by': 'codex-2' }, foreground: fg })
+            term('t2', { labels: { 'herdr.space': 'sp1', 'alma.session': 'codex:id:kept', 'alma.session.by': 'codex-3' }, foreground: fg })
         );
         core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         const snap = await source.snapshot();
@@ -735,7 +735,7 @@ describe('HerdrCoreSource', () => {
         // The label goes to hc without waiting for the answer.
         await expect
             .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
-            .toEqual([{ terminal: 't1', labels: { 'alma.session': 'codex:id:right', 'alma.session.by': 'codex-2' } }]);
+            .toEqual([{ terminal: 't1', labels: { 'alma.session': 'codex:id:right', 'alma.session.by': 'codex-3' } }]);
     });
 
     it('finds the session a resumed pi is in: the one written to last in its folder', async () => {

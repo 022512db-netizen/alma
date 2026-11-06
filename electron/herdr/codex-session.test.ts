@@ -117,10 +117,68 @@ describe('CodexSessionFinder', () => {
         );
         const found = finder.find([codex('w1:a', '/p'), codex('w1:b', '/p'), codex('w1:c', '/p')]);
         // w1:c started after both threads and hasn't written its own yet.
-        expect(found).toEqual([
-            { paneId: 'w1:b', sessionId: 'b-thread' },
-            { paneId: 'w1:a', sessionId: 'a-thread' },
-        ]);
+        // Only w1:a was running when a-thread began; once it has that one,
+        // b-thread can only be w1:b's.
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', 'a-thread'],
+                ['w1:b', 'b-thread'],
+            ])
+        );
+    });
+
+    it('never hands one Codex pane in a folder the thread the other began (Codex 0.165+, Discord: antigenus)', () => {
+        // Both TUIs leave their rollouts to the app-server daemon, so neither
+        // has one open. The older Codex wrote first.
+        const dir = home();
+        rollout(dir, 'older-thread', '/u', NOW - 200_000);
+        rollout(dir, 'newer-thread', '/u', NOW - 100_000);
+        const procs = () => [
+            { paneId: 'ppt', started: NOW - 600_000 },
+            { paneId: 'codex', started: NOW - 300_000 },
+        ];
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            procs,
+            () => null
+        );
+        // Either pane could have begun either thread: neither is sure.
+        expect(finder.find([codex('ppt', '/u'), codex('codex', '/u')])).toEqual([]);
+    });
+
+    it('never hands a Codex resumed from the /resume picker the thread a folder-mate began (Codex 0.165+, Discord: antigenus)', () => {
+        const dir = home();
+        rollout(dir, 'ppt-thread', '/u', NOW - 100_000);
+        const procs = () => [
+            { paneId: 'ppt', started: NOW - 600_000 },
+            // A plain `codex` that resumed yesterday's thread from the picker.
+            { paneId: 'codex', started: NOW - 300_000 },
+        ];
+        const registry = () => [
+            { id: 'ip-thread', cwd: '/u', created: NOW - 86_400_000, updated: NOW - 10_000, archived: false },
+            { id: 'ppt-thread', cwd: '/u', created: NOW - 100_000, updated: NOW - 5_000, archived: false },
+        ];
+        const finder = new CodexSessionFinder(dir, () => NOW, procs, registry);
+        const found = finder.find([codex('ppt', '/u'), codex('codex', '/u')]);
+        expect(found).not.toContainEqual({ paneId: 'codex', sessionId: 'ppt-thread' });
+        expect(found).not.toContainEqual({ paneId: 'ppt', sessionId: 'ip-thread' });
+        // Resumed by command line, it is no rival for the new thread.
+        const sure = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [
+                { paneId: 'ppt', started: NOW - 600_000 },
+                { paneId: 'codex', started: NOW - 300_000, resumed: true },
+            ],
+            registry
+        );
+        expect(new Map(sure.find([codex('ppt', '/u'), codex('codex', '/u')]).map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['ppt', 'ppt-thread'],
+                ['codex', 'ip-thread'],
+            ])
+        );
     });
 
     it('names the thread a pane resumed', () => {
