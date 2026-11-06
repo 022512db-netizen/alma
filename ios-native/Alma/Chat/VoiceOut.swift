@@ -209,10 +209,13 @@ final class VoiceOut {
 
     static let shared = VoiceOut()
 
-    /// Settings → Voice: answer a spoken message out loud. On unless
-    /// turned off; off, only the speaker reads.
+    /// Settings → Voice: answer a spoken message out loud. Off unless
+    /// turned on (never set reads as off); off, only the speaker reads.
     static let autoReadKey = "voiceOut.autoRead"
-    static var autoReadSetting: Bool { UserDefaults.standard.object(forKey: autoReadKey) as? Bool ?? true }
+    static var autoReadSetting: Bool { autoReadSetting(in: .standard) }
+    static func autoReadSetting(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: autoReadKey) as? Bool ?? false
+    }
 
     /// The message being read (the last one of a turn read as one).
     private(set) var activeId: String?

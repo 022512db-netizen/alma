@@ -12,7 +12,7 @@ struct SettingsView: View {
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.apple.rawValue
-    @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = true
+    @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false

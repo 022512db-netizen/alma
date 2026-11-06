@@ -217,6 +217,25 @@ final class VoiceOutTests: XCTestCase {
         XCTAssertEqual(sink.log, [])
     }
 
+    func testReadingAloudIsOffUntilTurnedOn() {
+        let defaults = UserDefaults(suiteName: "VoiceOutTests.autoRead")!
+        defaults.removePersistentDomain(forName: "VoiceOutTests.autoRead")
+        XCTAssertFalse(VoiceOut.autoReadSetting(in: defaults), "never set: off")
+        defaults.set(true, forKey: VoiceOut.autoReadKey)
+        XCTAssertTrue(VoiceOut.autoReadSetting(in: defaults))
+        defaults.set(false, forKey: VoiceOut.autoReadKey)
+        XCTAssertFalse(VoiceOut.autoReadSetting(in: defaults))
+        defaults.removePersistentDomain(forName: "VoiceOutTests.autoRead")
+    }
+
+    func testTheSpeakerReadsWithTheSettingOff() async {
+        let (voice, sink) = make()
+        voice.autoRead = { false }
+        XCTAssertTrue(voice.speak(id: "m1", text: "好。", source: FakeMac()))
+        await until { sink.log.contains("end") }
+        XCTAssertEqual(sink.log, ["begin", "play:好。", "end"])
+    }
+
     func testAReplyLongAfterIsNotReadOut() {
         let (voice, sink) = make()
         var clock = Date()
