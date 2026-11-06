@@ -10,9 +10,9 @@ import XCTest
 @MainActor
 final class ChatHistoryWindowTests: XCTestCase {
     func testHistoryStartsAPageBeforeTheTail() {
-        XCTAssertEqual(ChatView.historyStart(split: 10, rows: ChatView.historyPage), 0)
-        XCTAssertEqual(ChatView.historyStart(split: 5000, rows: ChatView.historyPage), 5000 - ChatView.historyPage)
-        XCTAssertEqual(ChatView.historyStart(split: 5000, rows: 2 * ChatView.historyPage), 5000 - 2 * ChatView.historyPage)
+        XCTAssertEqual(ChatView.historyStart(split: 10, floor: nil), 0)
+        XCTAssertEqual(ChatView.historyStart(split: 5000, floor: nil), 5000 - ChatView.historyPage)
+        XCTAssertEqual(ChatView.historyStart(split: 5000, floor: 5000 - 2 * ChatView.historyPage), 5000 - 2 * ChatView.historyPage)
     }
 
     func testLongConversationLaysOutQuickly() throws {
