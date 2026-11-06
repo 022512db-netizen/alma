@@ -26,7 +26,12 @@ struct ComposerView: View {
     /// background never showed Paste File (Discord: deentu).
     @State private var pasteboardHasImages = false
     @State private var pasteboardHasFilesNow = false
+    /// Asks the field for the keyboard. Not read back: in the bottom bar
+    /// (`bottomBand`, a `safeAreaBar` on iOS 26.1+) it stays false while the
+    /// keyboard is up, so whether the field is being typed in comes from
+    /// UIKit (`editing`, see `FieldEditingProbe`).
     @FocusState private var focused: Bool
+    @State private var editing = false
     @Environment(\.personalChat) private var personalChat
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
@@ -93,7 +98,7 @@ struct ComposerView: View {
     /// A hold in progress keeps the press that began it: it owns the touch.
     private var holdZone: Bool {
         if hold != nil { return holdByZone }
-        return !focused && holdAvailable
+        return !editing && holdAvailable
     }
     /// Holding the field talks in any state, keyboard up or not, typed
     /// words or not (as in WeChat); not for VoiceOver, an edit, a tapped
@@ -105,7 +110,7 @@ struct ComposerView: View {
     /// is up, and through the hold it started.
     private var focusedHold: Bool {
         if hold != nil { return !holdByZone }
-        return focused && holdAvailable
+        return editing && holdAvailable
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -188,6 +193,7 @@ struct ComposerView: View {
                         .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
                         .focused($focused)
+                        .background(FieldEditingProbe(editing: $editing))
                         // Return on a hardware keyboard sends, as on a Mac;
                         // Shift-Return breaks the line. The on-screen keyboard
                         // types no key presses. Return while an input method
@@ -438,12 +444,13 @@ struct ComposerView: View {
             // Picking Reply puts the cursor in the field, as in Messages.
             if new != nil, new != old { focused = true }
         }
-        .onChange(of: focused) { _, now in
+        .onChange(of: editing) { _, now in
+            focused = now
             if !now, Date() < holdFocusUntil { focused = true }
         }
-        .onChange(of: focused) { _, now in model.composerFocused = now }
+        .onChange(of: editing) { _, now in model.composerFocused = now }
         #if DEBUG
-        .onChange(of: focused) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
+        .onChange(of: editing) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
         .onChange(of: model.isGenerating) { _, generating in
             guard generating, !DevFlags.steerText.isEmpty, text.isEmpty else { return }
             text = DevFlags.steerText
@@ -1175,6 +1182,50 @@ struct CameraPicker: UIViewControllerRepresentable {
             parent.onImage(nil)
             parent.dismiss()
         }
+    }
+}
+
+/// Whether the field it sits behind is being typed in, from UIKit's own
+/// begin/end editing: the field whose frame overlaps this view's.
+private struct FieldEditingProbe: UIViewRepresentable {
+    @Binding var editing: Bool
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.onChange = { editing = $0 }
+        return view
+    }
+    func updateUIView(_ view: Probe, context: Context) { view.onChange = { editing = $0 } }
+
+    final class Probe: UIView {
+        var onChange: ((Bool) -> Void)?
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            let center = NotificationCenter.default
+            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
+                center.addObserver(self, selector: #selector(began(_:)), name: name, object: nil)
+            }
+            for name in [UITextView.textDidEndEditingNotification, UITextField.textDidEndEditingNotification] {
+                center.addObserver(self, selector: #selector(ended(_:)), name: name, object: nil)
+            }
+        }
+        required init?(coder: NSCoder) { nil }
+
+        /// The field over this view, in the same screen: a sheet's field
+        /// that happens to lie over the composer is not it.
+        private func mine(_ note: Notification) -> Bool {
+            guard let field = note.object as? UIView, let window, field.window === window,
+                  let screen = Self.controller(of: self), Self.controller(of: field) === screen else { return false }
+            return field.convert(field.bounds, to: nil).intersects(convert(bounds, to: nil))
+        }
+        private static func controller(of view: UIView) -> UIViewController? {
+            var next: UIResponder? = view
+            while let r = next { if let c = r as? UIViewController { return c }; next = r.next }
+            return nil
+        }
+        @objc private func began(_ note: Notification) { if mine(note) { onChange?(true) } }
+        @objc private func ended(_ note: Notification) { if mine(note) { onChange?(false) } }
     }
 }
 

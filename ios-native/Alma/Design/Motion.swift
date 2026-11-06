@@ -137,19 +137,15 @@ extension View {
 
     /// The composer pinned under a scroll view: rows fade out as they pass
     /// behind it, the way they do under the top bar, rather than showing
-    /// through the glass and crowding what is being typed or
-    /// dictated. With `page`, the colour the scroll view sits on, the rows
-    /// fade into it: a material's tint reads as a grey slab with a hard top
-    /// edge, which the conversation's page showed. Without it, a frosted
-    /// fade. An inset with its own fade, not a safeAreaBar: inside a bar
-    /// (iOS 26.3) the composer's FocusState never turned true, so a focused
-    /// field still took holds as hold-to-talk.
+    /// through the glass and crowding what is being typed or dictated.
+    /// With `page`, the colour the scroll view sits on, the fade is the
+    /// top's own on iOS 26.1+: the system's scroll edge effect under a
+    /// bar, so both ends come from one renderer (a gradient painted in the
+    /// page colour only ever read as a flat wash next to the top's blur).
+    /// Before 26.1 the rows fade into the page. Without `page`, a frosted
+    /// fade.
     func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            band().background(alignment: .top) {
-                if let page { BottomPageFade(page: page) } else { BottomEdgeFade() }
-            }
-        }
+        modifier(BottomBand(page: page, band: band()))
     }
 
     /// Soft scroll-edge fade under floating chrome instead of a hard line.
@@ -343,6 +339,28 @@ private struct PressLook: ViewModifier {
     }
 }
 
+/// `bottomBand`. The edge effect is drawn under a bar and shaped by what
+/// the bar holds (an empty or clear bar gets none), so the band itself
+/// is the bar, as the header is at the top. Inside a bar the composer's
+/// FocusState never turns true; it reads UIKit's editing instead (see
+/// `FieldEditingProbe`).
+private struct BottomBand<Band: View>: ViewModifier {
+    let page: Color?
+    let band: Band
+
+    // AnyView and 26.1 for the reason FloatingChrome gives.
+    func body(content: Content) -> AnyView {
+        if #available(iOS 26.1, *), page != nil {
+            return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) { band })
+        }
+        return AnyView(content.safeAreaInset(edge: .bottom, spacing: 0) {
+            band.background(alignment: .top) {
+                if let page { BottomPageFade(page: page) } else { BottomEdgeFade() }
+            }
+        })
+    }
+}
+
 /// Behind a bottom band: frosted where the band is, fading out above it.
 private struct BottomEdgeFade: View {
     var body: some View {
@@ -363,8 +381,8 @@ private struct BottomEdgeFade: View {
     }
 }
 
-/// Behind a bottom band: the page itself where the band is, fading out
-/// above it, so rows fade into the page as they do under the top bar.
+/// Behind a bottom band before iOS 26.1, which has no edge effect: the
+/// page itself where the band is, fading out above it.
 private struct BottomPageFade: View {
     let page: Color
     /// How far above the band the fade starts, and how long it runs: fixed
