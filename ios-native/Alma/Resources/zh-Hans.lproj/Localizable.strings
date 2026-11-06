@@ -1,0 +1,2 @@
+/* The Send Message shortcut's summary (AlmaIntents.swift). */
+"Send ${text} to Alma" = "把 ${text} 发给 Alma";

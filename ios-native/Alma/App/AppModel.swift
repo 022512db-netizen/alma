@@ -100,6 +100,12 @@ final class AppModel {
     @ObservationIgnored var visibleAgentPane: String?
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
+    /// What a shortcut (Siri, the Action Button) asked for; ThreadsView
+    /// opens the page and hands the composer its part (AlmaIntents.swift).
+    var pendingIntent: PendingIntent?
+    /// Alma's conversation is on screen for a shortcut: its composer
+    /// listens, or sends these words.
+    var composerIntent: PendingIntent?
     /// Bumped when the Mac says its personal agent's runs or approvals
     /// changed: what the personal pages reload on instead of polling.
     private(set) var personalTick = 0
@@ -143,6 +149,7 @@ final class AppModel {
         reasoningEffort = UserDefaults.standard.string(forKey: "composer.effort")
         pairings = PairingStore.loadAll()
         pairing = pairings.first { $0.id == PairingStore.activeId } ?? pairings.first
+        pendingIntent = IntentInbox.takeEarly()
         #if DEBUG
         if pairing == nil, let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BASE_URL"], let link = PairingLink.parse("alma://connect?u=\(dev)") {
             pairing = Pairing(id: "dev", link: link, pairedAt: Date())
@@ -228,6 +235,7 @@ final class AppModel {
         personalRuns.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
+        composerIntent = nil
         status = .unpaired
     }
 

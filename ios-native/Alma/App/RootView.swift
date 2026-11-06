@@ -3,6 +3,13 @@ import SwiftUI
 struct RootView: View {
     @AppEnvironment private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var unpairedIntent = false
+
+    private func takeUnpairedIntent(_ p: PendingIntent?) {
+        guard p != nil, app.pairing == nil else { return }
+        app.pendingIntent = nil
+        unpairedIntent = true
+    }
 
     var body: some View {
         @Bindable var app = app
@@ -51,6 +58,15 @@ struct RootView: View {
             Button("Open Normally") { LaunchGuard.shared.openNormally() }
         } message: {
             Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this.")
+        }
+        // A shortcut with no Mac to talk to: say so rather than open on
+        // the pairing page with nothing happening.
+        .onChange(of: app.pendingIntent) { _, p in takeUnpairedIntent(p) }
+        .onAppear { takeUnpairedIntent(app.pendingIntent) }
+        .alert(IntentWords.connectFirst, isPresented: $unpairedIntent) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(IntentWords.connectFirstDetail)
         }
         .alert("Connect Alma to this computer?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {

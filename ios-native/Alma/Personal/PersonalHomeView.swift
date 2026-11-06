@@ -123,6 +123,13 @@ struct PersonalHomeView: View {
             await runs.load(app.api)
         }
         .background(RailProbe(rail: $rail))
+        // A shortcut wants the conversation (to listen or send): off
+        // Routines and the runs sheet, onto the chat.
+        .onChange(of: app.composerIntent) { _, intent in
+            guard intent != nil else { return }
+            showRuns = false
+            if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
+        }
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
         .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in

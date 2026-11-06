@@ -56,6 +56,31 @@ struct ThreadsView: View {
         let target = overAgents ? [AgentRoute.home, id] : [id]
         if path != target { path = target }
     }
+    /// A shortcut (Siri, the Action Button) lands on its page, whatever
+    /// was open, the way a tapped notification does. Voice and Send go to
+    /// Alma's conversation, whose composer then listens or sends.
+    private func openPendingIntent() {
+        guard let p = app.pendingIntent else { return }
+        app.pendingIntent = nil
+        guard !p.expired else { return }
+        showSettings = false
+        switch p.action {
+        case .newChat:
+            path = [app.newDraftThread()]
+        case .voiceChat, .send:
+            openPersonal()
+            app.composerIntent = p
+        }
+    }
+
+    private func openPersonal() {
+        if personalHomeShown {
+            if !path.isEmpty { path = [] }
+        } else if path != [PersonalRoute.home] {
+            path = [PersonalRoute.home]
+        }
+    }
+
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
@@ -283,7 +308,12 @@ struct ThreadsView: View {
             // list is left with no title and no back button (Discord: deentu).
             threadList
         } else if id == PersonalRoute.home {
-            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
+            // On a phone's stack (home set to the list, and a shortcut
+            // opened Alma's conversation) the page has no bar to go back
+            // with: its search circle leads to the list.
+            let stacked = !usesSplit
+            PersonalHomeView(onSearch: stacked ? { path = [] } : nil, onMemory: { path.append(PersonalRoute.memory) },
+                             columnButton: stacked ? nil : personalColumnButton)
         } else if id == PersonalRoute.memory {
             MemoryView()
         } else if id == PersonalRoute.sessions {
@@ -350,6 +380,9 @@ struct ThreadsView: View {
         // On a Duo the list can be off screen (an opened-out Duo held
         // upright hides it), and its own watch for these isn't running.
         .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds { openRequestedThread() } }
+        // A shortcut's page; on a cold launch the intent ran before this.
+        .task { openPendingIntent() }
+        .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
         .task { if Self.folds { openRequestedThread() } }
         // Set to open on herdr, a cold launch goes straight to the agent
         // that was open last, over herdr's list (back leads there).
@@ -358,7 +391,7 @@ struct ThreadsView: View {
             Self.launched = true
             // Safe mode restores nothing: the page open last may be what
             // kept the app from opening.
-            guard !LaunchGuard.shared.safeMode, launchPage == .herdr, app.requestedThreadId == nil, path.isEmpty else { return }
+            guard !LaunchGuard.shared.safeMode, launchPage == .herdr, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
             path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
         }
         .onChange(of: path) { _, now in

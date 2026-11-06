@@ -50,6 +50,10 @@ struct ComposerView: View {
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
+    /// Listening for a shortcut (the Action Button): no finger is on the
+    /// field, so the pill's button sends what was said, as letting go of
+    /// a hold would.
+    @State private var handsFree = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     // `/` and `@` (see ComposerPickers.swift)
@@ -168,8 +172,13 @@ struct ComposerView: View {
                     DictationPill(dictation: dictation, onSend: { words in
                         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         text = typed.isEmpty ? words : typed + " " + words
-                        focused = true
-                    }, sendSymbol: "checkmark", sendLabel: "Use these words", plain: true)
+                        if handsFree {
+                            handsFree = false
+                            sendSpoken()
+                        } else {
+                            focused = true
+                        }
+                    }, sendSymbol: handsFree ? "arrow.up" : "checkmark", sendLabel: handsFree ? "Send" : "Use these words", plain: true)
                 } else {
                     // Held, the field stays (hidden) under the strip: the
                     // focused field's long press must keep its view.
@@ -465,6 +474,9 @@ struct ComposerView: View {
             // Speech ready before the field is held.
             Dictation.prewarm()
         }
+        // A shortcut opened Alma's conversation: listen, or send its words.
+        .onAppear { takeIntent() }
+        .onChange(of: app.composerIntent) { _, _ in takeIntent() }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in readPasteboard() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
@@ -719,6 +731,7 @@ struct ComposerView: View {
     // MARK: Voice
 
     private func startTapDictation() {
+        handsFree = false
         Haptics.impact(.light)
         focused = false
         Task { await dictation.start() }
@@ -790,6 +803,65 @@ struct ComposerView: View {
         }
     }
 
+    /// Said rather than typed: sent at once, and in Alma's conversation
+    /// the reply is read out. With the Mac out of reach it waits in the
+    /// outbox; the reader is told why nothing comes back yet.
+    private func sendSpoken() {
+        if !app.status.isOnline { note(IntentWords.offline, for: 3) }
+        primaryAction(spoken: true)
+    }
+
+    // MARK: Shortcuts (AlmaIntents.swift)
+
+    /// Only Alma's own conversation takes a shortcut's part; it may arrive
+    /// before this composer exists (a cold launch, the thread still being
+    /// made), and waits on the model till then.
+    private func takeIntent() {
+        guard personalChat, let intent = app.composerIntent else { return }
+        app.composerIntent = nil
+        guard !intent.expired else { return }
+        switch intent.action {
+        case .voiceChat:
+            listenForShortcut()
+        case .send(let words):
+            Haptics.impact(.light)
+            if !app.status.isOnline { note(IntentWords.offline, for: 3) }
+            VoiceOut.shared.forgetReply(thread: model.threadId)
+            Task { await model.send(text: words, files: [], replyTo: nil) }
+        case .newChat:
+            break
+        }
+    }
+
+    /// As if the field were being held, with nothing to hold: the pill
+    /// listens, its button sends, its × drops it. No permission yet asks
+    /// for it; a refused one gets the "Microphone is off" alert.
+    private func listenForShortcut() {
+        guard hold == nil, !dictation.isActive else { return }
+        focused = false
+        holdNoteTask?.cancel()
+        holdNote = nil
+        if case .offline = app.status {
+            // Words can be taken down without the Mac; say where they go.
+            note(IntentWords.offline, for: 3)
+            app.resume()
+        }
+        handsFree = true
+        Haptics.impact(.medium)
+        Task {
+            // A cold launch shows this page before the scene is active, and
+            // the microphone won't open for an app still in the background.
+            for _ in 0..<60 where UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard handsFree, hold == nil else { return }
+            #if DEBUG
+            if DevFlags.dictationSample { dictation.startSample("明天早上九点提醒我给妈妈打电话"); return }
+            #endif
+            await dictation.start()
+        }
+    }
+
     private func interruptHold() {
         guard hold == .recording else { return }
         holdCancelArmed = false
@@ -797,11 +869,11 @@ struct ComposerView: View {
         hold = nil
     }
 
-    private func note(_ message: String) {
+    private func note(_ message: String, for seconds: Double = 1.6) {
         holdNote = message
         holdNoteTask?.cancel()
         holdNoteTask = Task {
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             holdNote = nil
         }
