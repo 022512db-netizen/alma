@@ -131,6 +131,20 @@ actor RelayTunnel {
     /// Local Network permission denied) is not tried again on connect for
     /// this long, so a relay connect never pays the probe twice in a row.
     static let lanFailureMemory: Duration = .seconds(180)
+    /// A direct link that dies this soon after its handshake counts as a
+    /// direct failure too. The handshake alone proves little: when the LAN
+    /// socket dropped right after it (a firewall or access point killing the
+    /// flow, a responder erroring on the first frame), the phone redialed
+    /// direct, handshook again and dropped again, forever, and never fell
+    /// back to a relay that would have worked.
+    static let directFlapWindow: Duration = .seconds(30)
+
+    /// Whether a failure of the ready tunnel marks this network's direct
+    /// road as failed (see `directFlapWindow`).
+    static func directLinkFlapped(route: TunnelRoute?, installedAt: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> Bool {
+        guard route == .direct, let installedAt else { return false }
+        return now - installedAt < directFlapWindow
+    }
     /// How long a planned close reads as "switching" (see `isSwitchingRoute`).
     static let routeSwitchWindow: Duration = .seconds(8)
     static let routeSwitchReason = "Switching connection route"
@@ -185,6 +199,8 @@ actor RelayTunnel {
     private var lastNetwork: NetworkSnapshot?
     /// Network key → when the direct road last failed on it.
     private var lanFailures: [String: ContinuousClock.Instant] = [:]
+    /// When the current link was installed; nil while there is none.
+    private var installedAt: ContinuousClock.Instant?
     private var lanUpgrade: Task<Void, Never>?
     private var tryingDirect = false
     /// The epoch whose dial is on the relay (see `dropRelayDialIfMacNearby`).
@@ -413,6 +429,10 @@ actor RelayTunnel {
 
     private func fail(_ reason: String) {
         Log.relay.error("tunnel failed: \(reason)")
+        if let since = installedAt, Self.directLinkFlapped(route: route, installedAt: since, now: .now), let net = network.current {
+            Log.relay.info("route: direct link died \(ContinuousClock.now - since) after its handshake; relay on this network for now")
+            noteLanFailure(net)
+        }
         teardown(reason: reason)
     }
 
@@ -451,6 +471,7 @@ actor RelayTunnel {
         pendingOpens = [:]
         for (_, s) in sockets { s._finish() }
         sockets = [:]
+        installedAt = nil
         setRoute(nil)
         setState(.closed(reason))
     }
@@ -623,6 +644,7 @@ actor RelayTunnel {
         binaryFrames = link.binary
         streamedBodies = link.streamedBodies
         lastProgress = .now
+        installedAt = .now
         let task = link.task
         let closed = link.route == .relay ? "Relay tunnel closed" : "Direct connection closed"
         receiveLoop = Task { [weak self] in
