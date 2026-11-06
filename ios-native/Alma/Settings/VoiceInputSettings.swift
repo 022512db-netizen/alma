@@ -4,6 +4,7 @@
 import SwiftUI
 
 enum DictationEngine: String, CaseIterable, Identifiable {
+    case alma
     case apple
     case streaming
     case senseVoice
@@ -15,11 +16,27 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static var current: DictationEngine {
-        UserDefaults.standard.string(forKey: defaultsKey).flatMap(DictationEngine.init(rawValue:)) ?? .apple
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(DictationEngine.init(rawValue:)) ?? .alma
     }
+
+    /// Apple was the default before Alma's engine: a phone that has
+    /// "apple" stored moves to Alma's once (it shows the same words while
+    /// talking, and falls back to Apple's without its model).
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        let key = "dictation.engine.alma-default"
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        if defaults.string(forKey: defaultsKey) == DictationEngine.apple.rawValue {
+            defaults.set(DictationEngine.alma.rawValue, forKey: defaultsKey)
+        }
+    }
+
+    /// Uses Apple's recognizer (and so needs speech recognition allowed).
+    var usesApple: Bool { self == .apple || self == .alma }
 
     var title: String {
         switch self {
+        case .alma: "Alma"
         case .apple: "Apple"
         case .streaming: "Paraformer"
         case .senseVoice: "SenseVoice"
@@ -30,6 +47,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
+        case .alma: "On this device. Words appear as you speak; SenseVoice re-reads them when you finish."
         case .apple: "On this device, in your phone's language. Nothing to set up."
         case .streaming: "On this device. Chinese and English, typed as you speak; punctuated at each pause."
         case .senseVoice: "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
@@ -43,20 +61,20 @@ enum DictationEngine: String, CaseIterable, Identifiable {
         switch self {
         case .apple, .doubao: []
         case .streaming: [.paraformer, .punctuation]
-        case .senseVoice: [.senseVoice]
+        case .alma, .senseVoice: [.senseVoice]
         case .fireRed: [.fireRed, .punctuation]
         }
     }
 }
 
 struct VoiceInputSettings: View {
-    @AppStorage(DictationEngine.defaultsKey) private var raw = DictationEngine.apple.rawValue
+    @AppStorage(DictationEngine.defaultsKey) private var raw = DictationEngine.alma.rawValue
     @State private var appID = ""
     @State private var accessToken = ""
     @State private var resourceID = ""
     @State private var removing: ASRModel?
     private var downloads = ASRDownloads.shared
-    private var selected: DictationEngine { DictationEngine(rawValue: raw) ?? .apple }
+    private var selected: DictationEngine { DictationEngine(rawValue: raw) ?? .alma }
 
     var body: some View {
         List {
@@ -141,7 +159,7 @@ struct VoiceInputSettings: View {
         .confirmationDialog("Remove the \(removing?.title ?? "") model?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { m in
             Button("Remove", role: .destructive) {
                 downloads.remove(m)
-                if selected.models.contains(m) { raw = DictationEngine.apple.rawValue }
+                if selected != .alma, selected.models.contains(m) { raw = DictationEngine.apple.rawValue }
             }
         } message: { m in
             Text("Frees \(ByteCountFormatter.string(fromByteCount: m.downloadSize, countStyle: .file)). Voice input switches back to Apple until you download it again.")

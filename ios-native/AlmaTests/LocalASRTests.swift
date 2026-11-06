@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Alma
 
@@ -18,6 +19,226 @@ final class LocalASRTests: XCTestCase {
         XCTAssertEqual(DictationEngine.fireRed.models, [.fireRed, .punctuation])
         XCTAssertEqual(DictationEngine.senseVoice.models, [.senseVoice])
         XCTAssertTrue(DictationEngine.apple.models.isEmpty)
+        XCTAssertEqual(DictationEngine.alma.models, [.senseVoice])
+        XCTAssertTrue(DictationEngine.alma.usesApple)
+        XCTAssertFalse(DictationEngine.senseVoice.usesApple)
         XCTAssertEqual(ASRModel.senseVoice.folder, "SenseVoice/int8-2024-07-17", "existing downloads stay where they are")
+    }
+
+    // MARK: Rescorer
+
+    private static let rate = Rescorer.rate
+    private static func loud(_ seconds: Double) -> [Float] { [Float](repeating: 0.1, count: Int(seconds * Double(rate))) }
+    private static func quiet(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * Double(rate))) }
+
+    /// Reads each stretch as the next of 甲, 乙, 丙…, remembering how long each was.
+    private final class Labels: @unchecked Sendable {
+        let lock = NSLock()
+        var lengths: [Double] = []
+        let delay: TimeInterval
+        init(delay: TimeInterval = 0) { self.delay = delay }
+        func read(_ samples: [Float]) -> String {
+            if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+            return lock.withLock {
+                lengths.append(Double(samples.count) / Double(LocalASRTests.rate))
+                return ["甲", "乙", "丙", "丁"][lengths.count - 1]
+            }
+        }
+    }
+
+    private func loaded(_ r: Rescorer) async {
+        r.begin()
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    func testAStretchIsReadAtAPauseAndTheRestOnFinish() async {
+        let labels = Labels()
+        let r = Rescorer(softCut: 6, hardCut: 20, pause: 0.4) { { labels.read($0) } }
+        await loaded(r)
+        r.take(Self.loud(5))
+        r.take(Self.quiet(0.5))
+        XCTAssertTrue(labels.lengths.isEmpty, "a pause before the stretch is long enough leaves it whole")
+        r.take(Self.loud(2))
+        r.take(Self.quiet(0.5))
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(labels.lengths, [8], "the stretch is read at the first pause past six seconds")
+        r.take(Self.loud(3))
+        let words = await r.finish(within: .seconds(1))
+        XCTAssertEqual(words, "甲乙")
+        XCTAssertEqual(labels.lengths, [8, 3], "letting go reads only the audio after the cut")
+    }
+
+    func testALongRunWithoutAPauseIsCutAnyway() async {
+        let labels = Labels()
+        let r = Rescorer(softCut: 6, hardCut: 20, pause: 0.4) { { labels.read($0) } }
+        await loaded(r)
+        for _ in 0..<22 { r.take(Self.loud(1)) }
+        let words = await r.finish(within: .seconds(1))
+        XCTAssertEqual(words, "甲乙")
+        XCTAssertEqual(labels.lengths, [20, 2])
+    }
+
+    func testAudioBeforeTheModelLoadsIsKept() async {
+        let labels = Labels()
+        let r = Rescorer { { labels.read($0) } }
+        r.take(Self.loud(2))
+        r.begin()
+        r.take(Self.loud(1))
+        let words = await r.finish(within: .seconds(1))
+        XCTAssertEqual(words, "甲")
+        XCTAssertEqual(labels.lengths, [3])
+    }
+
+    func testTooSlowGivesNothingInTimeButKeepsTheLateWords() async {
+        let labels = Labels(delay: 0.5)
+        let r = Rescorer { { labels.read($0) } }
+        await loaded(r)
+        r.take(Self.loud(2))
+        let start = Date()
+        let words = await r.finish(within: .milliseconds(100))
+        XCTAssertNil(words)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.4, "the deadline doesn't wait for the reader")
+        XCTAssertNil(r.late)
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(r.late, "甲")
+    }
+
+    func testAModelThatWontLoadGivesNothing() async {
+        let r = Rescorer { throw NSError(domain: "test", code: 1) }
+        r.begin()
+        r.take(Self.loud(2))
+        let words = await r.finish(within: .seconds(1))
+        XCTAssertNil(words)
+    }
+
+    func testPunctuationAloneIsNotWords() {
+        XCTAssertFalse(Rescorer.hasWords("。"))
+        XCTAssertFalse(Rescorer.hasWords(""))
+        XCTAssertTrue(Rescorer.hasWords("好。"))
+        XCTAssertTrue(Rescorer.hasWords("OK"))
+    }
+
+    func testInt16AudioAtSixteenKilohertzIsTaken() async {
+        let labels = Labels()
+        let r = Rescorer { { labels.read($0) } }
+        await loaded(r)
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16000)!
+        buffer.frameLength = 16000
+        for i in 0..<16000 { buffer.int16ChannelData![0][i] = 3000 }
+        r.take(buffer)
+        let mic = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
+        let b48 = AVAudioPCMBuffer(pcmFormat: mic, frameCapacity: 48000)!
+        b48.frameLength = 48000
+        for i in 0..<48000 { b48.floatChannelData![0][i] = 0.1 }
+        r.take(b48)
+        _ = await r.finish(within: .seconds(1))
+        XCTAssertEqual(labels.lengths.count, 1)
+        XCTAssertEqual(labels.lengths[0], 2, accuracy: 0.05, "48 kHz audio arrives as 16 kHz")
+    }
+
+    // MARK: Alma engine
+
+    /// Apple's recognizer stand-in: settles on "apple" after `settle`.
+    private final class FakeLive: DictationPipe, AudioSharing, @unchecked Sendable {
+        var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)?
+        let settle: Duration
+        init(settle: Duration) { self.settle = settle }
+        func start(onText: @escaping @Sendable (String) -> Void, onLevel: @escaping @Sendable (Double) -> Void,
+                   onError: @escaping @Sendable (String) -> Void) async throws {}
+        func finish() async -> String? {
+            try? await Task.sleep(for: settle)
+            return "apple"
+        }
+        func stop() {}
+    }
+
+    private func pipe(settle: Duration, readDelay: TimeInterval) async -> (RescoredPipe, Rescorer) {
+        let labels = Labels(delay: readDelay)
+        let r = Rescorer { { labels.read($0) } }
+        let p = RescoredPipe(live: FakeLive(settle: settle), rescorer: r)
+        try? await p.start(onText: { _ in }, onLevel: { _ in }, onError: { _ in })
+        try? await Task.sleep(for: .milliseconds(50))
+        r.take(Self.loud(2))
+        return (p, r)
+    }
+
+    func testSenseVoiceWordsAreSentWhenReadyInTime() async {
+        let (p, _) = await pipe(settle: .milliseconds(500), readDelay: 0.05)
+        let start = Date()
+        let words = await p.finish()
+        XCTAssertEqual(words, "甲")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.4, "doesn't wait for Apple once SenseVoice has answered")
+    }
+
+    func testAppleWordsAreSentWhenSenseVoiceIsLate() async {
+        let (p, _) = await pipe(settle: .milliseconds(10), readDelay: 1)
+        let start = Date()
+        let words = await p.finish()
+        XCTAssertEqual(words, "apple")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.6)
+    }
+
+    func testSenseVoiceMayTakeAsLongAsAppleSettles() async {
+        let (p, _) = await pipe(settle: .milliseconds(800), readDelay: 0.5)
+        let words = await p.finish()
+        XCTAssertEqual(words, "甲", "Apple settling for longer than the deadline leaves SenseVoice the time")
+    }
+
+    func testAppleWasTheDefaultAndMovesToAlmaOnce() {
+        let defaults = UserDefaults(suiteName: "LocalASRTests.migrate")!
+        defaults.removePersistentDomain(forName: "LocalASRTests.migrate")
+        defaults.set("apple", forKey: DictationEngine.defaultsKey)
+        DictationEngine.migrate(defaults)
+        XCTAssertEqual(defaults.string(forKey: DictationEngine.defaultsKey), "alma")
+        defaults.set("apple", forKey: DictationEngine.defaultsKey)
+        DictationEngine.migrate(defaults)
+        XCTAssertEqual(defaults.string(forKey: DictationEngine.defaultsKey), "apple", "choosing Apple afterwards sticks")
+        defaults.removePersistentDomain(forName: "LocalASRTests.migrate")
+        defaults.set("doubao", forKey: DictationEngine.defaultsKey)
+        DictationEngine.migrate(defaults)
+        XCTAssertEqual(defaults.string(forKey: DictationEngine.defaultsKey), "doubao")
+    }
+
+    /// The real model over a real recording, fed as the microphone would
+    /// (48 kHz float, 100 ms buffers, in real time). Runs only when the
+    /// test runner is pointed at a recording and the model:
+    /// TEST_RUNNER_ALMA_ASR_WAV=… TEST_RUNNER_ALMA_ASR_MODEL=<SenseVoice folder>.
+    func testSenseVoiceRereadsARealRecording() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let wav = env["ALMA_ASR_WAV"], let model = env["ALMA_ASR_MODEL"] else {
+            throw XCTSkip("no recording given")
+        }
+        let m = ASRModel.senseVoice
+        try FileManager.default.createDirectory(at: m.directory, withIntermediateDirectories: true)
+        for f in m.files where !FileManager.default.fileExists(atPath: m.path(f.name)) {
+            try FileManager.default.copyItem(atPath: model + "/" + f.name, toPath: m.path(f.name))
+        }
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: wav))
+        let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
+        try file.read(into: pcm)
+        let source = Array(UnsafeBufferPointer(start: pcm.floatChannelData![0], count: Int(pcm.frameLength)))
+        let mic = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
+
+        let r = Rescorer.senseVoice()
+        let loadStart = Date()
+        r.begin()
+        let step = 1600
+        for at in stride(from: 0, to: source.count, by: step) {
+            let chunk = source[at..<min(at + step, source.count)]
+            let b = AVAudioPCMBuffer(pcmFormat: mic, frameCapacity: AVAudioFrameCount(chunk.count * 3))!
+            b.frameLength = AVAudioFrameCount(chunk.count * 3)
+            for (i, x) in chunk.enumerated() { for j in 0..<3 { b.floatChannelData![0][i * 3 + j] = x } }
+            r.take(b)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let released = Date()
+        let words = await r.finish(within: .seconds(5))
+        let wait = Date().timeIntervalSince(released)
+        print("ALMA_ASR load-from \(loadStart) wait \(Int(wait * 1000)) ms: \(words ?? "nil")")
+        r.stop()
+        XCTAssertNotNil(words)
+        XCTAssertTrue(words?.contains("黑白颠倒") ?? false)
+        XCTAssertLessThan(wait, 0.3, "letting go reads only the tail")
     }
 }

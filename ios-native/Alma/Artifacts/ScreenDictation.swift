@@ -6,6 +6,8 @@
 // uses. The agent chat's composer takes the words the same way.
 //
 // The engines, picked in Settings → Voice Input (DictationEngine):
+// Alma's, the default, which shows Apple's words as they come and sends
+// SenseVoice's reading of the same audio (RescoredPipe, Rescorer);
 // Apple's, in the phone's own language (SpeechAnalyzer on iOS 26 and later,
 // on the device with no model to ship, SFSpeechRecognizer before it);
 // SenseVoice, streaming Paraformer and FireRedASR, run locally by
@@ -104,11 +106,11 @@ final class Dictation {
         let engine = DictationEngine.current
         // Asking again is a round trip through the permission daemon on
         // every tap; once granted, a status read is enough.
-        let allowed = testPipe != nil || Self.authorized(speech: engine == .apple) ? true : await Self.authorize(speech: engine == .apple)
+        let allowed = testPipe != nil || Self.authorized(speech: engine.usesApple) ? true : await Self.authorize(speech: engine.usesApple)
         guard mine == attempt else { return }
         guard allowed else {
             accessDenied = true
-            state = .failed(engine == .apple
+            state = .failed(engine.usesApple
                 ? "Allow Alma to use the microphone and speech recognition in Settings."
                 : "Allow Alma to use the microphone in Settings.")
             return
@@ -116,6 +118,21 @@ final class Dictation {
         let pipe: any DictationPipe
         if let testPipe {
             pipe = testPipe()
+        } else if engine.usesApple {
+            guard let live = await Self.applePipe() else {
+                guard mine == attempt else { return }
+                state = .failed("Speech recognition isn't available right now.")
+                return
+            }
+            guard mine == attempt else { return }
+            if engine == .alma, Self.canRescore {
+                pipe = RescoredPipe(live: live, rescorer: .senseVoice())
+            } else {
+                pipe = live
+                // The Alma engine before its model is here: Apple's words
+                // alone, and the model fetched on Wi-Fi meanwhile.
+                if engine == .alma, !ASRModel.senseVoice.isInstalled { ASRDownloads.shared.start(.senseVoice, quietly: true) }
+            }
         } else if let missing = engine.models.first(where: { !$0.isInstalled }) {
             state = .failed("Download the \(missing.title) model in Settings → Voice Input.")
             return
@@ -131,11 +148,6 @@ final class Dictation {
                 return
             }
             pipe = DoubaoPipe(keys: keys)
-        } else if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await AnalyzerCache.shared.locale() {
-            guard mine == attempt else { return }
-            pipe = AnalyzerPipe(locale: locale)
-        } else if let recognizer = Self.recognizer(), recognizer.isAvailable {
-            pipe = AudioPipe(recognizer: recognizer)
         } else {
             state = .failed("Speech recognition isn't available right now.")
             return
@@ -250,6 +262,23 @@ final class Dictation {
         }
     }
 
+    /// Apple's recognizer: SpeechAnalyzer on iOS 26 and later,
+    /// SFSpeechRecognizer before it.
+    private static func applePipe() async -> (any DictationPipe & AudioSharing)? {
+        if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await AnalyzerCache.shared.locale() {
+            return AnalyzerPipe(locale: locale)
+        }
+        if let recognizer = recognizer(), recognizer.isAvailable { return AudioPipe(recognizer: recognizer) }
+        return nil
+    }
+
+    /// SenseVoice can re-read Apple's words: its model is here, and the
+    /// phone has the memory for it (about 900 MB while dictating; phones
+    /// with 6 GB report a little under it).
+    nonisolated static var canRescore: Bool {
+        ASRModel.senseVoice.isInstalled && ProcessInfo.processInfo.physicalMemory >= 5 << 30
+    }
+
     /// Get the chosen engine ready before the first tap, so pressing the
     /// microphone opens it at once: Apple's transcriber with its model
     /// loaded and an analyzer prepared, or a local model loaded. Only for
@@ -257,9 +286,9 @@ final class Dictation {
     /// never fetches a model nobody asked for.
     static func prewarm() {
         let engine = DictationEngine.current
-        guard authorized(speech: engine == .apple) else { return }
+        guard authorized(speech: engine.usesApple) else { return }
         switch engine {
-        case .apple:
+        case .apple, .alma:
             if #available(iOS 26, *), SpeechTranscriber.isAvailable {
                 Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
             }
@@ -352,7 +381,7 @@ final class Dictation {
 }
 
 /// Resumes a continuation with whichever answer comes first.
-private final class OnceResume: @unchecked Sendable {
+final class OnceResume: @unchecked Sendable {
     private let lock = NSLock()
     private var c: CheckedContinuation<String?, Never>?
     init(_ c: CheckedContinuation<String?, Never>) { self.c = c }
@@ -626,8 +655,9 @@ final class MicTap: @unchecked Sendable {
 /// iOS 26's on-device transcriber: words arrive while they are still being
 /// revised, then settle.
 @available(iOS 26, *)
-private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
+private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendable {
     private let locale: Locale
+    var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private let mic = MicTap()
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var analyzer: SpeechAnalyzer?
@@ -643,6 +673,7 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
         self.input = input
         let feed: @Sendable (AVAudioPCMBuffer) -> Void = { [weak self] buffer in
             self?.input?.yield(AnalyzerInput(buffer: buffer))
+            self?.onAudio?(buffer)
         }
         // The format is known from an earlier dictation: open the
         // microphone first, the stream holding the audio until the analyzer
@@ -711,8 +742,58 @@ private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
     }
 }
 
-private final class AudioPipe: DictationPipe, @unchecked Sendable {
+/// A live recognizer that hands on the audio it hears.
+protocol AudioSharing: AnyObject {
+    /// Set before `start`; called on the audio thread.
+    var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)? { get set }
+}
+
+/// The Alma engine: Apple's words while the reader talks, SenseVoice's
+/// (Rescorer) once they let go, if those are ready in time.
+final class RescoredPipe: DictationPipe, @unchecked Sendable {
+    /// How long letting go may wait for SenseVoice beyond Apple's own
+    /// settling: past it, Apple's words are sent.
+    static let deadline: Duration = .milliseconds(300)
+
+    private let live: any DictationPipe & AudioSharing
+    private let rescorer: Rescorer
+
+    init(live: any DictationPipe & AudioSharing, rescorer: Rescorer) {
+        self.live = live
+        self.rescorer = rescorer
+    }
+
+    func start(onText: @escaping @Sendable (String) -> Void,
+               onLevel: @escaping @Sendable (Double) -> Void,
+               onError: @escaping @Sendable (String) -> Void) async throws {
+        let rescorer = self.rescorer
+        rescorer.begin()
+        live.onAudio = { rescorer.take($0) }
+        try await live.start(onText: onText, onLevel: onLevel, onError: onError)
+    }
+
+    func finish() async -> String? {
+        // Both at once: Apple settling its last words, SenseVoice reading
+        // the last stretch.
+        let live = self.live
+        let settling = Task { await live.finish() }
+        if let words = await rescorer.finish(within: Self.deadline) {
+            settling.cancel()
+            return words
+        }
+        let apple = await settling.value
+        return rescorer.late ?? apple
+    }
+
+    func stop() {
+        live.stop()
+        rescorer.stop()
+    }
+}
+
+private final class AudioPipe: DictationPipe, AudioSharing, @unchecked Sendable {
     private let recognizer: SFSpeechRecognizer
+    var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private let engine = AVAudioEngine()
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private var task: SFSpeechRecognitionTask?
@@ -740,6 +821,7 @@ private final class AudioPipe: DictationPipe, @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self, !self.stopped else { return }
             self.request.append(buffer)
+            self.onAudio?(buffer)
             if let level = self.gauge.take(buffer) { onLevel(level) }
         }
         engine.prepare()

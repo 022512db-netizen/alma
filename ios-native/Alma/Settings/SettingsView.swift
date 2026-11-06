@@ -11,7 +11,7 @@ struct SettingsView: View {
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
-    @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.apple.rawValue
+    @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
@@ -164,7 +164,7 @@ struct SettingsView: View {
                     NavigationLink {
                         VoiceInputSettings()
                     } label: {
-                        LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .apple).title)
+                        LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .alma).title)
                     }
                     Toggle("Read Alma's replies aloud", isOn: $voiceOutAutoRead)
                         .tint(Theme.accent)

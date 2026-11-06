@@ -95,8 +95,13 @@ final class ASRDownloads {
         states[model.id] ?? (model.isInstalled ? .ready : .missing)
     }
 
-    func start(_ model: ASRModel) {
+    /// `quietly`: started by a dictation rather than a tap, so only on
+    /// Wi-Fi (or another network that isn't metered), and a failure leaves
+    /// the model missing, to be tried again by the next dictation, rather
+    /// than showing an error in Settings.
+    func start(_ model: ASRModel, quietly: Bool = false) {
         guard tasks[model.id] == nil, status(model) != .ready else { return }
+        let session = quietly ? Self.unmetered : URLSession.shared
         states[model.id] = .downloading(0)
         tasks[model.id] = Task { [weak self] in
             do {
@@ -111,7 +116,7 @@ final class ASRDownloads {
                     let destination = model.directory.appendingPathComponent(file.name)
                     if !FileManager.default.fileExists(atPath: destination.path) {
                         let before = done
-                        try await Self.fetch(model.repo, file.name, to: destination) { fraction in
+                        try await Self.fetch(model.repo, file.name, to: destination, session: session) { fraction in
                             let overall = (Double(before) + fraction * Double(file.size)) / total
                             Task { @MainActor in
                                 if case .downloading = self?.states[model.id] { self?.states[model.id] = .downloading(overall) }
@@ -124,7 +129,7 @@ final class ASRDownloads {
             } catch is CancellationError {
                 self?.states[model.id] = model.isInstalled ? .ready : .missing
             } catch {
-                self?.states[model.id] = .failed(error.localizedDescription)
+                self?.states[model.id] = quietly ? (model.isInstalled ? .ready : .missing) : .failed(error.localizedDescription)
             }
             self?.tasks[model.id] = nil
         }
@@ -141,14 +146,22 @@ final class ASRDownloads {
         states[model.id] = .missing
     }
 
-    nonisolated private static func fetch(_ repo: String, _ name: String, to destination: URL,
+    /// Never over cellular or Low Data Mode.
+    nonisolated private static let unmetered: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.allowsExpensiveNetworkAccess = false
+        config.allowsConstrainedNetworkAccess = false
+        return URLSession(configuration: config)
+    }()
+
+    nonisolated private static func fetch(_ repo: String, _ name: String, to destination: URL, session: URLSession,
                                           progress: @escaping @Sendable (Double) -> Void) async throws {
         var lastError: Error?
         for host in hosts {
             try Task.checkCancellation()
             let url = URL(string: "\(host)/\(repo)/resolve/main/\(name)")!
             do {
-                try await fetch(url, to: destination, progress: progress)
+                try await fetch(url, to: destination, session: session, progress: progress)
                 return
             } catch is CancellationError {
                 throw CancellationError()
@@ -162,11 +175,11 @@ final class ASRDownloads {
     /// A download task rather than `URLSession.download(from:)`, for its
     /// progress; the file is moved into place inside the completion
     /// handler, before the system deletes it.
-    nonisolated private static func fetch(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    nonisolated private static func fetch(_ url: URL, to destination: URL, session: URLSession, progress: @escaping @Sendable (Double) -> Void) async throws {
         let box = TaskBox()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-                let task = URLSession.shared.downloadTask(with: url) { file, response, error in
+                let task = session.downloadTask(with: url) { file, response, error in
                     if let error {
                         c.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : error)
                         return
@@ -234,6 +247,26 @@ enum LocalRecognizers {
         lock.lock()
         cache = [:]
         lock.unlock()
+    }
+
+    /// Per model, bumped by every `hold`: a release lets the model go only
+    /// if nothing held it since.
+    nonisolated(unsafe) private static var holds: [String: Int] = [:]
+
+    /// A dictation is about to use the model: keep it.
+    static func hold(_ model: ASRModel) {
+        lock.withLock { holds[model.id, default: 0] &+= 1 }
+    }
+
+    /// The dictation is over: let the model go unless another starts
+    /// within `delay` (the next message, said straight after this one).
+    static func release(_ model: ASRModel, after delay: TimeInterval = 30) {
+        let held = lock.withLock { holds[model.id, default: 0] }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
+            lock.withLock {
+                if holds[model.id, default: 0] == held { cache[model.id] = nil }
+            }
+        }
     }
 }
 
@@ -726,5 +759,192 @@ final class StreamingPipe: DictationPipe, @unchecked Sendable {
             self.stream = nil
             self.recognizer = nil
         }
+    }
+}
+
+// MARK: - Re-reading Apple's words (the Alma engine)
+
+/// SenseVoice reading the same audio Apple's transcriber hears, so the
+/// words that are sent are SenseVoice's: on 100 clips of real speech
+/// (WenetSpeech test_net and ASCEND's Mandarin–English mix) it got 8.7% of
+/// the characters wrong where Apple's SpeechTranscriber got 10.7%, and
+/// 15.9% against 18.5% on the mixed ones.
+///
+/// Apple's words stay the ones shown while the reader talks: they arrive
+/// as each word is spoken. SenseVoice reads a whole stretch at once, so
+/// the audio is cut at pauses and each finished stretch read while the
+/// reader goes on; letting go leaves only the last stretch to read, a few
+/// seconds of audio at most in the usual case. What isn't read by the
+/// deadline is dropped, and Apple's words are sent instead.
+///
+/// The model is loaded when dictation starts and let go soon after it ends:
+/// onnxruntime holds about 900 MB for it.
+final class Rescorer: @unchecked Sendable {
+    typealias Reader = @Sendable ([Float]) -> String
+    static let rate = 16000
+
+    private let load: @Sendable () throws -> Reader
+    private let softCut: Int
+    private let hardCut: Int
+    private let pause: Int
+    private let queue = DispatchQueue(label: "me.yetone.alma.rescore", qos: .userInitiated)
+    private let lock = NSLock()
+    // Under `lock`.
+    private var reader: Reader?
+    private var pending: [Float] = []
+    private var quiet = 0
+    private var settled = ""
+    private var reading = false
+    private var closed = false
+    private var final: String?
+    private var converter: (format: AVAudioFormat, converter: AVAudioConverter)?
+
+    /// A stretch is closed at a pause of `pause` seconds once it is
+    /// `softCut` seconds long, and at `hardCut` seconds regardless.
+    init(softCut: Double = 6, hardCut: Double = 20, pause: Double = 0.4,
+         load: @escaping @Sendable () throws -> Reader) {
+        self.softCut = Int(softCut * Double(Self.rate))
+        self.hardCut = Int(hardCut * Double(Self.rate))
+        self.pause = Int(pause * Double(Self.rate))
+        self.load = load
+    }
+
+    static func senseVoice() -> Rescorer {
+        Rescorer {
+            LocalRecognizers.hold(.senseVoice)
+            let asr = try OfflineASR.senseVoice()
+            return { asr.transcribe($0) }
+        }
+    }
+
+    /// Load the model, behind the microphone: audio gathers meanwhile.
+    func begin() {
+        let load = self.load
+        queue.async { [weak self] in
+            let reader = try? load()
+            guard let self else { return }
+            self.lock.withLock { self.reader = reader }
+            self.cutIfDue()
+        }
+    }
+
+    /// Audio as the live recognizer gets it, in its format.
+    func take(_ buffer: AVAudioPCMBuffer) {
+        guard buffer.frameLength > 0 else { return }
+        let format = buffer.format
+        if format.sampleRate == Double(Self.rate), format.commonFormat == .pcmFormatFloat32, let data = buffer.floatChannelData?[0] {
+            take(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength)))
+            return
+        }
+        if format.sampleRate == Double(Self.rate), format.commonFormat == .pcmFormatInt16, let data = buffer.int16ChannelData?[0] {
+            take(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength)).map { Float($0) / 32768 })
+            return
+        }
+        let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(Self.rate), channels: 1, interleaved: false)!
+        let converter: AVAudioConverter? = lock.withLock {
+            if let c = self.converter, c.format == format { return c.converter }
+            guard let made = AVAudioConverter(from: format, to: target) else { return nil }
+            self.converter = (format, made)
+            return made
+        }
+        guard let converter else { return }
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * target.sampleRate / format.sampleRate).rounded(.up)) + 16
+        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+        nonisolated(unsafe) var fed = false
+        nonisolated(unsafe) let source = buffer
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return source
+        }
+        if error == nil, out.frameLength > 0, let data = out.floatChannelData?[0] {
+            take(UnsafeBufferPointer(start: data, count: Int(out.frameLength)))
+        }
+    }
+
+    /// 16 kHz mono audio, from `take(_ buffer:)` or a test.
+    func take<C: Collection>(_ chunk: C) where C.Element == Float {
+        guard !chunk.isEmpty else { return }
+        var sum: Float = 0
+        for v in chunk { sum += v * v }
+        let loud = sqrt(sum / Float(chunk.count)) >= 0.01
+        lock.withLock {
+            guard !closed else { return }
+            pending.append(contentsOf: chunk)
+            quiet = loud ? 0 : quiet + chunk.count
+        }
+        cutIfDue()
+    }
+
+    /// Read the stretch so far once it is long enough and the reader has
+    /// paused, one stretch at a time.
+    private func cutIfDue() {
+        let stretch: [Float]? = lock.withLock {
+            guard !closed, !reading, reader != nil,
+                  pending.count >= hardCut || (pending.count >= softCut && quiet >= pause) else { return nil }
+            reading = true
+            defer { pending.removeAll(keepingCapacity: true) }
+            return pending
+        }
+        guard let stretch else { return }
+        queue.async { [weak self] in
+            guard let self, let reader = self.lock.withLock({ self.reader }) else { return }
+            let text = reader(stretch)
+            self.lock.withLock {
+                self.settled = joinStretches(self.settled, text)
+                self.reading = false
+            }
+            self.cutIfDue()
+        }
+    }
+
+    /// The audio has ended: SenseVoice's words for all of it, or nil when
+    /// they aren't ready within `limit` (or the model didn't load, or heard
+    /// nothing). A late answer is kept for `late`.
+    func finish(within limit: Duration) async -> String? {
+        let tail: [Float] = lock.withLock {
+            closed = true
+            return pending
+        }
+        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            let once = OnceResume(c)
+            // Behind any stretch still being read, on the same queue.
+            queue.async { [weak self] in
+                guard let self else { return once.resume(nil) }
+                let (reader, settled) = self.lock.withLock { (self.reader, self.settled) }
+                guard let reader else { return once.resume(nil) }
+                let text = joinStretches(settled, tail.count >= Self.rate / 5 ? reader(tail) : "")
+                let words = Self.hasWords(text) ? text : nil
+                self.lock.withLock { self.final = words }
+                once.resume(words)
+            }
+            Task {
+                try? await Task.sleep(for: limit)
+                once.resume(nil)
+            }
+        }
+    }
+
+    /// SenseVoice's words, if they arrived after `finish(within:)` gave up.
+    var late: String? { lock.withLock { final } }
+
+    func stop() {
+        lock.withLock {
+            closed = true
+            pending = []
+        }
+        queue.async {
+            LocalRecognizers.release(.senseVoice)
+        }
+    }
+
+    /// More than punctuation: SenseVoice writes "。" for a cough.
+    static func hasWords(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
     }
 }

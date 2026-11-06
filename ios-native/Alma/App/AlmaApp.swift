@@ -17,6 +17,7 @@ struct AlmaApp: App {
         AppDelegate.app = model
         // Observe the keyboard before anything can raise it, so hideKeyboard() knows.
         KeyboardPresence.shared.start()
+        DictationEngine.migrate()
         #if DEBUG
         DevIntent.runFromEnvironment()
         #endif
