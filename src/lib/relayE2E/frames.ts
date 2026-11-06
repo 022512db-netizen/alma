@@ -26,6 +26,15 @@ export const BINARY_FRAMES_FIELD = 'bin';
  * body, then `hreqend`; the responder paces it with `hack {n}`.
  */
 export const STREAMED_BODIES_FIELD = 'sb';
+/**
+ * Handshake `hi` field that offers / accepts a response window: the
+ * initiator acknowledges the `hchunk` bytes it has taken in with `hrack {n}`
+ * (counted over every response, cancelled ones included), and the responder
+ * keeps at most RESPONSE_WINDOW_BYTES of them unacknowledged. Without it the
+ * responder could only see its own socket drain, so on a slow downlink the
+ * relay queued whole bodies ahead of every other answer.
+ */
+export const RESPONSE_WINDOW_FIELD = 'rw';
 const MARKER = 0x00;
 
 const enc = new TextEncoder();

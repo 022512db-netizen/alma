@@ -33,6 +33,17 @@ const LAN_INFO_PATH = '/__alma_lan__';
 const BODY_ACK_BYTES = 256 * 1024;
 /** Answered in-process from a whole body; a streamed body for them is gathered first, up to this. */
 const SMALL_BODY_LIMIT = 64 * 1024;
+/**
+ * With a phone that acknowledges what it has received (`rw: 1`), at most this
+ * much response body is on its way at once, over every request together.
+ * `drain` only sees this desktop's own socket, which a good uplink empties at
+ * once: the bytes then pile up at the relay in front of the phone's slow
+ * downlink, and every answer sent after them (a 200-byte `hres`, the heartbeat
+ * pong) waits behind them. A cellular phone saw its thread take 52 s, every
+ * other request time out after 45 s and pongs come back over 10 s late, and
+ * an `hcancel` came too late to stop bytes the relay already held.
+ */
+export const RESPONSE_WINDOW_BYTES = 256 * 1024;
 
 /** An inner `hreq`; the session has already turned a base64 body into bytes. */
 interface HttpRequestFrame {
@@ -61,6 +72,9 @@ export class RelayE2EResponder {
     private localSockets = new Map<string, WebSocket>();
     private approvalSockets = new Map<string, () => void>();
     private streamedBodies = new Map<string, StreamedBody>();
+    /** Response body bytes sent that the phone has not acknowledged (see RESPONSE_WINDOW_BYTES). */
+    private unackedResponse = 0;
+    private windowWaiters: (() => void)[] = [];
     private destroyed = false;
     private drain: () => Promise<void>;
     private lan: (() => { port: number; hosts: string[] } | null) | undefined;
@@ -85,6 +99,7 @@ export class RelayE2EResponder {
             code: opts.code,
             send: opts.send,
             streamedBodies: true,
+            responseWindow: true,
             retired: opts.retired,
             onReady: () => {},
             onFrame: frame => this.onInnerFrame(frame),
@@ -116,6 +131,20 @@ export class RelayE2EResponder {
         this.localSockets.clear();
         for (const unsubscribe of this.approvalSockets.values()) unsubscribe();
         this.approvalSockets.clear();
+        this.wakeWindow();
+    }
+
+    private wakeWindow(): void {
+        const waiters = this.windowWaiters;
+        this.windowWaiters = [];
+        for (const wake of waiters) wake();
+    }
+
+    /** Until the phone has room for another chunk (always, with a phone that doesn't acknowledge). */
+    private async waitForWindow(id: string): Promise<void> {
+        while (this.session.usesResponseWindow() && this.unackedResponse >= RESPONSE_WINDOW_BYTES && !this.destroyed && this.httpAborts.has(id)) {
+            await new Promise<void>(resolve => this.windowWaiters.push(resolve));
+        }
     }
 
     private send(frame: Record<string, unknown>): void {
@@ -143,6 +172,13 @@ export class RelayE2EResponder {
                 }
                 break;
             }
+            case 'hrack': {
+                const n = Number(frame.n);
+                if (!(n > 0)) break;
+                this.unackedResponse = Math.max(0, this.unackedResponse - n);
+                this.wakeWindow();
+                break;
+            }
             case 'hcancel': {
                 const body = this.streamedBodies.get(String(frame.id));
                 if (body) {
@@ -153,6 +189,8 @@ export class RelayE2EResponder {
                 if (controller) {
                     this.httpAborts.delete(String(frame.id));
                     controller.abort();
+                    // A body waiting for room stops now, not at the next ack.
+                    this.wakeWindow();
                 }
                 break;
             }
@@ -293,9 +331,12 @@ export class RelayE2EResponder {
                         // of other responses (a snapshot, a screen read) then
                         // queue behind at most a few chunks of this body, not
                         // all of it, and a slow uplink can't buffer megabytes.
+                        await this.waitForWindow(id);
                         await this.drain();
                         if (this.destroyed || !this.httpAborts.has(id)) return;
-                        await this.session.sendFrame({ t: 'hchunk', id, b: value.subarray(offset, offset + CHUNK_SIZE) });
+                        const chunk = value.subarray(offset, offset + CHUNK_SIZE);
+                        if (this.session.usesResponseWindow()) this.unackedResponse += chunk.byteLength;
+                        await this.session.sendFrame({ t: 'hchunk', id, b: chunk });
                     }
                 }
             }

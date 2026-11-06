@@ -26,7 +26,7 @@ import {
     type EphemeralKeyPair,
     type SessionKeys,
 } from './crypto';
-import { BINARY_FRAMES_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
+import { BINARY_FRAMES_FIELD, RESPONSE_WINDOW_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
 
 export type E2ERole = 'initiator' | 'responder';
 
@@ -46,6 +46,8 @@ export interface E2ESessionOptions {
     binaryFrames?: boolean;
     /** Offer (initiator) or accept (responder) streamed request bodies. Default false: the caller must speak them. */
     streamedBodies?: boolean;
+    /** Offer (initiator) or accept (responder) the response window (`rw: 1`). Default false: the caller must speak it. */
+    responseWindow?: boolean;
     /** Responder only: this code was replaced, so answer every `hi` with a signed PAIRING_REPLACED. */
     retired?: boolean;
 }
@@ -63,6 +65,9 @@ export class E2ESession {
     private offerStreamed: boolean;
     /** Both sides agreed on streamed request bodies. */
     private streamed = false;
+    private offerWindow: boolean;
+    /** Both sides agreed on the response window. */
+    private windowed = false;
     private retired: boolean;
 
     private eph: EphemeralKeyPair | null = null;
@@ -84,6 +89,7 @@ export class E2ESession {
         this.onError = opts.onError;
         this.offerBinary = opts.binaryFrames ?? true;
         this.offerStreamed = opts.streamedBodies ?? false;
+        this.offerWindow = opts.responseWindow ?? false;
         this.retired = opts.retired ?? false;
     }
 
@@ -95,6 +101,7 @@ export class E2ESession {
         const hi: Record<string, unknown> = { t: 'hi', epk: b64uEncode(this.eph.publicKeyRaw), n: b64uEncode(this.myNonce) };
         if (this.offerBinary) hi[BINARY_FRAMES_FIELD] = 1;
         if (this.offerStreamed) hi[STREAMED_BODIES_FIELD] = 1;
+        if (this.offerWindow) hi[RESPONSE_WINDOW_FIELD] = 1;
         this.send(JSON.stringify(hi));
     }
 
@@ -110,6 +117,11 @@ export class E2ESession {
     /** Whether request bodies may be streamed (both peers offered it). */
     usesStreamedBodies(): boolean {
         return this.streamed;
+    }
+
+    /** Whether response bodies are paced by the initiator's `hrack`s (both peers offered it). */
+    usesResponseWindow(): boolean {
+        return this.windowed;
     }
 
     /** Queue (pre-handshake) or send (post-handshake) an inner protocol frame. */
@@ -163,6 +175,7 @@ export class E2ESession {
             const peerNonce = b64uDecode(String(msg.n));
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
+            this.windowed = this.offerWindow && msg[RESPONSE_WINDOW_FIELD] === 1;
             this.eph = await generateEphemeralKeyPair();
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph.privateKey,
@@ -182,6 +195,7 @@ export class E2ESession {
             };
             if (this.binary) hi[BINARY_FRAMES_FIELD] = 1;
             if (this.streamed) hi[STREAMED_BODIES_FIELD] = 1;
+            if (this.windowed) hi[RESPONSE_WINDOW_FIELD] = 1;
             this.send(JSON.stringify(hi));
             return;
         }
@@ -191,6 +205,7 @@ export class E2ESession {
             const peerNonce = b64uDecode(String(msg.n));
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
+            this.windowed = this.offerWindow && msg[RESPONSE_WINDOW_FIELD] === 1;
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph!.privateKey,
                 peerPublicKeyRaw: peerPub,
