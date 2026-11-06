@@ -347,7 +347,11 @@ private struct BottomEdgeFade: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .padding(.top, -20)
-            .ignoresSafeArea(edges: .bottom)
+            // Sideways (a Duo's rail on the right, an iPhone's sensor
+            // housing on either side) the window keeps horizontal insets:
+            // stopping at them left the frost a hard vertical seam against
+            // the bare page beside it.
+            .ignoresSafeArea(edges: [.bottom, .horizontal])
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
