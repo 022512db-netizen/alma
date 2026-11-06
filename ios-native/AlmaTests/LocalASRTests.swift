@@ -137,7 +137,65 @@ final class LocalASRTests: XCTestCase {
         XCTAssertEqual(labels.lengths[0], 2, accuracy: 0.05, "48 kHz audio arrives as 16 kHz")
     }
 
-    // MARK: Alma engine
+    // MARK: Letting the model go
+
+    func testAHeldModelGoesWithTheLastRelease() throws {
+        let m = ASRModel(id: "test.release", title: "", repo: "", folder: "", files: [])
+        _ = try LocalRecognizers.get(m, recognizer: false) { NSObject() }
+        LocalRecognizers.hold(m)
+        LocalRecognizers.hold(m)
+        LocalRecognizers.release(m)
+        XCTAssertTrue(LocalRecognizers.isLoaded(m), "another dictation still holds it")
+        LocalRecognizers.release(m)
+        XCTAssertFalse(LocalRecognizers.isLoaded(m), "gone at once, no grace period")
+    }
+
+    private final class Model: @unchecked Sendable {}
+    private final class Weak: @unchecked Sendable { weak var model: Model? }
+
+    private final class Count: @unchecked Sendable {
+        let lock = NSLock()
+        var n = 0
+        func bump() { lock.withLock { n += 1 } }
+        var value: Int { lock.withLock { n } }
+    }
+
+    func testStoppingLetsTheModelGoBehindTheLastRead() async {
+        let unloads = Count()
+        let watch = Weak()
+        let r = Rescorer(unload: { unloads.bump() }) {
+            let model = Model()
+            watch.model = model
+            return { _ in
+                _ = model
+                Thread.sleep(forTimeInterval: 0.3)
+                return "甲"
+            }
+        }
+        await loaded(r)
+        XCTAssertNotNil(watch.model)
+        r.take(Self.loud(2))
+        let words = await r.finish(within: .milliseconds(50))
+        XCTAssertNil(words, "still reading")
+        r.stop()
+        XCTAssertEqual(unloads.value, 0, "not under the read in flight")
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(unloads.value, 1)
+        XCTAssertNil(watch.model, "nothing keeps the model once dictation ends")
+        XCTAssertEqual(r.late, "甲")
+        r.stop()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(unloads.value, 1, "once")
+    }
+
+    func testStoppingBeforeBeginningLetsNothingGo() async {
+        let unloads = Count()
+        let r = Rescorer(unload: { unloads.bump() }) { { _ in "" } }
+        r.stop()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(unloads.value, 0)
+    }
+
 
     /// Apple's recognizer stand-in: settles on "apple" after `settle`.
     private final class FakeLive: DictationPipe, AudioSharing, @unchecked Sendable {
@@ -237,6 +295,8 @@ final class LocalASRTests: XCTestCase {
         let wait = Date().timeIntervalSince(released)
         print("ALMA_ASR load-from \(loadStart) wait \(Int(wait * 1000)) ms: \(words ?? "nil")")
         r.stop()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(LocalRecognizers.isLoaded(.senseVoice), "the model goes when dictation ends")
         XCTAssertNotNil(words)
         XCTAssertTrue(words?.contains("黑白颠倒") ?? false)
         XCTAssertLessThan(wait, 0.3, "letting go reads only the tail")

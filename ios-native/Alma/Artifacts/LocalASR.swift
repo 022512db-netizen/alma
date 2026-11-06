@@ -216,7 +216,8 @@ final class ASRDownloads {
 /// Loaded models, shared by every dictation: loading one takes a second or
 /// more and hundreds of MB, so it stays until memory runs short, a model is
 /// removed, or another recognizer is loaded (only one at a time, beside the
-/// punctuation model).
+/// punctuation model). A model taken with `hold` goes as soon as the last
+/// `release` of it.
 enum LocalRecognizers {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: AnyObject] = [:]
@@ -249,24 +250,25 @@ enum LocalRecognizers {
         lock.unlock()
     }
 
-    /// Per model, bumped by every `hold`: a release lets the model go only
-    /// if nothing held it since.
+    /// Per model, the dictations using it now.
     nonisolated(unsafe) private static var holds: [String: Int] = [:]
 
-    /// A dictation is about to use the model: keep it.
+    /// A dictation is about to use the model: keep it while it does.
     static func hold(_ model: ASRModel) {
-        lock.withLock { holds[model.id, default: 0] &+= 1 }
+        lock.withLock { holds[model.id, default: 0] += 1 }
     }
 
-    /// The dictation is over: let the model go unless another starts
-    /// within `delay` (the next message, said straight after this one).
-    static func release(_ model: ASRModel, after delay: TimeInterval = 30) {
-        let held = lock.withLock { holds[model.id, default: 0] }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
-            lock.withLock {
-                if holds[model.id, default: 0] == held { cache[model.id] = nil }
-            }
+    /// The dictation is over: the model goes as soon as nothing holds it.
+    static func release(_ model: ASRModel) {
+        lock.withLock {
+            let left = max(holds[model.id, default: 0] - 1, 0)
+            holds[model.id] = left
+            if left == 0 { cache[model.id] = nil }
         }
+    }
+
+    static func isLoaded(_ model: ASRModel) -> Bool {
+        lock.withLock { cache[model.id] != nil }
     }
 }
 
@@ -777,13 +779,14 @@ final class StreamingPipe: DictationPipe, @unchecked Sendable {
 /// seconds of audio at most in the usual case. What isn't read by the
 /// deadline is dropped, and Apple's words are sent instead.
 ///
-/// The model is loaded when dictation starts and let go soon after it ends:
+/// The model is loaded when dictation starts and let go as soon as it ends:
 /// onnxruntime holds about 900 MB for it.
 final class Rescorer: @unchecked Sendable {
     typealias Reader = @Sendable ([Float]) -> String
     static let rate = 16000
 
     private let load: @Sendable () throws -> Reader
+    private let unload: @Sendable () -> Void
     private let softCut: Int
     private let hardCut: Int
     private let pause: Int
@@ -798,19 +801,23 @@ final class Rescorer: @unchecked Sendable {
     private var closed = false
     private var final: String?
     private var converter: (format: AVAudioFormat, converter: AVAudioConverter)?
+    private var began = false
 
     /// A stretch is closed at a pause of `pause` seconds once it is
     /// `softCut` seconds long, and at `hardCut` seconds regardless.
+    /// `unload` runs once after `stop`, behind any reading still going.
     init(softCut: Double = 6, hardCut: Double = 20, pause: Double = 0.4,
+         unload: @escaping @Sendable () -> Void = {},
          load: @escaping @Sendable () throws -> Reader) {
         self.softCut = Int(softCut * Double(Self.rate))
         self.hardCut = Int(hardCut * Double(Self.rate))
         self.pause = Int(pause * Double(Self.rate))
         self.load = load
+        self.unload = unload
     }
 
     static func senseVoice() -> Rescorer {
-        Rescorer {
+        Rescorer(unload: { LocalRecognizers.release(.senseVoice) }) {
             LocalRecognizers.hold(.senseVoice)
             let asr = try OfflineASR.senseVoice()
             return { asr.transcribe($0) }
@@ -820,6 +827,7 @@ final class Rescorer: @unchecked Sendable {
     /// Load the model, behind the microphone: audio gathers meanwhile.
     func begin() {
         let load = self.load
+        lock.withLock { began = true }
         queue.async { [weak self] in
             let reader = try? load()
             guard let self else { return }
@@ -934,12 +942,17 @@ final class Rescorer: @unchecked Sendable {
     var late: String? { lock.withLock { final } }
 
     func stop() {
-        lock.withLock {
+        let unload = lock.withLock {
             closed = true
             pending = []
+            defer { began = false }
+            return began ? self.unload : nil
         }
-        queue.async {
-            LocalRecognizers.release(.senseVoice)
+        // Behind the load and any reading in flight; the reader goes too,
+        // or it would keep the model alive.
+        queue.async { [weak self] in
+            if let self { self.lock.withLock { self.reader = nil } }
+            unload?()
         }
     }
 
