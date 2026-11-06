@@ -16,7 +16,8 @@ Before the first request is read, exactly one of these is written:
 stdout carries only these lines; everything a library prints goes to stderr.
 
 Engines:
-    cosyvoice2 / cosyvoice3 : mlx-audio-plus, zero-shot from --ref-audio + --ref-text
+    cosyvoice2 / cosyvoice3 : mlx-audio-plus, zero-shot from --ref-audio + --ref-text;
+                              no --ref-text → cross-lingual (timbre of the clip only)
     qwen3                   : mlx-audio Qwen3-TTS CustomVoice, built-in --voice
 """
 
@@ -35,6 +36,9 @@ warnings.filterwarnings("ignore")
 _proto = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1, encoding="utf-8")
 os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
 sys.stdout = sys.stderr
+
+# A longer reference only slows every sentence down; CosyVoice clips are 5-15 s.
+MAX_REF_SECONDS = 30
 
 # CosyVoice3 reads the prompt transcript after a system line (official format).
 COSYVOICE3_PROMPT_PREFIX = "You are a helpful assistant.<|endofprompt|>"
@@ -79,16 +83,18 @@ def load(args):
         audio, sr = sf.read(args.ref_audio, dtype="float32")
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
+        audio = audio[: int(MAX_REF_SECONDS * sr)]
         if sr != sample_rate:
             from scipy.signal import resample
 
             audio = resample(audio, int(len(audio) * sample_rate / sr)).astype(np.float32)
-        ref_text = args.ref_text
-        if args.engine == "cosyvoice3" and "<|endofprompt|>" not in ref_text:
+        # No transcript → cross-lingual: the model takes only the clip's timbre.
+        ref_text = args.ref_text.strip() or None
+        if ref_text and args.engine == "cosyvoice3" and "<|endofprompt|>" not in ref_text:
             ref_text = COSYVOICE3_PROMPT_PREFIX + ref_text
         kwargs.update(ref_audio=mx.array(audio), ref_text=ref_text)
         if args.engine == "cosyvoice3":
-            kwargs["stt_model"] = None  # never fetch whisper; we always pass the transcript
+            kwargs["stt_model"] = None  # never fetch whisper: no transcript means cross-lingual, not auto-transcribe
     elif args.engine == "qwen3":
         kwargs.update(voice=args.voice or "Serena", instruct="Speak naturally")
     else:

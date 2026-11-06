@@ -7,7 +7,6 @@
  * sherpa synthesis in here as the fallback, so this module never imports it.
  */
 
-import * as fs from 'fs';
 import * as path from 'path';
 import { databaseService } from '../../database-sqlite';
 import { parseStoredSettings } from '../../services/storedSettings';
@@ -16,6 +15,7 @@ import { splitSpeechSentences } from '../sherpa/text-clean';
 import {
     MLX_ENGINE_IDS,
     MLX_ENGINES,
+    effectiveEngineSetting,
     engineInstalled,
     engineModelDir,
     mlxHfHome,
@@ -30,9 +30,10 @@ import { MlxWorkerClient, type SynthResult, type WorkerLaunch } from './worker-c
 import { concatClips } from './audio';
 import { mlxResourceDir } from './resources';
 import { installEngine, installState, proxyEnvFromSettings } from './install';
+import { resolveReferenceVoice, voiceArgs, voiceKey, type ReferenceVoice, type ReferenceVoiceSetting } from './voice';
 import type { EventEmitter } from 'events';
 
-/** The engine the user picked (or the default), clamped to what this Mac can run. */
+/** The engine the user picked (or the default, or ALMA_TTS_ENGINE), clamped to what this Mac can run. */
 export function configuredEngine(): SpeechEngineId {
     let setting: unknown;
     try {
@@ -40,7 +41,20 @@ export function configuredEngine(): SpeechEngineId {
     } catch {
         setting = undefined;
     }
-    return preferredEngine(setting);
+    return preferredEngine(effectiveEngineSetting(setting));
+}
+
+/** The CosyVoice reference clip: the user's (Settings → Read Aloud) or the bundled one. */
+export function configuredVoice(): ReferenceVoice | null {
+    const res = mlxResourceDir();
+    if (!res) return null;
+    let setting: ReferenceVoiceSetting | undefined;
+    try {
+        setting = parseStoredSettings(databaseService.getSettings()).tts?.cosyvoice;
+    } catch {
+        setting = undefined;
+    }
+    return resolveReferenceVoice(res, setting);
 }
 
 function workerLaunch(id: MlxEngineId): WorkerLaunch {
@@ -51,9 +65,9 @@ function workerLaunch(id: MlxEngineId): WorkerLaunch {
     const python = id === 'qwen3' ? qwen3Paths().python : venvPython(mlxVenvDir());
     const args = [path.join(res, 'mlx_tts_worker.py'), '--engine', id, '--model-dir', modelDir];
     if (id !== 'qwen3') {
-        const wav = path.join(res, 'voices', 'zh-female.wav');
-        const text = fs.readFileSync(path.join(res, 'voices', 'zh-female.txt'), 'utf-8').trim();
-        args.push('--ref-audio', wav, '--ref-text', text);
+        const voice = configuredVoice();
+        if (!voice) throw new Error('speech worker script is missing from the app bundle');
+        args.push(...voiceArgs(voice));
     }
     return {
         command: python,
@@ -118,13 +132,21 @@ export function createSpeechRuntime(sherpa: (clean: string) => Promise<SynthResu
         })
     ) as Record<MlxEngineId, MlxBackend>;
 
-    // Only the chosen engine keeps a model in memory.
+    // Only the chosen engine keeps a model in memory, and a CosyVoice worker
+    // holds the reference clip it was started with: a new clip restarts it.
     let lastPreferred: SpeechEngineId | null = null;
+    let lastVoice: string | null = null;
     const preferred = () => {
         const id = configuredEngine();
         if (id !== lastPreferred) {
             for (const [wid, w] of workers) if (wid !== id) w.stop();
             lastPreferred = id;
+        }
+        const voice = configuredVoice();
+        const key = voice ? voiceKey(voice) : null;
+        if (key !== lastVoice) {
+            if (lastVoice !== null) for (const [wid, w] of workers) if (wid !== 'qwen3') w.stop();
+            lastVoice = key;
         }
         return id;
     };

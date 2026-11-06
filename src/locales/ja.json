@@ -2219,7 +2219,12 @@
             "removeVoice": "この音声を削除",
             "download": "ダウンロード",
             "engine": "音声エンジン",
-            "engineStandard": "標準"
+            "engineStandard": "標準",
+            "referenceVoice": "参照音声",
+            "referenceDefault": "デフォルト",
+            "referenceChoose": "選択…",
+            "referenceReset": "デフォルトの音声に戻す",
+            "referenceTextPlaceholder": "音声の内容（任意、より似た声に）"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

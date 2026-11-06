@@ -70,6 +70,24 @@ export function mlxSupported(platform: string = process.platform, arch: string =
     return platform === 'darwin' && arch === 'arm64';
 }
 
+/**
+ * `ALMA_TTS_ENGINE` overrides the `tts.engine` setting: an engine id, or
+ * `auto` for the default. Unset or unknown → null (the setting decides).
+ */
+export function engineOverride(env: NodeJS.ProcessEnv = process.env): SpeechEngineId | 'auto' | null {
+    const v = env.ALMA_TTS_ENGINE?.trim().toLowerCase();
+    if (!v) return null;
+    if (v === 'auto') return 'auto';
+    return isSpeechEngineId(v) ? v : null;
+}
+
+/** The setting value after the env override. */
+export function effectiveEngineSetting(setting: unknown, env: NodeJS.ProcessEnv = process.env): unknown {
+    const o = engineOverride(env);
+    if (o === 'auto') return undefined;
+    return o ?? setting;
+}
+
 /** The engine Read Aloud should use for a `tts.engine` setting value. */
 export function preferredEngine(setting: unknown, platform: string = process.platform, arch: string = process.arch): SpeechEngineId {
     if (!mlxSupported(platform, arch)) return 'sherpa';

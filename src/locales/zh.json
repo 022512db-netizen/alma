@@ -2330,7 +2330,12 @@
             "removeVoice": "移除此语音",
             "download": "下载",
             "engine": "语音引擎",
-            "engineStandard": "标准"
+            "engineStandard": "标准",
+            "referenceVoice": "参考音色",
+            "referenceDefault": "默认",
+            "referenceChoose": "选择…",
+            "referenceReset": "恢复默认音色",
+            "referenceTextPlaceholder": "音频里说的话（可选，填了更像）"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",

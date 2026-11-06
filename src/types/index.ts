@@ -364,6 +364,11 @@ export interface AppSettings {
         readNotifications?: boolean; // read background notifications aloud
         // Read Aloud voice engine; unset = CosyVoice 2 on Apple Silicon, sherpa elsewhere
         engine?: 'cosyvoice2' | 'cosyvoice3' | 'qwen3' | 'sherpa';
+        // CosyVoice reference clip; unset = the bundled voice. No refText → cross-lingual.
+        cosyvoice?: {
+            refAudioPath?: string;
+            refText?: string;
+        };
     };
 
     // Web Search settings

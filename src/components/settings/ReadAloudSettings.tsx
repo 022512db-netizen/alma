@@ -13,7 +13,8 @@ import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { Download, Loader2, Play, Square, Trash2, Check } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Download, Loader2, Play, Square, Trash2, Check, Upload, RotateCcw } from 'lucide-react';
 import { AppSettings } from '@/types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
@@ -175,6 +176,7 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
                 <EngineSection
                     engine={engines.engine}
                     engines={engines.engines}
+                    locked={!!engines.override}
                     onSelect={engine => {
                         updateTts({ engine });
                         void refreshEngines();
@@ -182,6 +184,8 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
                     onChanged={() => void refreshEngines()}
                 />
             )}
+
+            {engines?.supported && (engines.engine === 'cosyvoice2' || engines.engine === 'cosyvoice3') && <ReferenceVoice tts={tts} onChange={updateTts} />}
 
             <div className="flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
@@ -336,11 +340,14 @@ function VoiceRow({
 function EngineSection({
     engine,
     engines,
+    locked,
     onSelect,
     onChanged,
 }: {
     engine: SpeechEngineId;
     engines: SpeechEngineInfo[];
+    /** ALMA_TTS_ENGINE pins the engine. */
+    locked: boolean;
     onSelect: (engine: SpeechEngineId) => void;
     onChanged: () => void;
 }) {
@@ -352,7 +359,7 @@ function EngineSection({
         <div className="space-y-2">
             <div className="flex items-center justify-between gap-4">
                 <div className="text-sm">{i18n.t('settings.readAloud.engine')}</div>
-                <Select value={engine} onValueChange={v => onSelect(v as SpeechEngineId)}>
+                <Select value={engine} disabled={locked} onValueChange={v => onSelect(v as SpeechEngineId)}>
                     <SelectTrigger className="w-40">
                         <SelectValue />
                     </SelectTrigger>
@@ -480,6 +487,86 @@ function EngineRow({ info, onChanged }: { info: SpeechEngineInfo; onChanged: () 
 }
 
 const ENGINE_SAMPLE = '你好，我来为你朗读回复。今天的天气不错，适合出去走走。';
+
+const REFERENCE_ACCEPT = '.wav,.mp3,.flac,.ogg,audio/wav,audio/mpeg,audio/flac,audio/ogg';
+
+/**
+ * The clip CosyVoice clones. With its transcript it reads zero-shot (closest
+ * to the clip); without one, cross-lingual (timbre only).
+ */
+function ReferenceVoice({ tts, onChange }: { tts: AppSettings['tts']; onChange: (updates: Partial<AppSettings['tts']>) => void }) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [uploading, setUploading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const refAudioPath = tts.cosyvoice?.refAudioPath;
+    const savedText = tts.cosyvoice?.refText ?? '';
+    const [text, setText] = useState(savedText);
+    useEffect(() => setText(savedText), [savedText]);
+
+    const fileName = refAudioPath ? refAudioPath.split(/[\\/]/).pop() : null;
+
+    const handleFile = async (file: File | undefined) => {
+        if (!file) return;
+        setUploading(true);
+        setError(null);
+        try {
+            const stored = await ttsSpeechApiClient.uploadReferenceVoice(file);
+            // A new clip invalidates the old transcript.
+            onChange({ cosyvoice: { refAudioPath: stored, refText: '' } });
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setUploading(false);
+            if (inputRef.current) inputRef.current.value = '';
+        }
+    };
+
+    const commitText = () => {
+        if (savedText === text.trim()) return;
+        onChange({ cosyvoice: { ...tts.cosyvoice, refText: text.trim() } });
+    };
+
+    return (
+        <div className="space-y-2 rounded-md border border-border/50 px-3 py-2">
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-sm">
+                    <span className="shrink-0">{i18n.t('settings.readAloud.referenceVoice')}</span>
+                    <span className="truncate text-left text-xs text-muted-foreground">{fileName ?? i18n.t('settings.readAloud.referenceDefault')}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                    <input ref={inputRef} type="file" accept={REFERENCE_ACCEPT} className="hidden" onChange={e => handleFile(e.target.files?.[0])} />
+                    <Button size="sm" variant="outline" className="h-7" disabled={uploading} onClick={() => inputRef.current?.click()}>
+                        {uploading ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Upload className="mr-1 size-3" />}
+                        {i18n.t('settings.readAloud.referenceChoose')}
+                    </Button>
+                    {refAudioPath && (
+                        <Button
+                            size="icon-xs"
+                            variant="outline"
+                            title={i18n.t('settings.readAloud.referenceReset')}
+                            onClick={() => onChange({ cosyvoice: undefined })}
+                        >
+                            <RotateCcw className="size-3" />
+                        </Button>
+                    )}
+                </div>
+            </div>
+            {refAudioPath && (
+                <Input
+                    value={text}
+                    onChange={e => setText(e.target.value)}
+                    onBlur={commitText}
+                    onKeyDown={e => {
+                        if (e.key === 'Enter') commitText();
+                    }}
+                    placeholder={i18n.t('settings.readAloud.referenceTextPlaceholder')}
+                    className="h-8 text-sm"
+                />
+            )}
+            {error && <div className="text-left text-[11px] text-destructive">{error}</div>}
+        </div>
+    );
+}
 
 function formatGB(bytes: number): string {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;

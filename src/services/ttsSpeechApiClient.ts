@@ -48,6 +48,8 @@ export interface SpeechEnginesStatus {
     supported: boolean;
     /** The engine settings ask for (default applied). */
     engine: SpeechEngineId;
+    /** Set when ALMA_TTS_ENGINE pins the engine (the setting is ignored). */
+    override?: SpeechEngineId | 'auto' | null;
     /** The engine reading right now (sherpa while the chosen one isn't ready). */
     active: SpeechEngineId;
     engines: SpeechEngineInfo[];
@@ -144,6 +146,15 @@ class TtsSpeechApiClient {
 
     async removeEngine(id: MlxEngineId): Promise<void> {
         await this.post(`/api/tts/speech/engines/${id}/remove`, {});
+    }
+
+    /** Upload a CosyVoice reference clip; returns the stored path for tts.cosyvoice.refAudioPath. */
+    async uploadReferenceVoice(file: File): Promise<string> {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        const { path } = await this.post<{ path: string }>('/api/tts/speech/reference-voice', { name: file.name, data: btoa(bin) });
+        return path;
     }
 
     /** Subscribe to model download/ready/error events via SSE. Returns an unsubscribe fn. */

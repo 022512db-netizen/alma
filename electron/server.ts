@@ -85,9 +85,10 @@ import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } fr
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
-import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
+import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
 import { configuredEngine, installEnv } from './tts/mlx/runtime';
+import { saveReferenceAudio } from './tts/mlx/voice';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -6630,6 +6631,8 @@ export class APIServer {
             res.json({
                 supported: mlxSupported(),
                 engine: configuredEngine(),
+                // ALMA_TTS_ENGINE pins the engine; the setting is ignored while it is set.
+                override: engineOverride(),
                 active: rt.activeEngine() ?? 'sherpa',
                 engines: MLX_ENGINE_IDS.map(id => ({
                     id,
@@ -6640,6 +6643,20 @@ export class APIServer {
                     running: rt.running(id),
                 })),
             });
+        });
+
+        // Store a CosyVoice reference clip; the caller saves the returned path in tts.cosyvoice.
+        this.app.post('/api/tts/speech/reference-voice', (req, res) => {
+            const { name, data } = (req.body ?? {}) as { name?: unknown; data?: unknown };
+            if (typeof name !== 'string' || typeof data !== 'string') {
+                res.status(400).json({ error: 'name and data (base64) are required' });
+                return;
+            }
+            try {
+                res.json({ path: saveReferenceAudio(name, Buffer.from(data, 'base64')) });
+            } catch (error: unknown) {
+                res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+            }
         });
 
         this.app.post('/api/tts/speech/engines/:id/install', (req, res) => {

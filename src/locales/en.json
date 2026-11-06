@@ -2332,7 +2332,12 @@
             "removeVoice": "Remove this voice",
             "download": "Download",
             "engine": "Voice engine",
-            "engineStandard": "Standard"
+            "engineStandard": "Standard",
+            "referenceVoice": "Reference voice",
+            "referenceDefault": "Default",
+            "referenceChoose": "Choose…",
+            "referenceReset": "Use the default voice",
+            "referenceTextPlaceholder": "What the clip says (optional, sounds closer)"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",
