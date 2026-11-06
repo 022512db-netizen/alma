@@ -218,7 +218,13 @@ struct SubagentPill: View {
             withAnimation(SubagentMotion.morph(reduceMotion)) { expanded.toggle() }
         } label: {
             HStack(spacing: 4) {
-                SubagentFace(side: 24, phase: 0)
+                // The face animates every frame. Inside the glass button's
+                // label that churn cancelled the press, so a tap often did
+                // nothing; the label holds only its place, and the face is
+                // drawn over the button there and lets touches through.
+                Color.clear
+                    .frame(width: 24, height: 24)
+                    .anchorPreference(key: SubagentFaceSlot.self, value: .bounds) { $0 }
                 Text("\(count)")
                     .font(.footnote.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Theme.Text.primary)
@@ -229,10 +235,27 @@ struct SubagentPill: View {
             .frame(height: 44 - 2 * GlassButton.capsuleVertical)
         }
         .glassButton(.capsule)
+        .overlayPreferenceValue(SubagentFaceSlot.self) { slot in
+            GeometryReader { proxy in
+                if let slot {
+                    let rect = proxy[slot]
+                    SubagentFace(side: 24, phase: 0)
+                        .position(x: rect.midX, y: rect.midY)
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .animation(SubagentMotion.morph(reduceMotion), value: count)
         .sensoryFeedback(.selection, trigger: expanded)
         .accessibilityLabel(count == 1 ? "1 subagent working" : "\(count) subagents working")
         .accessibilityHint(expanded ? "Hides the list" : "Shows each subagent")
+    }
+}
+
+private struct SubagentFaceSlot: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }
 
