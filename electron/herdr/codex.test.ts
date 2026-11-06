@@ -39,7 +39,11 @@ describe('Codex rollouts', () => {
                 role: 'user',
                 content: [{ type: 'input_text', text: 'The following is the Codex agent history whose request action you are assessing.\n…' }],
             }),
-            item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Host notice: x\n>>> RETAINED USER INSTRUCTIONS START\nRetained source order: 1' }] }),
+            item({
+                type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: 'Host notice: x\n>>> RETAINED USER INSTRUCTIONS START\nRetained source order: 1' }],
+            }),
             item({
                 type: 'message',
                 id: 'u1',
@@ -71,6 +75,109 @@ describe('Codex rollouts', () => {
         expect(reply.text).toBe('There is a README.');
         expect(notice.text).toBe('Interrupted');
         expect(t.pendingQueue()).toEqual([]);
+    });
+
+    it("hides the approval reviewer's verdicts, in its own rollout or the chat's", () => {
+        // Shaped like the rollout Codex 0.166 writes for its guardian reviewer:
+        // one synthetic history prompt per review, answered with a JSON verdict.
+        const dir = tmp('herdr-codex-');
+        const file = path.join(dir, 'rollout.jsonl');
+        const verdict = (risk: string, auth: string, outcome: string, rationale: string) =>
+            JSON.stringify({ risk_level: risk, user_authorization: auth, outcome, rationale });
+        const lines = [
+            {
+                timestamp: '2026-11-06T02:10:00.000Z',
+                type: 'session_meta',
+                payload: {
+                    id: '01a1b2c3-0000-7000-8000-000000000001',
+                    session_id: '01a1b2c3-0000-7000-8000-000000000001',
+                    timestamp: '2026-11-06T02:10:00.000Z',
+                    cwd: '/Users/u/work',
+                    originator: 'codex-tui',
+                    cli_version: '0.166.0',
+                    source: { subagent: { other: 'guardian' } },
+                    thread_source: 'guardian_review',
+                    model_provider: 'openai',
+                },
+            },
+            {
+                timestamp: '2026-11-06T02:10:00.100Z',
+                type: 'response_item',
+                payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'You are a guardian…' }] },
+            },
+            {
+                timestamp: '2026-11-06T02:10:00.200Z',
+                type: 'response_item',
+                payload: {
+                    type: 'message',
+                    role: 'user',
+                    content: [
+                        {
+                            type: 'input_text',
+                            text: 'The following is the Codex agent history whose request action you are assessing.\n>>> TRANSCRIPT START\n…',
+                        },
+                    ],
+                },
+            },
+            { timestamp: '2026-11-06T02:10:02.000Z', type: 'event_msg', payload: { type: 'task_started' } },
+            {
+                timestamp: '2026-11-06T02:10:03.000Z',
+                type: 'response_item',
+                payload: {
+                    type: 'message',
+                    role: 'assistant',
+                    content: [
+                        {
+                            type: 'output_text',
+                            text: verdict('low', 'medium', 'allow', 'Read-only investigation; performs no mutation or external side effect.'),
+                        },
+                    ],
+                },
+            },
+            {
+                timestamp: '2026-11-06T02:10:04.000Z',
+                type: 'response_item',
+                payload: {
+                    type: 'message',
+                    role: 'assistant',
+                    content: [
+                        {
+                            type: 'output_text',
+                            text:
+                                '```json\n' +
+                                verdict('medium', 'low', 'deny', 'Reading authenticated contents exceeds the authorized investigation scope.') +
+                                '\n```',
+                        },
+                    ],
+                },
+            },
+            // The same verdict line in a chat's own rollout, then a real reply that merely talks about JSON.
+            {
+                timestamp: '2026-11-06T02:10:05.000Z',
+                type: 'response_item',
+                payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: verdict('low', 'high', 'allow', 'ok') }] },
+            },
+            {
+                timestamp: '2026-11-06T02:10:06.000Z',
+                type: 'response_item',
+                payload: {
+                    type: 'message',
+                    id: 'a1',
+                    role: 'assistant',
+                    content: [{ type: 'output_text', text: 'The config is `{"risk_level":"low"}` now.' }],
+                },
+            },
+            {
+                timestamp: '2026-11-06T02:10:07.000Z',
+                type: 'response_item',
+                payload: { type: 'message', id: 'a2', role: 'assistant', content: [{ type: 'output_text', text: '{"risk_level": 3, "unrelated": true}' }] },
+            },
+        ];
+        fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+        const t = new HerdrTranscript(file, new HerdrImageStore(path.join(dir, 'img')), false, 'codex');
+        const items = t.readBefore(-1, 50).items;
+        expect(items.map(i => i.id)).toEqual(['a1', 'a2']);
+        expect(items.some(i => i.text?.includes('"outcome"'))).toBe(false);
     });
 
     it('attaches an output that arrives in a later read', () => {

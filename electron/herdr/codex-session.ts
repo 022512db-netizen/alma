@@ -58,6 +58,8 @@ interface Rollout {
     tui?: boolean;
     /** Begun by `codex exec`, which never runs in a pane. */
     exec?: boolean;
+    /** A thread Codex runs beside the chat: its approval reviewer (guardian), a spawned subagent, memory consolidation. */
+    side?: boolean;
 }
 
 /** A thread in Codex's own registry. */
@@ -67,6 +69,8 @@ export interface CodexThread {
     created: number;
     updated: number;
     archived: boolean;
+    /** See Rollout.side. */
+    side?: boolean;
 }
 
 /** How long before the pane showed Codex its thread may have started. */
@@ -135,7 +139,7 @@ export class CodexSessionFinder {
             const proc = own.get(q.pane_id);
             if (!proc) return r.started >= (this.firstSeen.get(q.pane_id) ?? t) - LEAD_MS;
             if (proc.resume || proc.resumed) return false;
-            if (proc.rollout && !stale.has(q.pane_id) && this.meta(proc.rollout)) return false;
+            if (proc.rollout && !stale.has(q.pane_id) && !this.meta(proc.rollout)?.side && this.meta(proc.rollout)) return false;
             return r.started >= proc.started - PROCESS_SLACK_MS;
         };
         // No other pane's Codex could have begun the thread. Codex 0.165+
@@ -194,7 +198,7 @@ export class CodexSessionFinder {
         const pending = [...own.values()].filter(p => !given.has(p.paneId)).sort((a, b) => b.started - a.started);
         for (const p of pending) {
             const open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
-            if (open) {
+            if (open && !open.side) {
                 if (!claimed.has(open.id)) give(p.paneId, open.id);
                 else given.add(p.paneId);
                 continue;
@@ -223,7 +227,7 @@ export class CodexSessionFinder {
         const resumed = [...own.values()].filter(p => !given.has(p.paneId) && (p.resumed || (!p.resume && (!p.rollout || stale.has(p.paneId)))));
         if (resumed.length === 0) return;
         const written = registry
-            ? registry.filter(r => !r.archived).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
+            ? registry.filter(r => !r.archived && !r.side).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
             : this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
         const options = new Map(
             resumed.map(p => {
@@ -261,7 +265,7 @@ export class CodexSessionFinder {
         for (const p of named) {
             const proc = own.get(p.pane_id);
             const open = proc?.rollout ? this.meta(proc.rollout) : proc ? this.newestAfter(p, proc, panes, claimed, registry) : null;
-            if (!proc || !open || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
+            if (!proc || !open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
             // A leftover the registry never knew, older than the process, is not where it is now.
             if (registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
             const key = `${p.pane_id} ${open.id}`;
@@ -284,8 +288,14 @@ export class CodexSessionFinder {
         if (!p.cwd || panes.some(o => o.pane_id !== p.pane_id && o.agent === 'codex' && o.cwd === p.cwd)) return null;
         const current = p.agent_session?.value;
         const since = proc.started - PROCESS_SLACK_MS;
-        const list = this.recent(since).filter(r => r.cwd === p.cwd);
-        const began = registry?.find(r => r.id === current)?.created ?? list.find(r => r.id === current)?.started ?? since;
+        const all = this.recentAll(since).filter(r => r.cwd === p.cwd);
+        const list = all.filter(r => !r.side);
+        const known = registry?.find(r => r.id === current);
+        // A pane left on Codex's approval reviewer (Alma before this fix
+        // followed it there) goes back to the newest chat since the process
+        // started, whenever that chat began.
+        const onSide = known?.side ?? all.find(r => r.id === current)?.side ?? false;
+        const began = onSide ? since - 1 : (known?.created ?? list.find(r => r.id === current)?.started ?? since);
         return list.filter(r => r.id !== current && r.started > began && !claimed.has(r.id)).sort((a, b) => b.started - a.started)[0] ?? null;
     }
 
@@ -324,8 +334,13 @@ export class CodexSessionFinder {
         return this.registry.list;
     }
 
-    /** Codex TUI rollouts written since `since`, from the day folders since then. */
+    /** Codex TUI chat rollouts written since `since`, from the day folders since then. */
     private recent(since: number): Rollout[] {
+        return this.recentAll(since).filter(r => !r.side);
+    }
+
+    /** The same, with the threads Codex runs beside the chat. */
+    private recentAll(since: number): Rollout[] {
         const root = path.join(this.home, '.codex', 'sessions');
         const days = new Set<string>();
         // A day of slack: the folders go by local date, the threads by UTC.
@@ -386,7 +401,7 @@ export class CodexSessionFinder {
                         }
                         if (mtime < since) continue;
                         const meta = this.meta(file);
-                        if (meta && !meta.exec) list.push({ ...meta, written: mtime });
+                        if (meta && !meta.exec && !meta.side) list.push({ ...meta, written: mtime });
                     }
                 }
         this.writtenCache = { at: t, since, list };
@@ -432,16 +447,69 @@ export function codexThreads(home: string): CodexThread[] | null {
     if (!file) return null;
     const db = new Database(path.join(dir, file), { readonly: true, fileMustExist: true });
     try {
+        const columns = new Set((db.prepare('PRAGMA table_info(threads)').all() as { name: string }[]).map(c => c.name));
         const rows = db
             .prepare(
-                'SELECT id, cwd, COALESCE(created_at_ms, created_at * 1000) AS created, COALESCE(updated_at_ms, updated_at * 1000) AS updated, archived FROM threads'
+                `SELECT id, cwd, COALESCE(created_at_ms, created_at * 1000) AS created, COALESCE(updated_at_ms, updated_at * 1000) AS updated, archived, ${
+                    columns.has('source') ? 'source' : 'NULL'
+                } AS source, ${columns.has('thread_source') ? 'thread_source' : 'NULL'} AS thread_source FROM threads`
             )
-            .all() as { id: string; cwd: string; created: number; updated: number; archived: number }[];
+            .all() as { id: string; cwd: string; created: number; updated: number; archived: number; source: string | null; thread_source: string | null }[];
         // An empty table registers nothing, so it can't vouch against a rollout either.
-        return rows.length ? rows.map(r => ({ id: r.id, cwd: r.cwd, created: r.created, updated: r.updated, archived: !!r.archived })) : null;
+        return rows.length ? rows.map(registryThread) : null;
     } finally {
         db.close();
     }
+}
+
+/** A row of Codex's threads table as a thread. */
+export function registryThread(r: {
+    id: string;
+    cwd: string;
+    created: number;
+    updated: number;
+    archived: number;
+    source: string | null;
+    thread_source: string | null;
+}): CodexThread {
+    let source: unknown = r.source;
+    // The registry keeps a subagent's source as its JSON.
+    if (typeof r.source === 'string' && r.source.startsWith('{')) {
+        try {
+            source = JSON.parse(r.source);
+        } catch {
+            /* a plain name */
+        }
+    }
+    const side = isSideThread(source, r.thread_source);
+    return { id: r.id, cwd: r.cwd, created: r.created, updated: r.updated, archived: !!r.archived, ...(side ? { side } : {}) };
+}
+
+/**
+ * A thread Codex runs beside the person's chat, from its session_meta (or
+ * registry row): `source` `{"subagent": …}` (its approval reviewer is
+ * `{"subagent":{"other":"guardian"}}`) or `{"internal": …}`, or a
+ * `thread_source` of `subagent`, `guardian_review` or
+ * `memory_consolidation`. A user chat's source is a plain name ("cli",
+ * "vscode") and its thread_source "user", none, or a feature's own name.
+ */
+export function isSideThread(source: unknown, threadSource: unknown): boolean {
+    if (source && typeof source === 'object' && ('subagent' in source || 'internal' in source)) return true;
+    return threadSource === 'subagent' || threadSource === 'guardian_review' || threadSource === 'memory_consolidation';
+}
+
+/** Whether each rollout file is a side thread, once its first line could be read. */
+const sideRollouts = new Map<string, boolean>();
+
+/** A rollout Codex writes for a side thread (see isSideThread): never the one a pane is on. */
+function isSideRollout(file: string): boolean {
+    const known = sideRollouts.get(file);
+    if (known !== undefined) return known;
+    const meta = readMeta(file);
+    if (!meta) return false;
+    if (sideRollouts.size > 2_000) sideRollouts.clear();
+    sideRollouts.set(file, !!meta.side);
+    return !!meta.side;
 }
 
 /** The thread a rollout's first line describes, and which Codex began it. */
@@ -463,7 +531,15 @@ export function readMeta(file: string): Rollout | null {
         const cwd = typeof p.cwd === 'string' ? p.cwd : null;
         const started = typeof p.timestamp === 'string' ? Date.parse(p.timestamp) : NaN;
         if (!id || !cwd || !Number.isFinite(started)) return null;
-        return { id, cwd, started, tui: originator === null || originator.startsWith('codex-tui'), exec: originator?.startsWith('codex_exec') ?? false };
+        const side = isSideThread(p.source, p.thread_source);
+        return {
+            id,
+            cwd,
+            started,
+            tui: originator === null || originator.startsWith('codex-tui'),
+            exec: originator?.startsWith('codex_exec') ?? false,
+            ...(side ? { side } : {}),
+        };
     } catch {
         return null;
     } finally {
@@ -569,8 +645,14 @@ export function parseLsofRollouts(text: string): Map<string, string> {
     return out;
 }
 
-/** Keeps the newest of a process's open rollouts: their names start with when they began. */
+/**
+ * Keeps the newest of a process's open rollouts: their names start with when
+ * they began. Codex's approval reviewer and subagents write rollouts of their
+ * own from the same process, begun after the chat, so they never count: the
+ * pane followed the reviewer and its chat showed nothing but its verdicts.
+ */
 function setNewer(out: Map<string, string>, pid: string, file: string): void {
+    if (isSideRollout(file)) return;
     const had = out.get(pid);
     if (!had || path.basename(file) > path.basename(had)) out.set(pid, file);
 }

@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexSessionFinder, parseCodexCommand, parseCodexPs, parseLsofRollouts } from './codex-session';
+import { CodexSessionFinder, isSideThread, parseCodexCommand, parseCodexPs, parseLsofRollouts, registryThread } from './codex-session';
 
 const dirs: string[] = [];
 
@@ -18,11 +18,11 @@ function home(): string {
     return dir;
 }
 
-function rollout(dir: string, id: string, cwd: string, started: number, originator = 'codex-tui'): string {
+function rollout(dir: string, id: string, cwd: string, started: number, originator = 'codex-tui', extra: Record<string, unknown> = {}): string {
     const d = new Date(NOW);
     const day = path.join(dir, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
     fs.mkdirSync(day, { recursive: true });
-    const meta = { type: 'session_meta', payload: { id, cwd, timestamp: new Date(started).toISOString(), originator } };
+    const meta = { type: 'session_meta', payload: { id, cwd, timestamp: new Date(started).toISOString(), originator, ...extra } };
     const file = path.join(day, `rollout-${id}.jsonl`);
     fs.writeFileSync(file, JSON.stringify(meta) + '\n');
     fs.utimesSync(file, new Date(started), new Date(started));
@@ -417,6 +417,98 @@ describe('CodexSessionFinder', () => {
                 ['w1:b', 'b-thread'],
             ])
         );
+    });
+});
+
+describe("Codex's approval reviewer (guardian)", () => {
+    // What Codex 0.166 writes first for the reviewer it runs beside a chat
+    // (SessionSource::SubAgent(Other("guardian")), ThreadSource::GuardianReview).
+    const GUARDIAN = { source: { subagent: { other: 'guardian' } }, thread_source: 'guardian_review', cli_version: '0.166.0' };
+    const CHAT = { source: 'vscode', thread_source: 'user', cli_version: '0.166.0' };
+
+    it('tells side threads from chats', () => {
+        expect(isSideThread({ subagent: { other: 'guardian' } }, undefined)).toBe(true);
+        expect(isSideThread({ subagent: { thread_spawn: { parent_thread_id: 'x', depth: 1 } } }, 'subagent')).toBe(true);
+        expect(isSideThread({ internal: 'guardian' }, null)).toBe(true);
+        expect(isSideThread('vscode', 'guardian_review')).toBe(true);
+        expect(isSideThread('vscode', 'user')).toBe(false);
+        expect(isSideThread('vscode', 'miyi-helper')).toBe(false);
+        expect(isSideThread('cli', null)).toBe(false);
+        expect(isSideThread(undefined, undefined)).toBe(false);
+    });
+
+    it('never moves a pane onto the reviewer when the app-server daemon holds the rollouts (Codex 0.165+)', () => {
+        const dir = home();
+        rollout(dir, 'chat', '/p', NOW - 600_000, 'codex-tui', CHAT);
+        rollout(dir, 'guardian-trunk', '/p', NOW - 300_000, 'codex-tui', GUARDIAN);
+        rollout(dir, 'guardian-fork', '/p', NOW - 2_000, 'codex-tui', GUARDIAN);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000 }],
+            () => null
+        );
+        expect(finder.find([codex('t1', '/p', 'chat')])).toEqual([]);
+        // A pane without a session yet gets the chat, not the newer reviewer.
+        const fresh = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000 }],
+            () => null
+        );
+        expect(fresh.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'chat' }]);
+    });
+
+    it('moves a pane left on the reviewer back to its chat', () => {
+        const dir = home();
+        rollout(dir, 'chat', '/p', NOW - 600_000, 'codex-tui', CHAT);
+        rollout(dir, 'guardian-trunk', '/p', NOW - 300_000, 'codex-tui', GUARDIAN);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000 }],
+            () => null
+        );
+        expect(finder.find([codex('t1', '/p', 'guardian-trunk')])).toEqual([{ paneId: 't1', sessionId: 'chat' }]);
+    });
+
+    it("skips the reviewer's rollout a Codex process has open beside its chat", () => {
+        const dir = home();
+        const chat = rollout(dir, '2026-10-30T11-50-00-chat', '/p', NOW - 600_000, 'codex-tui', CHAT);
+        const guardian = rollout(dir, '2026-10-30T11-55-00-guardian', '/p', NOW - 300_000, 'codex-tui', GUARDIAN);
+        const open = parseLsofRollouts(['p100', `n${chat}`, `n${guardian}`, ''].join('\n'));
+        expect(open.get('100')).toBe(chat);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 700_000, rollout: open.get('100') }],
+            () => null
+        );
+        expect(finder.find([codex('t1', '/p', '2026-10-30T11-50-00-chat')])).toEqual([]);
+    });
+
+    it("reads which threads in Codex's registry are side threads", () => {
+        const row = (id: string, source: string | null, thread_source: string | null) =>
+            registryThread({ id, cwd: '/p', created: 1, updated: 2, archived: 0, source, thread_source });
+        expect(row('chat', 'vscode', 'user').side).toBeUndefined();
+        expect(row('helper', 'vscode', 'miyi-helper').side).toBeUndefined();
+        expect(row('old', 'cli', null).side).toBeUndefined();
+        expect(row('guardian', '{"subagent":{"other":"guardian"}}', null).side).toBe(true);
+        expect(row('review', 'vscode', 'guardian_review').side).toBe(true);
+    });
+
+    it("ignores the reviewer's threads in Codex's registry when naming a resumed pane", () => {
+        const dir = home();
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't1', started: NOW - 60_000, resumed: true }],
+            () => [
+                { id: 'chat', cwd: '/p', created: NOW - 86_400_000, updated: NOW - 1_000, archived: false },
+                { id: 'guardian', cwd: '/p', created: NOW - 86_000_000, updated: NOW - 500, archived: false, side: true },
+            ]
+        );
+        expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'chat' }]);
     });
 });
 

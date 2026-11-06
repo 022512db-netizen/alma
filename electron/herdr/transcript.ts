@@ -561,7 +561,8 @@ export class HerdrTranscript {
                         const item = userItem(id, time, text, images);
                         if (item) out.push(item);
                     } else if (p.role === 'assistant') {
-                        if (text.trim()) out.push({ id, kind: 'assistant', time, text: text.trim() });
+                        // The approval reviewer's verdict, wherever Codex wrote it.
+                        if (text.trim() && !isGuardianAssessment(text)) out.push({ id, kind: 'assistant', time, text: text.trim() });
                     }
                     break;
                 }
@@ -1302,6 +1303,24 @@ function isCodexContext(text: string): boolean {
     // prose: no XML wrapper, but never something the user typed.
     const head = text.trimStart();
     return head.startsWith('The following is the Codex agent history') || text.includes('>>> RETAINED USER INSTRUCTIONS START');
+}
+
+/**
+ * The verdict Codex's approval reviewer (guardian) answers with:
+ * `{"risk_level":"low","user_authorization":"medium","outcome":"allow","rationale":"…"}`,
+ * maybe in a json fence. It is Codex talking to itself, never a reply to the person.
+ */
+export function isGuardianAssessment(text: string): boolean {
+    let t = text.trim();
+    const fence = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(t);
+    if (fence) t = fence[1].trim();
+    if (!t.startsWith('{') || !t.endsWith('}') || !t.includes('"risk_level"')) return false;
+    try {
+        const o = JSON.parse(t) as Record<string, unknown>;
+        return !!o && typeof o === 'object' && 'risk_level' in o && ('outcome' in o || 'user_authorization' in o || 'rationale' in o);
+    } catch {
+        return false;
+    }
 }
 
 /** A Codex tool call as the Claude Code tool it matches, so the phone draws it the same way. */
