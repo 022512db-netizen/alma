@@ -135,14 +135,20 @@ extension View {
         return AnyView(safeAreaInset(edge: .top, spacing: 0, content: band))
     }
 
-    /// The composer pinned under a scroll view: rows blur out as they pass
-    /// behind it rather than showing through the glass and crowding what is
-    /// being typed or dictated. An inset with its own fade, not a
-    /// safeAreaBar: inside a bar (iOS 26.3) the composer's FocusState never
-    /// turned true, so a focused field still took holds as hold-to-talk.
-    func bottomBand<Band: View>(@ViewBuilder _ band: () -> Band) -> some View {
+    /// The composer pinned under a scroll view: rows fade out as they pass
+    /// behind it, the way they do under the top bar, rather than showing
+    /// through the glass and crowding what is being typed or
+    /// dictated. With `page`, the colour the scroll view sits on, the rows
+    /// fade into it: a material's tint reads as a grey slab with a hard top
+    /// edge, which the conversation's page showed. Without it, a frosted
+    /// fade. An inset with its own fade, not a safeAreaBar: inside a bar
+    /// (iOS 26.3) the composer's FocusState never turned true, so a focused
+    /// field still took holds as hold-to-talk.
+    func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            band().background(alignment: .top) { BottomEdgeFade() }
+            band().background(alignment: .top) {
+                if let page { BottomPageFade(page: page) } else { BottomEdgeFade() }
+            }
         }
     }
 
@@ -354,5 +360,38 @@ private struct BottomEdgeFade: View {
             .ignoresSafeArea(edges: [.bottom, .horizontal])
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// Behind a bottom band: the page itself where the band is, fading out
+/// above it, so rows fade into the page as they do under the top bar.
+private struct BottomPageFade: View {
+    let page: Color
+    /// How far above the band the fade starts, and how long it runs: fixed
+    /// lengths, so a taller band (the hold-to-talk card) doesn't stretch it.
+    static let lead: CGFloat = 32
+    static let run: CGFloat = 76
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Eased, not linear: a straight ramp shows a line where it starts.
+            LinearGradient(stops: [
+                .init(color: page.opacity(0), location: 0),
+                .init(color: page.opacity(0.3), location: 0.3),
+                .init(color: page.opacity(0.7), location: 0.6),
+                .init(color: page.opacity(0.92), location: 0.82),
+                .init(color: page, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: Self.run)
+            page
+        }
+        .padding(.top, -Self.lead)
+        // Sideways (a Duo's rail on the right, an iPhone's sensor
+        // housing on either side) the window keeps horizontal insets:
+        // stopping at them left a hard vertical seam against the bare
+        // page beside it.
+        .ignoresSafeArea(edges: [.bottom, .horizontal])
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

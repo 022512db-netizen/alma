@@ -18,6 +18,9 @@ struct ChatView: View {
     /// "appeared" for a screen's worth of scrolling, and every stream tick
     /// dragged the reader back down (Been: can't scroll up while Alma types).
     @State private var follow = true
+    /// The jump-to-end button rides on the composer's band, out of reach of
+    /// the scroll view's proxy: it asks for the jump through this.
+    @State private var toEndTick = 0
     @State private var dragging = false
     /// The first row the lazy stack holds, fixed once the list has loaded;
     /// older ones wait behind "Load earlier messages". Nil until then: the
@@ -419,6 +422,34 @@ struct ChatView: View {
         return height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport)
     }
 
+    /// Back to the end of the conversation, floating just above the composer.
+    @ViewBuilder
+    private var toEndButton: some View {
+        if !follow {
+            Button {
+                Haptics.selection()
+                pinToBubble = false
+                withAnimation(Motion.snappy) { follow = true }
+                toEndTick &+= 1
+            } label: {
+                // Glass that isn't interactive: interactive glass
+                // takes the touch for its own effect, and the
+                // button under it never heard the tap.
+                Image(systemName: "arrow.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                    .frame(width: 36, height: 36)
+                    .floatingChrome(Circle(), interactive: false)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .padding(.trailing, 16)
+            // Its bottom 8pt above the band's top.
+            .offset(y: -(36 + 8))
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+
     var body: some View {
         // Found once per render: both halves below need it, and each lookup
         // walks the whole conversation.
@@ -779,35 +810,14 @@ struct ChatView: View {
                         }
                     }
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    if !follow {
-                        Button {
-                            Haptics.selection()
-                            pinToBubble = false
-                            withAnimation(Motion.snappy) { follow = true }
-                            withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
-                            // Again once the rows passed on the way have
-                            // measured: a long way down through the lazy
-                            // stack lands short of the end otherwise.
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(400))
-                                if follow, !dragging { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
-                        } label: {
-                            // Glass that isn't interactive: interactive glass
-                            // takes the touch for its own effect, and the
-                            // button under it never heard the tap.
-                            Image(systemName: "arrow.down")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.Text.primary)
-                                .frame(width: 36, height: 36)
-                                .floatingChrome(Circle(), interactive: false)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.pressable)
-                        .padding(.trailing, 16 + sideInsets.trailing)
-                        .padding(.bottom, 8)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .onChange(of: toEndTick) { _, _ in
+                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    // Again once the rows passed on the way have
+                    // measured: a long way down through the lazy
+                    // stack lands short of the end otherwise.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if follow, !dragging { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
             }
@@ -833,9 +843,12 @@ struct ChatView: View {
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
-        .bottomBand {
+        .bottomBand(page: Theme.Personal.page) {
             ComposerView(model: model)
                 .readableColumn()
+                // On the band, not the scroll view: there the band's fade
+                // is drawn over it and dims its lower half.
+                .overlay(alignment: .topTrailing) { toEndButton }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
