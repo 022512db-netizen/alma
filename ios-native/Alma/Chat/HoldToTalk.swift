@@ -1,7 +1,9 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
 // let go and the words are sent. Slide up before letting go to throw the
-// recording away. Those are the only two ends. A quick tap is an ordinary
-// tap on the field; a hold let go too soon was a slip and does nothing. VoiceOver
+// recording away. While still talking, the card above has Cancel and Edit,
+// for a second finger: Edit stops and puts the words in the field to
+// correct first. A quick tap is an ordinary tap on the field; a hold let go
+// too soon was a slip and does nothing. VoiceOver
 // gets the field's Dictate action instead, the review-first dictation pill
 // (the words land in the field): holding is no gesture for a screen reader.
 //
@@ -229,7 +231,8 @@ enum HoldToTalkWords {
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
     static var release: String { zh ? "松开 发送" : "Release to send" }
     static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
-    static var slideToCancel: String { zh ? "上滑 取消" : "Slide up to cancel" }
+    static var cancel: String { zh ? "取消" : "Cancel" }
+    static var edit: String { zh ? "编辑" : "Edit" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
     static var listening: String { zh ? "正在听…" : "Listening…" }
     static var sending: String { zh ? "正在识别…" : "Finishing…" }
@@ -264,15 +267,18 @@ struct HoldToTalkStrip: View {
 
 /// Above the field while the finger is down, as in WeChat: the composer
 /// grows upward and this fills the new part — a line saying what letting
-/// go will do (send, or cancel), then the words as
+/// go will do (send, or cancel), Cancel and Edit, then the words as
 /// they arrive. It has no glass, edge or
 /// shadow of its own: the composer's glass runs up behind it
-/// (ComposerView), so field and words read as one panel. The finger stays
-/// on the field, so it takes no touches.
+/// (ComposerView), so field and words read as one panel. The holding finger
+/// stays on the field; only the two buttons take touches, from another
+/// finger, while it holds.
 struct HoldToTalkCard: View {
     let dictation: Dictation
     let cancelArmed: Bool
     let sending: Bool
+    let onCancel: () -> Void
+    let onEdit: () -> Void
 
     /// The words show their last three lines; older ones fade out at the top.
     private static let leading: CGFloat = 4
@@ -294,15 +300,18 @@ struct HoldToTalkCard: View {
                         .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
                         .contentTransition(.opacity)
                 }
+                .font(.caption2.weight(.medium))
+                .tracking(0.6)
+                .allowsHitTesting(false)
                 Spacer(minLength: 0)
-                if !sending && !cancelArmed {
-                    Text(HoldToTalkWords.slideToCancel)
-                        .foregroundStyle(Theme.Personal.muted)
-                        .transition(.opacity)
+                if !sending {
+                    HStack(spacing: 6) {
+                        CardButton(title: HoldToTalkWords.cancel, id: "holdToTalkCancel", action: onCancel)
+                        CardButton(title: HoldToTalkWords.edit, id: "holdToTalkEdit", action: onEdit)
+                    }
+                    .transition(.opacity)
                 }
             }
-            .font(.caption2.weight(.medium))
-            .tracking(0.6)
             if let words {
                 words
                     .font(.message)
@@ -322,6 +331,7 @@ struct HoldToTalkCard: View {
                         }
                     }
                     .transition(.opacity)
+                    .allowsHitTesting(false)
             }
         }
         .background {
@@ -341,8 +351,8 @@ struct HoldToTalkCard: View {
         }
         .animation(Motion.snappy, value: cancelArmed)
         .animation(.easeOut(duration: 0.15), value: dictation.transcript)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
+        .animation(Motion.snappy, value: sending)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("holdToTalkCard")
     }
@@ -368,6 +378,91 @@ struct HoldToTalkCard: View {
         guard !dictation.transcript.isEmpty else { return nil }
         return Text(dictation.transcript)
             .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
+    }
+}
+
+/// Cancel or Edit in the card: a small capsule, pressed by a second finger
+/// while the first holds the field. The card hangs above the composer's
+/// band, outside its frame, where SwiftUI never sees a touch: the press is
+/// taken from the window instead (`WindowTap`), which also gets it while
+/// another finger is down.
+private struct CardButton: View {
+    let title: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Text(title)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Theme.Personal.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 30)
+            .background(Theme.Personal.ink.opacity(0.07), in: Capsule())
+            .background { WindowTap(action: action) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+            .accessibilityIdentifier(id)
+    }
+}
+
+/// A tap on this view's frame, watched from the window, as
+/// `FocusedFieldHold` watches the field: it fires whatever lies on top
+/// there and whatever other touch is under way.
+private struct WindowTap: UIViewRepresentable {
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Anchor {
+        let v = Anchor()
+        v.isUserInteractionEnabled = false
+        v.coordinator = context.coordinator
+        context.coordinator.anchor = v
+        return v
+    }
+
+    func updateUIView(_ v: Anchor, context: Context) {
+        context.coordinator.action = action
+    }
+
+    static func dismantleUIView(_ v: Anchor, coordinator: Coordinator) {
+        coordinator.recognizer.view?.removeGestureRecognizer(coordinator.recognizer)
+    }
+
+    final class Anchor: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.attach(to: window)
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var action: (() -> Void)?
+        weak var anchor: UIView?
+
+        lazy var recognizer: UITapGestureRecognizer = {
+            let r = UITapGestureRecognizer(target: self, action: #selector(fire))
+            r.delegate = self
+            return r
+        }()
+
+        func attach(to window: UIWindow?) {
+            guard recognizer.view !== window else { return }
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            window?.addGestureRecognizer(recognizer)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let anchor, anchor.window != nil else { return false }
+            // A little beyond the capsule, for a finger that lands near it.
+            return anchor.bounds.insetBy(dx: -4, dy: -8).contains(touch.location(in: anchor))
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc private func fire() { action?() }
     }
 }
 
