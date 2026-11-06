@@ -24,6 +24,10 @@ struct ChatView: View {
     /// newest `historyPage` rows before the tail.
     @State private var floorMark: (thread: String, index: Int)?
     private var historyFloor: Int? { floorMark?.thread == model.threadId ? floorMark?.index : nil }
+    /// Where the personal chat's tail starts, fixed once the page has its
+    /// rows (see `heldTailStart`).
+    @State private var tailMark: (thread: String, index: Int)?
+    private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark?.index : nil }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
     /// Last seen top edge of the conversation; a reference so per-frame
@@ -179,12 +183,29 @@ struct ChatView: View {
     /// to be the whole thread), made that a layout of thousands of parts that
     /// outlasted the launch watchdog: a white screen, then the app was killed,
     /// on every launch that reopened the thread.
-    private var tailStart: Int { Self.tailStart(model.messages) }
+    private var tailStart: Int { Self.heldTailStart(model.messages, mark: heldTail) }
     static let maxTailRows = 12
     static func tailStart(_ messages: [ChatMessage]) -> Int {
         let floor = max(0, messages.count - maxTailRows)
         guard let user = messages.lastIndex(where: { $0.role == .user }) else { return floor }
         return max(user, floor)
+    }
+    /// The personal chat's tail keeps its start across sends: new rows join
+    /// it, none leave it. A start that moved to each new bubble took the
+    /// rows after the old one out of the plain stack and into the lazy one
+    /// in one frame; the lazy stack estimated them at the average of the
+    /// rows it had laid out (a few short replies under taller routine
+    /// reports: 29005 → 36292pt on the real thread) and drew no row where
+    /// the page sat. A blank page until the reader scrolled or the reply
+    /// came (yetone 2026-11-06, after f3c7c87c: "我提交消息还是会所有的消息
+    /// 都消失，往上滑动一下它才出现"). Other chats hold the new exchange at the
+    /// top, which keeps rows drawn there. A mark the list no longer fits (an
+    /// edit cut it short, a long run outgrew `maxHeldTailRows`) gives way.
+    static let maxHeldTailRows = 36
+    static func heldTailStart(_ messages: [ChatMessage], mark: Int?) -> Int {
+        let own = tailStart(messages)
+        guard let mark, mark <= own, messages.count - mark <= maxHeldTailRows else { return own }
+        return mark
     }
     /// A lazy stack still realizes rows to estimate the length of the whole
     /// list before its first frame (pinned to the bottom, it has to place
@@ -653,7 +674,8 @@ struct ChatView: View {
                 .task(id: landingKey) {
                     guard model.loaded, !model.messages.isEmpty else { return }
                     // The rows on screen now: from here the start stays put.
-                    if historyFloor == nil { floorMark = (model.threadId, Self.historyStart(split: tailStart, floor: nil)) }
+                    if heldTail == nil { tailMark = (model.threadId, Self.tailStart(model.messages)) }
+                    if historyFloor == nil { floorMark = (model.threadId, Self.historyStart(split: Self.tailStart(model.messages), floor: nil)) }
                     let fromNotification = app.landOnAnswerThreadId == model.threadId
                     // An unread reply decides once per visit, on the first
                     // loaded list; a notification tap always does.
@@ -667,6 +689,11 @@ struct ChatView: View {
                     landOnAnswer(proxy)
                 }
                 .onChange(of: model.messages.count) { old, new in
+                    // A mark the list outgrew moves once, to the tail's own
+                    // start, and holds again from there.
+                    if let mark = heldTail, Self.heldTailStart(model.messages, mark: mark) != mark {
+                        tailMark = (model.threadId, Self.tailStart(model.messages))
+                    }
                     // A new row mid-turn (the reply after a tool call) must
                     // not yank a reader who has scrolled up to re-read.
                     Task { @MainActor in

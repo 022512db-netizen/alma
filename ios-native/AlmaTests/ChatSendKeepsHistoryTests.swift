@@ -38,12 +38,17 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
     /// The incident's shape: hundreds of rows, and after the last user
     /// message a run of long assistant rows (routine reports), so the send
     /// moves the tail by many rows at once.
-    private func threadJSON(count: Int = 509, run: Int = 8) throws -> Data {
+    private func threadJSON(count: Int = 509, run: Int = 8, tallEvery: Int? = nil) throws -> Data {
         let words = String(repeating: "上午你在这件事上耗了不少时间，下午的会议改到了三点。", count: 12)
         var messages: [[String: Any]] = []
         for i in 0..<count {
             let role = i >= count - run ? "assistant" : (i % 2 == 0 ? "user" : "assistant")
-            let text = role == "user" ? "第 \(i) 条" : "\(i) " + words
+            var text = role == "user" ? "第 \(i) 条" : "\(i) " + words
+            // The second shape: short replies, with now and then one many
+            // screens long (a routine report) further up.
+            if let tallEvery {
+                text = role == "user" ? "第 \(i) 条" : (i % tallEvery == 1 && i < count - run ? "\(i) " + String(repeating: words, count: 8) : "\(i) 好的，记下了。")
+            }
             messages.append(["id": "\(tid)--m\(i)", "threadId": tid, "message": ["id": "m\(i)", "role": role, "parts": [["type": "text", "text": text]]]])
         }
         let thread: [String: Any] = ["id": tid, "title": "Alma", "model": "p:m", "isGenerating": false, "isFavorited": false, "isIncognito": false,
@@ -52,8 +57,8 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         return try JSONSerialization.data(withJSONObject: thread)
     }
 
-    private func loadedModel(_ app: AppModel) async throws -> ThreadModel {
-        app.useBackendForTesting(FakeBackend(body: try threadJSON()))
+    private func loadedModel(_ app: AppModel, tallEvery: Int? = nil, run: Int = 8) async throws -> ThreadModel {
+        app.useBackendForTesting(FakeBackend(body: try threadJSON(run: run, tallEvery: tallEvery)))
         let model = app.threadModel(for: tid)
         for _ in 0..<100 where !model.loaded { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(model.loaded)
@@ -73,6 +78,28 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         XCTAssertEqual(ChatView.historyStart(split: 0, floor: floor), 0)
     }
 
+    func testPersonalTailStartStaysPutAcrossASend() {
+        func rows(_ roles: String) -> [ChatMessage] {
+            roles.enumerated().compactMap { i, r in
+                ChatMessage(.object(["id": .string("m\(i)"), "message": .object(["role": .string(r == "u" ? "user" : "assistant"), "parts": .array([])])]))
+            }
+        }
+        let loaded = rows(String(repeating: "ua", count: 40) + "uaaa")
+        let mark = ChatView.tailStart(loaded)
+        XCTAssertEqual(mark, 80)
+        // The send and its reply join the tail; its start stays.
+        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaau"), mark: mark), mark)
+        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaauaua"), mark: mark), mark)
+        // Without a mark it moves to the new bubble.
+        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaau"), mark: nil), 84)
+        // Outgrown: the tail's own start.
+        let long = rows(String(repeating: "ua", count: 40) + "uaaa" + String(repeating: "ua", count: 20))
+        XCTAssertEqual(ChatView.heldTailStart(long, mark: mark), ChatView.tailStart(long))
+        // Cut short by an edit: never past the list.
+        let short = rows(String(repeating: "ua", count: 30))
+        XCTAssertEqual(ChatView.heldTailStart(short, mark: mark), ChatView.tailStart(short))
+    }
+
     /// A send never takes a row away, and one that fails keeps them all
     /// (its own bubble stays for Retry).
     func testFailedSendKeepsEveryRow() async throws {
@@ -90,8 +117,22 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
 
     /// The page shows rows right after a send, before any reply event.
     func testPersonalChatShowsRowsAfterSend() async throws {
+        try await showsRowsAfterSend(tallEvery: nil, run: 8)
+    }
+
+    /// yetone 2026-11-06, again after the fix above: "我提交消息还是会所有的
+    /// 消息都消失，往上滑动一下它才出现". Short replies after the last user
+    /// message, taller rows further up: the send moved the short ones into
+    /// the lazy stack, which estimated them at the tall rows' average,
+    /// grew by thousands of points and drew no row where the page sat
+    /// (the real thread: content 29005 → 36292, blank until the reply).
+    func testPersonalChatShowsRowsAfterSendPastTallRows() async throws {
+        try await showsRowsAfterSend(tallEvery: 6, run: 3)
+    }
+
+    private func showsRowsAfterSend(tallEvery: Int?, run: Int) async throws {
         let app = AppModel()
-        let model = try await loadedModel(app)
+        let model = try await loadedModel(app, tallEvery: tallEvery, run: run)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: NavigationStack {
@@ -105,7 +146,8 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         XCTAssertGreaterThan(before, 0.02, "the loaded page shows rows")
 
         await model.send(text: "你好", files: [])
-        for wait in [300, 1200, 1500] {
+        // The page may take a moment to come back, never longer than this.
+        for wait in [1200, 300, 1500] {
             try await Task.sleep(for: .milliseconds(wait))
             let now = ink(window)
             print("SENDKEEPS +\(wait)ms ink=\(now) messages=\(model.messages.count)")
