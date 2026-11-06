@@ -157,6 +157,8 @@ final class ThreadModel {
     /// itself a few seconds after finishing.
     private(set) var compaction: Compaction?
     private var compactionClear: Task<Void, Never>?
+    /// Dividers in view when the running compaction began; see `CompactionHeal`.
+    private var compactionBaseline: Set<String>?
 
     /// `/compact`: fold older turns into a summary on the Mac.
     func compact() async {
@@ -188,6 +190,11 @@ final class ThreadModel {
     }
 
     private func setCompaction(_ c: Compaction?) {
+        if c == .running {
+            if compaction != .running { compactionBaseline = loaded ? CompactionHeal.indicatorIds(messages) : nil }
+        } else {
+            compactionBaseline = nil
+        }
         compaction = c
         compactionClear?.cancel()
         guard c != nil, c != .running else { return }
@@ -198,6 +205,27 @@ final class ThreadModel {
         }
     }
 
+    /// The strip waits on a one-shot `context_compacted`; a socket that was
+    /// down when it fired never delivers it. A divider that was not there
+    /// when the compaction began means it finished.
+    private func healCompaction() {
+        guard compaction == .running,
+              let done = CompactionHeal.finishedBy(baseline: compactionBaseline, messages: messages) else { return }
+        Log.chat.info("compaction \(self.threadId): divider \(done.id) arrived without context_compacted; clearing")
+        setCompaction(.done(savedTokens: CompactionHeal.savedTokens(done)))
+    }
+
+    /// The server's connect-time `generating_snapshot`, which lists the
+    /// threads still compacting.
+    func applyGeneratingSnapshot(_ data: JSONValue) {
+        guard let compacting = CompactionHeal.snapshotSaysCompacting(data, threadId: threadId) else { return }
+        if compacting {
+            if compaction != .running { setCompaction(.running) }
+        } else if compaction == .running {
+            Log.chat.info("compaction \(self.threadId): snapshot says idle; clearing")
+            setCompaction(nil)
+        }
+    }
 
     func load() {
         loadTask?.cancel()
@@ -230,6 +258,7 @@ final class ThreadModel {
             for m in merged where accumulators[m.id] != nil {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
             }
+            healCompaction()
             Log.chat.info("fetch \(self.threadId) ok: snapshot=\(snapshot.count) merged=\(merged.count) wasLoaded=\(self.loaded) title=\(t.title) \(Date().timeIntervalSince(requestedAt).secs)")
             let firstLoad = !loaded
             loaded = true
@@ -609,6 +638,7 @@ final class ThreadModel {
 
     func handle(_ e: ThreadEvent) {
         apply(e)
+        healCompaction()
         trace(e)
     }
 

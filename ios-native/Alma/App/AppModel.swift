@@ -809,6 +809,7 @@ final class AppModel {
         case "generating_snapshot":
             generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
             for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
+            for m in openThreadModels() { m.applyGeneratingSnapshot(e.data) }
         case "thread_generating":
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
