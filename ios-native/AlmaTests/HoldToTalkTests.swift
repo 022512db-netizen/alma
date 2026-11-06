@@ -1,7 +1,7 @@
 import XCTest
 @testable import Alma
 
-/// How a press on the composer's microphone is read (HoldToTalk.swift).
+/// How a press on the composer's field is read (HoldToTalk.swift).
 final class HoldToTalkTests: XCTestCase {
     private let still = CGSize.zero
 
@@ -28,7 +28,7 @@ final class HoldToTalkTests: XCTestCase {
         XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.4, translation: up), .cancel)
     }
 
-    func testTheCancelZoneIsAboveTheButtonOnly() {
+    func testTheCancelZoneIsAboveTheFieldOnly() {
         XCTAssertTrue(HoldToTalk.inCancelZone(CGSize(width: 0, height: -61)))
         XCTAssertFalse(HoldToTalk.inCancelZone(CGSize(width: 0, height: -59)))
         XCTAssertFalse(HoldToTalk.inCancelZone(CGSize(width: 0, height: 200)), "sliding down doesn't cancel")

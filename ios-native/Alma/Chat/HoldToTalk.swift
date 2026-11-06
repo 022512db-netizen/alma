@@ -1,8 +1,8 @@
-// Hold to talk, as in WeChat: press and hold the composer's microphone,
-// speak, let go and the words are sent. Slide up before letting go to
-// throw the recording away. A quick tap opens the review-first dictation
-// pill instead (the words land in the field), which is also what VoiceOver
-// gets: holding is no gesture for a screen reader.
+// Hold to talk, as in WeChat: press and hold the composer's field, speak,
+// let go and the words are sent. Slide up before letting go to throw the
+// recording away. A quick tap is an ordinary tap on the field. VoiceOver
+// gets the field's Dictate action instead, the review-first dictation pill
+// (the words land in the field): holding is no gesture for a screen reader.
 //
 // Recognition is the same `Dictation` the agent composer and the screen
 // pages use (ScreenDictation.swift), with the engine from Settings → Voice
@@ -20,7 +20,7 @@ enum HoldToTalk {
     static let cancelDistance: CGFloat = 60
 
     enum Outcome: Equatable {
-        /// Let go before the hold began: open the dictation pill.
+        /// Let go before the hold began: an ordinary tap.
         case tap
         /// Held, but too briefly to be meant.
         case tooShort
@@ -41,13 +41,13 @@ enum HoldToTalk {
     }
 }
 
-/// The microphone where Send would be. It owns the press: while the
-/// finger is down this view must stay in the hierarchy, or the touch is
-/// lost.
-struct HoldToTalkButton: View {
-    /// The hold has begun (the microphone is open or opening).
-    let holding: Bool
-    let cancelArmed: Bool
+/// The composer's field, as in WeChat: press and hold anywhere on it to
+/// talk; a quick tap is a tap (it opens the keyboard). It lies over the
+/// field transparently and owns the press: while the finger is down it must
+/// stay in the hierarchy, even as the field turns into the strip, or the
+/// touch is lost. Hidden from VoiceOver, which reaches dictation through the
+/// field's own action.
+struct HoldToTalkZone: View {
     let onTap: () -> Void
     let onHoldBegan: () -> Void
     let onMove: (_ cancelArmed: Bool) -> Void
@@ -55,7 +55,6 @@ struct HoldToTalkButton: View {
     /// The system took the touch (an alert, the app leaving).
     let onInterrupted: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var pressing = false
     @State private var pressedAt: Date?
     @State private var holdTimer: Task<Void, Never>?
@@ -63,19 +62,8 @@ struct HoldToTalkButton: View {
     @State private var lastArmed = false
 
     var body: some View {
-        Image(systemName: holding ? "mic.fill" : "mic")
-            .font(.system(size: holding ? 16 : 18, weight: holding ? .semibold : .regular))
-            .foregroundStyle(holding ? Theme.Personal.onPrimary : Theme.Personal.ink)
-            .frame(width: 36, height: 36)
-            .background {
-                Circle()
-                    .fill(cancelArmed ? Theme.Text.destructive : Theme.Personal.primary)
-                    .opacity(holding ? 1 : 0)
-            }
-            .scaleEffect(holding && !reduceMotion ? 1.18 : 1)
-            .animation(reduceMotion ? nil : Motion.snappy, value: holding)
-            .animation(reduceMotion ? nil : Motion.snappy, value: cancelArmed)
-            .contentShape(Circle())
+        Color.clear
+            .contentShape(Rectangle())
             .gesture(press)
             .onChange(of: pressing) { _, down in
                 guard !down else { return }
@@ -87,11 +75,7 @@ struct HoldToTalkButton: View {
                     onInterrupted()
                 }
             }
-            .accessibilityElement()
-            .accessibilityLabel("Dictate")
-            .accessibilityHint("Hold to talk and let go to send")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onTap() }
+            .accessibilityHidden(true)
     }
 
     private var press: some Gesture {
@@ -132,7 +116,7 @@ struct HoldToTalkButton: View {
     }
 }
 
-/// Inside the composer while the finger is down: the level, the words as
+/// In the field's place while the finger is down: the level, the words as
 /// they arrive and how long it has been.
 struct HoldToTalkStrip: View {
     let dictation: Dictation
@@ -168,8 +152,7 @@ struct HoldToTalkStrip: View {
                     .fixedSize()
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 4)
+        .padding(.horizontal, 12)
         .frame(minHeight: 36)
         .accessibilityElement(children: .combine)
     }

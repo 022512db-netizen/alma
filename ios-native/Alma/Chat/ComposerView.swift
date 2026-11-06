@@ -42,6 +42,8 @@ struct ComposerView: View {
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: LocalizedStringKey?
     @State private var holdNoteTask: Task<Void, Never>?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // `/` and `@` (see ComposerPickers.swift)
     @State private var trigger: ComposerTrigger?
@@ -77,11 +79,13 @@ struct ComposerView: View {
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
     /// Tap-started dictation: the pill takes the field's place.
     private var tapDictating: Bool { hold == nil && dictation.state != .idle }
-    /// An empty field offers the microphone where Send would be. A hold in
-    /// progress keeps it, whatever else changes: it owns the touch.
-    private var showsMic: Bool {
+    /// The field at rest is also the hold-to-talk button (as in WeChat),
+    /// empty or not; once it has the keyboard, a long press is the text's
+    /// again (cursor, selection, Paste). A hold in progress keeps the zone,
+    /// whatever else changes: it owns the touch.
+    private var holdZone: Bool {
         if hold != nil { return true }
-        return !canSend && !(model.isGenerating && !personalChat) && model.editing == nil && !tapDictating
+        return !focused && !voiceOver && model.editing == nil && !tapDictating && !(model.isGenerating && !personalChat)
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -137,6 +141,10 @@ struct ComposerView: View {
             }
             // One glass capsule: the field, then + and send inside it.
             HStack(alignment: .bottom, spacing: 2) {
+                // A ZStack, not a Group: a Group hands its modifiers to each
+                // branch, and the press zone would be rebuilt (losing the
+                // touch) the moment the field turns into the strip.
+                ZStack(alignment: .leading) {
                 if let hold {
                     HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdCancelArmed, sending: hold == .sending)
                 } else if tapDictating {
@@ -188,6 +196,21 @@ struct ComposerView: View {
                         .padding(.leading, 12)
                         .padding(.vertical, 7)
                         .frame(minHeight: 36)
+                        .accessibilityAction(named: "Dictate", startTapDictation)
+                }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay {
+                    if holdZone {
+                        HoldToTalkZone(onTap: { focused = true },
+                                       onHoldBegan: beginHold,
+                                       onMove: { armed in
+                                           holdCancelArmed = armed
+                                           Haptics.selection()
+                                       },
+                                       onRelease: endHold,
+                                       onInterrupted: interruptHold)
+                    }
                 }
 
                 if hold == nil && !tapDictating {
@@ -215,18 +238,7 @@ struct ComposerView: View {
                     .accessibilityLabel("Attach")
                 }
 
-                if showsMic {
-                    HoldToTalkButton(holding: hold != nil, cancelArmed: holdCancelArmed,
-                                     onTap: startTapDictation,
-                                     onHoldBegan: beginHold,
-                                     onMove: { armed in
-                                         holdCancelArmed = armed
-                                         Haptics.selection()
-                                     },
-                                     onRelease: endHold,
-                                     onInterrupted: interruptHold)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                } else if canSend || (model.isGenerating && !personalChat) {
+                if hold == nil && (canSend || (model.isGenerating && !personalChat)) {
                     Button(action: primaryAction) {
                         Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                             .font(.system(size: 15, weight: .bold))
@@ -244,6 +256,15 @@ struct ComposerView: View {
             .padding(8)
             .frame(minHeight: 52)
             .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay {
+                // Held: the whole capsule is the pressed button, red over
+                // the cancel zone.
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(holdCancelArmed ? Theme.Text.destructive : Theme.accent)
+                    .opacity(hold == .recording ? 0.16 : 0)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(hold == .recording && !reduceMotion ? 1.02 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { focused = true }
             .overlay {
@@ -599,12 +620,15 @@ struct ComposerView: View {
         holdCancelArmed = false
         holdStartedAt = Date()
         hold = .recording
+        #if DEBUG
+        if DevFlags.dictationSample { dictation.startSample("明天早上九点提醒我给妈妈打电话"); return }
+        #endif
         Task { await dictation.start() }
     }
 
     private func endHold(_ outcome: HoldToTalk.Outcome) {
         if outcome == .tap {
-            startTapDictation()
+            focused = true
             return
         }
         guard hold == .recording else { return }
@@ -627,7 +651,9 @@ struct ComposerView: View {
                     note("Didn't catch that")
                     return
                 }
-                text = words
+                // Words typed before the hold go with what was said.
+                let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
                 primaryAction()
             }
         case .cancel:
