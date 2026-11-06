@@ -121,10 +121,9 @@ struct HoldToTalkZone: View {
 enum HoldToTalkWords {
     static var zh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
-    static var title: String { zh ? "我正在使用语音输入法" : "Using voice input" }
     static var release: String { zh ? "松手 发送" : "Release to send" }
     static var releaseToCancel: String { zh ? "松手 取消" : "Release to cancel" }
-    static var cancel: String { zh ? "取消" : "Cancel" }
+    static var slideToCancel: String { zh ? "上滑 取消" : "Slide up to cancel" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
     static var listening: String { zh ? "正在听…" : "Listening…" }
     static var sending: String { zh ? "正在发送…" : "Sending…" }
@@ -143,7 +142,7 @@ struct HoldToTalkStrip: View {
     var body: some View {
         ZStack {
             LevelMeter(level: dictation.level, active: (dictation.state == .listening || dictation.state == .starting) && !cancelArmed && !sending,
-                       tint: cancelArmed ? Theme.Text.destructive : Theme.accent)
+                       tint: cancelArmed ? Theme.Personal.muted : Theme.accent)
                 .frame(width: 22, height: 18)
             if !sending {
                 Text(timerInterval: startedAt...Date.distantFuture, countsDown: false)
@@ -159,53 +158,64 @@ struct HoldToTalkStrip: View {
     }
 }
 
-/// Above the field while the finger is down, as in WeChat: what it is, the
-/// words as they arrive, and what letting go will do — send, or (slid up)
-/// cancel. It floats over the list and never over the field; the finger
-/// stays on the field, so the card takes no touches.
+/// Above the field while the finger is down, as in WeChat: the composer
+/// grows upward and this fills the new part — a line saying what letting
+/// go will do, then the words as they arrive. It has no glass, edge or
+/// shadow of its own: the composer's glass runs up behind it
+/// (ComposerView), so field and words read as one panel. The finger stays
+/// on the field, so it takes no touches.
 struct HoldToTalkCard: View {
     let dictation: Dictation
     let cancelArmed: Bool
     let sending: Bool
 
+    /// The words show their last three lines; older ones fade out at the top.
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+    @State private var wordsHeight: CGFloat = 0
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(HoldToTalkWords.title)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.Personal.muted)
-            words
-                .font(.message)
-                .lineLimit(1...6)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
-                .multilineTextAlignment(.leading)
-            HStack {
-                Text(sending ? HoldToTalkWords.sending : cancelArmed ? HoldToTalkWords.releaseToCancel : HoldToTalkWords.release)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(cancelArmed ? Theme.Text.destructive : Theme.Personal.ink)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text(status)
+                    .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
                     .contentTransition(.opacity)
-                Spacer(minLength: 12)
-                if !sending {
-                    Text(HoldToTalkWords.cancel)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(cancelArmed ? Color.white : Theme.Personal.muted)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(cancelArmed ? Theme.Text.destructive : Theme.Personal.hairline))
-                        .scaleEffect(cancelArmed ? 1.08 : 1)
+                Spacer(minLength: 0)
+                if !sending && !cancelArmed {
+                    Text(HoldToTalkWords.slideToCancel)
+                        .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+                        .transition(.opacity)
                 }
             }
+            .font(.caption.weight(.medium))
+            if let words {
+                words
+                    .font(.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+                    .frame(height: min(max(wordsHeight, lineHeight), lineHeight * 3), alignment: .bottom)
+                    .clipped()
+                    .mask {
+                        if wordsHeight > lineHeight * 3 + 1 {
+                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.35)],
+                                           startPoint: .top, endPoint: .bottom)
+                        } else {
+                            Color.black
+                        }
+                    }
+                    .transition(.opacity)
+            }
         }
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Theme.Personal.chip)
-                .shadow(color: Theme.Personal.shadow, radius: 16, y: 6)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(cancelArmed ? Theme.Text.destructive : Theme.Personal.hairline, lineWidth: cancelArmed ? 1.5 : 1)
+        .overlay(alignment: .bottom) {
+            // The seam with the field below.
+            Rectangle()
+                .fill(Theme.Personal.hairline)
+                .frame(height: 0.5)
+                .padding(.horizontal, 14)
         }
         .animation(Motion.snappy, value: cancelArmed)
         .animation(.easeOut(duration: 0.15), value: dictation.transcript)
@@ -215,15 +225,19 @@ struct HoldToTalkCard: View {
         .accessibilityIdentifier("holdToTalkCard")
     }
 
-    @ViewBuilder private var words: some View {
+    private var status: String {
+        if sending { return HoldToTalkWords.sending }
+        if cancelArmed { return HoldToTalkWords.releaseToCancel }
+        if dictation.state == .starting { return HoldToTalkWords.starting }
+        return dictation.transcript.isEmpty ? HoldToTalkWords.listening : HoldToTalkWords.release
+    }
+
+    private var words: Text? {
         if case .failed(let message) = dictation.state {
-            Text(message).foregroundStyle(Theme.Text.destructive)
-        } else if dictation.transcript.isEmpty {
-            Text(dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.listening)
-                .foregroundStyle(Theme.Personal.muted)
-        } else {
-            Text(dictation.transcript)
-                .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
+            return Text(message).foregroundStyle(Theme.Text.destructive)
         }
+        guard !dictation.transcript.isEmpty else { return nil }
+        return Text(dictation.transcript)
+            .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
     }
 }

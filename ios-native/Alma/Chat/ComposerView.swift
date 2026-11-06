@@ -39,11 +39,12 @@ struct ComposerView: View {
     @State private var hold: HoldPhase?
     @State private var holdStartedAt = Date()
     @State private var holdCancelArmed = false
+    /// How tall the hold-to-talk card is; the composer's glass grows up by it.
+    @State private var holdCardHeight: CGFloat = 0
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // `/` and `@` (see ComposerPickers.swift)
     @State private var trigger: ComposerTrigger?
@@ -274,27 +275,44 @@ struct ComposerView: View {
             }
             .padding(8)
             .frame(minHeight: 52)
-            .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay {
-                // Held: the whole capsule is the pressed button, red over
-                // the cancel zone.
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(holdCancelArmed ? Theme.Text.destructive : Theme.accent)
-                    .opacity(hold == .recording ? 0.16 : 0)
+            .background {
+                // Held: the field turns pressed, as in WeChat.
+                UnevenRoundedRectangle(topLeadingRadius: holdLift > 0 ? 0 : 26, bottomLeadingRadius: 26,
+                                       bottomTrailingRadius: 26, topTrailingRadius: holdLift > 0 ? 0 : 26, style: .continuous)
+                    .fill(Theme.accent)
+                    .opacity(hold == .recording && !holdCancelArmed ? 0.1 : 0)
+            }
+            .background {
+                // One glass for the field and, while held, the card above:
+                // it grows up from the field's top edge without moving the
+                // field or the list.
+                Color.clear
+                    .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .overlay {
+                        // Slid up to cancel: the whole panel dims.
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .fill(Color.black.opacity(holdCancelArmed && hold == .recording ? 0.14 : 0))
+                    }
+                    .padding(.top, -holdLift)
                     .allowsHitTesting(false)
             }
-            .scaleEffect(hold == .recording && !reduceMotion ? 1.02 : 1)
             .overlay(alignment: .top) {
-                // Held: the WeChat card, standing on the capsule's top edge.
-                if let hold {
-                    // A zero-height frame on the top edge, the card hanging
-                    // up from it: above the field, whatever its height.
-                    HoldToTalkCard(dictation: dictation, cancelArmed: holdCancelArmed, sending: hold == .sending)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 12)
-                        .frame(height: 0, alignment: .bottom)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                // Held: the WeChat card, in the glass's upper part. A
+                // zero-height frame on the top edge, the card hanging up
+                // from it; it is uncovered as the glass grows.
+                ZStack(alignment: .bottom) {
+                    if let hold {
+                        HoldToTalkCard(dictation: dictation, cancelArmed: holdCancelArmed, sending: hold == .sending)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                withAnimation(Motion.snappy) { holdCardHeight = h }
+                            }
+                            .transition(.opacity)
+                    }
                 }
+                .frame(height: holdLift, alignment: .bottom)
+                .clipped()
+                .frame(height: 0, alignment: .bottom)
             }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { focused = true }
@@ -307,6 +325,7 @@ struct ComposerView: View {
             }
             .animation(Motion.snappy, value: dropTargeted)
             .animation(Motion.snappy, value: hold)
+            .animation(Motion.snappy, value: holdCancelArmed)
             .animation(Motion.snappy, value: tapDictating)
             .animation(Motion.snappy, value: canSend)
             .animation(Motion.snappy, value: model.isGenerating)
@@ -333,6 +352,10 @@ struct ComposerView: View {
         .onDisappear {
             dictation.cancel()
             hold = nil
+        }
+        .onChange(of: hold == nil) { _, ended in
+            // The next hold grows from the field again, not from this one's height.
+            if ended { holdCardHeight = 0 }
         }
         .onChange(of: text) { _, new in
             if let sent = justSent, Date().timeIntervalSince(sent.at) < 1.5, !new.isEmpty,
@@ -656,6 +679,10 @@ struct ComposerView: View {
         focused = false
         Task { await dictation.start() }
     }
+
+    /// How far the composer's glass reaches above the field: the card's
+    /// height while held, nothing otherwise.
+    private var holdLift: CGFloat { hold == nil ? 0 : holdCardHeight }
 
     private func beginHold() {
         Haptics.impact(.medium)
