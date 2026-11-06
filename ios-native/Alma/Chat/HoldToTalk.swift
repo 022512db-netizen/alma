@@ -1,5 +1,6 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
-// let go and the words are sent. Slide up before letting go to throw the
+// let go and the words land in the field, the keyboard up, to read over
+// and correct before sending. Slide up before letting go to throw the
 // recording away. A quick tap is an ordinary tap on the field. VoiceOver
 // gets the field's Dictate action instead, the review-first dictation pill
 // (the words land in the field): holding is no gesture for a screen reader.
@@ -26,7 +27,8 @@ enum HoldToTalk {
         case tooShort
         /// Let go in the cancel zone.
         case cancel
-        case send
+        /// Let go: the words go into the field to edit.
+        case fill
     }
 
     static func inCancelZone(_ translation: CGSize) -> Bool {
@@ -37,7 +39,7 @@ enum HoldToTalk {
         guard holding else { return .tap }
         if inCancelZone(translation) { return .cancel }
         if heldFor < minimumHold { return .tooShort }
-        return .send
+        return .fill
     }
 }
 
@@ -121,12 +123,12 @@ struct HoldToTalkZone: View {
 enum HoldToTalkWords {
     static var zh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
-    static var release: String { zh ? "松手 发送" : "Release to send" }
+    static var release: String { zh ? "松手 编辑" : "Release to edit" }
     static var releaseToCancel: String { zh ? "松手 取消" : "Release to cancel" }
     static var slideToCancel: String { zh ? "上滑 取消" : "Slide up to cancel" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
     static var listening: String { zh ? "正在听…" : "Listening…" }
-    static var sending: String { zh ? "正在发送…" : "Sending…" }
+    static var sending: String { zh ? "正在识别…" : "Finishing…" }
     static var tooShort: String { zh ? "说话时间太短" : "Hold longer to talk" }
     static var nothing: String { zh ? "没有听清" : "Didn't catch that" }
 }
@@ -160,7 +162,8 @@ struct HoldToTalkStrip: View {
 
 /// Above the field while the finger is down, as in WeChat: the composer
 /// grows upward and this fills the new part — a line saying what letting
-/// go will do, then the words as they arrive. It has no glass, edge or
+/// go will do (the words go into the field to edit), then the words as
+/// they arrive. It has no glass, edge or
 /// shadow of its own: the composer's glass runs up behind it
 /// (ComposerView), so field and words read as one panel. The finger stays
 /// on the field, so it takes no touches.
@@ -170,11 +173,15 @@ struct HoldToTalkCard: View {
     let sending: Bool
 
     /// The words show their last three lines; older ones fade out at the top.
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+    private static let leading: CGFloat = 4
     @State private var wordsHeight: CGFloat = 0
+    /// One line of the words' font, measured: the window is exactly three
+    /// lines tall, so no line shows cut in half.
+    @State private var lineHeight: CGFloat = 22
+    private var window: CGFloat { lineHeight * 3 + Self.leading * 2 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(status)
                     .foregroundStyle(cancelArmed ? Theme.Personal.ink : Theme.Personal.muted)
@@ -186,18 +193,21 @@ struct HoldToTalkCard: View {
                         .transition(.opacity)
                 }
             }
-            .font(.caption.weight(.medium))
+            .font(.caption2.weight(.medium))
+            .tracking(0.6)
             if let words {
                 words
                     .font(.message)
+                    .lineSpacing(Self.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
-                    .frame(height: min(max(wordsHeight, lineHeight), lineHeight * 3), alignment: .bottom)
+                    .frame(height: min(max(wordsHeight, lineHeight), window), alignment: .bottom)
                     .clipped()
                     .mask {
-                        if wordsHeight > lineHeight * 3 + 1 {
-                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.35)],
+                        if wordsHeight > window + 1 {
+                            // The oldest of the three lines fades out.
+                            LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0), .init(color: .black, location: 0.34)],
                                            startPoint: .top, endPoint: .bottom)
                         } else {
                             Color.black
@@ -205,6 +215,10 @@ struct HoldToTalkCard: View {
                     }
                     .transition(.opacity)
             }
+        }
+        .background {
+            Text("字").font(.message).hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)

@@ -41,6 +41,9 @@ struct ComposerView: View {
     @State private var holdCancelArmed = false
     /// How tall the hold-to-talk card is; the composer's glass grows up by it.
     @State private var holdCardHeight: CGFloat = 0
+    /// The field holds words said by hold to talk: when they are sent, the
+    /// personal chat reads the reply out, as it did when letting go sent them.
+    @State private var heldWords = false
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
@@ -279,8 +282,8 @@ struct ComposerView: View {
                 // Held: the field turns pressed, as in WeChat.
                 UnevenRoundedRectangle(topLeadingRadius: holdLift > 0 ? 0 : 26, bottomLeadingRadius: 26,
                                        bottomTrailingRadius: 26, topTrailingRadius: holdLift > 0 ? 0 : 26, style: .continuous)
-                    .fill(Theme.accent)
-                    .opacity(hold == .recording && !holdCancelArmed ? 0.1 : 0)
+                    .fill(Theme.Personal.ink)
+                    .opacity(hold == .recording && !holdCancelArmed ? 0.05 : 0)
             }
             .background {
                 // One glass for the field and, while held, the card above:
@@ -352,6 +355,9 @@ struct ComposerView: View {
         .onDisappear {
             dictation.cancel()
             hold = nil
+        }
+        .onChange(of: text.isEmpty) { _, empty in
+            if empty { heldWords = false }
         }
         .onChange(of: hold == nil) { _, ended in
             // The next hold grows from the field again, not from this one's height.
@@ -436,7 +442,11 @@ struct ComposerView: View {
                 holdStartedAt = Date().addingTimeInterval(-3)
                 holdCancelArmed = DevFlags.holdSample == "cancel"
                 hold = .recording
-                dictation.startSample("明天早上九点提醒我给妈妈打电话")
+                dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText)
+                if DevFlags.holdSample == "release" {
+                    try? await Task.sleep(for: .seconds(4))
+                    endHold(.fill)
+                }
             }
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
             if attachments.isEmpty, !DevFlags.dropFiles.isEmpty { _ = accept(DevFlags.dropFiles.compactMap { url in NSItemProvider(contentsOf: url).map { $0.suggestedName = url.deletingPathExtension().lastPathComponent; return $0 } }) }
@@ -662,6 +672,8 @@ struct ComposerView: View {
         // Sending an edit leaves the unsent draft where it was.
         if wasEditing { restoreDraft() }
         Haptics.impact(.light)
+        let spoken = spoken || heldWords
+        heldWords = false
         if personalChat {
             if spoken {
                 VoiceOut.shared.expectReply(thread: model.threadId, messages: model.messages)
@@ -712,7 +724,7 @@ struct ComposerView: View {
             return
         }
         switch outcome {
-        case .tap, .send:
+        case .tap, .fill:
             hold = .sending
             Task {
                 let words = await dictation.finish()
@@ -723,9 +735,13 @@ struct ComposerView: View {
                     return
                 }
                 // Words typed before the hold go with what was said.
+                // They land in the field, keyboard up, to correct before
+                // sending, as in WeChat.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
-                primaryAction(spoken: true)
+                heldWords = true
+                Haptics.selection()
+                focused = true
             }
         case .cancel:
             Haptics.selection()

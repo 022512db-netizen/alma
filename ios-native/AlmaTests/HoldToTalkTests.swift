@@ -17,8 +17,8 @@ final class HoldToTalkTests: XCTestCase {
     }
 
     func testAHoldOfASecondOrMoreSends() {
-        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 1, translation: still), .send)
-        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 12, translation: CGSize(width: 80, height: -20)), .send,
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 1, translation: still), .fill)
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 12, translation: CGSize(width: 80, height: -20)), .fill,
                        "drifting sideways or a little up still sends")
     }
 
