@@ -103,3 +103,48 @@ it('keeps the spinner when a stale thread_updated lands after thread_generating'
         await act(() => root.unmount());
     }
 });
+
+it('never lets a thread_updated broadcast put a hidden cron thread into the list', async () => {
+    const element = document.createElement('div');
+    const root = createRoot(element);
+    let threadIds: string[] = [];
+    function Probe() {
+        threadIds = useThreads().threads.map(thread => thread.id);
+        return null;
+    }
+    const send = (message: unknown) => {
+        for (const listener of mocks.listeners) listener(message as BroadcastMessage);
+    };
+    try {
+        await act(() =>
+            root.render(
+                <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+                    <Probe />
+                </SWRConfig>
+            )
+        );
+        // GET /api/threads already leaves cron runs out.
+        await act(async () => {
+            mocks.resolveThreads?.([{ id: 't1', title: 'One', updatedAt: '2026-10-14T00:00:00Z' }]);
+        });
+
+        // A routine run's side thread gets a message: the server broadcasts its row.
+        await act(async () =>
+            send({
+                type: 'thread_updated',
+                data: { id: 'cron1', title: '⏰ Cron: daily check', metadata: { isCron: true }, updatedAt: '2026-10-15T00:00:00Z' },
+            })
+        );
+        // Legacy cron thread: title prefix only.
+        await act(async () => send({ type: 'thread_updated', data: { id: 'cron2', title: '⏰ Cron: old job', updatedAt: '2026-10-15T00:00:00Z' } }));
+        // Prompt-app threads are left out of the list too.
+        await act(async () => send({ type: 'thread_updated', data: { id: 'app1', title: 'App', promptAppId: 'p1', updatedAt: '2026-10-15T00:00:00Z' } }));
+        expect(threadIds).toEqual(['t1']);
+
+        // A normal thread still joins the list from a broadcast.
+        await act(async () => send({ type: 'thread_updated', data: { id: 't2', title: 'Two', updatedAt: '2026-10-15T00:00:00Z' } }));
+        expect(threadIds).toEqual(['t2', 't1']);
+    } finally {
+        await act(() => root.unmount());
+    }
+});

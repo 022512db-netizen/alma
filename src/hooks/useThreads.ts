@@ -4,6 +4,7 @@ import useSWR, { type KeyedMutator } from 'swr';
 import { persistentRetry } from '@/lib/swr-config';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage, ChatMessage } from '@/services';
+import { isHiddenFromThreadList } from '@/lib/threadListVisibility';
 
 export interface TitleGenerationState {
     threadId: string;
@@ -119,6 +120,10 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                 const data = message.data as ChatThread;
                 patchThreads(currentThreads => {
                     const exists = currentThreads.some(t => t.id === data.id);
+                    // The list fetch leaves cron runs, prompt-app threads and
+                    // team channels out; a broadcast must not bring one in
+                    // (or keep one an earlier event let in).
+                    if (isHiddenFromThreadList(data)) return exists ? currentThreads.filter(t => t.id !== data.id) : currentThreads;
                     if (exists) {
                         // The spinner belongs to thread_generating / generating_snapshot.
                         // thread_updated is drained at idle priority and can carry the
@@ -127,9 +132,7 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                         const { isGenerating: _isGenerating, ...rest } = data;
                         return currentThreads.map(t => (t.id === data.id ? { ...t, ...rest } : t));
                     }
-                    // If thread doesn't exist locally, add it — unless the
-                    // list deliberately leaves it out (team channels).
-                    if (data.metadata?.teamChannel) return currentThreads;
+                    // If thread doesn't exist locally, add it.
                     return [data, ...currentThreads];
                 });
             }
