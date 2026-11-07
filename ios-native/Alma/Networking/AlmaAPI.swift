@@ -259,13 +259,61 @@ final class AlmaAPI: Sendable {
                   let data = Data(base64Encoded: String(url[url.index(after: comma)...])) else { throw APIError(status: 0, message: "Bad data URL") }
             return data
         }
-        let path = Self.localPath(of: url) ?? url
-        if path.hasPrefix("/") {
+        if let path = Self.backendImagePath(for: url) {
             return try check(await backend.get(path)).body
         }
         guard let u = URL(string: url) else { throw APIError(status: 0, message: "Bad URL") }
         let (data, _) = try await URLSession.shared.data(from: u)
         return data
+    }
+
+    /// The backend path an image src is fetched from, or nil for a remote
+    /// URL the phone loads itself. Backend routes (`/api/…`, or a localhost
+    /// URL to one) pass through. A file on the Mac (an absolute path, a
+    /// Windows drive path or a `file://` URL, which agents write for images
+    /// they saved: `![](/Users/me/outputs/chart.png)`) goes through
+    /// `/api/files-abs-binary`, the route the desktop's own file previews and
+    /// connected clients read host files with. The phone can't open the
+    /// Mac's paths itself; asked for one as a backend path it got a 404.
+    static func backendImagePath(for src: String) -> String? {
+        if let file = macFilePath(of: src) {
+            let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#?%"))
+            return "/api/files-abs-binary?path=\(file.addingPercentEncoding(withAllowedCharacters: allowed) ?? file)"
+        }
+        if let path = localPath(of: src) { return path }
+        if src.hasPrefix("/") && !src.hasPrefix("//") { return src }
+        return nil
+    }
+
+    /// The Mac file an image src names: `file:///Users/a/x.png`,
+    /// `/Users/a/x.png` or `C:\a\x.png`, percent-decoded (Markdown hands the
+    /// src over as a URL, so spaces and CJK names arrive encoded). Nil for
+    /// backend routes (`/api/…`) and remote URLs.
+    static func macFilePath(of src: String) -> String? {
+        func decoded(_ s: String) -> String { s.removingPercentEncoding ?? s }
+        let drive = #"^[A-Za-z]:[\\/]"#
+        if src.lowercased().hasPrefix("file:") {
+            var path: String
+            var host = ""
+            if let u = URL(string: src), u.scheme?.lowercased() == "file" {
+                path = u.path(percentEncoded: false)
+                host = u.host(percentEncoded: false) ?? ""
+            } else {
+                path = decoded(String(src.dropFirst(src.lowercased().hasPrefix("file://") ? 7 : 5)))
+            }
+            if path.isEmpty { return nil }
+            // file:///C:/x → C:/x
+            if path.hasPrefix("/"), path.dropFirst().range(of: drive, options: .regularExpression) != nil { path.removeFirst() }
+            if !host.isEmpty, host != "localhost" { return "//\(host)\(path)" }
+            return path
+        }
+        if src.hasPrefix("//") { return nil } // protocol-relative remote URL
+        if src.hasPrefix("/api/") || src.hasPrefix("/ws/") { return nil }
+        if src.hasPrefix("/") { return decoded(src) }
+        // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
+        let d = decoded(src)
+        if d.range(of: drive, options: .regularExpression) != nil { return d }
+        return nil
     }
 
     /// `http://localhost:23001/api/gallery/cache/x.png` → `/api/gallery/cache/x.png`
