@@ -116,6 +116,20 @@ export function HerdrSidebar({
     const [pending, setPending] = useState<Pending>(null);
     const [starting, setStarting] = useState(false);
     const [unreadOnly, setUnreadOnly] = useState(false);
+    const [spaceMenu, setSpaceMenu] = useState(false);
+    // Once the space chips scroll away, the header names the space and switches it.
+    const [navEl, setNavEl] = useState<HTMLElement | null>(null);
+    const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
+    const [barGone, setBarGone] = useState(false);
+    useEffect(() => {
+        if (!navEl || !barEl) {
+            setBarGone(false);
+            return;
+        }
+        const io = new IntersectionObserver(([e]) => setBarGone(!e.isIntersecting), { root: navEl });
+        io.observe(barEl);
+        return () => io.disconnect();
+    }, [navEl, barEl]);
 
     // One project at a time, or all of them, remembered per computer.
     const [projects, setProjects] = useState<Record<string, string | null>>({});
@@ -284,6 +298,65 @@ export function HerdrSidebar({
                         />
                     </PopoverContent>
                 </Popover>
+                <AnimatePresence initial={false}>
+                    {barGone && workspaces.length > 1 && (
+                        <motion.div
+                            key="space"
+                            initial={{ opacity: 0, y: 4 }}
+                            animate={{ opacity: 1, y: 0, transition: ENTER }}
+                            exit={{ opacity: 0, y: 4, transition: LEAVE }}
+                            className="flex min-w-0 items-center"
+                        >
+                            <span className="shrink-0 text-[13.5px] text-foreground/25">/</span>
+                            <Popover open={spaceMenu} onOpenChange={setSpaceMenu}>
+                                <PopoverTrigger asChild>
+                                    <button
+                                        type="button"
+                                        className="flex h-[28px] min-w-0 items-center gap-[4px] rounded-[6px] px-[6px] text-left transition-colors hover:bg-foreground/[0.04] data-[state=open]:bg-foreground/[0.04]"
+                                    >
+                                        <span className="min-w-0 truncate text-left text-[13.5px] font-medium text-foreground/75">
+                                            {project?.label ?? t('herdr.sidebar.all')}
+                                        </span>
+                                        <ChevronDown className="size-[12px] shrink-0 text-foreground/45" />
+                                    </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-56 p-1">
+                                    <div role="menu" className="max-h-[60vh] overflow-y-auto">
+                                        {[null, ...workspaces].map(ws => {
+                                            const id = ws?.id ?? null;
+                                            return (
+                                                <button
+                                                    key={id ?? ''}
+                                                    type="button"
+                                                    role="menuitemradio"
+                                                    aria-checked={(project?.id ?? null) === id}
+                                                    className={menuItem}
+                                                    onClick={() => {
+                                                        setSpaceMenu(false);
+                                                        setProject(id);
+                                                        navEl?.scrollTo({ top: 0 });
+                                                    }}
+                                                >
+                                                    <span
+                                                        className={cn(
+                                                            'size-1.5 shrink-0 rounded-full',
+                                                            (project?.id ?? null) === id ? 'bg-foreground' : 'bg-transparent'
+                                                        )}
+                                                    />
+                                                    <span className="min-w-0 flex-1 truncate text-left">{ws?.label ?? t('herdr.sidebar.all')}</span>
+                                                    {ws && snapshot?.panes.some(p => p.workspaceID === ws.id && p.agent && p.agentStatus === 'blocked') && (
+                                                        <StatusDot status="blocked" />
+                                                    )}
+                                                    {ws && agents?.muted?.has(ws.id) && <BellOff className="size-[12px] shrink-0 text-foreground/40" />}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </PopoverContent>
+                            </Popover>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
                 <span className="flex-1" />
                 {/* Shows itself only while something is unread, or while it is on, so it can be turned off again. */}
                 <AnimatePresence initial={false}>
@@ -440,6 +513,7 @@ export function HerdrSidebar({
 
             {/* layoutScroll: the active row's highlight slides true while the list is scrolled. */}
             <motion.nav
+                ref={setNavEl}
                 layoutScroll
                 aria-label={t('herdr.sidebar.agentsOn', { name: hostName(host) })}
                 className={cn('relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-[8px] pb-[10px]', agents && !agents.live && 'opacity-60')}
@@ -452,6 +526,7 @@ export function HerdrSidebar({
                         project={project}
                         activePaneID={activePaneID}
                         onProject={setProject}
+                        barRef={setBarEl}
                         onOpen={openPane}
                         onNewWorkspace={() => setNewWorkspace(true)}
                         unreadOnly={unreadOnly}
@@ -603,6 +678,7 @@ function ConversationList({
     project,
     activePaneID,
     onProject,
+    barRef,
     onOpen,
     onNewWorkspace,
     unreadOnly,
@@ -616,6 +692,7 @@ function ConversationList({
     project: HerdrWorkspace | null;
     activePaneID: string | null;
     onProject: (id: string | null) => void;
+    barRef: (el: HTMLDivElement | null) => void;
     onOpen: (paneID: string) => void;
     onNewWorkspace: () => void;
     /** Only the tabs with something unread, and the one open. */
@@ -689,6 +766,7 @@ function ConversationList({
         <>
             {s.workspaces.length > 1 && (
                 <WorkspaceBar
+                    barRef={barRef}
                     workspaces={s.workspaces}
                     selected={project?.id ?? null}
                     waiting={id => s.panes.some(p => p.workspaceID === id && p.agent && p.agentStatus === 'blocked')}
@@ -914,6 +992,7 @@ function StatusDot({ status }: { status: string }) {
 /** One click to show a single space, as the phone's chip bar does, but wrapped so every space is in sight
  *  without scrolling sideways. A dot marks one with an agent waiting on you. */
 function WorkspaceBar({
+    barRef,
     workspaces,
     selected,
     waiting,
@@ -922,6 +1001,7 @@ function WorkspaceBar({
     onPending,
     onMute,
 }: {
+    barRef: (el: HTMLDivElement | null) => void;
     workspaces: HerdrWorkspace[];
     selected: string | null;
     waiting: (id: string) => boolean;
@@ -957,7 +1037,7 @@ function WorkspaceBar({
         );
     };
     return (
-        <div className="flex shrink-0 flex-wrap gap-[6px] pt-[2px] pb-[2px]">
+        <div ref={barRef} className="flex shrink-0 flex-wrap gap-[6px] pt-[2px] pb-[2px]">
             {chip(null, t('herdr.sidebar.all'))}
             {workspaces.map(ws => (
                 <ContextMenu key={ws.id}>
