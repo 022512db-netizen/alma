@@ -3,9 +3,9 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Alma — The best herdr GUI client for Mac, Windows, Linux &amp; iPhone</title>
-        <meta name="description" content="Alma is the GUI client for herdr on macOS, Windows, Linux and iPhone. See every Claude Code, Codex and pi agent as a clean chat, know who needs you, answer from your desk or your phone — plus every AI model and a memory that's yours. Free download." />
-        <meta name="keywords" content="herdr, herdr GUI, herdr client, herdr desktop app, herdr iPhone, herdr iOS, herdr Windows, herdr Linux, herdr macOS, Claude Code GUI, Codex GUI, pi coding agent, coding agents, AI agent monitor, terminal multiplexer GUI, Alma, AI chat, LLM client" />
+        <title>Alma — The best herdr GUI client for Mac, Windows, Linux, iPhone &amp; Android</title>
+        <meta name="description" content="Alma is the GUI client for herdr on macOS, Windows, Linux, iPhone and Android. See every Claude Code, Codex and pi agent as a clean chat, know who needs you, answer from your desk or your phone — plus every AI model and a memory that's yours. Free download." />
+        <meta name="keywords" content="herdr, herdr GUI, herdr client, herdr desktop app, herdr iPhone, herdr iOS, herdr Android, herdr Windows, herdr Linux, herdr macOS, Claude Code GUI, Codex GUI, pi coding agent, coding agents, AI agent monitor, terminal multiplexer GUI, Alma, AI chat, LLM client" />
         <meta name="author" content="yetone" />
         <meta name="robots" content="index, follow, max-image-preview:large" />
         <link rel="canonical" href="https://alma.now/" />
@@ -20,8 +20,8 @@
         <!-- Open Graph -->
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://alma.now/" />
-        <meta property="og:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux &amp; iPhone" />
-        <meta property="og:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux and iPhone." />
+        <meta property="og:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux, iPhone &amp; Android" />
+        <meta property="og:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux, iPhone and Android." />
         <meta property="og:image" content="https://alma.now/assets/og-herdr.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -33,8 +33,8 @@
         <!-- Twitter -->
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:url" content="https://alma.now/" />
-        <meta name="twitter:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux &amp; iPhone" />
-        <meta name="twitter:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux and iPhone." />
+        <meta name="twitter:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux, iPhone &amp; Android" />
+        <meta name="twitter:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux, iPhone and Android." />
         <meta name="twitter:image" content="https://alma.now/assets/og-herdr.png" />
         <meta name="twitter:image:alt" content="Alma, the herdr GUI client" />
 
@@ -50,10 +50,10 @@
             ],
             "url": "https://alma.now/",
             "image": "https://alma.now/assets/og-herdr.png",
-            "description": "Alma is a GUI client for herdr, the runtime your coding agents live on, for macOS, Windows, Linux and iPhone. It shows Claude Code, Codex and pi agents as clean chats, surfaces the ones that need you, and lets you answer from the desktop or the phone. Alma is also a desktop AI chat app for every major model.",
+            "description": "Alma is a GUI client for herdr, the runtime your coding agents live on, for macOS, Windows, Linux, iPhone and Android. It shows Claude Code, Codex and pi agents as clean chats, surfaces the ones that need you, and lets you answer from the desktop or the phone. Alma is also a desktop AI chat app for every major model.",
             "applicationCategory": "DeveloperApplication",
             "applicationSubCategory": "herdr GUI client",
-            "operatingSystem": "macOS, Linux, Windows, iOS",
+            "operatingSystem": "macOS, Linux, Windows, iOS, Android",
             "downloadUrl": "https://github.com/yetone/alma-releases/releases/latest",
             "installUrl": "https://alma.now/#download",
             "screenshot": [
@@ -62,7 +62,7 @@
                 "https://alma.now/assets/site/ios-agent-chat.webp"
             ],
             "featureList": [
-                "GUI client for herdr on macOS, Windows, Linux and iPhone",
+                "GUI client for herdr on macOS, Windows, Linux, iPhone and Android",
                 "Claude Code, Codex and pi sessions as readable chat transcripts",
                 "Needs-you list and push notifications when an agent is waiting",
                 "Answer multiple-choice questions and approve commands in a tap",
@@ -109,7 +109,7 @@
                     "name": "What is the best GUI client for herdr?",
                     "acceptedAnswer": {
                         "@type": "Answer",
-                        "text": "Alma. It connects to the herdr server on your machine and turns every pane into something you can read and answer: Claude Code, Codex and pi sessions appear as clean chats, agents that are waiting on you rise to the top, and the real terminal is one click away. It runs on macOS, Windows and Linux, and on iPhone paired with your computer."
+                        "text": "Alma. It connects to the herdr server on your machine and turns every pane into something you can read and answer: Claude Code, Codex and pi sessions appear as clean chats, agents that are waiting on you rise to the top, and the real terminal is one click away. It runs on macOS, Windows and Linux, and on iPhone and Android paired with your computer."
                     }
                 },
                 {
@@ -117,7 +117,7 @@
                     "name": "Which platforms does Alma's herdr client run on?",
                     "acceptedAnswer": {
                         "@type": "Answer",
-                        "text": "macOS (Apple Silicon and Intel), Windows and Linux on the desktop, wherever herdr runs, and iPhone through TestFlight, paired with Alma on your computer. Remote Screen, seeing and controlling the desktop from the phone, needs a Mac."
+                        "text": "macOS (Apple Silicon and Intel), Windows and Linux on the desktop, wherever herdr runs, and iPhone (TestFlight) or Android (APK), paired with Alma on your computer. Remote Screen, seeing and controlling the desktop from the phone, needs a Mac."
                     }
                 },
                 {
@@ -357,6 +357,9 @@
             }
 
             /* Bracketed buttons: [ ↓ Download for macOS ] */
+            .btn[hidden] {
+                display: none;
+            }
             .btn {
                 display: inline-flex;
                 align-items: center;
@@ -579,6 +582,10 @@
                 display: flex;
                 gap: 12px;
                 flex-wrap: wrap;
+            }
+            .hero-phones {
+                display: flex;
+                gap: 12px;
             }
             .hero-note {
                 margin: 20px 0 0;
@@ -1303,16 +1310,21 @@
 ██      ██ ██████████ ██      ██ ██      ██</pre>
                     <h1 data-i18n="hero.title">The best <em>herdr</em> GUI, on your desk and in your pocket.</h1>
                     <p class="hero-sub" data-i18n="hero.sub">
-                        Alma is the GUI client for herdr on Mac, Windows, Linux and iPhone. Every Claude Code, Codex and pi agent as a clean chat, the ones that need you
+                        Alma is the GUI client for herdr on Mac, Windows, Linux, iPhone and Android. Every Claude Code, Codex and pi agent as a clean chat, the ones that need you
                         first, answered in a tap. Plus every AI model and a memory that's yours.
                     </p>
                     <div class="hero-buttons">
                         <a href="#download" class="btn btn-primary"><span aria-hidden="true">↓</span><span id="hero-download-label">Download for macOS</span></a>
-                        <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
-                            ><span data-i18n="hero.beta">Join the iPhone beta</span><span aria-hidden="true">↗</span></a
-                        >
+                        <span class="hero-phones">
+                            <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
+                                ><span data-i18n="hero.beta">iPhone beta</span><span aria-hidden="true">↗</span></a
+                            >
+                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v2.6/Alma-2.6.apk" class="btn btn-outline" id="hero-android"
+                                ><span aria-hidden="true">↓</span><span data-i18n="hero.android">Android APK</span></a
+                            >
+                        </span>
                     </div>
-                    <p class="hero-note" data-i18n="hero.note">herdr GUI for macOS, Windows, Linux and iPhone · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
+                    <p class="hero-note" data-i18n="hero.note">herdr GUI for macOS, Windows, Linux, iPhone and Android · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
                 </div>
                 <div class="hero-art">
                     <pre id="ascii-alma" role="img" aria-label="Alma's icon, drawn in text characters"></pre>
@@ -1356,7 +1368,7 @@
                     <p data-i18n="agents.lead">
                         Alma is a full GUI for <a href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, the runtime your coding agents live on.
                         Claude Code, Codex and pi keep running in their herdr panes; Alma shows each one as a clean chat, tells you who needs you, and lets you
-                        answer from macOS, Windows, Linux or your iPhone. <a href="/docs/features/herdr">Read the herdr guide →</a>
+                        answer from macOS, Windows, Linux, iPhone or Android. <a href="/docs/features/herdr">Read the herdr guide →</a>
                     </p>
                 </div>
                 <div class="box reveal">
@@ -1602,11 +1614,11 @@
                 <div class="faq reveal">
                     <details class="faq-item" open>
                         <summary data-i18n="faq.q1">What is the best GUI client for herdr?</summary>
-                        <p data-i18n="faq.a1">Alma. It connects to the herdr server on your machine and turns every pane into something you can read and answer: Claude Code, Codex and pi sessions appear as clean chats, agents that are waiting on you rise to the top, and the real terminal is one click away. It runs on macOS, Windows and Linux, and on iPhone paired with your computer.</p>
+                        <p data-i18n="faq.a1">Alma. It connects to the herdr server on your machine and turns every pane into something you can read and answer: Claude Code, Codex and pi sessions appear as clean chats, agents that are waiting on you rise to the top, and the real terminal is one click away. It runs on macOS, Windows and Linux, and on iPhone and Android paired with your computer.</p>
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q2">Which platforms does Alma's herdr client run on?</summary>
-                        <p data-i18n="faq.a2">macOS (Apple Silicon and Intel), Windows and Linux on the desktop, wherever herdr runs, and iPhone through TestFlight, paired with Alma on your computer. Remote Screen, seeing and controlling the desktop from the phone, needs a Mac.</p>
+                        <p data-i18n="faq.a2">macOS (Apple Silicon and Intel), Windows and Linux on the desktop, wherever herdr runs, and iPhone (TestFlight) or Android (APK), paired with Alma on your computer. Remote Screen, seeing and controlling the desktop from the phone, needs a Mac.</p>
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q3">Which coding agents can I follow?</summary>
@@ -1757,14 +1769,14 @@
                 'nav.download': '下载',
                 'hero.eyebrow': 'Alma iPhone 版公测中',
                 'hero.title': '最好用的 <em>herdr</em> 图形客户端，桌面和口袋里都有。',
-                'hero.sub': 'Alma 是 Mac、Windows、Linux 和 iPhone 上的 herdr 图形客户端。每个 Claude Code、Codex 和 pi Agent 都是一段干净的对话，等你的排最前，点一下就能回复。还有所有 AI 模型，以及真正属于你的记忆。',
-                'hero.beta': '加入 iPhone 公测',
-                'hero.android': '下载 Android 版',
-                'hero.note': 'herdr 客户端支持 macOS、Windows、Linux 和 iPhone · 支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 及任何兼容 API',
+                'hero.sub': 'Alma 是 Mac、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端。每个 Claude Code、Codex 和 pi Agent 都是一段干净的对话，等你的排最前，点一下就能回复。还有所有 AI 模型，以及真正属于你的记忆。',
+                'hero.beta': 'iPhone 公测版',
+                'hero.android': 'Android 版',
+                'hero.note': 'herdr 客户端支持 macOS、Windows、Linux、iPhone 和 Android · 支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 及任何兼容 API',
                 'agents.eyebrow': 'herdr 图形客户端',
                 'agents.title': '你的编程 Agent，<em>读起来就像对话。</em>',
                 'agents.lead':
-                    'Alma 是 <a href="https://herdr.dev" target="_blank" rel="noopener">herdr</a> 的完整图形界面——herdr 是编程 Agent 运行的地方。Claude Code、Codex 和 pi 照常在 herdr 面板里运行；Alma 把每一个都呈现为干净的对话，告诉你谁在等你，并让你在 macOS、Windows、Linux 或 iPhone 上直接回复。<a href="/docs/zh/features/herdr">阅读 herdr 使用指南 →</a>',
+                    'Alma 是 <a href="https://herdr.dev" target="_blank" rel="noopener">herdr</a> 的完整图形界面——herdr 是编程 Agent 运行的地方。Claude Code、Codex 和 pi 照常在 herdr 面板里运行；Alma 把每一个都呈现为干净的对话，告诉你谁在等你，并让你在 macOS、Windows、Linux、iPhone 或 Android 上直接回复。<a href="/docs/zh/features/herdr">阅读 herdr 使用指南 →</a>',
                 'agents.p1.t': '等你的，排最前',
                 'agents.p1.d': '在等你回答问题或授权的 Agent 会排到最上面；它们一停下，你的手机就会收到推送。',
                 'agents.p2.t': '看对话，不翻终端',
@@ -1817,9 +1829,9 @@
                 'faq.eyebrow': 'herdr + Alma 常见问题',
                 'faq.title': '关于 herdr 图形客户端',
                 'faq.q1': "最好的 herdr 图形客户端是哪个？",
-                'faq.a1': "Alma。它连接你电脑上的 herdr 服务，把每个面板变成能读、能回复的界面：Claude Code、Codex 和 pi 的会话显示为干净的对话，等你回应的 Agent 排在最前，真实终端一键切换。支持 macOS、Windows 和 Linux，iPhone 与电脑配对后也能用。",
+                'faq.a1': "Alma。它连接你电脑上的 herdr 服务，把每个面板变成能读、能回复的界面：Claude Code、Codex 和 pi 的会话显示为干净的对话，等你回应的 Agent 排在最前，真实终端一键切换。支持 macOS、Windows 和 Linux，iPhone 和 Android 与电脑配对后也能用。",
                 'faq.q2': "Alma 的 herdr 客户端支持哪些平台？",
-                'faq.a2': "桌面端支持 macOS（Apple Silicon 与 Intel）、Windows 和 Linux，herdr 能跑的地方都行；iPhone 通过 TestFlight 安装，与电脑上的 Alma 配对使用。远程屏幕（在手机上查看并操控桌面）需要 Mac。",
+                'faq.a2': "桌面端支持 macOS（Apple Silicon 与 Intel）、Windows 和 Linux，herdr 能跑的地方都行；iPhone 通过 TestFlight、Android 通过 APK 安装，与电脑上的 Alma 配对使用。远程屏幕（在手机上查看并操控桌面）需要 Mac。",
                 'faq.q3': "可以跟进哪些编程 Agent？",
                 'faq.a3': "herdr 里运行的任何程序都会显示为实时终端。Claude Code、Codex 和 pi 还有完整的对话视图：步骤折叠、代码格式化，提问直接变成按钮。",
                 'faq.q4': "需要改变我使用 herdr 的方式吗？",
@@ -1843,15 +1855,9 @@
                 en: { toggle: '中文', toggleLabel: '切换到中文', theme: 'Toggle dark mode' },
                 zh: { toggle: 'EN', toggleLabel: 'Switch to English', theme: '切换深色模式' },
             };
-            // On an Android phone the mobile button is the APK, not the iPhone beta.
-            // Swapped before EN is collected so the new label translates too.
-            if (/Android/i.test(navigator.userAgent || '')) {
-                const mobile = document.getElementById('hero-mobile');
-                mobile.href = 'https://github.com/yetone/alma-releases/releases/download/android-v2.6/Alma-2.6.apk';
-                mobile.removeAttribute('target');
-                mobile.removeAttribute('rel');
-                mobile.innerHTML = '<span aria-hidden="true">↓</span><span data-i18n="hero.android">Download for Android</span>';
-            }
+            // A phone sees only its own store: Android hides the iPhone beta, iPhone the APK.
+            if (/Android/i.test(navigator.userAgent || '')) document.getElementById('hero-mobile').hidden = true;
+            else if (/iPhone|iPad/i.test(navigator.userAgent || '')) document.getElementById('hero-android').hidden = true;
             const EN = {};
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 EN[el.dataset.i18n] = el.innerHTML;
