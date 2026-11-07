@@ -8,7 +8,7 @@ import os from 'os';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle-orm';
+import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql, getTableColumns } from 'drizzle-orm';
 import imageSize from 'image-size';
 import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '../src/lib/references/core';
 import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/aihubmix';
@@ -1211,6 +1211,9 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_activity_events_kind ON activity_events(kind)',
             'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session ON activity_snapshots(session_id, timestamp)',
             'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_storage_tier ON activity_snapshots(storage_tier)',
+            // Serves the rotator's "oldest N of a tier" (ORDER BY timestamp LIMIT) without
+            // reading the whole tier into a temp B-tree: 520 ms cold-cache on 25k rows.
+            'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_tier_time ON activity_snapshots(storage_tier, timestamp)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session ON activity_ocr_frames(session_id)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL',
@@ -1692,21 +1695,26 @@ export class DatabaseService {
 
         // Best-effort lightweight migrations for existing DBs
 
-        // Fix dirty data: cron bug left NULL metadata/updated_at in chat_messages
-        try {
-            this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
-        } catch {}
-        try {
-            this.sqlite.exec('UPDATE chat_messages SET updated_at = created_at WHERE updated_at IS NULL');
-        } catch {}
-
-        // Migration: Remove NOT NULL from chat_messages.metadata
-        // Instead of risky table recreation, just ensure NULLs are patched.
-        // The NOT NULL constraint in existing tables is harmless as long as we
-        // always provide metadata in INSERT statements (schema default handles new installs).
-        try {
-            this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
-        } catch {}
+        // Fix dirty data: cron bug left NULL metadata/updated_at in chat_messages.
+        // (Also stands in for removing NOT NULL from chat_messages.metadata:
+        // instead of a risky table recreation the NULLs are patched, and every
+        // INSERT provides metadata.)
+        //
+        // Once per database, not on every launch: metadata and updated_at have
+        // no index and sit after the large `message` column, so each of these
+        // statements walked every row's overflow chain — about 1.2–1.6 s of
+        // synchronous main-process work on a 900 MB profile, before the first
+        // window could load.
+        const NULL_MESSAGE_FIELDS_FIX = 'chat_messages_null_metadata_updated_at_v1';
+        if (!this.hasMigrationRun(NULL_MESSAGE_FIELDS_FIX)) {
+            try {
+                this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
+                this.sqlite.exec('UPDATE chat_messages SET updated_at = created_at WHERE updated_at IS NULL');
+                this.markMigrationComplete(NULL_MESSAGE_FIELDS_FIX);
+            } catch (e) {
+                console.warn('[DB] chat_messages NULL field fix failed; retrying next launch:', e);
+            }
+        }
         // Clean up any leftover temp table from a previous failed migration attempt
         try {
             this.sqlite.exec('DROP TABLE IF EXISTS chat_messages_new');
@@ -3444,6 +3452,32 @@ export class DatabaseService {
     }
 
     /**
+     * getAllThreads for a sidebar list: the same rows and order, but metadata
+     * without the per-message bookkeeping a list never reads — `activePath`
+     * (one id per message on the path) and `savedTails`. On a 6.6k-thread
+     * profile those are 1.64 MB of the 1.83 MB of metadata, and parsing them
+     * made GET /api/threads 180–520 ms of synchronous main-process time;
+     * without them it is ~25 ms. Thread views fetch GET /api/threads/:id.
+     */
+    getThreadListItems(): ChatThread[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db
+            .select({
+                ...getTableColumns(chatThreads),
+                metadata:
+                    sql`CASE WHEN json_valid(${chatThreads.metadata}) THEN json_remove(${chatThreads.metadata}, '$.activePath', '$.savedTails') ELSE ${chatThreads.metadata} END`.mapWith(
+                        chatThreads.metadata
+                    ),
+            })
+            .from(chatThreads)
+            .where(isNull(chatThreads.promptAppId))
+            .orderBy(desc(chatThreads.isFavorited), desc(chatThreads.isFavoritePinned), desc(chatThreads.favoritePinnedOrder), desc(chatThreads.updatedAt))
+            .all() as ChatThread[];
+    }
+
+    /**
      * Distinct models of the most recently updated threads, newest first —
      * excluding `excludeThreadId`, prompt-app threads and team channels (which
      * have no model of their own). Feeds the model fallback for turns nobody
@@ -5015,6 +5049,31 @@ export class DatabaseService {
             .limit(limit)
             .all()
             .map(r => r.id);
+    }
+
+    /** Highest chat_messages rowid (0 when empty); bounds a ranged scan. */
+    getMaxMessageRowid(): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const row = this.sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM chat_messages').get() as { m: number };
+        return row.m;
+    }
+
+    /**
+     * findMessageIdsWithLegacyBase64Images over one rowid range
+     * (afterRowid, upToRowid]. The full probe is a LIKE over every message
+     * (no index serves it) and took 1.3–4 s as one statement; walking it in
+     * ranges lets the caller yield between them.
+     */
+    findMessageIdsWithLegacyBase64ImagesInRange(afterRowid: number, upToRowid: number): string[] {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const rows = this.sqlite
+            .prepare(
+                `SELECT id FROM chat_messages
+                 WHERE rowid > ? AND rowid <= ?
+                   AND (message LIKE '%;base64,%' OR message LIKE '%"image_base64"%')`
+            )
+            .all(afterRowid, upToRowid) as Array<{ id: string }>;
+        return rows.map(r => r.id);
     }
 
     /**

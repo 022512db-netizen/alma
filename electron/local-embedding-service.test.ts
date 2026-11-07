@@ -33,7 +33,7 @@ describe('LocalEmbeddingService model cache', () => {
     });
 
     it('alternating between two models loads each pipeline exactly once', async () => {
-        const svc = new LocalEmbeddingService();
+        const svc = new LocalEmbeddingService({ inProcess: true });
         const [a, b] = AVAILABLE_LOCAL_MODELS;
 
         // The regression this guards: a single-slot cache rebuilt the pipeline
@@ -51,7 +51,7 @@ describe('LocalEmbeddingService model cache', () => {
     });
 
     it('loading a third model evicts and DISPOSES the least-recently-used one', async () => {
-        const svc = new LocalEmbeddingService();
+        const svc = new LocalEmbeddingService({ inProcess: true });
         const [a, b, c] = AVAILABLE_LOCAL_MODELS;
 
         await svc.generateEmbedding('x', a.id);
@@ -69,11 +69,39 @@ describe('LocalEmbeddingService model cache', () => {
     });
 
     it('deduplicates concurrent loads of the same model', async () => {
-        const svc = new LocalEmbeddingService();
+        const svc = new LocalEmbeddingService({ inProcess: true });
         const [a] = AVAILABLE_LOCAL_MODELS;
 
         await Promise.all([svc.generateEmbedding('1', a.id), svc.generateEmbedding('2', a.id), svc.generateEmbedding('3', a.id)]);
 
         expect(pipelineMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('unloads an idle model after 3 minutes and reloads it on the next use', async () => {
+        vi.useFakeTimers();
+        try {
+            const svc = new LocalEmbeddingService({ inProcess: true });
+            const [a] = AVAILABLE_LOCAL_MODELS;
+
+            await svc.generateEmbedding('x', a.id);
+            expect(svc.isReady()).toBe(true);
+
+            // Used again within the window: stays loaded.
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+            await svc.generateEmbedding('x', a.id);
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+            expect(disposeCalls).toEqual([]);
+
+            // Idle past the window: disposed, so its ~0.5-1 GB is released.
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+            expect(disposeCalls).toEqual([a.huggingfaceId]);
+            expect(svc.isReady()).toBe(false);
+
+            await svc.generateEmbedding('x', a.id);
+            expect(pipelineMock).toHaveBeenCalledTimes(2);
+            expect(svc.isReady()).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

@@ -1,4 +1,6 @@
-type DiagnosticArea = 'api' | 'tool';
+// startup: a step of launch; job: background main-process work (archiver,
+// migrations). Both are main-process synchronous work a stall can sit inside.
+type DiagnosticArea = 'api' | 'tool' | 'startup' | 'job';
 type DiagnosticStatus = 'ok' | 'error' | 'timeout' | 'blocked';
 
 export interface DiagnosticEntry {
@@ -79,6 +81,7 @@ export function beginDiagnosticOperation(
         // Fast successful API requests are noise. Active requests still appear
         // in a hang snapshot, and slow/error requests are retained afterward.
         if (entry.area === 'api' && status === 'ok' && durationMs < 250) return;
+        if ((entry.area === 'startup' || entry.area === 'job') && status === 'ok' && durationMs < 50) return;
         pushRecent({
             area: entry.area,
             operation: entry.operation,
@@ -201,4 +204,29 @@ export function __resetResponsivenessDiagnosticsForTest(): void {
     active.clear();
     recent.length = 0;
     nextId = 1;
+}
+
+/** Runs `work` as one named diagnostic operation (see beginDiagnosticOperation). */
+export function withDiagnosticOperation<T>(area: DiagnosticArea, operation: string, work: () => T): T {
+    const finish = beginDiagnosticOperation(area, operation);
+    try {
+        const result = work();
+        if (result instanceof Promise) {
+            return result.then(
+                value => {
+                    finish('ok');
+                    return value;
+                },
+                error => {
+                    finish('error');
+                    throw error;
+                }
+            ) as T;
+        }
+        finish('ok');
+        return result;
+    } catch (error) {
+        finish('error');
+        throw error;
+    }
 }

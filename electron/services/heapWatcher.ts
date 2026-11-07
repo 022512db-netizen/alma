@@ -219,21 +219,27 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     // File sink: same lines as stderr, but survivable in packaged builds.
     const memLogPath = path.join(app.getPath('userData'), 'memory.log');
     const MEM_LOG_MAX_BYTES = 5 * 1024 * 1024;
+    // Appends are chained (order kept) and async: this runs every tick on the
+    // main thread, and sync stat/append there showed up in stall profiles.
+    let memLogChain: Promise<void> = Promise.resolve();
     const writeLine = (line: string) => {
         process.stderr.write(line);
         if (!opts.logToFile) return;
-        try {
-            try {
-                if (fs.statSync(memLogPath).size > MEM_LOG_MAX_BYTES) {
-                    fs.renameSync(memLogPath, memLogPath + '.1'); // keep one previous generation
+        const stamped = `${new Date().toISOString()} ${line}`;
+        memLogChain = memLogChain
+            .then(async () => {
+                try {
+                    if ((await fs.promises.stat(memLogPath)).size > MEM_LOG_MAX_BYTES) {
+                        await fs.promises.rename(memLogPath, memLogPath + '.1'); // keep one previous generation
+                    }
+                } catch {
+                    /* no file yet */
                 }
-            } catch {
-                /* no file yet */
-            }
-            fs.appendFileSync(memLogPath, `${new Date().toISOString()} ${line}`);
-        } catch {
-            /* never let logging break the watcher */
-        }
+                await fs.promises.appendFile(memLogPath, stamped);
+            })
+            .catch(() => {
+                /* never let logging break the watcher */
+            });
     };
 
     const highMemThreshold = opts.highMemoryThresholdBytes ?? 1.5 * 1024 * 1024 * 1024;

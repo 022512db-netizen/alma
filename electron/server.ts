@@ -24,7 +24,7 @@ import { app, BrowserWindow, powerMonitor } from 'electron';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
-import { getAppInfo, checkForUpdatesManually, downloadUpdate, onAutoDownloadSettingChanged, quitAndInstall } from './auto-updater';
+import { getAppInfo, checkForUpdatesManually, downloadUpdate, onAutoDownloadSettingChanged, confirmAndQuitAndInstall } from './auto-updater';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
 import mammoth from 'mammoth';
@@ -412,7 +412,7 @@ import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './c
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
-import { beginDiagnosticOperation, classifyApiOperation } from './services/responsivenessDiagnostics';
+import { beginDiagnosticOperation, classifyApiOperation, withDiagnosticOperation } from './services/responsivenessDiagnostics';
 import { buildInitialActiveTools, expandActiveToolCompanions, mentionsOverflowArchive } from './tools/activeToolSet';
 import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
@@ -616,6 +616,8 @@ const GENERATION_RETRY_BASE_DELAY_MS = 1000;
 const BG_RESUME_DEBOUNCE_MS = 1500; // batch near-simultaneous completions
 const BG_RESUME_MAX_DEFERRALS = 900; // ~30min (×2s) waiting for a busy thread to go idle, then drop
 const BG_RESUME_MAX_PER_MIN = 6; // runaway backstop — defer (never drop) past this rate
+/** Set once a legacy base64 image sweep finds nothing it can rewrite (see runLegacyImageMigrationOnce). */
+const LEGACY_IMAGE_SWEEP_DONE = 'legacy_base64_image_sweep_done_v1';
 const BG_RESUME_CONSUMED_TTL_MS = 5 * 60_000; // how long an in-turn-read id suppresses a late completion
 
 /**
@@ -3679,6 +3681,29 @@ export class APIServer {
      * Safe to re-run — extractAndPersistImages's existsSync guard keeps it
      * idempotent.
      */
+    /**
+     * The legacy-image candidate probe, walked in rowid ranges sized to ~40 ms
+     * each with a macrotask between them. As one statement it held the main
+     * thread 4.0 s (mac1, 900 MB profile) at +30 s after launch.
+     */
+    private async findLegacyBase64ImageIdsYielding(limit: number): Promise<string[]> {
+        const maxRowid = databaseService.getMaxMessageRowid();
+        const ids: string[] = [];
+        let after = 0;
+        let span = 500;
+        while (after < maxRowid && ids.length < limit) {
+            const upTo = Math.min(maxRowid, after + span);
+            const startedAt = performance.now();
+            ids.push(...withDiagnosticOperation('job', 'job.legacyImageProbe', () => databaseService.findMessageIdsWithLegacyBase64ImagesInRange(after, upTo)));
+            const ms = performance.now() - startedAt;
+            after = upTo;
+            // Aim each range at ~40 ms: rows vary from bytes to tens of MB.
+            span = Math.max(50, Math.min(20_000, Math.round(span * (ms > 0 ? Math.min(4, 40 / ms) : 4))));
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        return ids.slice(0, limit);
+    }
+
     private async runLegacyImageMigrationOnce(limit: number): Promise<void> {
         const start = Date.now();
         // CONFIRMED OOM ROOT CAUSE: the previous implementation called
@@ -3695,9 +3720,18 @@ export class APIServer {
         // NOT loaded), then walk one ID at a time — load → rewrite →
         // persist → let V8 free the row before pulling the next one.
         // Heap stays bounded to a single message's footprint per step.
-        const ids = databaseService.findMessageIdsWithLegacyBase64Images(limit);
+        // The candidate probe is a LIKE over every chat_messages row (no index
+        // can serve it): 1.3–1.9 s of synchronous main-process time on a 900 MB
+        // profile. Rows it matches that extractAndPersistImages cannot rewrite
+        // (base64 inside text or tool output, not an image file part) match
+        // again on every launch, so a sweep that makes no progress ends the
+        // migration for good. Rows that still carry an image part are migrated
+        // lazily when their thread is opened (getThread persists the rewrite).
+        if (databaseService.hasNamedMigrationRun(LEGACY_IMAGE_SWEEP_DONE)) return;
+        const ids = await this.findLegacyBase64ImageIdsYielding(limit);
         if (ids.length === 0) {
             console.log('[ImageMigration] no legacy base64 image rows remaining');
+            databaseService.markNamedMigrationComplete(LEGACY_IMAGE_SWEEP_DONE);
             return;
         }
         let rewritten = 0;
@@ -3717,6 +3751,7 @@ export class APIServer {
             await new Promise(resolve => setImmediate(resolve));
         }
         console.log(`[ImageMigration] swept ${ids.length} candidate row(s), rewrote ${rewritten}, took ${Date.now() - start}ms`);
+        if (rewritten === 0) databaseService.markNamedMigrationComplete(LEGACY_IMAGE_SWEEP_DONE);
     }
 
     private extractAndPersistImages(
@@ -4193,7 +4228,7 @@ export class APIServer {
         this.app.post('/api/channels/telegram/clear-inactive', this.clearInactiveTelegramSessions.bind(this));
         this.app.post('/api/threads/archive', (_req: express.Request, res: express.Response) => {
             if (this.threadArchiver) {
-                this.threadArchiver.archiveAllThreads();
+                void this.threadArchiver.archiveAllThreads();
                 res.json({ message: 'Archive triggered' });
             } else {
                 res.status(503).json({ error: 'Thread archiver not initialized' });
@@ -5532,9 +5567,15 @@ export class APIServer {
                 res.status(500).json({ success: false, error: error.message });
             }
         });
-        this.app.post('/api/update/install', (_req, res) => {
-            res.json({ status: 'installing' });
-            setTimeout(() => quitAndInstall(), 1000);
+        // Not a user click: any local process can POST here, so the restart
+        // waits for the user's confirmation in a native dialog.
+        this.app.post('/api/update/install', async (_req, res) => {
+            try {
+                const confirmed = await confirmAndQuitAndInstall('api');
+                res.json({ status: confirmed ? 'installing' : 'declined' });
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
         });
 
         // Pin/unpin message
@@ -13130,7 +13171,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             // Team channels live on the Team page; in the private list they
             // would read as a chat of the user's own.
-            const threads = databaseService.getAllThreads().filter(t => !t.metadata?.teamChannel);
+            // `fields=list` (the desktop sidebar) leaves out the per-message
+            // bookkeeping in metadata (activePath…), which is most of the
+            // payload and of the parse time. Other clients get full rows.
+            const listOnly = req.query.fields === 'list';
+            const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(t => !t.metadata?.teamChannel);
             const showExternal = req.query.showExternal === 'true';
             // Filter out threads created by Telegram/Discord/Feishu channel mappings and cron jobs (hide from UI by default)
             if (!showExternal) {
@@ -17096,7 +17141,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     /** One bounded scan at boot to find loops that outlived the last run. */
     private restoreLoops(): void {
         try {
-            for (const thread of databaseService.getAllThreads?.() ?? []) {
+            for (const thread of databaseService.getThreadListItems()) {
                 const meta = (thread.metadata || {}) as Record<string, unknown>;
                 const loop = meta.loop as LoopState | undefined;
                 if (loop && isLoopActive(loop)) this.loopingThreadIds.add(thread.id);
@@ -24646,8 +24691,8 @@ Never:
                             }
                         }
 
-                        // Archive the thread after generation completes (sync fs writes —
-                        // can be 50-200ms for long threads, must not block UI)
+                        // Archive the thread once its turns settle (debounced, chunked
+                        // and async inside the archiver — never a synchronous step here)
                         if (this.threadArchiver) {
                             try {
                                 this.threadArchiver.archiveThread(threadId);
@@ -27163,7 +27208,7 @@ Never:
         // Set chat callbacks for plugin context
         pluginManager.setChatCallbacks(
             async () => {
-                const threads = databaseService.getAllThreads();
+                const threads = databaseService.getThreadListItems();
                 return threads.map(t => ({
                     id: t.id,
                     title: t.title ?? undefined,
@@ -27236,137 +27281,227 @@ Never:
                 // microtask (and IPC 'server-ready') fires without delay.
                 resolve(this.port);
 
-                setImmediate(() => {
+                // Post-listen startup, one named step per macrotask: the event
+                // loop runs between steps (IPC, the first renderer requests), a
+                // slow step is logged by name, and a stall that lands inside one
+                // names it in responsiveness.log instead of an empty operations
+                // list.
+                void this.runStartupSteps([
                     // Generate API spec for alma-operator agent (after port is determined)
-                    try {
-                        const specPath = generateApiSpec(this.port);
-                        console.log(`[APISpec] Generated at: ${specPath}`);
-                    } catch (error) {
-                        console.error('[APISpec] Failed to generate API spec:', error);
-                    }
-
-                    // References: one-shot backfill of the links table for pre-existing messages
-                    try {
-                        const backfill = backfillReferenceLinks();
-                        if (backfill) console.log(`[References] Backfilled ${backfill.links} links from ${backfill.messages} messages`);
-                    } catch (error) {
-                        console.error('[References] Backfill failed:', error);
-                    }
-                    // References: scan object bodies (prompt/memory/snippet/skill) for outgoing links
-                    reindexObjectBodies()
-                        .then(r => {
-                            if (r.prompts + r.memories + r.snippets + r.skills + r.agents > 0) {
-                                console.log(`[References] Indexed body links: ${JSON.stringify(r)}`);
+                    [
+                        'apiSpec',
+                        () => {
+                            try {
+                                const specPath = generateApiSpec(this.port);
+                                console.log(`[APISpec] Generated at: ${specPath}`);
+                            } catch (error) {
+                                console.error('[APISpec] Failed to generate API spec:', error);
                             }
-                        })
-                        .catch(error => console.error('[References] Object body reindex failed:', error));
-
+                        },
+                    ],
+                    // References: one-shot backfill of the links table for pre-existing messages
+                    [
+                        'references',
+                        () => {
+                            try {
+                                const backfill = backfillReferenceLinks();
+                                if (backfill) console.log(`[References] Backfilled ${backfill.links} links from ${backfill.messages} messages`);
+                            } catch (error) {
+                                console.error('[References] Backfill failed:', error);
+                            }
+                            // References: scan object bodies (prompt/memory/snippet/skill) for outgoing links
+                            reindexObjectBodies()
+                                .then(r => {
+                                    if (r.prompts + r.memories + r.snippets + r.skills + r.agents > 0) {
+                                        console.log(`[References] Indexed body links: ${JSON.stringify(r)}`);
+                                    }
+                                })
+                                .catch(error => console.error('[References] Object body reindex failed:', error));
+                        },
+                    ],
                     // Cleanup stale tool states from previous crashes/restarts
-                    this.cleanupStaleToolStates();
-
+                    [
+                        'cleanupStaleToolStates',
+                        () => {
+                            this.cleanupStaleToolStates();
+                        },
+                    ],
                     // Startup recovery: detect interrupted tasks and resume them
                     // Must run AFTER cleanupStaleToolStates so we can detect "Interrupted (app restarted)" markers
-                    this.resetStuckGenerations();
-
+                    [
+                        'resetStuckGenerations',
+                        () => {
+                            this.resetStuckGenerations();
+                        },
+                    ],
                     // Load hashline edit mode setting
-                    try {
-                        const hlSettings = databaseService.getSettings();
-                        if (hlSettings?.settingsData) {
-                            const parsed = JSON.parse(hlSettings.settingsData);
-                            const enabled = parsed?.tools?.hashlineEdit === true;
-                            setHashlineEnabled(enabled);
-                            if (enabled) console.log('[Tools] Hashline edit mode enabled');
-                        }
-                    } catch (e) {
-                        console.error('[Tools] Failed to load hashline setting:', e);
-                    }
-
+                    [
+                        'hashlineSetting',
+                        () => {
+                            try {
+                                const hlSettings = databaseService.getSettings();
+                                if (hlSettings?.settingsData) {
+                                    const parsed = JSON.parse(hlSettings.settingsData);
+                                    const enabled = parsed?.tools?.hashlineEdit === true;
+                                    setHashlineEnabled(enabled);
+                                    if (enabled) console.log('[Tools] Hashline edit mode enabled');
+                                }
+                            } catch (e) {
+                                console.error('[Tools] Failed to load hashline setting:', e);
+                            }
+                        },
+                    ],
                     // Start background usage data migration if needed
-                    this.startBackgroundUsageMigrationIfNeeded();
-
+                    [
+                        'usageMigration',
+                        () => {
+                            this.startBackgroundUsageMigrationIfNeeded();
+                        },
+                    ],
                     // Start heartbeat self-check
-                    this.startHeartbeat();
-
+                    [
+                        'heartbeat',
+                        () => {
+                            this.startHeartbeat();
+                        },
+                    ],
                     // Start periodic plugin update checks
-                    this.startPluginUpdateChecker();
-
+                    [
+                        'pluginUpdateChecker',
+                        () => {
+                            this.startPluginUpdateChecker();
+                        },
+                    ],
                     // Start Telegram bot if enabled
-                    this.initializeTelegramBot();
-
+                    [
+                        'telegram',
+                        () => {
+                            this.initializeTelegramBot();
+                        },
+                    ],
                     // Start Discord bot if enabled
-                    this.initializeDiscordBot();
-
+                    [
+                        'discord',
+                        () => {
+                            this.initializeDiscordBot();
+                        },
+                    ],
                     // One-shot legacy image migration: walk a bounded batch of
                     // chat_messages rows whose JSON still embeds a base64 data
                     // URL, run them through extractAndPersistImages so the URLs
                     // get rewritten to gallery_cache and the rows shrink.
                     // Deferred 30s so the user sees the UI come up first; if
                     // there's more than 200 left, the next launch picks them up.
-                    setTimeout(() => {
-                        this.runLegacyImageMigrationOnce(200).catch(e => {
-                            console.error('[ImageMigration] background sweep failed:', e);
-                        });
-                    }, 30_000).unref?.();
-
+                    [
+                        'legacyImageTimer',
+                        () => {
+                            setTimeout(() => {
+                                this.runLegacyImageMigrationOnce(200).catch(e => {
+                                    console.error('[ImageMigration] background sweep failed:', e);
+                                });
+                            }, 30_000).unref?.();
+                        },
+                    ],
                     // Start Feishu / Lark bots if enabled
-                    this.initializeFeishuBot('feishu');
-                    this.initializeFeishuBot('lark');
-
+                    [
+                        'feishu',
+                        () => {
+                            this.initializeFeishuBot('feishu');
+                            this.initializeFeishuBot('lark');
+                        },
+                    ],
                     // Start WeChat bot if enabled
-                    this.initializeWeixinBot();
-
+                    [
+                        'weixin',
+                        () => {
+                            this.initializeWeixinBot();
+                        },
+                    ],
                     // The user's "Device name", before anything advertises this computer.
-                    this.applyDeviceNameFromSettings();
-
+                    [
+                        'deviceName',
+                        () => {
+                            this.applyDeviceNameFromSettings();
+                        },
+                    ],
                     // Start mobile relay client if enabled
-                    this.syncMobileRelayFromSettings();
-
+                    [
+                        'mobileRelay',
+                        () => {
+                            this.syncMobileRelayFromSettings();
+                        },
+                    ],
                     // Team host / membership, if configured. Routes are
                     // registered in the constructor (before the DB opens), so
                     // the ledger tables are created here.
-                    try {
-                        this.teamCore?.ensureTables();
-                        this.syncTeamHostFromSettings();
-                        this.teamClient?.sync();
-                    } catch (err) {
-                        console.error('[Team] startup failed:', err);
-                    }
-
+                    [
+                        'team',
+                        () => {
+                            try {
+                                this.teamCore?.ensureTables();
+                                this.syncTeamHostFromSettings();
+                                this.teamClient?.sync();
+                            } catch (err) {
+                                console.error('[Team] startup failed:', err);
+                            }
+                        },
+                    ],
                     // Start heartbeat agent service
-                    try {
-                        this.initializeHeartbeatService();
-                    } catch (e) {
-                        console.error('[HeartbeatService] Init failed:', e);
-                    }
-
+                    [
+                        'heartbeatService',
+                        () => {
+                            try {
+                                this.initializeHeartbeatService();
+                            } catch (e) {
+                                console.error('[HeartbeatService] Init failed:', e);
+                            }
+                        },
+                    ],
                     // The personal agent first: cron reports its runs to it.
-                    try {
-                        this.initializePersonalAgent();
-                    } catch (e) {
-                        console.error('[Personal] Init failed:', e);
-                    }
-
+                    [
+                        'personalAgent',
+                        () => {
+                            try {
+                                this.initializePersonalAgent();
+                            } catch (e) {
+                                console.error('[Personal] Init failed:', e);
+                            }
+                        },
+                    ],
                     // Start cron job service
-                    try {
-                        this.initializeCronService();
-                    } catch (e) {
-                        console.error('[CronService] Init failed:', e);
-                    }
-
+                    [
+                        'cron',
+                        () => {
+                            try {
+                                this.initializeCronService();
+                            } catch (e) {
+                                console.error('[CronService] Init failed:', e);
+                            }
+                        },
+                    ],
                     // Start thread archiver
-                    try {
-                        this.initializeThreadArchiver();
-                    } catch (e) {
-                        console.error('[ThreadArchiver] Init failed:', e);
-                    }
-
+                    [
+                        'threadArchiver',
+                        () => {
+                            try {
+                                this.initializeThreadArchiver();
+                            } catch (e) {
+                                console.error('[ThreadArchiver] Init failed:', e);
+                            }
+                        },
+                    ],
                     // Start activity recorder if configured
-                    try {
-                        this.initializeActivityRecorder();
-                    } catch (e) {
-                        console.error('[ActivityRecorder] Init failed:', e);
-                    }
-                });
+                    [
+                        'activityRecorder',
+                        () => {
+                            try {
+                                this.initializeActivityRecorder();
+                            } catch (e) {
+                                console.error('[ActivityRecorder] Init failed:', e);
+                            }
+                        },
+                    ],
+                ]);
             });
 
             this.server.on('error', (error: NodeJS.ErrnoException) => {
@@ -27382,13 +27517,37 @@ Never:
     }
 
     /**
+     * Runs post-listen startup steps one macrotask apart, each registered as a
+     * 'startup' diagnostic operation so a main-thread stall during launch names
+     * the step it happened in.
+     */
+    private async runStartupSteps(steps: Array<[string, () => void]>): Promise<void> {
+        const startedAt = Date.now();
+        const slow: string[] = [];
+        for (const [name, step] of steps) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            const stepStartedAt = performance.now();
+            try {
+                withDiagnosticOperation('startup', `startup.${name}`, step);
+            } catch (error) {
+                console.error(`[Startup] step ${name} failed:`, error);
+            }
+            const ms = performance.now() - stepStartedAt;
+            if (ms >= 20) slow.push(`${name}=${Math.round(ms)}ms`);
+        }
+        console.log(`[Startup] post-listen steps done in ${Date.now() - startedAt}ms${slow.length ? `; slow: ${slow.join(', ')}` : ''}`);
+    }
+
+    /**
      * Reset any threads stuck in isGenerating=true state on startup.
      * This handles crash recovery — if the app was killed during generation,
      * threads would be stuck in "Generating" state forever.
      */
     private resetStuckGenerations(): void {
         try {
-            const allThreads = databaseService.getAllThreads();
+            // List rows: only isGenerating/updatedAt/title/model are read here,
+            // and the full metadata (activePath) costs ~100–400 ms on big DBs.
+            const allThreads = databaseService.getThreadListItems();
             let resetCount = 0;
             const threadsToResume: Array<{ id: string; title: string; model?: string }> = [];
             const nowMs = Date.now();
@@ -33457,7 +33616,7 @@ ${result.logs}
             recentThreads: () => {
                 const channelIds = this.getChannelThreadIds();
                 return databaseService
-                    .getAllThreads()
+                    .getThreadListItems()
                     .filter(t => {
                         const m = (t.metadata ?? {}) as Record<string, unknown>;
                         return !m.isCron && !m.personalRun && !channelIds.has(t.id);
@@ -33636,15 +33795,11 @@ ${result.logs}
             // ~/Library/Application Support on macOS.
             const workspacePath = settings?.workspace?.path || databaseService.getOrCreateDefaultWorkspace().path;
 
+            // start() schedules its first pass a couple of minutes out, off the
+            // startup path. With no archive state yet that pass covers every
+            // thread, so there is no separate synchronous first-run archive.
             this.threadArchiver = new ThreadArchiver(workspacePath);
             this.threadArchiver.start();
-
-            // Do a full archive on first run if no archive state exists
-            const stateFile = path.join(workspacePath, 'threads', '.archive-state.json');
-            if (!fs.existsSync(stateFile)) {
-                console.log('[ThreadArchiver] First run — archiving all existing threads');
-                this.threadArchiver.archiveAllThreads();
-            }
         } catch (err) {
             console.error('[ThreadArchiver] Init error:', err);
         }

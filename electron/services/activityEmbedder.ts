@@ -58,7 +58,8 @@ export class ActivityEmbedder {
     }
 
     isModelLoaded(): boolean {
-        return this.loaded;
+        // The service unloads idle models, so ask it rather than trusting the flag.
+        return this.loaded && localEmbeddingService.isReady();
     }
 
     getModelInfo() {
@@ -119,7 +120,8 @@ export class ActivityEmbedder {
     }
 
     private async ensureModel(): Promise<void> {
-        if (this.loaded) return;
+        // Always ask the service: it may have unloaded the model while idle,
+        // and a resident model makes this a cheap LRU touch.
         try {
             await localEmbeddingService.loadModel(this.config.modelId);
             this.loaded = true;

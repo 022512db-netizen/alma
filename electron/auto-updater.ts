@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Notification } from 'electron';
+import { app, BrowserWindow, dialog, Notification } from 'electron';
+import { noteQuitReason } from './lifecycleLog';
 import { existsSync, statSync, createReadStream, mkdirSync, unlinkSync, renameSync, writeFileSync, appendFileSync } from 'fs';
 import { join, dirname, basename } from 'path';
 import { homedir } from 'os';
@@ -381,12 +382,15 @@ export function initializeAutoUpdater() {
 
     registerAutoUpdaterListeners();
 
-    // Check for updates on startup (after 3 seconds)
+    // First check 15 s after launch, off the startup critical path (the first
+    // screen and the post-listen startup steps run in the first seconds). The
+    // check itself is async network IO with an idle timeout
+    // (updater-idle-timeout-patch.ts), so a slow network never blocks main.
     setTimeout(() => {
         updater.checkForUpdates().catch(error => {
             AUTO_UPDATE_LOGGER.error(`Failed to check for updates: ${error.message}`);
         });
-    }, 3000);
+    }, 15_000);
 
     // Check for updates every 30 minutes
     setInterval(
@@ -621,6 +625,8 @@ export function quitAndInstall() {
         return;
     }
     installRequested = true;
+    noteQuitReason('update-install');
+    AUTO_UPDATE_LOGGER.info('quitAndInstall: quitting to install the downloaded update');
     // Windows: the NSIS package is the assisted installer (nsis.oneClick: false), so a
     // non-silent install pops the full wizard — welcome page, directory picker, the lot —
     // every time the user clicks "Restart to update". Pass isSilent so the installer runs
@@ -633,6 +639,33 @@ export function quitAndInstall() {
         return;
     }
     getAutoUpdater().quitAndInstall(true, true);
+}
+
+/**
+ * quitAndInstall for a caller that is not the user's own click (the local
+ * POST /api/update/install, reachable by agents and scripts). The app quits
+ * only after the user confirms in a native dialog, so nothing can restart
+ * Alma in the background on its own.
+ */
+export async function confirmAndQuitAndInstall(source: string): Promise<boolean> {
+    if (installRequested) return true;
+    const parent = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.isVisible());
+    const options = {
+        type: 'question' as const,
+        buttons: ['Restart Now', 'Later'],
+        defaultId: 1,
+        cancelId: 1,
+        message: 'Restart Alma to install the update?',
+        detail: `Requested by ${source}. Running tasks will be interrupted.`,
+    };
+    const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+    if (response !== 0) {
+        AUTO_UPDATE_LOGGER.info(`quitAndInstall from ${source} declined by the user`);
+        return false;
+    }
+    noteQuitReason(`update-install:${source}:confirmed`);
+    quitAndInstall();
+    return true;
 }
 
 /**

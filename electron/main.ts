@@ -75,6 +75,7 @@ import {
     makeHostTunnel,
 } from './herdr-remote';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
+import { installLifecycleLog, noteQuitReason } from './lifecycleLog';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
@@ -387,6 +388,7 @@ if (!gotTheLock) {
     // Another instance is already running, quit this one
     app.quit();
 } else {
+    installLifecycleLog();
     pendingDeepLink = deepLinkIn(process.argv);
     app.on('second-instance', (_event, argv) => {
         // When a second instance is launched, focus the existing window —
@@ -1117,6 +1119,7 @@ function createTray() {
                 label: 'Quit Alma',
                 click: () => {
                     // Force quit - close all windows and quit app
+                    noteQuitReason('tray-menu');
                     isIntentionalQuit = true;
                     if (win && !win.isDestroyed()) {
                         win.destroy();
@@ -1673,6 +1676,7 @@ app.on('window-all-closed', async () => {
         if (apiServer) {
             await apiServer.stop();
         }
+        noteQuitReason('window-all-closed');
         app.quit();
         win = null;
     }
@@ -2193,6 +2197,8 @@ ipcMain.handle('app-download-update', async () => {
 });
 
 ipcMain.handle('app-quit-and-install', () => {
+    // Only the renderer's own "Restart to update" buttons send this.
+    noteQuitReason('update-install:user-button');
     quitAndInstall();
 });
 
@@ -2357,6 +2363,7 @@ ipcMain.handle('remote-launch-state', () => ({ clientOnly: clientOnlyMode }));
 ipcMain.handle('remote-launch-relaunch', () => relaunchAlma(process.argv.slice(1)));
 
 function relaunchAlma(args: string[]): void {
+    noteQuitReason('relaunch:remote-launch');
     app.relaunch({ args });
     app.quit();
 }
@@ -2443,6 +2450,7 @@ async function connectClientOnly(firstHostId: string | null, firstError?: string
         actions.push({
             label: copy.quit,
             run: () => {
+                noteQuitReason('remote-launch-notice:quit');
                 app.quit();
                 return 'done';
             },
@@ -6167,6 +6175,7 @@ app.whenReady().then(async () => {
             'Alma failed to start',
             `The local API server could not start after ${API_SERVER_MAX_ATTEMPTS} attempts.\n\n${message}\n\nPlease quit any other Alma instance and try again.`
         );
+        noteQuitReason('api-server-failed', { message });
         app.quit();
         return;
     }
@@ -6438,6 +6447,7 @@ app.on('render-process-gone', (_event, _webContents, details) => {
                 })
                 .catch(err => {
                     console.error('[CrashRecovery] Failed to recreate window, relaunching:', err);
+                    noteQuitReason('relaunch:renderer-recovery-failed', { error: String(err) });
                     app.relaunch();
                     app.exit(0);
                 })
@@ -6499,6 +6509,7 @@ app.on('child-process-gone', (_event, details) => {
             console.log(
                 `[CrashRecovery] Network Service crashed ${networkServiceCrashes}× within ${NETWORK_SERVICE_CRASH_WINDOW_MS / 1000}s — relaunching app.`
             );
+            noteQuitReason('relaunch:network-service-crashes', { crashes: networkServiceCrashes });
             app.relaunch();
             app.exit(0);
         }

@@ -314,7 +314,14 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
 
         // Persist to database
         try {
-            databaseService.bulkSetModelCapabilitiesCache(dbEntries, fetchedAtIso);
+            // Several thousand upserts as one transaction held the main thread
+            // ~250 ms right after launch; write in slices with a macrotask
+            // between them (each row is an independent cache upsert).
+            const SLICE = 300;
+            for (let i = 0; i < dbEntries.length; i += SLICE) {
+                databaseService.bulkSetModelCapabilitiesCache(dbEntries.slice(i, i + SLICE), fetchedAtIso);
+                if (i + SLICE < dbEntries.length) await new Promise(resolve => setImmediate(resolve));
+            }
             console.log(`[ModelCapabilities] Persisted ${dbEntries.length} model capabilities to database`);
         } catch (dbError) {
             console.error('[ModelCapabilities] Failed to persist capabilities to database:', dbError);

@@ -253,8 +253,12 @@ export class ChatAPIClient {
     }
 
     // Thread CRUD operations
+    /**
+     * The thread list. Its metadata leaves out per-message bookkeeping
+     * (activePath, savedTails) — read those from getThread.
+     */
     async getAllThreads(showExternal?: boolean): Promise<ChatThread[]> {
-        const query = showExternal ? '?showExternal=true' : '';
+        const query = showExternal ? '?fields=list&showExternal=true' : '?fields=list';
         return this.request<ChatThread[]>(`/api/threads${query}`);
     }
 
