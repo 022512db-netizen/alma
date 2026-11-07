@@ -20,6 +20,9 @@ import crypto from 'crypto';
 import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName } from './mobile-identity';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
+import { threadsJsonChunks } from './dataExportStream';
 import { app, BrowserWindow, powerMonitor } from 'electron';
 import { toolCookieJar } from './toolCookieJar';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
@@ -35094,7 +35097,11 @@ Return a JSON array of 4-5 suggestion strings.`;
                     }
                 };
 
-                const data = threads.map(thread => {
+                // One thread at a time, pulled by the ZIP stream: holding every
+                // thread's messages and one JSON string of them all took the
+                // server past 3 GB on a large history. The bytes are those of
+                // JSON.stringify(allThreads, null, 2).
+                const exportThread = (thread: (typeof threads)[number]) => {
                     const messages = databaseService.getMessagesByThreadId(thread.id) || [];
                     return {
                         ...thread,
@@ -35109,11 +35116,10 @@ Return a JSON array of 4-5 suggestion strings.`;
                             _updatedAt: m.updatedAt,
                         })),
                     };
-                });
-
-                const jsonStr = JSON.stringify(data, null, 2);
-                console.log(`[Export] threads: ${data.length} items, ${jsonStr.length} bytes`);
-                zip.file('threads.json', jsonStr);
+                };
+                const threadCount = threads.length;
+                zip.file('threads.json', Readable.from(threadsJsonChunks(threads, exportThread), { objectMode: false }));
+                console.log(`[Export] threads: ${threadCount} items, streamed`);
                 manifest.includedData.push('threads');
             }
 
@@ -35214,21 +35220,27 @@ Return a JSON array of 4-5 suggestion strings.`;
             console.log(`[Export] manifest: ${manifestStr.length} bytes, included: ${manifest.includedData.join(', ')}`);
             zip.file('manifest.json', manifestStr);
 
-            // Generate ZIP buffer and send
-            console.log('[Export] Generating ZIP buffer...');
-            const zipBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
-            console.log(`[Export] ZIP generated: ${zipBuffer.length} bytes`);
-
-            // Set response headers and send
+            // Stream the ZIP to the response; streamFiles writes each entry's
+            // sizes after its data, so no entry is buffered whole.
+            console.log('[Export] Streaming ZIP...');
             res.setHeader('Content-Type', 'application/zip');
             res.setHeader('Content-Disposition', `attachment; filename="alma-backup-${new Date().toISOString().slice(0, 10)}.zip"`);
-            res.setHeader('Content-Length', zipBuffer.length);
-            res.send(zipBuffer);
+            const zipStream = zip.generateNodeStream({
+                type: 'nodebuffer',
+                streamFiles: true,
+                compression: 'DEFLATE',
+                compressionOptions: { level: 9 },
+            });
+            await pipeline(zipStream, res);
             console.log('[Export] ZIP sent successfully');
         } catch (error) {
             console.error('Error exporting data:', error);
             if (!res.headersSent) {
                 res.status(500).json({ error: `Failed to export data: ${error instanceof Error ? error.message : String(error)}` });
+            } else {
+                // Mid-stream: cut the connection so the client sees a failed
+                // download, not a truncated ZIP.
+                res.destroy(error instanceof Error ? error : new Error(String(error)));
             }
         }
     }
