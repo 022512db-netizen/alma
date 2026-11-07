@@ -1,0 +1,60 @@
+package me.yetone.alma.support
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReleaseTagsTest {
+    @Test fun parsesAndroidTagsOnly() {
+        assertEquals(listOf(2, 4), ReleaseTags.version("android-v2.4"))
+        assertEquals(listOf(2, 4, 1), ReleaseTags.version("android-v2.4.1"))
+        assertNull(ReleaseTags.version("v0.4.480"))
+        assertNull(ReleaseTags.version("ios-v1.69"))
+        assertNull(ReleaseTags.version("android-v2.5-beta"))
+        assertNull(ReleaseTags.version("android-v"))
+        assertNull(ReleaseTags.version("android-v2..4"))
+    }
+
+    @Test fun comparesNumerically() {
+        assertTrue(ReleaseTags.isNewer("2.10", "2.9"))
+        assertTrue(ReleaseTags.isNewer("2.5", "2.4"))
+        assertTrue(ReleaseTags.isNewer("2.4.1", "2.4"))
+        assertTrue(ReleaseTags.isNewer("2.4", "1.66"))
+        assertFalse(ReleaseTags.isNewer("2.4", "2.4"))
+        assertFalse(ReleaseTags.isNewer("2.4.0", "2.4"))
+        assertFalse(ReleaseTags.isNewer("2.3", "2.4"))
+        assertFalse(ReleaseTags.isNewer("junk", "2.4"))
+    }
+
+    @Test fun picksNewestAboveCurrent() {
+        val tags = listOf("android-v1.66", "android-v2.4", "android-v2.10", "android-v2.9", "v0.4.480", "android-v2.5-rc")
+        assertEquals(listOf("android-v2.10", "android-v2.9"), ReleaseTags.newerTags(tags, "2.4"))
+        assertEquals(emptyList<String>(), ReleaseTags.newerTags(tags, "2.10"))
+    }
+
+    @Test fun readsMatchingRefs() {
+        val refs = JsonValue.parse("""[{"ref":"refs/tags/android-v1.66"},{"ref":"refs/tags/android-v2.4"}]""")!!
+        assertEquals(listOf("android-v1.66", "android-v2.4"), ReleaseTags.tagsFromRefs(refs))
+    }
+
+    @Test fun releasePrefersTheApk() {
+        val json = JsonValue.parse(
+            """{"tag_name":"android-v2.5","draft":false,"html_url":"https://github.com/yetone/alma-releases/releases/tag/android-v2.5",
+               "assets":[{"name":"notes.txt","browser_download_url":"https://x/notes.txt"},
+                         {"name":"Alma-2.5.apk","browser_download_url":"https://github.com/yetone/alma-releases/releases/download/android-v2.5/Alma-2.5.apk"}]}""",
+        )!!
+        assertEquals(
+            AppUpdate.Release("2.5", "https://github.com/yetone/alma-releases/releases/download/android-v2.5/Alma-2.5.apk"),
+            ReleaseTags.release(json),
+        )
+    }
+
+    @Test fun releaseFallsBackToThePage() {
+        val json = JsonValue.parse("""{"tag_name":"android-v2.5","html_url":"https://example/page","assets":[]}""")!!
+        assertEquals(AppUpdate.Release("2.5", "https://example/page"), ReleaseTags.release(json))
+    }
+
+    @Test fun skipsDrafts() {
+        val json = JsonValue.parse("""{"tag_name":"android-v2.5","draft":true,"html_url":"https://example/page"}""")!!
+        assertNull(ReleaseTags.release(json))
+    }
+}

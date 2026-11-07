@@ -41,6 +41,7 @@ import me.yetone.alma.pairing.PairingView
 import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.AppUpdate
 import me.yetone.alma.support.Platform
 import java.time.Instant
 import java.time.ZoneId
@@ -271,6 +272,7 @@ private fun SettingsRoot(
 
             IosSection(header = "About") {
                 VersionRow()
+                UpdateRow()
                 Labeled("Models available", "${app.models.size}")
                 IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
                     T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
@@ -339,6 +341,23 @@ private fun VersionRow() {
             T("Version", IosFont.body, Theme.Text.primary, maxLines = 1)
             Spacer(Modifier.width(16.dp).weight(1f))
             T(Platform.versionString, IosFont.body, Theme.Text.primary, maxLines = 1)
+        }
+    }
+}
+
+/** Under the version: the newer release when there is one, else a check. Opening Settings checks too. */
+@Composable
+private fun UpdateRow() {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { AppUpdate.check(manual = true) }
+    val release = AppUpdate.available
+    IosRow(onClick = {
+        if (release != null) AppUpdate.open(release) else scope.launch { AppUpdate.check(manual = true) }
+    }) {
+        T(if (release != null) "Update to ${release.version}" else "Check for Updates", IosFont.body, Theme.accent, Modifier.weight(1f), maxLines = 1)
+        when {
+            AppUpdate.checking -> Spinner(SpinnerSize.mini)
+            release == null && AppUpdate.upToDate -> T("Up to date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.support.AppUpdate
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.threads.ThreadsView
 import java.time.Instant
@@ -53,6 +54,7 @@ fun RootView(app: AppModel) {
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
                 ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)
+                UpdateNote()
             }
         }
         app.pendingPairingLink?.let { l ->
@@ -213,6 +215,40 @@ private fun LocalRouteNote(app: AppModel) {
                 T("On your local Wi-Fi", IosFont.subheadline.semibold, Theme.Text.primary)
                 T("Straight to your computer. Faster and smoother.", IosFont.caption, Sys.secondaryLabel)
             }
+        }
+    }
+}
+
+/**
+ * A newer Alma for Android is out: said once per version at launch,
+ * gone on its own. A tap opens the download in the browser.
+ */
+@Composable
+private fun UpdateNote() {
+    var shown by remember { mutableStateOf<AppUpdate.Release?>(null) }
+    LaunchedEffect(Unit) { AppUpdate.check() }
+    val available = AppUpdate.available
+    LaunchedEffect(available) {
+        val r = available ?: return@LaunchedEffect
+        delay(1500)
+        if (!AppUpdate.takeNotice(r)) return@LaunchedEffect
+        shown = r
+        delay(6000)
+        if (shown == r) shown = null
+    }
+    AnimatedVisibility(shown != null, enter = noteEnter, exit = noteExit) {
+        val r = shown ?: available ?: return@AnimatedVisibility
+        Row(
+            Modifier
+                .padding(top = 6.dp)
+                .floatingChrome(CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { shown = null; AppUpdate.open(r) }
+                .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Sym("arrow.down.circle.fill", IosFont.subheadline, Theme.accent)
+            T("Alma ${r.version} is available", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
         }
     }
 }
