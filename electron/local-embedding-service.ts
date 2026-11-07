@@ -259,12 +259,12 @@ export class LocalEmbeddingService {
         this.scheduleIdleSweep();
     }
 
-    private scheduleIdleSweep(): void {
+    private scheduleIdleSweep(delayMs = LocalEmbeddingService.IDLE_UNLOAD_MS): void {
         if (this.idleTimer) return;
         this.idleTimer = setTimeout(() => {
             this.idleTimer = null;
             void this.unloadIdleModels();
-        }, LocalEmbeddingService.IDLE_UNLOAD_MS);
+        }, delayMs);
         this.idleTimer.unref?.();
     }
 
@@ -274,7 +274,10 @@ export class LocalEmbeddingService {
             if (lastUsedAt > cutoff || this.loadingPromises.has(hfId)) continue;
             await this.unloadResident(hfId, 'idle');
         }
-        if (this.resident.size > 0) this.scheduleIdleSweep();
+        // Next sweep when the least recently used model expires, not a full
+        // window later (that let a model stay loaded for up to twice the window).
+        if (this.resident.size > 0)
+            this.scheduleIdleSweep(Math.max(1_000, Math.min(...this.resident.values()) + LocalEmbeddingService.IDLE_UNLOAD_MS - Date.now()));
         // Progress stays 'ready': the model is still downloaded, and the next
         // use reloads it from disk without a download.
         else if (this.loadingPromises.size === 0) this.backend.idle();

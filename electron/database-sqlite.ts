@@ -1211,9 +1211,6 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_activity_events_kind ON activity_events(kind)',
             'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session ON activity_snapshots(session_id, timestamp)',
             'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_storage_tier ON activity_snapshots(storage_tier)',
-            // Serves the rotator's "oldest N of a tier" (ORDER BY timestamp LIMIT) without
-            // reading the whole tier into a temp B-tree: 520 ms cold-cache on 25k rows.
-            'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_tier_time ON activity_snapshots(storage_tier, timestamp)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session ON activity_ocr_frames(session_id)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL',
@@ -1696,25 +1693,10 @@ export class DatabaseService {
         // Best-effort lightweight migrations for existing DBs
 
         // Fix dirty data: cron bug left NULL metadata/updated_at in chat_messages.
-        // (Also stands in for removing NOT NULL from chat_messages.metadata:
-        // instead of a risky table recreation the NULLs are patched, and every
-        // INSERT provides metadata.)
-        //
-        // Once per database, not on every launch: metadata and updated_at have
-        // no index and sit after the large `message` column, so each of these
-        // statements walked every row's overflow chain — about 1.2–1.6 s of
-        // synchronous main-process work on a 900 MB profile, before the first
-        // window could load.
-        const NULL_MESSAGE_FIELDS_FIX = 'chat_messages_null_metadata_updated_at_v1';
-        if (!this.hasMigrationRun(NULL_MESSAGE_FIELDS_FIX)) {
-            try {
-                this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
-                this.sqlite.exec('UPDATE chat_messages SET updated_at = created_at WHERE updated_at IS NULL');
-                this.markMigrationComplete(NULL_MESSAGE_FIELDS_FIX);
-            } catch (e) {
-                console.warn('[DB] chat_messages NULL field fix failed; retrying next launch:', e);
-            }
-        }
+        // This used to be two whole-table UPDATEs here on every launch; it is
+        // now fixNullMessageFieldsInRange(), run once per database in rowid
+        // chunks after the server is listening (server.ts).
+
         // Clean up any leftover temp table from a previous failed migration attempt
         try {
             this.sqlite.exec('DROP TABLE IF EXISTS chat_messages_new');
@@ -2201,6 +2183,26 @@ export class DatabaseService {
         } catch (e) {
             console.error('Error during providers table migration to remove type constraint:', e);
         }
+    }
+
+    /**
+     * Patches NULL metadata/updated_at left by an old cron bug, for one rowid
+     * range. (It also stands in for removing NOT NULL from
+     * chat_messages.metadata: the NULLs are patched, and every INSERT provides
+     * metadata.) Both columns sit after the large `message` column and have no
+     * index, so a whole-table pass walked every row's overflow chain: 1.86 s
+     * measured on a 900 MB profile, before the first window. The server walks
+     * it once per database (fixNullMessageFieldsOnce); this is its main-thread fallback.
+     */
+    fixNullMessageFieldsInRange(afterRowid: number, upToRowid: number): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const a = this.sqlite
+            .prepare("UPDATE chat_messages SET metadata = '{}' WHERE rowid > ? AND rowid <= ? AND metadata IS NULL")
+            .run(afterRowid, upToRowid);
+        const b = this.sqlite
+            .prepare('UPDATE chat_messages SET updated_at = created_at WHERE rowid > ? AND rowid <= ? AND updated_at IS NULL')
+            .run(afterRowid, upToRowid);
+        return a.changes + b.changes;
     }
 
     private hasMigrationRun(migrationName: string): boolean {
@@ -5052,6 +5054,34 @@ export class DatabaseService {
     }
 
     /** Highest chat_messages rowid (0 when empty); bounds a ranged scan. */
+    getDatabasePath(): string {
+        return this.dbPath;
+    }
+
+    /**
+     * Serves the activity rotator's "oldest N of a tier" (ORDER BY timestamp
+     * LIMIT) without reading the whole tier into a temp B-tree: 520 ms
+     * cold-cache on 25k snapshots. Building it reads every snapshot row once
+     * (463 ms measured), so it is created after the first screen
+     * (server.ts startup steps), not in createTables.
+     */
+    ensureActivitySnapshotTierTimeIndex(): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_activity_snapshots_tier_time ON activity_snapshots(storage_tier, timestamp)');
+    }
+
+    /** NULL metadata/updated_at fix for rows found by the off-thread scan (messageScan.worker.ts). */
+    fixNullMessageFieldsByRowids(rowids: number[]): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const fixMeta = this.sqlite.prepare("UPDATE chat_messages SET metadata = '{}' WHERE rowid = ? AND metadata IS NULL");
+        const fixUpdated = this.sqlite.prepare('UPDATE chat_messages SET updated_at = created_at WHERE rowid = ? AND updated_at IS NULL');
+        let changes = 0;
+        this.sqlite.transaction(() => {
+            for (const rowid of rowids) changes += fixMeta.run(rowid).changes + fixUpdated.run(rowid).changes;
+        })();
+        return changes;
+    }
+
     getMaxMessageRowid(): number {
         if (!this.sqlite) throw new Error('Database not initialized');
         const row = this.sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM chat_messages').get() as { m: number };

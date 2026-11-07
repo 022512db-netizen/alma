@@ -377,6 +377,7 @@ import {
 } from './services/turnAttachments';
 import { wfsStat, wfsWriteFile } from './remote/workspaceFs';
 import { fileURLToPath } from 'url';
+import { Worker } from 'node:worker_threads';
 import { CronService, conversationSnapshotDir, recentConversation } from './services/cronService';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
@@ -3686,22 +3687,92 @@ export class APIServer {
      * each with a macrotask between them. As one statement it held the main
      * thread 4.0 s (mac1, 900 MB profile) at +30 s after launch.
      */
-    private async findLegacyBase64ImageIdsYielding(limit: number): Promise<string[]> {
+    /**
+     * Runs `step` over chat_messages in rowid ranges, yielding the event loop
+     * between ranges so no single synchronous slice holds the main thread.
+     * Each range is a 'job' diagnostic operation. `step` returns how many rows
+     * it matched; the walk stops once `limit` have been matched.
+     */
+    private async walkMessageRowidsYielding(operation: string, step: (afterRowid: number, upToRowid: number) => number, limit = Infinity): Promise<number> {
         const maxRowid = databaseService.getMaxMessageRowid();
-        const ids: string[] = [];
+        let matched = 0;
         let after = 0;
-        let span = 500;
-        while (after < maxRowid && ids.length < limit) {
+        let span = 100;
+        while (after < maxRowid && matched < limit) {
             const upTo = Math.min(maxRowid, after + span);
             const startedAt = performance.now();
-            ids.push(...withDiagnosticOperation('job', 'job.legacyImageProbe', () => databaseService.findMessageIdsWithLegacyBase64ImagesInRange(after, upTo)));
+            const from = after;
+            matched += withDiagnosticOperation('job', operation, () => step(from, upTo));
             const ms = performance.now() - startedAt;
             after = upTo;
-            // Aim each range at ~40 ms: rows vary from bytes to tens of MB.
-            span = Math.max(50, Math.min(20_000, Math.round(span * (ms > 0 ? Math.min(4, 40 / ms) : 4))));
+            // Aim each range at ~25 ms. Rows vary from bytes to tens of MB, so
+            // grow slowly (a ×4 step measured a 532 ms range) and shrink at once.
+            span = Math.max(20, Math.min(5_000, Math.round(span * (ms > 0 ? Math.min(1.5, 25 / ms) : 1.5))));
             await new Promise(resolve => setImmediate(resolve));
         }
+        return matched;
+    }
+
+    /**
+     * Runs a whole-table chat_messages scan in messageScan.worker on its own
+     * read-only connection. Resolves null when the worker cannot run, so the
+     * caller can fall back to walkMessageRowidsYielding on the main thread.
+     */
+    private scanMessagesOffThread(scan: 'legacyBase64Images' | 'nullMessageFields'): Promise<Array<string | number> | null> {
+        return new Promise(resolve => {
+            let worker: Worker;
+            try {
+                worker = new Worker(path.join(path.dirname(fileURLToPath(import.meta.url)), 'messageScan.worker.js'), {
+                    workerData: { dbPath: databaseService.getDatabasePath(), scan },
+                });
+            } catch (error) {
+                console.warn(`[MessageScan] ${scan}: worker unavailable, scanning on the main thread:`, error);
+                resolve(null);
+                return;
+            }
+            let settled = false;
+            const finish = (values: Array<string | number> | null, why?: unknown) => {
+                if (settled) return;
+                settled = true;
+                if (why) console.warn(`[MessageScan] ${scan}: worker failed, scanning on the main thread:`, why);
+                void worker.terminate().catch(() => {});
+                resolve(values);
+            };
+            worker.once('message', (msg: { ok: boolean; values?: Array<string | number>; error?: string }) =>
+                msg.ok ? finish(msg.values ?? []) : finish(null, msg.error)
+            );
+            worker.once('error', err => finish(null, err));
+            worker.once('exit', code => finish(null, `exited with code ${code}`));
+        });
+    }
+
+    private async findLegacyBase64ImageIdsYielding(limit: number): Promise<string[]> {
+        const scanned = await this.scanMessagesOffThread('legacyBase64Images');
+        if (scanned) return scanned.slice(0, limit).map(String);
+        const ids: string[] = [];
+        await this.walkMessageRowidsYielding(
+            'job.legacyImageProbe',
+            (after, upTo) => {
+                const found = databaseService.findMessageIdsWithLegacyBase64ImagesInRange(after, upTo);
+                ids.push(...found);
+                return found.length;
+            },
+            limit
+        );
         return ids.slice(0, limit);
+    }
+
+    /** Once per database: see DatabaseService.fixNullMessageFieldsInRange. */
+    private async fixNullMessageFieldsOnce(): Promise<void> {
+        const MIGRATION = 'chat_messages_null_metadata_updated_at_v1';
+        if (databaseService.hasNamedMigrationRun(MIGRATION)) return;
+        const startedAt = Date.now();
+        const rowids = await this.scanMessagesOffThread('nullMessageFields');
+        const fixed = rowids
+            ? withDiagnosticOperation('job', 'job.nullMessageFields', () => databaseService.fixNullMessageFieldsByRowids(rowids.map(Number)))
+            : await this.walkMessageRowidsYielding('job.nullMessageFields', (after, upTo) => databaseService.fixNullMessageFieldsInRange(after, upTo));
+        databaseService.markNamedMigrationComplete(MIGRATION);
+        console.log(`[DB] chat_messages NULL field fix: ${fixed} row update(s) in ${Date.now() - startedAt}ms`);
     }
 
     private async runLegacyImageMigrationOnce(limit: number): Promise<void> {
@@ -27392,6 +27463,20 @@ Never:
                     // get rewritten to gallery_cache and the rows shrink.
                     // Deferred 30s so the user sees the UI come up first; if
                     // there's more than 200 left, the next launch picks them up.
+                    [
+                        'activitySnapshotIndex',
+                        () => {
+                            databaseService.ensureActivitySnapshotTierTimeIndex();
+                        },
+                    ],
+                    [
+                        'nullMessageFields',
+                        () => {
+                            this.fixNullMessageFieldsOnce().catch(e => {
+                                console.warn('[DB] chat_messages NULL field fix failed; retrying next launch:', e);
+                            });
+                        },
+                    ],
                     [
                         'legacyImageTimer',
                         () => {
