@@ -121,6 +121,21 @@ struct ScreenLiveView: View {
             if live.bound {
                 ScreenMouseModeButton(live: live)
             }
+            if live.audioTrack != nil {
+                Button {
+                    Haptics.selection()
+                    live.soundMuted.toggle()
+                } label: {
+                    Image(systemName: live.soundMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.Text.primary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(live.soundMuted ? "Unmute" : "Mute")
+            }
             if live.bound, !live.locked {
                 ScreenLockButton(live: live)
             }

@@ -14,13 +14,15 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, maxBitrate?, startBitrate?, minBitrate?}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?}
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
  *                    source as the video track directly (no canvas); frames are then ignored
+ *                    audio: with a display source, the computer's own sound goes along as
+ *                    a stereo Opus track (system loopback; macOS 13+, Windows)
  *                    {t:'frame', id, data, width, height}
  *                    {t:'answer', id, sdp} | {t:'ice', id, candidate} | {t:'close', id}
  *   bridge -> main : {t:'ready', codecs}
- *                    {t:'source', id, kind:'display'|'canvas', width?, height?}
+ *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?}
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
  *                    {t:'state', id, state} | {t:'input', id, msg} | {t:'log', id?, message} | {t:'stats', id, message}
  */
@@ -43,8 +45,8 @@ export interface RtcSessionHandlers {
     onState(state: string): void;
     /** A message the phone sent on the input data channel (JSON text). */
     onInput(msg: string): void;
-    /** Which picture source the track ended up on (a display capture may fall back to the canvas). */
-    onSource?(kind: 'display' | 'canvas', width?: number, height?: number): void;
+    /** Which picture source the track ended up on (a display capture may fall back to the canvas), and whether the computer's sound goes along. */
+    onSource?(kind: 'display' | 'canvas', width?: number, height?: number, audio?: boolean): void;
     /** Encoder and link numbers every couple of seconds while the picture streams. */
     onStats?(stats: RtcLiveStats): void;
 }
@@ -121,21 +123,29 @@ function bridgeHtml(wsUrl: string): string {
   ws.onclose = () => { for (const s of sessions.values()) { if (s.statsTimer) clearInterval(s.statsTimer); try { s.pc.close(); } catch {} } sessions.clear(); };
 
   async function create(m) {
-    let canvas = null, ctx = null, stream = null, track = null, sourceKind = 'canvas';
+    let canvas = null, ctx = null, stream = null, track = null, audioTrack = null, sourceKind = 'canvas';
     if (m.source && m.source.kind === 'display' && m.source.id) {
       // The Mac screen itself: Chromium captures and encodes it with no
       // JPEG round trip, so the phone sees the desktop at full motion.
+      const video = { mandatory: {
+        chromeMediaSource: 'desktop', chromeMediaSourceId: m.source.id,
+        maxWidth: m.source.maxWidth || 1920, maxHeight: m.source.maxHeight || 1920, maxFrameRate: 30,
+      } };
+      // The computer's sound rides along when the phone asked for it: the
+      // system loopback (ScreenCaptureKit on macOS, under the same Screen
+      // Recording grant as the picture). Where it can't be had the picture
+      // still comes, silent.
+      if (m.audio) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'desktop' } }, video });
+          audioTrack = stream.getAudioTracks()[0] || null;
+        } catch (e) { log(m.id, 'display capture with sound: ' + e); stream = null; }
+      }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { mandatory: {
-            chromeMediaSource: 'desktop', chromeMediaSourceId: m.source.id,
-            maxWidth: m.source.maxWidth || 1920, maxHeight: m.source.maxHeight || 1920, maxFrameRate: 30,
-          } },
-        });
+        if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
         track = stream.getVideoTracks()[0];
         sourceKind = 'display';
-      } catch (e) { log(m.id, 'display capture: ' + e); stream = null; track = null; }
+      } catch (e) { log(m.id, 'display capture: ' + e); stream = null; track = null; audioTrack = null; }
     }
     if (!track) {
       canvas = document.createElement('canvas');
@@ -153,14 +163,14 @@ function bridgeHtml(wsUrl: string): string {
     try { track.contentHint = 'detail'; } catch {}
     try {
       const st = track.getSettings ? track.getSettings() : {};
-      send({ t: 'source', id: m.id, kind: sourceKind, width: st.width, height: st.height });
+      send({ t: 'source', id: m.id, kind: sourceKind, width: st.width, height: st.height, audio: !!audioTrack });
     } catch {}
     const pc = new RTCPeerConnection({
       iceServers: m.iceServers || [],
       iceTransportPolicy: m.relayOnly ? 'relay' : 'all',
       bundlePolicy: 'max-bundle',
     });
-    const s = { pc, canvas, ctx, track, drawing: false, pending: null, remoteSet: false, ice: [], dc: null, startedAt: performance.now(), sender: null, bitrate: null, statsTimer: null, last: null, keyBitrate: 0, keyAt: 0, refreshes: 0, nudge: false };
+    const s = { pc, canvas, ctx, track, audioTrack, drawing: false, pending: null, remoteSet: false, ice: [], dc: null, startedAt: performance.now(), sender: null, bitrate: null, statsTimer: null, last: null, keyBitrate: 0, keyAt: 0, refreshes: 0, nudge: false };
     sessions.set(m.id, s);
     const dc = pc.createDataChannel('input', { ordered: true });
     dc.onmessage = (e) => send({ t: 'input', id: m.id, msg: String(e.data) });
@@ -185,6 +195,13 @@ function bridgeHtml(wsUrl: string): string {
       await transceiver.sender.setParameters(p);
     } catch {}
     s.sender = transceiver.sender;
+    if (audioTrack) {
+      // Music and films, not a voice call: full-band Opus (see mungeOpus).
+      try { audioTrack.contentHint = 'music'; } catch {}
+      try {
+        pc.addTransceiver(audioTrack, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: OPUS_MAX_BITRATE }] });
+      } catch (e) { log(m.id, 'audio track: ' + e); }
+    }
     s.bitrate = { start: m.startBitrate || 0, min: m.minBitrate || 0, max: m.maxBitrate || 0 };
     pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'ice', id: m.id, candidate: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => {
@@ -216,6 +233,35 @@ function bridgeHtml(wsUrl: string): string {
   }
 
   const STATS_INTERVAL_MS = 2000;
+  const OPUS_MAX_BITRATE = 128000;
+
+  // The phone's answer decides how Opus is sent: without stereo=1 Chromium
+  // folds the desktop's sound to mono, and without a bitrate it encodes it
+  // like speech (~32 kbit/s).
+  function mungeOpus(sdp) {
+    const lines = sdp.split('\\r\\n');
+    let pt = null;
+    for (const l of lines) {
+      const r = /^a=rtpmap:(\\d+) opus\\/48000/i.exec(l);
+      if (r) { pt = r[1]; break; }
+    }
+    if (pt === null) return sdp;
+    const extra = ['stereo=1', 'sprop-stereo=1', 'maxaveragebitrate=' + OPUS_MAX_BITRATE];
+    const head = 'a=fmtp:' + pt + ' ';
+    const hasFmtp = lines.some(l => l.startsWith(head));
+    const out = [];
+    for (const l of lines) {
+      if (l.startsWith(head)) {
+        const kept = l.slice(head.length).split(';').filter(p => p && !/^(stereo|sprop-stereo|maxaveragebitrate)=/.test(p.trim()));
+        out.push(head + kept.concat(extra).join(';'));
+        continue;
+      }
+      out.push(l);
+      if (!hasFmtp && l.startsWith('a=rtpmap:' + pt + ' ')) out.push(head + extra.join(';'));
+    }
+    return out.join('\\r\\n');
+  }
+
   // A sharper key frame is worth forcing once the estimate has grown this
   // much past what the last one was encoded at ...
   const REFRESH_GROWTH = 1.8;
@@ -376,7 +422,7 @@ function bridgeHtml(wsUrl: string): string {
           if (!s) return;
           await s.pc.setRemoteDescription({
             type: 'answer',
-            sdp: mungeBitrate(swapH264Profile(m.sdp, H264_CONSTRAINED_HIGH, H264_HIGH), s.bitrate),
+            sdp: mungeOpus(mungeBitrate(swapH264Profile(m.sdp, H264_CONSTRAINED_HIGH, H264_HIGH), s.bitrate)),
           });
           s.remoteSet = true;
           for (const c of s.ice.splice(0)) { try { await s.pc.addIceCandidate(c); } catch (e) { log(m.id, 'ice: ' + e); } }
@@ -462,6 +508,8 @@ class IabRtcBridgeHost {
         height?: number;
         /** Capture a desktop source in the bridge instead of painting frames. */
         source?: RtcDisplaySource;
+        /** Send the computer's sound along with a display source. */
+        audio?: boolean;
         /** Encoder ceiling in bit/s (8 Mbit/s when omitted). */
         maxBitrate?: number;
         /** Where the bandwidth estimate starts, bit/s (Chromium's default is ~300 kbit/s). */
@@ -486,6 +534,7 @@ class IabRtcBridgeHost {
             width: opts.width,
             height: opts.height,
             source: opts.source,
+            audio: !!opts.audio,
             maxBitrate: opts.maxBitrate,
             startBitrate: opts.startBitrate,
             minBitrate: opts.minBitrate,
@@ -584,7 +633,8 @@ class IabRtcBridgeHost {
                     s.handlers.onSource?.(
                         m.kind === 'display' ? 'display' : 'canvas',
                         typeof m.width === 'number' ? m.width : undefined,
-                        typeof m.height === 'number' ? m.height : undefined
+                        typeof m.height === 'number' ? m.height : undefined,
+                        m.audio === true
                     );
                     break;
                 default:

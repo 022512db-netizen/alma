@@ -20,11 +20,14 @@ final class BrowserRTC: NSObject {
         case state(String)
         /// The Mac's video track arrived; attach it to a renderer.
         case track(RTCVideoTrack)
+        /// The Mac's sound arrived (the Screen tab asks for it); it plays by itself.
+        case audio(RTCAudioTrack)
         case inputChannelOpen(Bool)
     }
 
     /// The remote video track, once it arrives. Attach it to a renderer.
     private(set) var videoTrack: RTCVideoTrack?
+    private(set) var audioTrack: RTCAudioTrack?
     private(set) var inputOpen = false
     let onEvent: @MainActor (Event) -> Void
 
@@ -32,7 +35,9 @@ final class BrowserRTC: NSObject {
         RTCInitializeSSL()
         return RTCPeerConnectionFactory(
             encoderFactory: RTCDefaultVideoEncoderFactory(),
-            decoderFactory: RTCDefaultVideoDecoderFactory()
+            decoderFactory: RTCDefaultVideoDecoderFactory(),
+            // Playout only: never the call-style device that opens the microphone.
+            audioDevice: ScreenAudioOut.shared
         )
     }()
 
@@ -210,13 +215,24 @@ extension BrowserRTC: RTCPeerConnectionDelegate {
     }
 
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) {
+        if let audio = transceiver.receiver.track as? RTCAudioTrack { gotAudio(audio) }
         guard let track = transceiver.receiver.track as? RTCVideoTrack else { return }
         gotTrack(track)
     }
 
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams mediaStreams: [RTCMediaStream]) {
+        if let audio = rtpReceiver.track as? RTCAudioTrack { gotAudio(audio) }
         guard let track = rtpReceiver.track as? RTCVideoTrack else { return }
         gotTrack(track)
+    }
+
+    private nonisolated func gotAudio(_ track: RTCAudioTrack) {
+        nonisolated(unsafe) let t = track
+        Task { @MainActor in
+            guard !self.closed, self.audioTrack !== t else { return }
+            self.audioTrack = t
+            self.onEvent(.audio(t))
+        }
     }
 
     private nonisolated func gotTrack(_ track: RTCVideoTrack) {

@@ -520,6 +520,8 @@ struct LevelGauge {
 }
 
 private func startRecordingSession() throws {
+    // The Mac's sound in the Screen tab steps aside while the microphone listens.
+    ScreenAudioOut.shared.dictationStarted()
     let session = AVAudioSession.sharedInstance()
     if session.category != .record || session.mode != .measurement {
         try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
@@ -533,12 +535,14 @@ private func startRecordingSession() throws {
         do {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
+            ScreenAudioOut.shared.dictationEnded()
             throw NSError(domain: "Dictation", code: 5, userInfo: [NSLocalizedDescriptionKey:
                 "The microphone is busy with a call or another app."])
         }
     }
     guard session.isInputAvailable else {
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        ScreenAudioOut.shared.dictationEnded()
         throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
     }
 }
@@ -649,6 +653,7 @@ final class MicTap: @unchecked Sendable {
         engine.stop()
         lock.unlock()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        ScreenAudioOut.shared.dictationEnded()
     }
 }
 
@@ -881,6 +886,7 @@ private final class AudioPipe: DictationPipe, AudioSharing, @unchecked Sendable 
         task = nil
         resumeSettled(nil)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        ScreenAudioOut.shared.dictationEnded()
     }
 }
 

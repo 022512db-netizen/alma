@@ -40,7 +40,7 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
- *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ *                  {type:'rtc_start', relayOnly?, audio?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
 import { clipboard, desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
@@ -766,7 +766,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 }
                 break;
             case 'rtc_start':
-                void startRtc(msg.relayOnly === true);
+                void startRtc(msg.relayOnly === true, msg.audio === true);
                 break;
             case 'rtc_answer':
                 if (typeof msg.sdp === 'string') rtc?.answer(msg.sdp);
@@ -808,7 +808,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
     };
 
-    const startRtc = async (relayOnly: boolean) => {
+    /**
+     * audio: the phone plays the computer's sound (it asks for it; an older
+     * app would route an unexpected audio track to the earpiece and open its
+     * microphone, so nobody gets sound unasked).
+     */
+    const startRtc = async (relayOnly: boolean, audio = false) => {
         stopRtc('closed');
         if (!iabRtcBridge.available) {
             send({ type: 'rtc', state: 'unavailable' });
@@ -843,6 +848,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 width: latestFrame?.width,
                 height: latestFrame?.height,
                 source,
+                audio,
                 maxBitrate: VIDEO_MAX_BITRATE,
                 startBitrate: VIDEO_START_BITRATE,
                 minBitrate: VIDEO_MIN_BITRATE,
@@ -855,10 +861,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         if (rtc !== session) return;
                         send({ type: 'rtc_ice', candidate });
                     },
-                    onSource: kind => {
+                    onSource: (kind, _w, _h, withSound) => {
                         if (rtc !== session) return;
                         rtcNative = kind === 'display';
-                        console.log(`[screen-live] video source: ${kind}`);
+                        console.log(`[screen-live] video source: ${kind}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
                     },
                     onStats: stats => {
                         if (rtc !== session || !rtcConnected) return;

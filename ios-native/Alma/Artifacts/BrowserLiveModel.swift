@@ -250,6 +250,8 @@ final class BrowserLiveModel {
                 }
             case .track(let t):
                 videoTrack = t
+            case .audio:
+                break
             case .inputChannelOpen:
                 break
             }

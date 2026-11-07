@@ -217,6 +217,8 @@ final class SimulatorLiveModel {
                 if s == "failed" || s == "closed" { stopRTC(state: s) }
             case .track(let track):
                 videoTrack = track
+            case .audio:
+                break
             case .inputChannelOpen:
                 break
             }

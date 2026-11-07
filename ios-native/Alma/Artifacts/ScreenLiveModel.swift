@@ -188,6 +188,17 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var clipboardNoticeTask: Task<Void, Never>?
 
     private(set) var videoTrack: RTCVideoTrack?
+    /// The Mac's sound, when the Mac sends it (older Macs don't).
+    private(set) var audioTrack: RTCAudioTrack?
+
+    static let soundMutedKey = "screen.soundMuted"
+    /// Silence the Mac's sound on the phone. Kept across launches.
+    var soundMuted = UserDefaults.standard.bool(forKey: ScreenLiveModel.soundMutedKey) {
+        didSet {
+            UserDefaults.standard.set(soundMuted, forKey: Self.soundMutedKey)
+            audioTrack?.isEnabled = !soundMuted
+        }
+    }
     private(set) var rtcState = "idle"
     /// The Mac encoder's own numbers, every couple of seconds while video streams.
     private(set) var link: ScreenLinkStats?
@@ -855,12 +866,15 @@ final class ScreenLiveModel: Identifiable {
                 }
             case .track(let track):
                 videoTrack = track
+            case .audio(let track):
+                track.isEnabled = !soundMuted
+                audioTrack = track
             case .inputChannelOpen:
                 break
             }
         }
         rtc = peer
-        sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly)])
+        sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true)])
     }
 
     /// The Mac stops sending stills once the link connects, so a video the
@@ -897,6 +911,7 @@ final class ScreenLiveModel: Identifiable {
         rtc?.close()
         rtc = nil
         videoTrack = nil
+        audioTrack = nil
         videoReady = false
         link = nil
         rtcState = had ? state : "idle"
