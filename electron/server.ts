@@ -21,10 +21,13 @@ import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName }
 import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { app, BrowserWindow, powerMonitor } from 'electron';
+import { toolCookieJar } from './toolCookieJar';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, onAutoDownloadSettingChanged, confirmAndQuitAndInstall } from './auto-updater';
+import { forwardToUpdateNativeHost, isLoopbackAddress, registerUpdateNativeHost } from './update-native-host';
+import { captureViaNativeHost, registerCaptureNativeHost } from './window-capture-native-host';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
 import mammoth from 'mammoth';
@@ -344,7 +347,12 @@ import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from 
 import { steeredPrompt } from './steerFold';
 import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
-import { mcpOAuthManager } from './mcp-oauth-service';
+import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from './mcp-oauth-service';
+
+// HTTP-driven MCP OAuth flows (native app): the last flow's outcome per server.
+const mcpOAuthHttpFlows = new Map<string, { status: 'pending' | 'done'; success?: boolean; error?: string }>();
+// Copilot account ids name files under userData/.copilot_accounts.
+const COPILOT_ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
@@ -404,8 +412,9 @@ import { probeFocusedWindow, renderHummingbirdContext, type FrontAppContext, typ
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
-import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
-import { executeCommand } from './plugins/context';
+import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
+import { executeCommand, getAllCommands, hasCommand, respondPluginUIRequest } from './plugins/context';
+import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
 import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
 import { cancelPrompt as cancelSignInPrompt, completeCallback as completeSignInCallback, listPrompts as listSignInPrompts } from './plugins/remoteSignIn';
@@ -426,7 +435,9 @@ import { relativeInsideWorkspace } from './workspaceShadow';
 import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
-import { iabManager } from './tools/iabManager';
+import { iabManager, IAB_PAGE_ENGINE } from './tools/iabManager';
+import { iabNativeHost, IAB_NATIVE_HOST_WS_PATH } from './iab-native-host';
+import { iabLiveHost } from './iab-live-host';
 import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-environments';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
@@ -938,7 +949,8 @@ function userIsAtDesk(): boolean {
     // Dev/test hook: deliver to the phone even while someone is typing here.
     if (process.env.ALMA_MOBILE_PUSH_IGNORE_IDLE === '1') return false;
     try {
-        const limit = BrowserWindow.getFocusedWindow() ? AT_DESK_FOCUSED_IDLE_SECONDS : AT_DESK_IDLE_SECONDS;
+        const focused = BrowserWindow.getFocusedWindow() || (powerMonitor as { nativeFocused?: () => boolean }).nativeFocused?.();
+        const limit = focused ? AT_DESK_FOCUSED_IDLE_SECONDS : AT_DESK_IDLE_SECONDS;
         return powerMonitor.getSystemIdleTime() < limit;
     } catch {
         return false;
@@ -4411,6 +4423,23 @@ export class APIServer {
 
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
+        // desktop-native: main.ts writes remoteLaunch's lastHostId/lastWindow
+        // in-process (patchRemoteLaunch); the native shell asks for it here,
+        // since a PUT /api/settings keeps the stored ones.
+        this.app.post('/api/remote-launch', async (req: express.Request, res: express.Response) => {
+            const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : {};
+            const patch: Partial<RemoteLaunchSettings> = {};
+            if (body.lastWindow === 'remote' || body.lastWindow === 'local') patch.lastWindow = body.lastWindow;
+            if ('lastHostId' in body) patch.lastHostId = typeof body.lastHostId === 'string' && body.lastHostId ? body.lastHostId : null;
+            if (body.openOnLaunch === 'lastRemote' || body.openOnLaunch === 'local' || body.openOnLaunch === 'ask') patch.openOnLaunch = body.openOnLaunch;
+            if (typeof body.clientOnly === 'boolean') patch.clientOnly = body.clientOnly;
+            try {
+                await this.patchRemoteLaunch(patch);
+                res.json({ success: true });
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));
         this.app.post('/api/settings/test-proxy', this.testProxy.bind(this));
         this.app.post('/api/settings/test-telegram', this.testTelegram.bind(this));
@@ -4472,6 +4501,15 @@ export class APIServer {
         // redaction + background compositing. The renderer runs the actual
         // pipeline (see src/lib/windowCapture.ts); this endpoint powers
         // `alma capture` and any skill that wants a shareable app shot.
+        // The native desktop app registers its own capture here
+        // (window-capture-native-host.ts); the route answers from it while
+        // it is registered.
+        this.app.post('/api/window-capture/native-host', (req, res) => {
+            if (!isLoopbackAddress(req.socket.remoteAddress)) return res.status(403).json({ error: 'loopback only' });
+            const error = registerCaptureNativeHost(req.body?.url, req.body?.token);
+            if (error) return res.status(400).json({ error });
+            res.json({ success: true });
+        });
         this.app.post('/api/window-capture', async (req, res) => {
             try {
                 const body = (req.body || {}) as HeadlessCaptureOptions & { output?: string };
@@ -4481,9 +4519,16 @@ export class APIServer {
                     padding: typeof body.padding === 'number' ? body.padding : undefined,
                     shadow: typeof body.shadow === 'boolean' ? body.shadow : undefined,
                 };
-                const dataUrl = await captureComposedViaRenderer(options);
-                const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
-                const buffer = Buffer.from(base64, 'base64');
+                const native = await captureViaNativeHost(options);
+                if (native instanceof Error) throw native;
+                let buffer: Buffer;
+                if (native) {
+                    buffer = native;
+                } else {
+                    const dataUrl = await captureComposedViaRenderer(options);
+                    const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+                    buffer = Buffer.from(base64, 'base64');
+                }
                 const filePath =
                     typeof body.output === 'string' && body.output.length > 0 && path.isAbsolute(body.output)
                         ? body.output
@@ -4511,6 +4556,18 @@ export class APIServer {
                 const message = error?.message || 'Could not add the firewall rule';
                 res.status(message === 'cancelled' ? 409 : 500).json({ error: message });
             }
+        });
+
+        // The native desktop app's power feed (headless/electron-shim.ts):
+        // idle seconds and window focus every few seconds, lock / unlock /
+        // suspend / resume as they happen.
+        this.app.post('/api/native-power', (req, res) => {
+            if (!isLoopbackAddress(req.socket.remoteAddress)) return res.status(403).json({ error: 'loopback only' });
+            const update = (powerMonitor as { nativeUpdate?: (u: unknown) => string | null }).nativeUpdate;
+            if (!update) return res.status(404).json({ error: 'not headless' });
+            const error = update(req.body || {});
+            if (error) return res.status(400).json({ error });
+            res.json({ success: true });
         });
 
         // Phone push registration (electron/mobile-push.ts). The iOS app posts
@@ -4879,6 +4936,28 @@ export class APIServer {
                 }
             }
             next();
+        });
+        // The native desktop app's in-app browser (iab-native-host.ts): with no
+        // Electron <webview> bound, /api/iab/* goes to the host on /ws/iab-host.
+        this.app.get('/api/iab/host', (_req, res) => {
+            // live: the phone's /ws/iab/ is relayed to the host too (iab-live-host.ts).
+            res.json({ connected: iabNativeHost.isConnected(), targets: iabNativeHost.listTargets(), live: true });
+        });
+        this.app.all('/api/iab/{*path}', (req, res, next) => {
+            const op = req.path.slice('/api/iab/'.length);
+            if (!iabNativeHost.isConnected() || !iabNativeHost.handles(op) || iabManager.listTargets().length > 0) return next();
+            // Same thread -> workspace rule as above, against the host's tabs.
+            const body = req.body as { workspace?: string; thread?: string } | undefined;
+            if (body && !body.workspace && typeof body.thread === 'string') {
+                try {
+                    const thread = databaseService.getThreadById(body.thread);
+                    const ws = (thread?.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread?.workspaceId) ?? undefined;
+                    if (ws && iabNativeHost.listTargets().some(t => t.workspaceId === ws)) body.workspace = ws;
+                } catch {
+                    // Unknown thread: keep the sole-browser default.
+                }
+            }
+            void iabNativeHost.request(op, req.method === 'GET' ? {} : (req.body ?? {})).then(r => res.status(r.status).json(r.body));
         });
         // Browser environments (separate cookie jars) the agent can name with --env.
         this.app.get('/api/iab/envs', (_req, res) => {
@@ -5584,6 +5663,25 @@ export class APIServer {
             res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName() });
         });
 
+        // The headless tool cookie jar (toolCookieJar.ts): the native app's
+        // sign-in windows and Xiaohongshu cookie import/export/clear.
+        this.app.get('/api/tool-cookies', (req, res) => {
+            const domain = typeof req.query.domain === 'string' && req.query.domain ? req.query.domain : undefined;
+            res.json({ success: true, cookies: toolCookieJar.list(domain) });
+        });
+        this.app.post('/api/tool-cookies', (req, res) => {
+            const cookies = req.body?.cookies;
+            if (!Array.isArray(cookies)) {
+                res.status(400).json({ success: false, error: 'Invalid cookie format: expected an array' });
+                return;
+            }
+            res.json({ success: true, importedCount: toolCookieJar.set(cookies) });
+        });
+        this.app.delete('/api/tool-cookies', (req, res) => {
+            const domain = typeof req.query.domain === 'string' && req.query.domain ? req.query.domain : undefined;
+            res.json({ success: true, clearedCount: toolCookieJar.remove(domain) });
+        });
+
         // The phone app has no copy of the widget stylesheet: it asks for the
         // same self-contained document the desktop renders a finished widget in.
         this.app.post('/api/generative-ui/document', (req, res) => {
@@ -5619,10 +5717,23 @@ export class APIServer {
         }
 
         // Auto-update API
-        this.app.get('/api/update/status', (_req, res) => {
+        // The native desktop app registers its own updater here
+        // (update-native-host.ts); the routes below answer from it while
+        // it is registered.
+        this.app.post('/api/update/native-host', (req, res) => {
+            if (!isLoopbackAddress(req.socket.remoteAddress)) return res.status(403).json({ error: 'loopback only' });
+            const error = registerUpdateNativeHost(req.body?.url, req.body?.token);
+            if (error) return res.status(400).json({ error });
+            res.json({ success: true });
+        });
+        this.app.get('/api/update/status', async (_req, res) => {
+            const fwd = await forwardToUpdateNativeHost('status');
+            if (fwd) return res.status(fwd.status).json(fwd.body);
             res.json(getAppInfo());
         });
         this.app.post('/api/update/check', async (_req, res) => {
+            const fwd = await forwardToUpdateNativeHost('check');
+            if (fwd) return res.status(fwd.status).json(fwd.body);
             try {
                 const result = await checkForUpdatesManually();
                 res.json(result);
@@ -5631,6 +5742,8 @@ export class APIServer {
             }
         });
         this.app.post('/api/update/download', async (_req, res) => {
+            const fwd = await forwardToUpdateNativeHost('download');
+            if (fwd) return res.status(fwd.status).json(fwd.body);
             try {
                 const result = await downloadUpdate();
                 res.json(result);
@@ -5641,6 +5754,8 @@ export class APIServer {
         // Not a user click: any local process can POST here, so the restart
         // waits for the user's confirmation in a native dialog.
         this.app.post('/api/update/install', async (_req, res) => {
+            const fwd = await forwardToUpdateNativeHost('install');
+            if (fwd) return res.status(fwd.status).json(fwd.body);
             try {
                 const confirmed = await confirmAndQuitAndInstall('api');
                 res.json({ status: confirmed ? 'installing' : 'declined' });
@@ -7094,6 +7209,20 @@ export class APIServer {
         // MCP OAuth status routes
         this.app.get('/api/mcp-servers/:id/oauth/status', this.getMCPOAuthStatus.bind(this));
         this.app.delete('/api/mcp-servers/:id/oauth', this.revokeMCPOAuth.bind(this));
+        // HTTP-driven OAuth sign-in for clients without the Electron preload
+        // (the native app): MCP authorization, Copilot accounts, Claude
+        // subscription tokens.
+        this.app.post('/api/mcp-servers/:id/oauth/start', this.startMCPOAuthHttp.bind(this));
+        this.app.get('/api/mcp-servers/:id/oauth/flow', this.getMCPOAuthHttpFlow.bind(this));
+        this.app.post('/api/mcp-servers/:id/oauth/cancel', this.cancelMCPOAuthHttp.bind(this));
+        this.app.get('/api/copilot/accounts', this.listCopilotAccounts.bind(this));
+        this.app.post('/api/copilot/accounts', this.saveCopilotAccount.bind(this));
+        this.app.delete('/api/copilot/accounts/:id', this.removeCopilotAccount.bind(this));
+        this.app.get('/api/claude-subscription/status', this.getClaudeSubscriptionStatus.bind(this));
+        this.app.post('/api/claude-subscription/tokens', this.saveClaudeSubscriptionTokens.bind(this));
+        this.app.delete('/api/claude-subscription/tokens', this.logoutClaudeSubscription.bind(this));
+        this.app.get('/api/claude-subscription/profile', this.getClaudeSubscriptionProfile.bind(this));
+        this.app.get('/api/claude-subscription/quota', this.getClaudeSubscriptionQuota.bind(this));
 
         // Skills routes
         this.app.get('/api/skills', this.getSkills.bind(this));
@@ -7110,6 +7239,49 @@ export class APIServer {
         this.app.get('/api/plugins/updates', this.checkPluginUpdates.bind(this));
         this.app.get('/api/plugins/updates/known', this.getKnownPluginUpdates.bind(this));
         this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
+        // Plugin UI host channel (plugins/uiHost.ts): what a native client that
+        // runs alma-server as its backend uses in place of the renderer's IPC.
+        this.app.get('/api/plugins/ui-host', (_req, res) => {
+            res.json({ version: PLUGIN_UI_HOST_VERSION, socket: PLUGIN_UI_HOST_PATH, statusBar: { items: statusBarManager.getVisibleItems() } });
+        });
+        this.app.post('/api/plugins/respond', (req, res) => {
+            const { requestId, value } = req.body || {};
+            if (typeof requestId !== 'string' || !requestId) return void res.status(400).json({ error: 'requestId is required' });
+            res.json({ success: respondPluginUIRequest(requestId, value ?? null) });
+        });
+        this.app.get('/api/plugins/commands', (_req, res) => {
+            res.json(getAllCommands().map(cmd => ({ id: cmd.id, pluginId: cmd.pluginId, title: cmd.title, description: cmd.description })));
+        });
+        // { commandId, args?: unknown[], detach?: boolean }: detach answers at
+        // once (a command that shows an input box waits on the user).
+        this.app.post('/api/plugins/execute-command', async (req, res) => {
+            const { commandId, args, detach } = req.body || {};
+            if (typeof commandId !== 'string' || !commandId) return void res.status(400).json({ error: 'commandId is required' });
+            if (!hasCommand(commandId)) return void res.status(404).json({ error: `Command not found: ${commandId}` });
+            const run = executeCommand(commandId, ...(Array.isArray(args) ? args : []));
+            if (detach) {
+                run.catch(error => console.error(`[Plugins] Command ${commandId} failed:`, error));
+                return void res.json({ success: true });
+            }
+            try {
+                res.json({ success: true, result: (await run) ?? null });
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        // Cancel a cancellable withProgress task: { progressId }.
+        this.app.post('/api/plugins/progress/cancel', (req, res) => {
+            const { progressId } = req.body || {};
+            if (typeof progressId !== 'string' || !progressId) return void res.status(400).json({ error: 'progressId is required' });
+            res.json({ success: cancelPluginUIProgress(progressId) });
+        });
+        // A status bar item's click: { pluginId, command }. Answers at once.
+        this.app.post('/api/plugins/statusbar/execute', (req, res) => {
+            const { pluginId, command } = req.body || {};
+            if (typeof command !== 'string' || !command) return void res.status(400).json({ error: 'command is required' });
+            void executeStatusBarCommand(String(pluginId || ''), command).catch(error => console.error('[StatusBar] execute failed:', error));
+            res.json({ success: true });
+        });
         // Routes with :id parameter must come after specific routes
         this.app.get('/api/plugins/:id', this.getPlugin.bind(this));
         this.app.delete('/api/plugins/:id', this.uninstallPlugin.bind(this));
@@ -7132,6 +7304,31 @@ export class APIServer {
         this.app.put('/api/hooks', this.updateHooksConfig.bind(this));
         this.app.get('/api/hooks/path', this.getHooksConfigPath.bind(this));
         this.app.post('/api/hooks/reload', this.reloadHooks.bind(this));
+        // desktop-native: main.ts's before-quit runs app.willQuit itself; the
+        // native shell asks for it here, bounded as main.ts bounds it.
+        this.app.post('/api/hooks/app-will-quit', async (_req: express.Request, res: express.Response) => {
+            const hooks = pluginHooks.getHooks('app.willQuit').length;
+            const output: { cancel?: boolean } = {};
+            if (hooks > 0) {
+                let timer: NodeJS.Timeout | undefined;
+                try {
+                    await Promise.race([
+                        pluginHooks.trigger('app.willQuit', {}, output),
+                        new Promise<void>(resolve => {
+                            timer = setTimeout(() => {
+                                console.warn('[Plugins] app.willQuit hooks did not settle within 3000ms; quitting anyway');
+                                resolve();
+                            }, 3000);
+                        }),
+                    ]);
+                } catch (error) {
+                    console.error('[Plugins] app.willQuit hook error:', error);
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+            res.json({ hooks, cancel: output.cancel === true });
+        });
 
         // Remote host routes (SSH targets for remote workspaces) - specific before :id
         this.app.get('/api/remote-hosts/ssh-config', this.getSshConfigHosts.bind(this));
@@ -16633,9 +16830,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             } else if (path === '/ws/iab-rtc-bridge') {
                 // The hidden WebRTC bridge window dialing home (loopback only, per-run token).
                 if (!iabRtcBridge.attachBridgeSocket(ws, url.searchParams.get('token') || '')) ws.close(4403, 'bad bridge token');
+            } else if (path === IAB_NATIVE_HOST_WS_PATH) {
+                // The native desktop app registering as the in-app browser host.
+                iabNativeHost.setEngine(IAB_PAGE_ENGINE);
+                iabNativeHost.attach(ws);
+                iabLiveHost.attachHost(ws);
+            } else if (path.startsWith('/ws/iab/') && iabNativeHost.isConnected()) {
+                // The phone's Browser tab while the native app hosts the in-app browser: relayed to it.
+                iabLiveHost.attachPhone(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
             } else if (path.startsWith('/ws/iab/')) {
                 // Live view + remote input for a thread's in-app browser (the phone's Browser tab).
                 attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
+            } else if (path === PLUGIN_UI_HOST_PATH) {
+                // Plugin UI for a native client (input box, quick pick, confirm, status bar, notifications).
+                attachPluginUIHostSocket(ws);
             } else if (path === '/ws/screen') {
                 // Live view + remote control of the Mac's whole screen (the phone's Screen tab / PIP).
                 // Electron display ids; on Wayland they are small output numbers, 0 included.
@@ -24726,6 +24934,14 @@ Never:
                             threadId,
                             assistantMessageId: messageStorageId,
                             source: opts?.source,
+                            // desktop-native: the native app raises the background-reply
+                            // notification itself (headless has no notifications manager),
+                            // so it needs the hidden overview and the channel-thread skip.
+                            notificationOverview: almaNotificationOverview || undefined,
+                            channelMapped:
+                                channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId)
+                                    ? true
+                                    : undefined,
                             quiet: quietCompletion || undefined,
                             cronRunId: opts?.userMessageMetadata?.cronRunId,
                             cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
@@ -32220,6 +32436,175 @@ ${result.logs}
         } catch (error) {
             console.error('[MCP OAuth] Error revoking OAuth:', error);
             res.status(500).json({ error: `Failed to revoke OAuth: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /**
+     * POST /api/mcp-servers/:id/oauth/start {serverUrl}: runs mcpOAuthManager.startOAuth
+     * with the authorization URL handed back to the caller instead of opened here.
+     * Responds {status:'redirect', authUrl} once the URL is known (the flow then
+     * waits for /mcp/oauth/callback; poll .../oauth/flow), or {status:'done',
+     * success, error} when it finished without a redirect.
+     */
+    private async startMCPOAuthHttp(req: express.Request, res: express.Response) {
+        const { id } = req.params;
+        const serverUrl = typeof req.body?.serverUrl === 'string' ? req.body.serverUrl.trim() : '';
+        if (!serverUrl) {
+            res.status(400).json({ error: 'serverUrl is required' });
+            return;
+        }
+        setOAuthServerPort(this.port);
+        mcpOAuthManager.cancelPendingAuthorization(id);
+        const flow: { status: 'pending' | 'done'; success?: boolean; error?: string } = { status: 'pending' };
+        mcpOAuthHttpFlows.set(id, flow);
+        let responded = false;
+        const respond = (body: Record<string, unknown>) => {
+            if (responded) return;
+            responded = true;
+            res.json(body);
+        };
+        const release = captureNextAuthorizationUrl(id, authUrl => respond({ status: 'redirect', authUrl }));
+        mcpOAuthManager
+            .startOAuth(id, serverUrl)
+            .then(result => {
+                flow.status = 'done';
+                flow.success = result.success;
+                flow.error = result.error;
+            })
+            .catch(error => {
+                flow.status = 'done';
+                flow.success = false;
+                flow.error = error instanceof Error ? error.message : String(error);
+            })
+            .finally(() => {
+                release();
+                respond({ status: 'done', success: flow.success, error: flow.error });
+            });
+    }
+
+    private async getMCPOAuthHttpFlow(req: express.Request, res: express.Response) {
+        res.json(mcpOAuthHttpFlows.get(req.params.id) ?? { status: 'idle' });
+    }
+
+    private async cancelMCPOAuthHttp(req: express.Request, res: express.Response) {
+        res.json({ success: mcpOAuthManager.cancelPendingAuthorization(req.params.id) });
+    }
+
+    private async listCopilotAccounts(_req: express.Request, res: express.Response) {
+        try {
+            const authenticated = await copilotService.isAuthenticated();
+            const accounts = await copilotService.listAccounts();
+            res.json({ authenticated, accounts });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    /** POST /api/copilot/accounts {accessToken, username, avatar?}: stores a device-flow token. */
+    private async saveCopilotAccount(req: express.Request, res: express.Response) {
+        try {
+            const { accessToken, username, avatar } = req.body ?? {};
+            if (typeof accessToken !== 'string' || !accessToken) {
+                res.status(400).json({ error: 'accessToken is required' });
+                return;
+            }
+            let info;
+            if (typeof username === 'string' && username) {
+                if (!COPILOT_ACCOUNT_ID_RE.test(username)) {
+                    res.status(400).json({ error: 'invalid username' });
+                    return;
+                }
+                info = await copilotService.saveAccount(accessToken, { login: username, avatar: typeof avatar === 'string' ? avatar : '' });
+            } else {
+                info = await copilotService.saveCopilotToken(accessToken);
+            }
+            copilotService.clearModelsCache();
+            res.json(info);
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async removeCopilotAccount(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            if (!COPILOT_ACCOUNT_ID_RE.test(id)) {
+                res.status(400).json({ error: 'invalid account id' });
+                return;
+            }
+            await copilotService.removeAccount(id);
+            copilotService.clearModelsCache();
+            res.json({ success: true });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    /** GET /api/claude-subscription/status: {authenticated, tokenValid}, refreshing an expired token like the settings page does. */
+    private async getClaudeSubscriptionStatus(_req: express.Request, res: express.Response) {
+        try {
+            const authenticated = await claudeSubscriptionService.isAuthenticated();
+            let tokenValid = authenticated && (await claudeSubscriptionService.isTokenValid());
+            if (authenticated && !tokenValid) {
+                try {
+                    await claudeSubscriptionService.refreshTokens();
+                    tokenValid = true;
+                } catch {
+                    tokenValid = false;
+                }
+            }
+            res.json({ authenticated, tokenValid });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    /** POST /api/claude-subscription/tokens: stores tokens from a completed PKCE exchange. */
+    private async saveClaudeSubscriptionTokens(req: express.Request, res: express.Response) {
+        try {
+            const t = req.body ?? {};
+            if (typeof t.access_token !== 'string' || !t.access_token || typeof t.refresh_token !== 'string') {
+                res.status(400).json({ error: 'access_token and refresh_token are required' });
+                return;
+            }
+            const expiresIn = Number(t.expires_in) || 0;
+            await claudeSubscriptionService.importTokens({
+                access_token: t.access_token,
+                refresh_token: t.refresh_token,
+                expires_in: expiresIn,
+                expires_at: Number(t.expires_at) || Date.now() + expiresIn * 1000,
+                token_type: typeof t.token_type === 'string' ? t.token_type : 'Bearer',
+                scope: typeof t.scope === 'string' ? t.scope : undefined,
+                account_uuid: typeof t.account_uuid === 'string' ? t.account_uuid : undefined,
+            });
+            res.json({ success: true });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async logoutClaudeSubscription(_req: express.Request, res: express.Response) {
+        try {
+            await claudeSubscriptionService.logout();
+            res.json({ success: true });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async getClaudeSubscriptionProfile(_req: express.Request, res: express.Response) {
+        try {
+            res.json(await claudeSubscriptionService.getUserProfile());
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async getClaudeSubscriptionQuota(_req: express.Request, res: express.Response) {
+        try {
+            res.json(await claudeSubscriptionService.getUsageQuota());
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
     }
 

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
+import { toolCookieJar } from '../toolCookieJar';
 import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 
 const _require = createRequire(import.meta.url);
@@ -424,8 +425,11 @@ export const webFetchTool = tool({
         let contentType: string | null;
 
         if (process.env.ALMA_HEADLESS === '1') {
-            // Headless mode: skip Electron BrowserWindow, use HTTP fetch directly
-            const response = await networkFetch(url);
+            // Headless mode: skip Electron BrowserWindow, use HTTP fetch directly.
+            // The tool cookie jar stands in for the persist:alma-browser
+            // partition (the native app pushes its sign-in cookies to it).
+            const cookie = toolCookieJar.headerFor(url);
+            const response = await networkFetch(url, cookie ? { headers: { Cookie: cookie } } : undefined);
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
             }

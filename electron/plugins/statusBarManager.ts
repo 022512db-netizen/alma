@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import type { Disposable } from './types';
+import { addPluginUIHelloProvider, sendToPluginUIHost } from './uiHost';
 
 // ============================================================================
 // Status Bar Item Types
@@ -145,6 +146,8 @@ class StatusBarManager {
                 win.webContents.send('plugin-statusbar-update', { items });
             }
         }
+        // The native client (alma-server's /ws/plugins host channel).
+        sendToPluginUIHost('plugin_statusbar_update', { items });
     }
 
     /**
@@ -159,11 +162,20 @@ class StatusBarManager {
 // Singleton instance
 export const statusBarManager = new StatusBarManager();
 
+addPluginUIHelloProvider(() => [{ type: 'plugin_statusbar_update', data: { items: statusBarManager.getVisibleItems() } }]);
+
 // Command executor callback - set by pluginManager
 let commandExecutor: ((pluginId: string, command: string) => Promise<void>) | null = null;
 
 export function setStatusBarCommandExecutor(executor: (pluginId: string, command: string) => Promise<void>): void {
     commandExecutor = executor;
+}
+
+/** Run a status bar item's command, as the renderer's click does (POST /api/plugins/statusbar/execute). */
+export async function executeStatusBarCommand(pluginId: string, command: string): Promise<boolean> {
+    if (!commandExecutor) return false;
+    await commandExecutor(pluginId, command);
+    return true;
 }
 
 // Register IPC handler for getting current status bar state

@@ -213,6 +213,10 @@ class EmailAccountRunner {
             });
         }
         if (arrived.length > 0 && account.notify) notifyNewMail(account, arrived);
+        // desktop-native: one frame per ingest batch, so the native app's
+        // new-mail notification has Electron's batch boundary.
+        if (arrived.length > 0)
+            this.broadcast('inbox_mail_batch', { accountId: account.id, accountName: account.name, notify: Boolean(account.notify), mails: arrived });
         return ingested;
     }
 

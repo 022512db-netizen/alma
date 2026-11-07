@@ -1,0 +1,102 @@
+/**
+ * Window capture bridge for the native desktop app (desktop-native).
+ *
+ * In Electron, POST /api/window-capture (`alma capture`) asks the main
+ * window's renderer to run the capture pipeline. The native app runs this
+ * server headless as a sidecar, with no BrowserWindow, so it registers a
+ * loopback endpoint here and the route forwards to it while it answers:
+ *
+ *   POST /api/window-capture/native-host {url, token}   (loopback callers only)
+ *   POST <url>/capture {redact?, background?, padding?, shadow?}
+ *        -> 200 image/png (the composed capture) | {error}
+ *
+ * with the header X-Alma-Capture-Token: <token>. When the host is gone (the
+ * app quit, a stale registration) the route falls back to the renderer
+ * bridge, which answers "Alma main window is not available" headless.
+ */
+
+import type { HeadlessCaptureOptions } from './services/windowCaptureService';
+
+interface CaptureNativeHost {
+    url: string;
+    token: string;
+}
+
+let host: CaptureNativeHost | null = null;
+
+// The renderer bridge's own timeout (HEADLESS_CAPTURE_TIMEOUT_MS) plus slack.
+const TIMEOUT_MS = 25_000;
+
+/** Registers the native app's endpoint; returns an error message or null. */
+export function registerCaptureNativeHost(url: unknown, token: unknown): string | null {
+    if (typeof url !== 'string' || typeof token !== 'string' || token.length < 16) {
+        return 'url and token (16+ characters) are required';
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return 'invalid url';
+    }
+    if (parsed.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(parsed.hostname)) {
+        return 'the capture host must be an http loopback URL';
+    }
+    const next = { url: url.replace(/\/+$/, ''), token };
+    const changed = !host || host.url !== next.url || host.token !== next.token;
+    host = next;
+    // A new host (the app or this server started again) gets this server's blockers,
+    // maybe none: what an earlier server started is not held any longer.
+    if (changed) postKeepAwake();
+    return null;
+}
+
+// powerSaveBlocker's started blockers (id -> prevent-display-sleep), held by
+// the native app while any is started; sent whole on every change and to a
+// newly registered host.
+let keepAwake: Record<string, boolean> = {};
+
+export function setNativeKeepAwake(blockers: Record<string, boolean>): void {
+    keepAwake = { ...blockers };
+    postKeepAwake();
+}
+
+function postKeepAwake(): void {
+    const h = host;
+    if (!h) return;
+    fetch(`${h.url}/keep-awake`, {
+        method: 'POST',
+        headers: { 'X-Alma-Capture-Token': h.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blockers: keepAwake }),
+        signal: AbortSignal.timeout(5_000),
+    }).catch(() => {});
+}
+
+/**
+ * Asks the native app for the composed PNG. Null when there is no host or
+ * it did not answer (it is then dropped), so the caller falls back to the
+ * renderer bridge; an Error carries the app's own message.
+ */
+export async function captureViaNativeHost(options: HeadlessCaptureOptions): Promise<Buffer | Error | null> {
+    const h = host;
+    if (!h) return null;
+    let res: Response;
+    try {
+        res = await fetch(`${h.url}/capture`, {
+            method: 'POST',
+            headers: { 'X-Alma-Capture-Token': h.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify(options),
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+    } catch (error) {
+        if ((error as Error | undefined)?.name === 'TimeoutError') {
+            return new Error('Timed out waiting for the window capture to complete');
+        }
+        if (host === h) host = null;
+        return null;
+    }
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        return new Error(body?.error || `Window capture failed (${res.status})`);
+    }
+    return Buffer.from(await res.arrayBuffer());
+}

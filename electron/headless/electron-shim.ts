@@ -10,6 +10,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { setNativeKeepAwake } from '../window-capture-native-host';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -344,18 +345,82 @@ export const screen = {
     },
 };
 
+// The native desktop app (desktop-native) feeds the idle time, its
+// window's focus and the power events (POST /api/native-power ->
+// nativeUpdate). Without it, as before: never idle, no events.
+type PowerHandler = (...args: any[]) => void;
+const powerHandlers = new Map<string, Set<PowerHandler>>();
+const POWER_EVENTS = new Set(['suspend', 'resume', 'lock-screen', 'unlock-screen', 'shutdown']);
+let nativeIdle: { seconds: number; at: number } | null = null;
+let nativeFocused = false;
+let screenLocked = false;
+
 export const powerMonitor = {
-    on(_event: string, _handler: () => void) { return powerMonitor; },
-    removeListener(_event: string, _handler: () => void) { return powerMonitor; },
-    getSystemIdleTime(): number { return 0; },
-    getSystemIdleState(_threshold: number): string { return 'active'; },
+    on(event: string, handler: PowerHandler) {
+        let set = powerHandlers.get(event);
+        if (!set) powerHandlers.set(event, (set = new Set()));
+        set.add(handler);
+        return powerMonitor;
+    },
+    addListener(event: string, handler: PowerHandler) { return powerMonitor.on(event, handler); },
+    removeListener(event: string, handler: PowerHandler) {
+        powerHandlers.get(event)?.delete(handler);
+        return powerMonitor;
+    },
+    off(event: string, handler: PowerHandler) { return powerMonitor.removeListener(event, handler); },
+    getSystemIdleTime(): number {
+        if (!nativeIdle) return 0;
+        // Fed every few seconds; between feeds the idle time keeps growing.
+        return Math.floor(nativeIdle.seconds + (Date.now() - nativeIdle.at) / 1000);
+    },
+    getSystemIdleState(threshold: number): string {
+        if (screenLocked) return 'locked';
+        return powerMonitor.getSystemIdleTime() >= threshold ? 'idle' : 'active';
+    },
+    /** Whether the native app's main window has focus (headless only). */
+    nativeFocused(): boolean { return nativeFocused; },
+    /** The native app's feed (headless only); returns an error message or null. */
+    nativeUpdate(update: { idleSeconds?: unknown; focused?: unknown; event?: unknown }): string | null {
+        const { idleSeconds, focused, event } = update || {};
+        if (idleSeconds !== undefined) {
+            if (typeof idleSeconds !== 'number' || !Number.isFinite(idleSeconds) || idleSeconds < 0) return 'idleSeconds must be a number >= 0';
+            nativeIdle = { seconds: idleSeconds, at: Date.now() };
+        }
+        if (focused !== undefined) nativeFocused = focused === true;
+        if (event !== undefined) {
+            if (typeof event !== 'string' || !POWER_EVENTS.has(event)) return 'unknown event';
+            if (event === 'lock-screen') screenLocked = true;
+            if (event === 'unlock-screen') screenLocked = false;
+            for (const handler of [...(powerHandlers.get(event) ?? [])]) {
+                try {
+                    handler();
+                } catch (error) {
+                    console.error(`[headless] powerMonitor ${event} handler failed:`, error);
+                }
+            }
+        }
+        return null;
+    },
 };
 
-// A headless server has no display to keep awake; ids are never started.
+// Blockers are kept by the native app (its capture host's /keep-awake),
+// which holds the system, and with prevent-display-sleep the display, awake
+// while any is started. Without the app they only count.
+const sleepBlockers = new Map<number, boolean>();
+let nextSleepBlocker = 1;
+const syncSleepBlockers = () => setNativeKeepAwake(Object.fromEntries(sleepBlockers));
+
 export const powerSaveBlocker = {
-    start(_type: string): number { return -1; },
-    stop(_id: number): void {},
-    isStarted(_id: number): boolean { return false; },
+    start(type: string): number {
+        const id = nextSleepBlocker++;
+        sleepBlockers.set(id, type === 'prevent-display-sleep');
+        syncSleepBlockers();
+        return id;
+    },
+    stop(id: number): void {
+        if (sleepBlockers.delete(id)) syncSleepBlockers();
+    },
+    isStarted(id: number): boolean { return sleepBlockers.has(id); },
 };
 
 export const ipcRenderer = {

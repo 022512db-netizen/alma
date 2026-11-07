@@ -44,6 +44,21 @@ function getRedirectUri(): string {
     return `http://127.0.0.1:${serverPort}${REDIRECT_PATH}`;
 }
 
+/**
+ * One-shot authorization-URL sinks, keyed by server id. A client that drives
+ * the flow over HTTP (the native app, via POST /api/mcp-servers/:id/oauth/start)
+ * registers one so it can open the URL itself; when a sink is registered the
+ * URL is handed to it instead of shell.openExternal.
+ */
+const authorizationUrlSinks = new Map<string, (url: string) => void>();
+
+export function captureNextAuthorizationUrl(serverId: string, sink: (url: string) => void): () => void {
+    authorizationUrlSinks.set(serverId, sink);
+    return () => {
+        if (authorizationUrlSinks.get(serverId) === sink) authorizationUrlSinks.delete(serverId);
+    };
+}
+
 // OAuth status interface
 export interface MCPOAuthStatus {
     isAuthorized: boolean;
@@ -200,6 +215,14 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
         if (!this.interactiveMode) {
             console.log(`[MCP OAuth:${this.serverId}] Skipping browser redirect (non-interactive mode)`);
             throw new Error('OAuth authorization required - user must click Authorize');
+        }
+
+        const sink = authorizationUrlSinks.get(this.serverId);
+        if (sink) {
+            authorizationUrlSinks.delete(this.serverId);
+            console.log(`[MCP OAuth:${this.serverId}] Handing authorization URL to the HTTP client`);
+            sink(authorizationUrl.toString());
+            return;
         }
 
         // Open the authorization URL in the system browser
@@ -435,6 +458,22 @@ class MCPOAuthManager {
                 serverId,
             });
         });
+    }
+
+    /**
+     * Cancel a server's pending authorization: its waiting startOAuth resolves
+     * with an error. Returns whether one was pending.
+     */
+    cancelPendingAuthorization(serverId: string): boolean {
+        for (const [state, callback] of this.pendingCallbacks) {
+            if (callback.serverId === serverId) {
+                clearTimeout(callback.timeout);
+                this.pendingCallbacks.delete(state);
+                callback.resolve({ code: null, error: 'Authorization cancelled' });
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

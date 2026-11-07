@@ -11,6 +11,7 @@ import { statusBarManager } from './statusBarManager';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
 import { getMainWindow } from '../main-window-ref';
+import { addPluginUIHelloProvider, sendToPluginUIHost, setPluginUIProgressCanceller, setPluginUIResponder, type PluginUIFrame } from './uiHost';
 
 // ============================================================================
 // Plugin UI target window selection
@@ -151,7 +152,92 @@ function broadcastDismiss(channel: string, requestId: string) {
             win.webContents.send(channel, requestId);
         }
     }
+    pendingHostRequests.delete(requestId);
+    sendToPluginUIHost('plugin_ui_dismiss', { requestId });
 }
+
+// ============================================================================
+// Plugin UI on the native host channel (/ws/plugins, see uiHost.ts)
+// ============================================================================
+
+// Requests shown on the host channel, kept so a client that (re)connects
+// gets the modal that is still waiting for an answer.
+const pendingHostRequests = new Map<string, PluginUIFrame>();
+
+/** Show a request on the native host when no window can; false when none is connected. */
+function showOnPluginUIHost(type: string, data: { requestId: string }): boolean {
+    if (!sendToPluginUIHost(type, data)) return false;
+    pendingHostRequests.set(data.requestId, { type, data });
+    return true;
+}
+
+/**
+ * Settle a pending input box / quick pick / confirm request from the host
+ * channel (POST /api/plugins/respond or a plugin_ui_respond frame). `null`
+ * is a cancel, as the renderer's respond(null) is.
+ */
+export function respondPluginUIRequest(requestId: string, value: unknown): boolean {
+    let found = false;
+    const input = pendingInputBoxRequests.get(requestId);
+    if (input) {
+        pendingInputBoxRequests.delete(requestId);
+        input(value === null || value === undefined ? undefined : String(value));
+        found = true;
+        broadcastDismiss('plugin-input-box-dismiss', requestId);
+    }
+    const pick = pendingQuickPickRequests.get(requestId);
+    if (pick) {
+        pendingQuickPickRequests.delete(requestId);
+        pick(value === null ? undefined : value);
+        found = true;
+        broadcastDismiss('plugin-quick-pick-dismiss', requestId);
+    }
+    const confirm = pendingConfirmDialogRequests.get(requestId);
+    if (confirm) {
+        pendingConfirmDialogRequests.delete(requestId);
+        confirm(value === true);
+        found = true;
+        broadcastDismiss('plugin-confirm-dialog-dismiss', requestId);
+    }
+    return found;
+}
+
+setPluginUIResponder(respondPluginUIRequest);
+addPluginUIHelloProvider(() => [...pendingHostRequests.values()]);
+
+// withProgress on the host channel. Electron renders no progress UI (the
+// task only logs); a native client shows it as a loading toast. Every
+// running task is tracked so a client that (re)connects gets it too.
+interface HostProgress {
+    progressId: string;
+    pluginId: string;
+    title: string;
+    cancellable: boolean;
+    message?: string;
+    /** Sum of the reported increments, 0–100; unset while indeterminate. */
+    percent?: number;
+    cancel: () => void;
+}
+
+const hostProgress = new Map<string, HostProgress>();
+
+function hostProgressFrame(p: HostProgress): PluginUIFrame {
+    return {
+        type: 'plugin_progress_show',
+        data: { progressId: p.progressId, pluginId: p.pluginId, title: p.title, cancellable: p.cancellable, message: p.message, percent: p.percent },
+    };
+}
+
+/** Cancel a running withProgress task (POST /api/plugins/progress/cancel or a plugin_progress_cancel frame). */
+export function cancelPluginProgress(progressId: string): boolean {
+    const p = hostProgress.get(progressId);
+    if (!p || !p.cancellable) return false;
+    p.cancel();
+    return true;
+}
+
+setPluginUIProgressCanceller(cancelPluginProgress);
+addPluginUIHelloProvider(() => [...hostProgress.values()].map(hostProgressFrame));
 
 // Register IPC handler for input box responses (only once)
 let inputBoxHandlerRegistered = false;
@@ -1220,13 +1306,17 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     logger.warn('Missing notification permission');
                     return;
                 }
-                const target = getPluginUITargetWindow();
-                if (!target) return;
-                target.webContents.send('plugin-notification-show', {
+                const notification = {
                     message,
                     type: notificationOptions?.type || 'info',
                     duration: notificationOptions?.duration,
-                });
+                };
+                const target = getPluginUITargetWindow();
+                if (!target) {
+                    sendToPluginUIHost('plugin_notification_show', notification);
+                    return;
+                }
+                target.webContents.send('plugin-notification-show', notification);
             },
             showError(message: string): void {
                 this.showNotification(message, { type: 'error' });
@@ -1247,16 +1337,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingQuickPickRequests.set(requestId, resolve);
 
-                    const target = getPluginUITargetWindow();
-                    if (!target) {
-                        logger.warn('No window available for showQuickPick');
-                        pendingQuickPickRequests.delete(requestId);
-                        resolve(undefined);
-                        return;
-                    }
-
-                    logger.info(`Sending plugin-quick-pick-show to window ${target.id}`);
-                    target.webContents.send('plugin-quick-pick-show', {
+                    const request = {
                         requestId,
                         items: items.map(item => ({
                             label: item.label,
@@ -1267,7 +1348,18 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         title: quickPickOptions?.title,
                         placeholder: quickPickOptions?.placeholder,
                         canSelectMany: quickPickOptions?.canSelectMany,
-                    });
+                    };
+                    const target = getPluginUITargetWindow();
+                    if (!target) {
+                        if (showOnPluginUIHost('plugin_quick_pick_show', request)) return;
+                        logger.warn('No window available for showQuickPick');
+                        pendingQuickPickRequests.delete(requestId);
+                        resolve(undefined);
+                        return;
+                    }
+
+                    logger.info(`Sending plugin-quick-pick-show to window ${target.id}`);
+                    target.webContents.send('plugin-quick-pick-show', request);
                 });
             },
             async showInputBox(inputBoxOptions?: InputBoxOptions): Promise<string | undefined> {
@@ -1283,8 +1375,17 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingInputBoxRequests.set(requestId, resolve);
 
+                    const request = {
+                        requestId,
+                        title: inputBoxOptions?.title,
+                        prompt: inputBoxOptions?.prompt,
+                        placeholder: inputBoxOptions?.placeholder,
+                        value: inputBoxOptions?.value,
+                        password: inputBoxOptions?.password,
+                    };
                     const target = getPluginUITargetWindow();
                     if (!target) {
+                        if (showOnPluginUIHost('plugin_input_box_show', request)) return;
                         logger.warn('No window available for showInputBox');
                         pendingInputBoxRequests.delete(requestId);
                         resolve(undefined);
@@ -1292,14 +1393,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     }
 
                     logger.info(`Sending plugin-input-box-show to window ${target.id}`);
-                    target.webContents.send('plugin-input-box-show', {
-                        requestId,
-                        title: inputBoxOptions?.title,
-                        prompt: inputBoxOptions?.prompt,
-                        placeholder: inputBoxOptions?.placeholder,
-                        value: inputBoxOptions?.value,
-                        password: inputBoxOptions?.password,
-                    });
+                    target.webContents.send('plugin-input-box-show', request);
                 });
             },
             async showConfirmDialog(message: string, confirmOptions?: ConfirmOptions): Promise<boolean> {
@@ -1315,8 +1409,17 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingConfirmDialogRequests.set(requestId, resolve);
 
+                    const request = {
+                        requestId,
+                        message,
+                        title: confirmOptions?.title,
+                        confirmLabel: confirmOptions?.confirmLabel,
+                        cancelLabel: confirmOptions?.cancelLabel,
+                        type: confirmOptions?.type,
+                    };
                     const target = getPluginUITargetWindow();
                     if (!target) {
+                        if (showOnPluginUIHost('plugin_confirm_dialog_show', request)) return;
                         logger.warn('No window available for showConfirmDialog');
                         pendingConfirmDialogRequests.delete(requestId);
                         resolve(false);
@@ -1324,25 +1427,42 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     }
 
                     logger.info(`Sending plugin-confirm-dialog-show to window ${target.id}`);
-                    target.webContents.send('plugin-confirm-dialog-show', {
-                        requestId,
-                        message,
-                        title: confirmOptions?.title,
-                        confirmLabel: confirmOptions?.confirmLabel,
-                        cancelLabel: confirmOptions?.cancelLabel,
-                        type: confirmOptions?.type,
-                    });
+                    target.webContents.send('plugin-confirm-dialog-show', request);
                 });
             },
             async withProgress<T>(progressOptions: ProgressOptions, task: ProgressTask<T>): Promise<T> {
                 logger.info(`Progress: ${progressOptions.title}`);
+                const token = { isCancellationRequested: false };
+                const state: HostProgress = {
+                    progressId: `progress-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+                    pluginId: plugin.id,
+                    title: progressOptions?.title || '',
+                    cancellable: !!progressOptions?.cancellable,
+                    cancel: () => {
+                        token.isCancellationRequested = true;
+                    },
+                };
+                hostProgress.set(state.progressId, state);
+                const show = hostProgressFrame(state);
+                sendToPluginUIHost(show.type, show.data);
                 const progress = {
                     report: (value: ProgressReport) => {
                         logger.info(`Progress update: ${value.message || ''} ${value.increment || ''}%`);
+                        if (!hostProgress.has(state.progressId)) return;
+                        if (typeof value?.message === 'string') state.message = value.message;
+                        if (typeof value?.increment === 'number' && Number.isFinite(value.increment)) {
+                            state.percent = Math.max(0, Math.min(100, (state.percent ?? 0) + value.increment));
+                        }
+                        const frame = hostProgressFrame(state);
+                        sendToPluginUIHost(frame.type, frame.data);
                     },
                 };
-                const token = { isCancellationRequested: false };
-                return task(progress, token);
+                try {
+                    return await task(progress, token);
+                } finally {
+                    hostProgress.delete(state.progressId);
+                    sendToPluginUIHost('plugin_progress_end', { progressId: state.progressId });
+                }
             },
             createStatusBarItem(statusBarOptions: StatusBarItemOptions): StatusBarItem {
                 return statusBarManager.createItem(plugin.id, statusBarOptions);

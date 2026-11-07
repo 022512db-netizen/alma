@@ -480,6 +480,19 @@ class CopilotService {
         }
     }
 
+    /**
+     * Save an access token whose GitHub user the caller already fetched (the
+     * native app runs the device flow itself and posts the result here).
+     */
+    async saveAccount(accessToken: string, user: UserResponse): Promise<CopilotAccountInfo> {
+        const id = user.login;
+        await this.ensureAccountsDir();
+        await this.saveAccountToken(id, accessToken);
+        const info: CopilotAccountInfo = { id, username: user.login, avatar: user.avatar };
+        await this.saveAccountMeta(info);
+        return info;
+    }
+
     // =========================================================================
     // Public: Check if ANY account is authenticated (backward compat)
     // =========================================================================

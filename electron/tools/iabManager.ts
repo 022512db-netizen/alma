@@ -2225,7 +2225,7 @@ function safeUrl(wc: WebContents): string {
 // the agent gets familiar semantics (getByRole/getByText/locator → click/fill/
 // textContent/waitFor/...). Resolution is deliberately forgiving (substring name
 // match by default, visible-first) to match how Codex's facade behaves.
-const IAB_PAGE_ENGINE = `(() => {
+export const IAB_PAGE_ENGINE = `(() => {
   if (window.__almaIab) return true;
 
   const IMPLICIT_ROLE = {

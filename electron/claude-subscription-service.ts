@@ -787,6 +787,15 @@ class ClaudeSubscriptionService {
     }
 
     /**
+     * Store tokens obtained elsewhere (the native app runs the PKCE exchange
+     * itself and posts the result here).
+     */
+    async importTokens(tokens: ClaudeOAuthTokens): Promise<void> {
+        await this.saveTokens(tokens);
+        this.pendingCodeVerifier = null;
+    }
+
+    /**
      * Save tokens securely
      */
     private async saveTokens(tokens: ClaudeOAuthTokens): Promise<void> {
