@@ -719,7 +719,7 @@ Usage:
 
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] <task>   Open a new coding chat and send it the task
+  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it)
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
@@ -4792,10 +4792,11 @@ Environment:
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--title T] "<task>"');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--title T] ["<task>"]');
                 process.exit(1);
             }
-            if (!body.text) {
+            // `new` with no task just opens the workspace/chat, its agent waiting.
+            if (sub === 'send' && !body.text) {
                 console.error('The task is empty.');
                 process.exit(1);
             }
@@ -4810,7 +4811,8 @@ Environment:
             // still carries it; the apps show each chat once.
             console.log(`✅ ${o.line}`);
             if (o.result.cwd) console.log(`Folder: ${short(o.result.cwd)}`);
-            console.log(
+            if (!body.text) console.log('The agent is open there, waiting for the user.');
+            else console.log(
                 o.followed
                     ? "The agent is working on it there. When it stops, you'll be told what it said: whether it finished or is waiting on an answer."
                     : 'The agent is working on it there. Its progress and result show in that herdr chat, not here.'

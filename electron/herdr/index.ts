@@ -909,7 +909,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 }
             );
             const thread = str(b.thread_id);
-            const follower = thread && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
+            // An empty new chat has no task to follow.
+            const follower = thread && text.trim() && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
             if (follower)
                 svc.watches.watch({
                     paneId: result.pane_id,

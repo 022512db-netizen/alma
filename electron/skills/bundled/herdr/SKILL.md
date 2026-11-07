@@ -1,6 +1,6 @@
 ---
 name: herdr
-description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces. Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
+description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces, through `alma herdr`. Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself, and whenever the user asks to open, list or check herdr workspaces and chats. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
 allowed-tools:
   - Bash
 ---
@@ -10,6 +10,8 @@ allowed-tools:
 Alma is a herdr client. The user's coding agents run in herdr: one **workspace** per project (a folder, usually a git repo), and in it **chats**, each a tab with an agent (Claude Code, Codex or pi). The user follows and answers those chats in Alma, on the Mac and on the phone.
 
 So when the user asks you for coding work, don't write the code yourself, and don't dispatch it to a work thread. Hand it to a herdr chat in the right workspace. The chat does the work where the code is, with the user's own agent setup.
+
+Drive herdr only with `alma herdr`. It works from here, from any conversation, on the Mac or from the phone. Don't use the raw `herdr` CLI: its help and its `herdr --skill` are written for an agent running inside a herdr pane ("requires HERDR_ENV=1, otherwise stop"), which you are not, and that rule doesn't apply to `alma herdr`. Don't open the herdr app through computer use or the GUI either, and don't go looking at model or provider settings: `alma herdr` is the whole way in.
 
 ## 1. Find the workspace
 
@@ -35,6 +37,7 @@ alma herdr new --workspace alma --title "Fix login timeout" "The login form on t
 alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xml …"   # no workspace for this folder yet: opens one
 ```
 
+- When the user only asks to open a workspace or a chat for a project, with no task yet, leave the task out: `alma herdr new --cwd ~/code/LightHub --title LightHub` opens it with the agent waiting for the user. Find the folder first if they named only the project (`alma herdr workspaces`, then `ls ~`, `ls ~/code`…, or ask).
 - `--agent claude|codex|pi` picks the agent; Claude Code by default. Use another one only if the user asked for it.
 - Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
 - Send one task per chat. Don't send the same task twice.

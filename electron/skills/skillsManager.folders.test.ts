@@ -31,6 +31,14 @@ describe('external skill folders', () => {
         expect(await sources()).toMatchObject({ 'from-claude': 'claude-code', 'from-codex': 'codex', 'from-agents': 'agents' });
     });
 
+    it("keeps Alma's herdr skill over herdr's own, installed into ~/.codex", async () => {
+        writeSkill('.codex/skills', 'herdr');
+        const herdr = (await skillsManager.loadSkills()).find(s => s.name === 'herdr');
+        expect(herdr?.source).toBe('bundled');
+        expect(herdr?.description).toContain('alma herdr');
+        fs.rmSync(path.join(home, '.codex/skills/herdr'), { recursive: true });
+    });
+
     it('stops reading a folder that is turned off, without waiting for the cache', async () => {
         disabled = ['codex', 'agents'];
         const loaded = await sources();

@@ -150,6 +150,13 @@ describe('sendTask', () => {
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
     });
 
+    it('opens a workspace with its agent waiting when there is no task', async () => {
+        const { deps, calls } = fakeDeps();
+        const r = await sendTask(deps, { text: '', cwd: '/Users/me/code/LightHub', title: 'LightHub' });
+        expect(calls.map(c => c.method)).toEqual(['workspace.create', 'agent.start', 'tab.rename']);
+        expect(r).toMatchObject({ pane_id: 'w7:p1', workspace: 'LightHub', agent: 'claude', reused: false });
+    });
+
     it('a folder inside a workspace opens the chat there, in that folder', async () => {
         const { deps, calls } = fakeDeps();
         const r = await sendTask(deps, { text: 'x', cwd: '/Users/me/code/alma/ios-native' });
@@ -179,6 +186,7 @@ describe('sendTask', () => {
 
     it('says where the task should go when it was not told', async () => {
         const { deps } = fakeDeps();
+        await expect(sendTask(deps, { text: '' })).rejects.toMatchObject({ code: 'bad_request' });
         await expect(sendTask(deps, { text: 'x' })).rejects.toMatchObject({ code: 'bad_request' });
         await expect(sendTask(deps, { text: 'x', workspace: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
         await expect(sendTask(deps, { text: '  ', pane: 'w2:p1' })).rejects.toMatchObject({ code: 'bad_request' });

@@ -10,6 +10,9 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/** Bundled skills that no installed or project skill may shadow (see loadSkills). */
+const PINNED_BUNDLED_SKILLS = new Set(['herdr']);
+
 // Skill metadata from YAML frontmatter
 export interface SkillMetadata {
     name: string;
@@ -533,10 +536,17 @@ class SkillsManager {
         // Within the non-bundled tier the priority is:
         //   personal > claude-code > codex > agent > marketplace > project
         const bundledNames = new Set(bundledSkills.map(s => s.name.toLowerCase()));
+        // Bundled skills no source may shadow. herdr installs its own `herdr`
+        // skill into agent folders (~/.codex, projects…), written for an agent
+        // inside a herdr pane: "requires HERDR_ENV=1, otherwise stop". Over
+        // Alma's, the agent refused to drive herdr at all.
+        const pinned = (name: string) => PINNED_BUNDLED_SKILLS.has(name) && bundledNames.has(name);
         const skillsByName = new Map<string, FileSystemSkill>();
         // Add in reverse priority order so higher priority overwrites
         for (const skill of projectSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (pinned(key)) continue;
+            skillsByName.set(key, skill);
         }
         for (const skill of marketplaceSkills) {
             const key = skill.name.toLowerCase();
@@ -549,7 +559,9 @@ class SkillsManager {
             skillsByName.set(key, skill);
         }
         for (const skill of codexSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (pinned(key)) continue;
+            skillsByName.set(key, skill);
         }
         for (const skill of claudeCodeSkills) {
             const key = skill.name.toLowerCase();

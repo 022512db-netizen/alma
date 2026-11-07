@@ -249,7 +249,8 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent): Promi
 
 export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskResult> {
     const text = req.text.trim();
-    if (!text) throw new HerdrRpcError('bad_request', 'the task is empty');
+    // A new chat may open with no task: the user asked only to open a workspace or chat.
+    if (!text && req.pane) throw new HerdrRpcError('bad_request', 'the task is empty');
     const agent: TaskAgent = req.agent ?? 'claude';
     const all = listWorkspaces(snap(deps));
 
@@ -301,7 +302,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     if (!pane) throw new HerdrRpcError('open_failed', 'herdr opened no pane for the new chat');
 
     const name = await startAgent(deps, pane, agent);
-    await prompt(deps, name ?? pane, pane, text, true);
+    if (text) await prompt(deps, name ?? pane, pane, text, true);
 
     // The tab it landed in, once the snapshot has it.
     let tabId: string | null = null;
