@@ -116,7 +116,7 @@ func Fa6LogOutput() io.Writer {
 	if !ok {
 		return os.Stderr
 	}
-	if st, err := os.Stderr.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+	if fa6IsConsole(os.Stderr) {
 		return os.Stderr
 	}
 	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -124,4 +124,18 @@ func Fa6LogOutput() io.Writer {
 		return os.Stderr
 	}
 	return f // the server's for the app's life
+}
+
+// fa6IsConsole reports whether f is a terminal. launchd (Finder, open, the
+// updater's relaunch) gives the app /dev/null, which is a character device
+// too: taken for a console, it sent the server's output nowhere.
+func fa6IsConsole(f *os.File) bool {
+	st, err := f.Stat()
+	if err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	if null, err := os.Stat(os.DevNull); err == nil && os.SameFile(st, null) {
+		return false
+	}
+	return true
 }
