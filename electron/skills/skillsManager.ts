@@ -92,6 +92,30 @@ export interface SkillDBState {
 type GetSkillStatesCallback = () => Promise<SkillDBState[]>;
 type SaveSkillStateCallback = (state: SkillDBState) => Promise<void>;
 
+/** `<parent>/<dir>` of a skill path, split on either separator. */
+function tail(skillPath: string): [string, string] {
+    const parts = skillPath.split(/[\\/]+/).filter(Boolean);
+    return [parts[parts.length - 2] ?? '', parts[parts.length - 1] ?? ''];
+}
+
+/**
+ * A bundled skill's id hashes its absolute path, and that path is not stable:
+ * a Linux AppImage mounts at a fresh /tmp/.mount_AlmaXXXXXX path on every
+ * launch (and a moved or translocated app changes it too), so the id the
+ * user's toggle was saved under is gone after an update or restart. Fall back
+ * to the newest saved state of the bundled skill in the same folder.
+ */
+function bundledStateByDir(states: Map<string, SkillDBState>, skillPath: string): SkillDBState | undefined {
+    const [, dir] = tail(skillPath);
+    let best: SkillDBState | undefined;
+    for (const state of states.values()) {
+        const [parent, stateDir] = tail(state.path);
+        if (stateDir !== dir || (parent !== 'bundled-skills' && parent !== 'bundled')) continue;
+        if (!best || state.updatedAt > best.updatedAt) best = state;
+    }
+    return best;
+}
+
 class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
@@ -562,7 +586,7 @@ class SkillsManager {
         // Merge filesystem skills with DB states
         const now = new Date().toISOString();
         const mergedSkills: Skill[] = allFsSkills.map((fsSkill, index) => {
-            const dbState = dbStates.get(fsSkill.id);
+            const dbState = dbStates.get(fsSkill.id) ?? (fsSkill.source === 'bundled' ? bundledStateByDir(dbStates, fsSkill.path) : undefined);
             return {
                 ...fsSkill,
                 enabled: dbState?.enabled ?? true,
