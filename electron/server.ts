@@ -112,7 +112,7 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginTo
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { findCutOffToolInput } from './cut-off-tool-input';
-import { createHostedProviderToolMiddleware } from './tools/hostedProviderTools';
+import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
 import { ptcSessionManager } from './tools/ptcSession';
 import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
@@ -11299,12 +11299,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // own side — image_generation, web_search, code_interpreter … Alma never
         // declares them, so without this the AI SDK kills the turn with
         // NoSuchToolError while the result (e.g. a 3 MB base64 PNG) still lands
-        // in the message as raw "Large output". See hostedProviderTools.ts.
-        if ((model as { specificationVersion?: string })?.specificationVersion === 'v3') {
-            model = wrapLanguageModel({
-                model,
-                middleware: this.getHostedProviderToolMiddleware() as any,
-            });
+        // in the message as raw "Large output". It also flags Grok's server-side
+        // search calls (x_search via a Responses gateway) that arrive unflagged.
+        // See hostedProviderTools.ts. Must accept v4: every model is v4 here.
+        // ACP is left out: the agent runs its own tool loop and reports every
+        // call through acp-ai-provider's dynamic tool already.
+        if (provider.type !== 'acp') {
+            model = withHostedProviderTools(model, this.getHostedProviderToolMiddleware());
         }
 
         return model;

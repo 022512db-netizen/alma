@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { streamText, wrapLanguageModel } from 'ai';
+import { createOpenAI } from '@ai-sdk/openai';
+import { stepCountIs, streamText, tool, wrapLanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
+import { z } from 'zod';
 
-import { createHostedProviderToolMiddleware, rewriteHostedImageResult, sniffBase64ImageMediaType } from './hostedProviderTools';
+import { withUniversalMultimodalInput } from '../multimodal-input';
+import { createHostedProviderToolMiddleware, rewriteHostedImageResult, sniffBase64ImageMediaType, withHostedProviderTools } from './hostedProviderTools';
 
 /** A base64 PNG long enough to pass the "this is really an image" length floor. */
 const PNG_BASE64 = `iVBORw0KGgo${'A'.repeat(2048)}`;
@@ -168,5 +171,153 @@ describe('createHostedProviderToolMiddleware', () => {
         }
         expect(out).toEqual([{ type: 'tool-call', toolCallId: 'c1', toolName: 'Read', input: '{}', providerExecuted: true }]);
         expect(seen).toEqual([]);
+    });
+});
+
+/**
+ * Grok's x_search through magpie's Responses passthrough: the backend runs
+ * `x_keyword_search` itself and reports it as a `custom_tool_call` item —
+ * with no result item — before answering in the same response. The item
+ * shape is the one magpie's plugin_grok_parity_test pins for Grok.
+ */
+const GROK_X_SEARCH_SSE = [
+    { type: 'response.created', response: { id: 'resp_1', created_at: 1, model: 'grok-4.7' } },
+    {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { type: 'custom_tool_call', id: 'ctc_1', call_id: 'xs_1', name: 'x_keyword_search', input: '' },
+    },
+    { type: 'response.custom_tool_call_input.delta', item_id: 'ctc_1', output_index: 0, delta: '{"query":"magpie"}' },
+    {
+        type: 'response.output_item.done',
+        output_index: 0,
+        item: { type: 'custom_tool_call', id: 'ctc_1', call_id: 'xs_1', name: 'x_keyword_search', input: '{"query":"magpie"}', status: 'completed' },
+    },
+    { type: 'response.output_item.added', output_index: 1, item: { type: 'message', id: 'msg_1' } },
+    { type: 'response.output_text.delta', item_id: 'msg_1', delta: 'People like it.' },
+    { type: 'response.output_item.done', output_index: 1, item: { type: 'message', id: 'msg_1' } },
+    { type: 'response.completed', response: { usage: { input_tokens: 50, output_tokens: 7 } } },
+]
+    .map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join('');
+
+function grokResponsesModel(requests: unknown[]) {
+    const openai = createOpenAI({
+        apiKey: 'test-key',
+        baseURL: 'http://magpie.test/v1',
+        fetch: (async (_url: unknown, init?: { body?: unknown }) => {
+            requests.push(JSON.parse(String(init?.body ?? '{}')));
+            return new Response(GROK_X_SEARCH_SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+        }) as typeof fetch,
+    });
+    return openai.responses('grok-4.7');
+}
+
+async function runGrokTurn(model: Parameters<typeof streamText>[0]['model']) {
+    const executed: string[] = [];
+    const result = streamText({
+        model,
+        prompt: 'What do people say about magpie on X?',
+        tools: {
+            Read: tool({
+                description: 'Read a file',
+                inputSchema: z.object({ path: z.string() }),
+                execute: async () => {
+                    executed.push('Read');
+                    return 'unused';
+                },
+            }),
+        },
+        stopWhen: stepCountIs(5),
+        providerOptions: { openai: { store: false } },
+    });
+    const parts: Array<Record<string, unknown>> = [];
+    for await (const part of result.toUIMessageStream()) parts.push(part as Record<string, unknown>);
+    return { parts, executed, steps: await result.steps };
+}
+
+async function drain(stream: ReadableStream<unknown>) {
+    const out: unknown[] = [];
+    const reader = stream.getReader();
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        out.push(value);
+    }
+    return out;
+}
+
+describe('Grok server-side x_search via a Responses gateway', () => {
+    it('reproduces the bug without the middleware', async () => {
+        const requests: unknown[] = [];
+        const { parts, steps } = await runGrokTurn(withUniversalMultimodalInput(grokResponsesModel(requests)));
+        // The search call is treated as a local tool Alma does not have …
+        expect(parts.some(p => p.type === 'tool-input-error' || p.type === 'tool-output-error')).toBe(true);
+        // … and the error result is sent back for another round.
+        expect(requests.length).toBeGreaterThan(1);
+        expect(steps[0].finishReason).toBe('tool-calls');
+    });
+
+    it('keeps the call provider-side: no error, no local dispatch, one request, turn ends', async () => {
+        const requests: unknown[] = [];
+        const middleware = createHostedProviderToolMiddleware(() => undefined);
+        // Same order as getAIModel: the multimodal wrap has made it v4 by then.
+        const model = withHostedProviderTools(withUniversalMultimodalInput(grokResponsesModel(requests)), middleware);
+        const { parts, executed, steps } = await runGrokTurn(model);
+
+        expect(requests).toHaveLength(1);
+        expect(executed).toEqual([]);
+        expect(parts.some(p => p.type === 'error' || p.type === 'tool-input-error' || p.type === 'tool-output-error')).toBe(false);
+
+        // One dynamic, provider-executed card, opened and closed under the same id.
+        expect(parts.filter(p => p.type === 'tool-input-start')).toEqual([
+            expect.objectContaining({ toolCallId: 'xs_1', dynamic: true, providerExecuted: true }),
+        ]);
+        const available = parts.filter(p => p.type === 'tool-input-available');
+        expect(available).toEqual([expect.objectContaining({ toolCallId: 'xs_1', toolName: 'x_keyword_search', dynamic: true, providerExecuted: true })]);
+        expect(available[0].input).toEqual({ query: 'magpie' });
+        expect(parts.filter(p => p.type === 'tool-output-available')).toEqual([expect.objectContaining({ toolCallId: 'xs_1', dynamic: true })]);
+
+        expect(
+            parts
+                .filter(p => p.type === 'text-delta')
+                .map(p => p.delta)
+                .join('')
+        ).toBe('People like it.');
+        expect(steps).toHaveLength(1);
+        expect(steps[0].finishReason).toBe('stop');
+        expect(steps[0].toolCalls.length).toBe(steps[0].toolResults.length);
+    });
+
+    it('leaves an undeclared function call (a misspelled name) to the SDK and toolCallRepair', async () => {
+        const middleware = createHostedProviderToolMiddleware(() => undefined);
+        const chunks = [
+            { type: 'tool-input-start', id: 'c1', toolName: 'read' },
+            { type: 'tool-input-delta', id: 'c1', delta: '{"path":"a"}' },
+            { type: 'tool-input-end', id: 'c1' },
+            { type: 'tool-call', toolCallId: 'c1', toolName: 'read', input: '{"path":"a"}' },
+            { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: {} },
+        ];
+        const wrapped = await middleware.wrapStream!({
+            doStream: async () => ({
+                stream: new ReadableStream({
+                    start(controller) {
+                        for (const c of chunks) controller.enqueue(c);
+                        controller.close();
+                    },
+                }),
+            }),
+            params: { tools: [{ type: 'function', name: 'Read' }] } as never,
+            model: {} as never,
+        } as never);
+        expect(await drain(wrapped.stream as ReadableStream<unknown>)).toEqual(chunks);
+    });
+
+    it('wraps v4 models (the v3-only gate skipped every model under AI SDK 7)', () => {
+        const middleware = createHostedProviderToolMiddleware(() => undefined);
+        const v4 = withUniversalMultimodalInput(grokResponsesModel([]));
+        expect(withHostedProviderTools(v4, middleware)).not.toBe(v4);
+        const other = { specificationVersion: 'v1' };
+        expect(withHostedProviderTools(other, middleware)).toBe(other);
     });
 });
