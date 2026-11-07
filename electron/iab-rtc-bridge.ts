@@ -95,7 +95,12 @@ const MAX_BRIDGE_BUFFERED_BYTES = 6_000_000;
 const IDLE_TEARDOWN_MS = 45_000;
 const BRIDGE_OPEN_TIMEOUT_MS = 15_000;
 
+export function bridgeCanvasOptions(platform: NodeJS.Platform): { alpha: false; desynchronized?: true; willReadFrequently?: true } {
+    return platform === 'linux' ? { alpha: false, willReadFrequently: true } : { alpha: false, desynchronized: true };
+}
+
 function bridgeHtml(wsUrl: string): string {
+    const CANVAS_OPTIONS = bridgeCanvasOptions(process.platform);
     // Plain script, no bundler. The hidden window loads this page from the
     // API server on loopback, not from a data: URL: only a secure context
     // (and 127.0.0.1 is one) has navigator.mediaDevices, which the display
@@ -135,7 +140,11 @@ function bridgeHtml(wsUrl: string): string {
     if (!track) {
       canvas = document.createElement('canvas');
       canvas.width = m.width || 1024; canvas.height = m.height || 768;
-      ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      // Linux: an accelerated 2D canvas hands the WebRTC encoder blank
+      // frames on some GPU stacks (NVIDIA + Wayland: Ozone pixmap binding
+      // fails, the phone sees solid green). A CPU-backed canvas is what
+      // --disable-accelerated-2d-canvas gives, for this one canvas only.
+      ctx = canvas.getContext('2d', ${JSON.stringify(CANVAS_OPTIONS)});
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       stream = canvas.captureStream(0);
       track = stream.getVideoTracks()[0];
