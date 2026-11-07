@@ -76,6 +76,14 @@ class ThreadModel private constructor(
     private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
     private var lastGapResync = 0L
     private var activePath: List<String> = emptyList()
+    /** The server has sent an active path (an old one sends none). Only
+     *  then may the path order the list: a path of just the live ids would
+     *  lift them above everything else. */
+    private var pathKnown = false
+    private fun takeServerPath(server: List<String>, path: List<String> = server) {
+        activePath = path
+        if (server.isNotEmpty()) pathKnown = true
+    }
     private var loadJob: Job? = null
     private var creation: CompletableDeferred<Boolean>? = null
 
@@ -83,6 +91,8 @@ class ThreadModel private constructor(
         app.threads.firstOrNull { it.id == threadId }?.let {
             thread = it
             isGenerating = it.isGenerating
+            // Orders live rows that land before the first fetch does.
+            takeServerPath(it.activePath)
         }
         Log.chat.info("model init $threadId seeded=${thread != null} api=${app.api != null}")
         load()
@@ -117,7 +127,7 @@ class ThreadModel private constructor(
         val t = app.createThread(ChatThread.UNTITLED, draftWorkspaceId, draftNoProject)
         thread = t
         threadId = t.id
-        activePath = t.activePath
+        takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)
         lastError = null
@@ -246,6 +256,13 @@ class ThreadModel private constructor(
 
     fun resync() = load()
 
+    /** No page holds this model any more: a first load still in flight is
+     *  for nobody (the next visit builds a fresh model), so stop paying for
+     *  it. A loaded model's refetch is left to finish. */
+    fun abandon() {
+        if (!loaded) loadJob?.cancel()
+    }
+
     val needsLoad: Boolean get() = draftId == null && (!loaded || loadError != null)
 
     private suspend fun fetch() {
@@ -254,15 +271,23 @@ class ThreadModel private constructor(
             Log.chat.error("fetch $threadId skipped: no api")
             return
         }
-        val requestedAt = Instant.now()
+        val ticket = ledger.beginFetch()
+        val requestedAt = ticket.requestedAt
         try {
             val (t, snapshot) = api.thread(threadId)
+            // Reconciled against the live list even on the first load: rows
+            // the socket wrote while this was in flight are newer than it.
+            val r = ledger.applyFetch(ticket, messages, snapshot, t.activePath, activePath)
+            if (r == null) {
+                Log.chat.info("fetch $threadId #${ticket.seq} dropped: a newer fetch already applied (${secs(requestedAt)})")
+                return
+            }
             thread = t
             isGenerating = t.isGenerating || threadId in app.generatingIds
-            val r = ledger.reconcile(if (loaded) messages else null, snapshot, requestedAt)
             messages = r.messages
-            activePath = t.activePath
-            for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = true)
+            takeServerPath(t.activePath, r.activePath)
+            // A stream written after the request is ahead of this snapshot.
+            for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = ledger.snapshotIsCurrent(m.id, requestedAt))
             healCompaction()
             Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
             val firstLoad = !loaded
@@ -281,8 +306,11 @@ class ThreadModel private constructor(
 
     private fun mergeLive(m: ChatMessage) {
         val list = messages.toMutableList()
+        val known = list.any { it.id == m.id }
         ledger.merge(m, list)
-        messages = list
+        // A row new to the list goes where the active path puts it, not
+        // simply at the end.
+        messages = if (known || !pathKnown) list else ThreadLedger.orderedByPath(list, activePath)
     }
 
     // Sending
@@ -553,7 +581,7 @@ class ThreadModel private constructor(
     suspend fun switchVersion(messageId: String, direction: String) {
         val api = app.api ?: return
         try {
-            activePath = api.switchVersion(messageId, direction)
+            api.switchVersion(messageId, direction).let { takeServerPath(it) }
             fetch()
         } catch (e: CancellationException) {
             throw e
@@ -654,7 +682,9 @@ class ThreadModel private constructor(
                     replace(acc.message)
                     streamTick += 1
                 }
-                if (acc.isStalled && System.currentTimeMillis() - lastGapResync > 3_000) {
+                // Not while a fetch is in flight: restarting it every 3s
+                // starves a slow (long-thread) fetch so none ever lands.
+                if (acc.isStalled && loadJob?.isActive != true && System.currentTimeMillis() - lastGapResync > 3_000) {
                     lastGapResync = System.currentTimeMillis()
                     Log.chat.info("delta gap for …${id.takeLast(6)}: resync")
                     resync()
@@ -688,7 +718,7 @@ class ThreadModel private constructor(
                 val t = ChatThread.from(e.data) ?: return
                 thread = t
                 val live = messages.map { it.id }.toSet()
-                activePath = t.activePath + activePath.filter { it !in t.activePath && it in live }
+                takeServerPath(t.activePath, t.activePath + activePath.filter { it !in t.activePath && it in live })
             }
             "thread_workspace_set" -> {
                 val ws = e.data["workspaceId"]?.string

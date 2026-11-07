@@ -535,6 +535,7 @@ class AppModel {
     fun releaseThreadModel(m: ThreadModel) {
         if (threadModels[m.threadId] !== m || m.hasPendingWork) return
         threadModels.remove(m.threadId)
+        m.abandon()
         val d = m.draftId
         if (d != null && threadModels[d] === m) threadModels.remove(d)
     }
