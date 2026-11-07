@@ -382,6 +382,12 @@ private struct AgentChatView: View {
     /// How far the end sits below the reading area, kept out of view state
     /// so scrolling doesn't redraw the page every frame.
     @State private var endGap = Gap()
+    /// Bumped when "Load earlier" starts: the rows on screen stay put while
+    /// the page lands above them (iOS 18+).
+    @State private var holdToken = 0
+    /// The height of "Load earlier" and the rows it loaded: the only part
+    /// that grows above the reader. Rows streaming in at the end don't count.
+    @State private var olderHeight: CGFloat = 0
     final class Gap {
         var value: CGFloat = 0
         /// Where the end sits in the scroll view, to measure again when the
@@ -676,6 +682,7 @@ private struct AgentChatView: View {
                             restartLine(after: group)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { olderHeight = $0 }
                     // Tool calls and thinking between two messages fold into one line.
                     ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
                         AgentChatGroupView(group: group).id(group.id)
@@ -712,7 +719,7 @@ private struct AgentChatView: View {
                 viewport = $0
                 measureEnd()
             }
-            .chatScrollAnchor(following: following)
+            .chatScrollAnchor(following: following || model.loadingOlder)
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
             .onScrollDrag { dragging in following = dragging ? false : endGap.value <= 2 }
@@ -721,6 +728,7 @@ private struct AgentChatView: View {
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges()
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
+            .holdOnPrepend(holdToken, loading: model.loadingOlder, above: olderHeight)
             .environment(\.herdrPaneID, model.paneID)
             #if DEBUG
             .task {
@@ -781,8 +789,13 @@ private struct AgentChatView: View {
     private func loadOlder(_ proxy: ScrollViewProxy) {
         guard let backend = app.backend else { return }
         let top = model.items.first?.id
+        // Following, the end is anchored and nothing on screen moves anyway.
+        if !following { holdToken += 1 }
         Task {
             await model.loadOlder(backend)
+            // iOS 18+ holds the offset itself; the jump below landed the old
+            // first row at the top edge, a button's height off where it was.
+            if #available(iOS 18, *) { return }
             guard let top else { return }
             let split = min(model.olderCount, model.items.count)
             // A loaded tool call can join that row's group, which then goes
@@ -1966,5 +1979,62 @@ struct RailProbe: UIViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+private extension View {
+    /// See `HoldOnPrepend`.
+    @ViewBuilder
+    func holdOnPrepend(_ token: Int, loading: Bool, above: CGFloat) -> some View {
+        if #available(iOS 18, *) {
+            self.modifier(HoldOnPrepend(token: token, loading: loading, above: above))
+        } else {
+            self
+        }
+    }
+}
+
+/// While older rows load above, every growth of that part moves the offset
+/// by the same amount, so what the reader was looking at stays where it was
+/// on screen. The lazy stack measures the new rows over a few passes; the
+/// hold follows each one until the reader scrolls, or a moment after the
+/// page has landed. Only the part above counts: rows streaming in at the
+/// end grow the content too, and following them pulled the page off.
+@available(iOS 18, *)
+private struct HoldOnPrepend: ViewModifier {
+    let token: Int
+    let loading: Bool
+    /// The height of everything above the latest page.
+    let above: CGFloat
+    @State private var position = ScrollPosition()
+    @State private var offset: CGFloat = 0
+    @State private var hold: (offset: CGFloat, above: CGFloat, until: Date)?
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            // `scrollTo(y:)` counts from the content's top; the offset
+            // counts from under the top inset (the title bar).
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, now in offset = now }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { hold = nil }
+            }
+            .onChange(of: token) { _, _ in
+                hold = (offset, above, .distantFuture)
+            }
+            .onChange(of: above) { _, now in
+                guard let h = hold else { return }
+                guard Date() < h.until else {
+                    hold = nil
+                    return
+                }
+                let target = h.offset + now - h.above
+                hold = (target, now, h.until)
+                // Not inside this layout-driven update (see PastEndWatch).
+                DispatchQueue.main.async { position.scrollTo(y: target) }
+            }
+            .onChange(of: loading) { _, now in
+                if !now, let h = hold { hold = (h.offset, h.above, Date().addingTimeInterval(1.5)) }
+            }
     }
 }
