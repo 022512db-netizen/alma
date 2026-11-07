@@ -50,7 +50,8 @@ def pick_endpoint():
 
 
 def main():
-    approx = int(sys.argv[1])
+    # A fractional size ("1556925644.8") must not stop the download.
+    approx = int(float(sys.argv[1]))
     repos = sys.argv[2:]
     pick_endpoint()
     from huggingface_hub import HfApi, snapshot_download

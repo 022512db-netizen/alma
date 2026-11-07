@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveEngineSetting, engineOverride, isSpeechEngineId, mlxSupported, preferredEngine } from './engines';
+import { effectiveEngineSetting, engineOverride, isSpeechEngineId, MLX_ENGINES, mlxSupported, preferredEngine } from './engines';
 
 describe('preferredEngine', () => {
     it('defaults to CosyVoice 2 on Apple Silicon', () => {
@@ -54,5 +54,11 @@ describe('ALMA_TTS_ENGINE', () => {
 
     it('cannot force MLX where it cannot run', () => {
         expect(preferredEngine(effectiveEngineSetting(undefined, env('cosyvoice2')), 'win32', 'x64')).toBe('sherpa');
+    });
+});
+
+describe('MLX_ENGINES', () => {
+    it('gives whole-byte sizes: download_repos.py parses the size as an int', () => {
+        for (const spec of Object.values(MLX_ENGINES)) expect(Number.isInteger(spec.approxBytes)).toBe(true);
     });
 });

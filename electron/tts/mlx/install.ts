@@ -112,7 +112,7 @@ export function installEngine(id: MlxEngineId, env: NodeJS.ProcessEnv, events: E
         fs.mkdirSync(mlxHfHome(), { recursive: true });
         await run(
             venvPython(mlxVenvDir()),
-            [path.join(res, 'download_repos.py'), String(spec.approxBytes), ...spec.repos],
+            [path.join(res, 'download_repos.py'), String(Math.round(spec.approxBytes)), ...spec.repos],
             { ...env, HF_HOME: mlxHfHome(), PYTHONNOUSERSITE: '1' },
             abort.signal,
             line => {

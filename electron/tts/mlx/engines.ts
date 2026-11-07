@@ -40,19 +40,19 @@ export const MLX_ENGINES: Record<MlxEngineId, MlxEngineSpec> = {
     cosyvoice2: {
         id: 'cosyvoice2',
         repos: ['mlx-community/CosyVoice2-0.5B-8bit', 'mlx-community/S3TokenizerV2'],
-        approxBytes: 1.45 * GB,
+        approxBytes: Math.round(1.45 * GB),
         installable: true,
     },
     cosyvoice3: {
         id: 'cosyvoice3',
         repos: ['mlx-community/Fun-CosyVoice3-0.5B-2512-8bit', 'mlx-community/S3TokenizerV3'],
-        approxBytes: 2.3 * GB,
+        approxBytes: Math.round(2.3 * GB),
         installable: true,
     },
     qwen3: {
         id: 'qwen3',
         repos: [],
-        approxBytes: 2.9 * GB,
+        approxBytes: Math.round(2.9 * GB),
         installable: false,
     },
 };
