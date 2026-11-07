@@ -18,6 +18,7 @@ import {
     fittingRules,
     reflow,
     rowKeys,
+    screenBackground,
     spanColors,
     stripAnsi,
     textWidth,
@@ -520,6 +521,8 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         if (mode === 'reflow' && windowColumns < columns) return reflow(marked, columns, windowColumns);
         return fittingRules(marked, columns);
     }, [shown, cursor, feed.rows, mode, columns, windowColumns]);
+    /** A full-screen app's painted background, carried to the view's edges. */
+    const paint = useMemo(() => (shown ? screenBackground(ansiLines(shown)) : undefined), [shown]);
 
     // Follow the bottom, as a terminal does, unless the user scrolled up.
     const pinned = useRef(true);
@@ -734,7 +737,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 }}
                 // A stable gutter: a scrollbar coming and going would change the width, so the
                 // reflow, so the height, so the scrollbar again, redrawing the screen in a loop.
-                style={{ scrollbarGutter: 'stable' }}
+                style={{ scrollbarGutter: 'stable', background: paint?.background, color: paint?.color }}
                 className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
             >
                 {shown ? (

@@ -704,3 +704,29 @@ function wrap(input: Line, hang: number, width: number): string[] {
     if (!tail.isBlank || rows.length === 0) rows.push(tail.text);
     return rows;
 }
+
+/**
+ * The color a full-screen app paints its whole screen with, if it does. A
+ * read of the screen drops each row's trailing blank cells and the blank rows,
+ * so a screen painted black would show the view's own background around its
+ * text. When most rows start on the same painted color, that is the screen's.
+ */
+export function screenBackground(lines: AnsiSpan[][]): { background: string; color: string | undefined } | undefined {
+    const counts = new Map<string, number>();
+    let rows = 0;
+    for (const spans of lines) {
+        if (!spans.length) continue;
+        rows++;
+        const bg = spanColors(spans[0].style).background;
+        if (bg) counts.set(bg, (counts.get(bg) ?? 0) + 1);
+    }
+    if (rows < 3) return undefined;
+    let best: string | undefined;
+    let n = 0;
+    for (const [bg, c] of counts) if (c > n) [best, n] = [bg, c];
+    if (!best || n < rows * 0.6) return undefined;
+    // Text left in the default color stays readable on the painted screen.
+    const m = /^rgb\((\d+) (\d+) (\d+)\)$/.exec(best);
+    const color = m ? (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3] < 128 ? 'rgb(230 230 230)' : 'rgb(26 26 26)') : undefined;
+    return { background: best, color };
+}

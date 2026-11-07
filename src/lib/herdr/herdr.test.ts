@@ -16,7 +16,7 @@ import {
     type HerdrSnapshot,
 } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
-import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, rowKeys, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
+import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, rowKeys, screenBackground, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
 import { nerdFallbacks, terminalFontStack } from './terminalFace';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
 
@@ -491,5 +491,18 @@ describe('rowKeys', () => {
         const at = (col: number) => keys(withCursor('$ ls\nok', 0, col));
         expect(at(2)[0]).not.toBe(at(3)[0]);
         expect(at(2)[1]).toBe(at(3)[1]);
+    });
+});
+
+describe('screenBackground', () => {
+    const E = '\x1b';
+    it('finds the color a full-screen app paints, which a screen read leaves only behind the text', () => {
+        const row = (t: string) => `${E}[48;2;20;20;20m  ${t}${E}[0m`;
+        const got = screenBackground(ansiLines([row('~/projects'), row('你好'), '', row('Thought for 0.3s'), row('Worked')].join('\n')));
+        expect(got).toEqual({ background: 'rgb(20 20 20)', color: 'rgb(230 230 230)' });
+    });
+    it('leaves a plain shell, and a few highlighted rows, on the view\'s own background', () => {
+        expect(screenBackground(ansiLines('$ ls\na b c\n$ '))).toBeUndefined();
+        expect(screenBackground(ansiLines(`$ git status\n${E}[41mhighlight${E}[0m\nfile1\nfile2\n$ `))).toBeUndefined();
     });
 });
