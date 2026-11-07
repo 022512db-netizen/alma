@@ -1,0 +1,130 @@
+//go:build darwin && sqreal
+
+package darwin
+
+// Real AppKit test of SetSquareCorners: a window with a hidden title bar
+// and rounded corners goes borderless and square, keeps its frame and its
+// other styles, miniaturizes from the Window menu's performMiniaturize:,
+// and comes back titled and rounded.
+//
+//	go test -tags sqreal -count=1 -run Sq -v ./internal/darwin
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/internal/platform"
+)
+
+func init() { runtime.LockOSThread() }
+
+var sqMain = make(chan func(), 16)
+
+func TestMain(m *testing.M) {
+	load()
+	registerClasses()
+	app := send(class("NSApplication"), "sharedApplication")
+	send(app, "setActivationPolicy:", 0)
+	send(app, "finishLaunching")
+	send(app, "activateIgnoringOtherApps:", 1)
+	done := make(chan int, 1)
+	go func() { done <- m.Run() }()
+	mode := retain(nsString("kCFRunLoopDefaultMode"))
+	for {
+		select {
+		case code := <-done:
+			os.Exit(code)
+		case fn := <-sqMain:
+			fn()
+		default:
+			withPool(func() {
+
+				ev := send(app, "nextEventMatchingMask:untilDate:inMode:dequeue:", ^uintptr(0), uintptr(send(class("NSDate"), "distantPast")), uintptr(mode), 1)
+				if ev != 0 {
+					send(app, "sendEvent:", uintptr(ev))
+				}
+			})
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+}
+
+func sqOn(fn func()) {
+	d := make(chan struct{})
+	sqMain <- func() { fn(); close(d) }
+	<-d
+}
+
+type sqH struct{ platform.WindowHandler }
+
+func (sqH) ShouldClose() bool  { return true }
+func (sqH) Closed()            {}
+func (sqH) Focused()           {}
+func (sqH) Blurred()           {}
+func (sqH) Resized()           {}
+func (sqH) Moved()             {}
+func (sqH) Minimized()         {}
+func (sqH) Restored()          {}
+func (sqH) TitleBarChanged()   {}
+func (sqH) EnteredFullScreen() {}
+func (sqH) LeftFullScreen()    {}
+
+func TestSqSquareCorners(t *testing.T) {
+	var w *window
+	sqOn(func() {
+		b := New()
+		theBackend = b
+		pw, err := b.NewWindow(&platform.WindowOptions{
+			Width: 420, Height: 300, TitleBarStyle: "hidden", CornerRadius: 26,
+			Resizable: true, Closable: true, Minimizable: true, HasShadow: true,
+			TrafficLightPosition: &platform.Point{X: 12, Y: 12},
+		}, sqH{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = pw.(*window)
+		pw.Show()
+		send(w.win, "makeKeyAndOrderFront:", 0)
+	})
+	time.Sleep(500 * time.Millisecond)
+	state := func() (titled, resizable, mini bool, radius float64, frame NSRect, closeHidden bool) {
+		sqOn(func() {
+			titled, resizable, mini = w.hasStyle(styleTitled), w.hasStyle(styleResizable), w.hasStyle(styleMiniaturizable)
+			_, _, radius, _ = TestMaterial(uintptr(w.win))
+			frame = msgRect(w.win, sel("frame"))
+			b := send(w.win, "standardWindowButton:", 0)
+			closeHidden = b == 0 || sendBool(b, "isHidden")
+		})
+		return
+	}
+	ti, _, _, r, f0, ch := state()
+	t.Logf("before: titled=%v radius=%v closeHidden=%v frame=%v", ti, r, ch, f0)
+	if !ti || r != 26 || ch {
+		t.Fatalf("before: titled %v radius %v closeHidden %v", ti, r, ch)
+	}
+	sqOn(func() { w.SetWindowButtonsHidden(true); w.SetSquareCorners(true) })
+	time.Sleep(300 * time.Millisecond)
+	ti, re, mi, r, f1, ch := state()
+	t.Logf("square: titled=%v resizable=%v mini=%v radius=%v closeHidden=%v frame=%v", ti, re, mi, r, ch, f1)
+	if ti || !re || !mi || r != 0 || f1 != f0 {
+		t.Fatalf("square: titled %v resizable %v mini %v radius %v frame %v want %v", ti, re, mi, r, f1, f0)
+	}
+	sqOn(func() { send(w.win, "performMiniaturize:", 0) })
+	time.Sleep(800 * time.Millisecond)
+	var minid bool
+	sqOn(func() { minid = sendBool(w.win, "isMiniaturized") })
+	if !minid {
+		t.Fatalf("performMiniaturize: on a square window did not miniaturize it")
+	}
+	sqOn(func() { send(w.win, "deminiaturize:", 0) })
+	time.Sleep(800 * time.Millisecond)
+	sqOn(func() { w.SetSquareCorners(false); w.SetWindowButtonsHidden(false) })
+	time.Sleep(300 * time.Millisecond)
+	ti, _, _, r, f2, ch := state()
+	t.Logf("back: titled=%v radius=%v closeHidden=%v frame=%v", ti, r, ch, f2)
+	if !ti || r != 26 || ch || f2 != f0 {
+		t.Fatalf("back: titled %v radius %v closeHidden %v frame %v want %v", ti, r, ch, f2, f0)
+	}
+}

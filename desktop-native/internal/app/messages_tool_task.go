@@ -1,0 +1,399 @@
+package app
+
+// The Task tool card (TaskToolBlock) and the subagent transcripts it shows
+// (useSubagentMessages, buildAcpSubagentMessages), plus the "N background
+// agents running" label under a finished reply.
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+var (
+	msgIcBot         = lucide(`<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`)
+	msgIcCircleCheck = lucide(`<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
+)
+
+// msgSubRun is one subagent run: its transcript and where it belongs.
+type msgSubRun struct {
+	key, taskID, parentToolCallID, parentMessageID, threadID string
+
+	acc       *api.Accumulator
+	streaming bool
+}
+
+// msgSubKeyTime is the timestamp a run id ends with (subagent-<task>-<ts>).
+func msgSubKeyTime(key string) int64 {
+	i := strings.LastIndexByte(key, '-')
+	n, _ := strconv.ParseInt(key[i+1:], 10, 64)
+	return n
+}
+
+type msgSubEvent struct {
+	Context      api.MsgSubagentContext `json:"context"`
+	Message      *api.UIMessage         `json:"message"`
+	Deltas       []api.Delta            `json:"deltas"`
+	FinalMessage *api.UIMessage         `json:"finalMessage"`
+}
+
+func (s *msgToolStore) subRun(ctx api.MsgSubagentContext) *msgSubRun {
+	r := s.subs[ctx.SubagentMessageID]
+	if r == nil {
+		r = &msgSubRun{key: ctx.SubagentMessageID,
+			acc: api.NewAccumulator(api.Message{ID: ctx.SubagentMessageID, ThreadID: ctx.ThreadID,
+				Message: api.UIMessage{ID: ctx.SubagentMessageID, Role: "assistant"}})}
+		s.subs[r.key] = r
+	}
+	if ctx.TaskID != "" {
+		r.taskID = ctx.TaskID
+	}
+	if ctx.ParentToolCallID != "" {
+		r.parentToolCallID = ctx.ParentToolCallID
+	}
+	if ctx.ParentMessageID != "" {
+		r.parentMessageID = ctx.ParentMessageID
+	}
+	if ctx.ThreadID != "" {
+		r.threadID = ctx.ThreadID
+	}
+	return r
+}
+
+// msgSubOnEvent folds the subagent_message_* frames into their runs. A
+// delta for a run this client never saw start asks for the live snapshot.
+func (a *App) msgSubOnEvent(typ string, data json.RawMessage) {
+	var ev msgSubEvent
+	if json.Unmarshal(data, &ev) != nil || ev.Context.SubagentMessageID == "" {
+		return
+	}
+	s := a.msgTools()
+	_, known := s.subs[ev.Context.SubagentMessageID]
+	r := s.subRun(ev.Context)
+	switch typ {
+	case "subagent_message_added":
+		if ev.Message != nil {
+			r.acc.MergeSnapshot(api.Message{ID: r.key, ThreadID: r.threadID, Message: *ev.Message})
+		}
+		r.streaming = true
+	case "subagent_message_delta":
+		r.streaming = true
+		r.acc.Apply(ev.Deltas)
+		if !known {
+			a.msgSubFetchLive(r.threadID, true)
+		}
+	case "subagent_message_completed":
+		r.acc.Apply(ev.Deltas)
+		if ev.FinalMessage != nil {
+			r.acc.MergeSnapshot(api.Message{ID: r.key, ThreadID: r.threadID, Message: *ev.FinalMessage})
+		}
+		r.acc.Finalize()
+		r.streaming = false
+	}
+}
+
+// msgSubEnsure loads a thread's persisted runs and its live snapshots the
+// first time a card of it draws.
+func (a *App) msgSubEnsure(threadID string) {
+	s := a.msgTools()
+	if threadID == "" || s.subLoaded[threadID] || a.client == nil {
+		return
+	}
+	s.subLoaded[threadID] = true
+	cl := a.client
+	go func() {
+		rows, err := cl.MsgSubagentMessages(a.ctx, threadID)
+		if err != nil {
+			return
+		}
+		a.update(func() {
+			for i := range rows {
+				row := &rows[i]
+				key := row.Message.ID
+				if key == "" {
+					key = strings.TrimPrefix(row.ID, threadID+"--")
+				}
+				if old := s.subs[key]; old != nil && old.streaming {
+					continue
+				}
+				ctx := api.MsgSubagentContext{ThreadID: threadID, SubagentMessageID: key,
+					TaskID: metaString(row, "subagentTaskId"), ParentMessageID: metaString(row, "subagentParentMessageId")}
+				if row.ParentToolCallID != nil {
+					ctx.ParentToolCallID = *row.ParentToolCallID
+				}
+				r := s.subRun(ctx)
+				m := *row
+				m.ID = key
+				r.acc = api.NewAccumulator(m)
+				r.streaming = false
+			}
+		})
+	}()
+	a.msgSubFetchLive(threadID, false)
+}
+
+// msgSubFetchLive takes the runs still streaming, at most every 2s when a
+// delta asked for it.
+func (a *App) msgSubFetchLive(threadID string, throttled bool) {
+	s := a.msgTools()
+	if threadID == "" || a.client == nil {
+		return
+	}
+	if throttled && time.Since(s.liveAt[threadID]) < 2*time.Second {
+		return
+	}
+	s.liveAt[threadID] = time.Now()
+	cl := a.client
+	go func() {
+		live, err := cl.MsgLiveSubagents(a.ctx, threadID)
+		if err != nil {
+			return
+		}
+		a.update(func() {
+			for _, l := range live {
+				if l.Context.ThreadID == "" {
+					l.Context.ThreadID = threadID
+				}
+				r := s.subRun(l.Context)
+				if l.LastSeq < r.acc.LastSeq {
+					continue
+				}
+				acc := api.NewAccumulator(api.Message{ID: r.key, ThreadID: threadID, Message: l.Message})
+				acc.LastSeq = l.LastSeq
+				r.acc, r.streaming = acc, true
+			}
+		})
+	}()
+}
+
+// msgTaskRuns is collectTaskSubagentMessages: the runs whose parent call
+// is this card, else the latest run of its task, oldest first.
+func (a *App) msgTaskRuns(toolCallID, taskID string) []*msgSubRun {
+	s := a.msgTools()
+	var byCall, byTask []*msgSubRun
+	for _, r := range s.subs {
+		switch {
+		case toolCallID != "" && r.parentToolCallID == toolCallID:
+			byCall = append(byCall, r)
+		case taskID != "" && r.taskID == taskID:
+			byTask = append(byTask, r)
+		}
+	}
+	sortRuns := func(rs []*msgSubRun) {
+		sort.Slice(rs, func(i, j int) bool { return msgSubKeyTime(rs[i].key) < msgSubKeyTime(rs[j].key) })
+	}
+	if len(byCall) > 0 {
+		sortRuns(byCall)
+		return byCall
+	}
+	if len(byTask) > 0 {
+		sortRuns(byTask)
+		return byTask[len(byTask)-1:]
+	}
+	return nil
+}
+
+var msgAcpNames = map[string]string{"Terminal": "Bash", "Read File": "Read", "Write File": "Write", "Edit File": "Edit"}
+
+// msgSubParts normalises a subagent transcript's tool parts: ACP names
+// map to Alma's, and calls of a finished run are complete.
+func msgSubParts(parts []api.Part, streaming bool) []api.Part {
+	out := make([]api.Part, len(parts))
+	copy(out, parts)
+	for i := range out {
+		pt := &out[i]
+		if !pt.IsTool() {
+			continue
+		}
+		if n, ok := msgAcpNames[msgToolName(pt)]; ok {
+			if pt.Type == "dynamic-tool" {
+				pt.ToolName = n
+			} else {
+				pt.Type = "tool-" + n
+			}
+		}
+		if !streaming && (pt.State == "input-streaming" || pt.State == "input-available") {
+			pt.State = "output-available"
+		}
+	}
+	return out
+}
+
+// msgAcpChildren is buildAcpSubagentMessages: the tool parts of this
+// message an ACP agent made under the Task call.
+func msgAcpChildren(m *api.Message, callID string) []api.Part {
+	var out []api.Part
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		var parent string
+		// n1: c1c2621d the subagent's text and thinking too
+		if (pt.IsTool() || n1SubagentWords(pt)) && msgRawField(pt, "parentToolCallId", &parent) && parent == callID {
+			out = append(out, *pt)
+		}
+	}
+	return out
+}
+
+// msgIsLive reports whether m is the reply its thread is generating now.
+func (a *App) msgIsLive(m *api.Message) bool {
+	if !a.generating[m.ThreadID] {
+		return false
+	}
+	ts := a.states[m.ThreadID]
+	if ts == nil || ts.data == nil || len(ts.data.Messages) == 0 {
+		return false
+	}
+	// n1: 93e4024b the live tail passes over pending steers
+	return ts.data.Messages[n1LiveTailIndex(ts.data.Messages, true)].ID == m.ID
+}
+
+const msgTaskBgNote = "Agent started in background. Use TaskOutput to check results."
+
+// msgTaskOutput reads a Task result: its text, an error, and the status
+// a resumed task reports.
+type msgTaskOutput struct {
+	result, err, status, taskID string
+	durationMs                  float64
+}
+
+func msgTaskResult(raw json.RawMessage) msgTaskOutput {
+	var o msgTaskOutput
+	if len(raw) == 0 {
+		return o
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		o.result = str
+		return o
+	}
+	blocks := func(arr []any) string {
+		var b []string
+		for _, it := range arr {
+			m, _ := it.(map[string]any)
+			t, _ := m["text"].(string)
+			if t == "" || strings.HasPrefix(t, "agentId:") || strings.HasPrefix(t, "Async agent launched successfully") {
+				continue
+			}
+			b = append(b, t)
+		}
+		return strings.Join(b, "\n\n")
+	}
+	var arr []any
+	if json.Unmarshal(raw, &arr) == nil {
+		o.result = blocks(arr)
+		return o
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return o
+	}
+	for _, k := range []string{"result", "output", "message"} {
+		if s, ok := m[k].(string); ok && s != "" {
+			o.result = s
+			break
+		}
+	}
+	if o.result == "" {
+		if arr, ok := m["content"].([]any); ok {
+			o.result = blocks(arr)
+		} else if s, ok := m["content"].(string); ok {
+			o.result = s
+		}
+	}
+	o.err = msgStr(m["error"])
+	o.status, _ = m["status"].(string)
+	o.taskID, _ = m["taskId"].(string)
+	if o.taskID == "" {
+		o.taskID, _ = m["task_id"].(string)
+	}
+	for _, k := range []string{"durationMs", "totalDurationMs", "duration_ms"} {
+		if f, ok := m[k].(float64); ok && f > 0 {
+			o.durationMs = f
+			break
+		}
+	}
+	return o
+}
+
+func msgSpin(c *ui.Context, size float32, fg ui.Color) {
+	ic := ui.Icon(c, msgIcLoaderCircle).Size(size, size).TextColor(fg)
+	ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+}
+
+func (a *App) msgTaskError(c *ui.Context, p *theme.Palette, e string) {
+	ui.Column(c).Radius(radiusMd).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Padding(9.75).Gap(3.25).Children(func() {
+		ui.Text(c, i18n.T("taskTool.errorLabel", "Error")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+		ui.Scroll(c).MaxHeight(195).Children(func() {
+			ui.Text(c, e).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Selectable()
+		})
+	})
+}
+
+// msgSubTranscript draws one run as the reply itself is drawn: text as
+// prose, tool groups as activity segments. The last run's trailing text
+// is dropped when it is the result shown below.
+func (a *App) msgSubTranscript(c *ui.Context, p *theme.Palette, m *api.Message, live, lastRun bool, result string, md *msgUIState) {
+	d := a.msgDerive(m, live)
+	for gi := range d.groups {
+		g := &d.groups[gi]
+		last := gi == len(d.groups)-1
+		switch g.kind {
+		case msgGroupActivity:
+			a.msgActivity(c, p, m, g, live && last, live)
+		case msgGroupText:
+			pt := &m.Message.Parts[g.start]
+			t := strings.TrimSpace(pt.Text)
+			if t == "" || (lastRun && last && t == result) {
+				continue
+			}
+			ui.Column(c.Key(fmt.Sprint(m.ID, g.start))).Children(func() {
+				if live && last && pt.State != "done" {
+					markdown.Stream(c, pt.Text, &md.prose)
+				} else {
+					markdown.View(c, pt.Text, &md.prose)
+				}
+			})
+		case msgGroupTool:
+			a.msgToolCard(c, p, m, &m.Message.Parts[g.start])
+		}
+	}
+}
+
+// msgBackgroundAgents is the "N background agents running" label: the
+// runs still streaming under a reply that has finished.
+func (a *App) msgBackgroundAgents(c *ui.Context, p *theme.Palette, m *api.Message) {
+	calls := map[string]bool{}
+	for i := range m.Message.Parts {
+		if pt := &m.Message.Parts[i]; pt.IsTool() && msgToolName(pt) == "Task" {
+			calls[pt.ToolCallID] = true
+		}
+	}
+	if len(calls) == 0 {
+		return
+	}
+	a.msgSubEnsure(m.ThreadID)
+	n := 0
+	for _, r := range a.msgTools().subs {
+		if r.streaming && (r.parentMessageID == m.ID || calls[r.parentToolCallID]) {
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+		msgSpin(c, 11.375, p.MutedForeground)
+		ui.Text(c, msgPlural("chat.backgroundAgentsRunning", "{{count}} agent still running in the background · continues automatically when it finishes", "{{count}} agents still running in the background · continues automatically when they finish", n)).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	})
+}

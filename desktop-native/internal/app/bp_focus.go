@@ -1,0 +1,249 @@
+package app
+
+// Artifact focus mode (Chat.tsx artifactFocusMode + dockGeometry.ts): the
+// dock takes the whole content area and the composer floats over the
+// page's bottom edge as a pill, expanding into the full composer on
+// click; the handle under it tucks it away, leaving a tab.
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	bpFcBottom    = 36
+	bpFcTucked    = 88
+	bpFcPeek      = 18
+	bpFcHandleTuc = 22
+	bpFcHandleDrp = 24
+	bpFcReveal    = 48
+	bpFcDur       = 300 * time.Millisecond
+)
+
+var bpFcEase = ui.CubicBezier(0.32, 0.72, 0, 1)
+
+type bpFcWKey struct{}
+type bpFcYKey struct{}
+type bpFcHKey struct{}
+
+// bpFocusActive: focus mode only counts while the dock is open on a thread.
+func (a *App) bpFocusActive() bool {
+	b := a.bpS()
+	if b.focusMode && (!a.artS().open || a.current == "") {
+		// Closing the dock ends focus mode (it is not persisted).
+		b.focusMode = false
+	}
+	return b.focusMode
+}
+
+// bpSetFocus enters or leaves focus mode; the composer starts as a pill.
+func (a *App) bpSetFocus(on bool) {
+	b := a.bpS()
+	b.focusMode = on
+	b.fcExpanded, b.fcHidden = false, false
+}
+
+// bpFocusDockWidth is resolveDockWidth in focus mode: all the width the
+// main sidebar leaves.
+func (a *App) bpFocusDockWidth(winW float32) (float32, bool) {
+	if !a.bpFocusActive() {
+		return 0, false
+	}
+	return max(0, winW-a.artSidebarOccupied()), true
+}
+
+// bpFocusBox is focusComposerBox: the floating composer's width and centre.
+func (a *App) bpFocusBox(winW float32, collapsed bool) (w, centerX float32) {
+	left := float32(0)
+	if a.sidebarShown {
+		left = a.sidebarWidth
+	}
+	areaW := max(0, winW-left)
+	if collapsed {
+		w = min(max(areaW*0.26, 220), 360)
+	} else {
+		w = min(max(areaW*0.72, 320), 720)
+	}
+	return w, left + areaW/2
+}
+
+// bpFocusPulse is activityPulse over the live assistant message.
+func (a *App) bpFocusPulse() (current string, recent []string) {
+	ts := a.states[a.current]
+	if ts == nil || ts.data == nil || !a.generating[a.current] {
+		return "", nil
+	}
+	msgs := ts.data.Messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := &msgs[i]
+		if m.Role() != "assistant" {
+			continue
+		}
+		d := a.msgDerive(m, true)
+		var phs []*msgPhase
+		for gi := range d.groups {
+			g := &d.groups[gi]
+			for pi := range g.phases {
+				phs = append(phs, &g.phases[pi])
+			}
+		}
+		line := func(ph *msgPhase, live bool) string {
+			verb, rest := msgPhaseLabel(m, ph, live, msgThinkSeconds(m, ph))
+			if rest != "" {
+				return verb + " " + rest
+			}
+			return verb
+		}
+		for j, ph := range phs {
+			if j == len(phs)-1 {
+				current = line(ph, !msgPhaseSettled(m, ph))
+			} else {
+				recent = append(recent, line(ph, false))
+			}
+		}
+		return current, recent
+	}
+	return "", nil
+}
+
+// bpFloating draws the floating composer stack while focus mode is on.
+func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
+	if !a.bpFocusActive() {
+		return
+	}
+	b := a.bpS()
+	winW, winH := c.Size()
+	gen := a.generating[a.current]
+	if gen && b.fcTurnID != a.current {
+		b.fcTurnID, b.fcTurnAt = a.current, nowMs()
+	} else if !gen {
+		b.fcTurnID, b.fcTurnAt = "", 0
+	}
+	// A send from the expanded composer settles it back into the pill.
+	if b.fcExpanded && gen && !b.fcWasExpanded && a.draft[a.current] == "" {
+		b.fcExpanded = false
+	}
+	b.fcWasExpanded = gen
+
+	// useBottomProximity: a pass-through layer reports the pointer.
+	probe := ui.Box(c.Key("bp-fc-probe")).Absolute().Left(0).Top(0).Size(winW, winH).PassThrough()
+	if _, y, _ := probe.PointerPosition(); y >= winH-bpFcReveal && y <= winH {
+		b.fcNear = true
+	} else {
+		b.fcNear = false
+	}
+	b.fcNear = a.bzFocusNear(b.fcNear, winW, winH) // bz_focus.go: the cursor over the page
+
+	collapsed := !b.fcExpanded || b.fcHidden
+	up := !b.fcHidden || b.fcExpanded
+	bw, cx := a.bpFocusBox(winW, collapsed)
+	tw := bw
+	if !up {
+		tw = bpFcTucked
+	}
+	ty := float32(0)
+	if !up {
+		h := b.fcHeight
+		switch {
+		case b.fcNear && h > 0:
+			ty = bpFcBottom + max(0, h-bpFcPeek)
+		case h > 0:
+			ty = bpFcBottom + h + 8
+		default:
+			ty = bpFcBottom
+		}
+	}
+	stack := ui.Column(c.Key("bp-fc")).Absolute().Bottom(bpFcBottom)
+	w := stack.AnimateWith(bpFcWKey{}, tw, bpFcDur, bpFcEase)
+	y := stack.AnimateWith(bpFcYKey{}, ty, bpFcDur, bpFcEase)
+	stack.Width(w).Left(cx-w/2).Translate(0, y)
+	stack.Children(func() {
+		// The handle: behind the composer's bottom edge at rest, sliding
+		// out on approach. fa3: built first, so it paints under the
+		// composer as Electron's z-[-1] does.
+		if !b.fcHidden {
+			out := b.fcNear || b.fcExpanded
+			hd := ui.ButtonBase(c.Key("bp-fc-handle")).Absolute().Bottom(-bpFcHandleDrp).Left(w/2-16.25).Size(32.5, 16.25).
+				Radius(999).Border(1, p.Border.Alpha(0.6)).Background(p.Background.Alpha(0.85)).BackdropBlur(24).
+				AlignItems(ui.Center).Justify(ui.Center).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
+				Label(i18n.T("activity.focus.hideComposer", "Hide composer"))
+			hy := hd.AnimateWith(bpFcHKey{}, -bpFcHandleTuc*(1-boolf(out)), bpFcDur, bpFcEase)
+			hd.Translate(0, hy)
+			fg := p.MutedForeground
+			if hd.Hovered() {
+				fg = p.Foreground
+			}
+			hd.Children(func() { ui.Icon(c, bpIChevronDown).Size(11.375, 11.375).TextColor(fg) })
+			if out && hd.Clicked() {
+				b.fcExpanded, b.fcHidden = false, true
+			}
+		}
+		cur, recent := a.bpFocusPulse()
+		a.cvFocusActivityCard(c, p, cur, recent, b.fcTurnAt)
+		if collapsed {
+			a.bpFcPill(c, p, gen)
+		} else {
+			card := ui.Column(c.Key("bp-fc-card")).FillWidth().Radius(32).Border(1, p.Border.Alpha(0.6)).
+				Background(p.Background.Alpha(0.75)).BackdropBlur(24).Padding(8).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
+			card.Children(func() {
+				a.composer(c, p, false)
+			})
+			a.bzFocusCollapse(card) // bz_focus.go: settle on a press away from it
+		}
+	})
+	if r := stack.Bounds(); r.H > 0 {
+		b.fcHeight = r.H
+	}
+	a.bzNoteHost(stack.Bounds()) // bz_focus.go
+}
+
+// bpFcPill is the idle pill (or, tucked, the tab that brings it back).
+func (a *App) bpFcPill(c *ui.Context, p *theme.Palette, gen bool) {
+	b := a.bpS()
+	pill := ui.ButtonBase(c.Key("bp-fc-pill")).FillWidth().Height(39).Radius(999).Border(1, p.Border.Alpha(0.6)).
+		Background(p.Background.Alpha(0.7)).BackdropBlur(24).AlignItems(ui.Center).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
+	if b.fcHidden {
+		pill.Justify(ui.Center).Label(i18n.T("activity.focus.showComposer", "Show composer"))
+	} else {
+		pill.Gap(8.125).Padding(0, 13) // gap-2.5 px-4 (13px rem)
+	}
+	fg := p.MutedForeground
+	if pill.Hovered() {
+		fg = p.Foreground
+	}
+	pill.Children(func() {
+		ui.Icon(c, bpIMessageSquare).Size(13, 13).TextColor(fg).Opacity(0.7).Shrink(0)
+		if b.fcHidden {
+			return
+		}
+		label := i18n.T("chat.typing", "Type a message...")
+		if gen {
+			label = i18n.T("chat.aiThinking", "Thinking...")
+		}
+		ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…")
+		if gen {
+			cvLoadingOrb(c, p, 16)
+		}
+	})
+	if pill.Clicked() {
+		if b.fcHidden {
+			b.fcHidden = false
+			return
+		}
+		b.fcExpanded = true
+	}
+}
+
+// bpFocusEsc: Esc settles an expanded composer, else leaves focus mode.
+func (a *App) bpFocusEsc() {
+	b := a.bpS()
+	if b.fcExpanded {
+		b.fcExpanded = false
+		return
+	}
+	a.bpSetFocus(false)
+}

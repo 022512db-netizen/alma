@@ -1,0 +1,120 @@
+package herdr
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const testPermission = `╭──────────────────────────────────────────────────────────╮
+│ Bash command                                             │
+│                                                          │
+│   rm -rf build                                           │
+│   Remove the build folder                                │
+│                                                          │
+│ Do you want to proceed?                                  │
+│ ❯ 1. Yes                                                 │
+│   2. Yes, and don't ask again for rm commands in ~/x     │
+│   3. No, and tell Claude what to do differently (esc)    │
+╰──────────────────────────────────────────────────────────╯`
+
+func mustPrompt(t *testing.T, s string) *PendingPrompt {
+	t.Helper()
+	p := ParsePrompt(s)
+	if p == nil {
+		t.Fatalf("no prompt in %q", s)
+	}
+	return p
+}
+
+func TestParsePrompt(t *testing.T) {
+	p := mustPrompt(t, testPermission)
+	if *p.Question != "Do you want to proceed?" || len(p.Options) != 3 || p.Cursor != 0 || p.Submit != nil {
+		t.Fatalf("permission: %+v", p)
+	}
+	if p.Options[1].Label != "Yes, and don't ask again for rm commands in ~/x" {
+		t.Fatal(p.Options[1].Label)
+	}
+	if n, _ := p.StepsTo(p.RowOfOption(2)); n != 2 {
+		t.Fatal(n)
+	}
+	if p.Context == nil || p.Context.Title != "Bash command" || *p.Context.Command != "rm -rf build" || !reflect.DeepEqual(p.Context.Detail, []string{"Remove the build folder"}) {
+		t.Fatalf("context %+v", p.Context)
+	}
+	side := "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │"
+	p = mustPrompt(t, side)
+	if *p.Question != "Do you want to proceed?" || p.Context == nil || p.Context.Title != "Bash command · from the fork agent" ||
+		*p.Context.Command != "cd ~/magpie-wt/ && git clone -q https://github.com/a/plug plugins-rr && git log --oneline -1" ||
+		!reflect.DeepEqual(p.Context.Notes, []string{"Dangerous rm operation not ruled out"}) {
+		t.Fatalf("side: %+v %+v", p, p.Context)
+	}
+	if mustPrompt(t, "Pick one\n❯ 1. Red\n  2. Blue").Context != nil {
+		t.Fatal("context without panel")
+	}
+	p = mustPrompt(t, strings.Replace(strings.Replace(testPermission, "❯ 1. Yes ", "  1. Yes ", 1), "  3. No,", "❯ 3. No,", 1))
+	if p.Cursor != 2 || !reflect.DeepEqual(MoveKeys(-2), []string{"up", "up"}) {
+		t.Fatal(p.Cursor)
+	}
+	p = mustPrompt(t, " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit")
+	if p.Submit == nil || p.Submit.Row != 3 || !p.IsFreeText(2) || p.IsFreeText(0) || *p.Options[1].Checked != true {
+		t.Fatalf("multi %+v", p)
+	}
+	p = mustPrompt(t, "Edit file                         │ src/a.ts\n                                  │ - let a = 1\nDo you want to make this edit?    │ + let a = 2\n❯ 1. Yes                          │\n  2. Yes, allow all edits         │ 3. not an option\n  3. No                           │")
+	if *p.Question != "Do you want to make this edit?" || p.Options[2].Label != "No" {
+		t.Fatalf("panel %+v", p.Options)
+	}
+	if ParsePrompt("$ ls\nREADME.md\n1. only one item") != nil {
+		t.Fatal("plain")
+	}
+	a := mustPrompt(t, testPermission)
+	b := mustPrompt(t, strings.Replace(strings.Replace(testPermission, "❯ 1. Yes ", "  1. Yes ", 1), "  2. Yes,", "❯ 2. Yes,", 1))
+	if !IsSameQuestion(a, b) || IsSameQuestion(a, mustPrompt(t, strings.Replace(testPermission, "rm commands", "git commands", 1))) {
+		t.Fatal("same question")
+	}
+}
+
+func TestModels(t *testing.T) {
+	eq := func(got, want any) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %#v want %#v", got, want)
+		}
+	}
+	eq(ImagePathsIn("- 全开：/private/tmp/a-b/wide-top.png\n- 半开：/tmp/book.png。"), []string{"/private/tmp/a-b/wide-top.png", "/tmp/book.png"})
+	eq(ImagePathsIn("截图在 `/tmp/a.png`，和 ~/Desktop/b.JPG"), []string{"/tmp/a.png", "~/Desktop/b.JPG"})
+	eq(ImagePathsIn("(/tmp/x.webp)"), []string{"/tmp/x.webp"})
+	eq(ImagePathsIn("https://example.com/a.png and src/b.png and /tmp/a.png.bak and /tmp/notes.txt"), []string(nil))
+	ev := ParseNoticeEvent(`Background command "Run e2e for the fixes on mac1" completed (exit code 0)`)
+	eq([]string{ev.Subject, ev.Name, ev.State}, []string{"command", "Run e2e for the fixes on mac1", "done"})
+	eq(ParseNoticeEvent(`Background command "vet" failed with exit code 2`).State, "failed")
+	eq(ParseNoticeEvent(`Agent "w38 launch reveal + palette" is waiting on its own background work`).State, "waiting")
+	eq(ParseNoticeEvent(`Agent "w40" was stopped`).State, "stopped")
+	m := ParseNoticeEvent(`Monitor "deploy" fired: build green`)
+	eq([]string{m.Subject, m.State, m.Rest}, []string{"monitor", "other", "fired: build green"})
+	eq(ParseNoticeEvent("Agent \"a\" finished\nand more") == nil, true)
+	eq(ModelDisplayName("claude-opus-5-5"), "Opus 5.5")
+	eq(ModelDisplayName("claude-haiku-4-5-20251001"), "Haiku 4.5")
+	eq(ModelDisplayName("claude-opus-4-20250514"), "Opus 4")
+	eq(ModelDisplayName("claude-sonnet-5-5[1m]"), "Sonnet 5.5 (1M)")
+	eq(ModelDisplayName("gpt-6-astra"), "gpt-6-astra")
+	cut := TruncateMiddle("~/workspace/projects/some/deeply/nested/folder/alma", 24)
+	eq(len([]rune(cut)), 24)
+	eq(strings.HasSuffix(cut, "folder/alma") && strings.HasPrefix(cut, "~/work"), true)
+	eq([]string{CompactTokens(950), CompactTokens(1000), CompactTokens(1234), CompactTokens(135280), CompactTokens(1_200_000)}, []string{"950", "1k", "1.2k", "135k", "1.2M"})
+	eq(ClaudeSuggestion("some output\r\n────\r\n❯ \x1b[2mrun the tests\x1b[0m\r\n────\r\n"), "run the tests")
+	eq(ClaudeSuggestion("❯ hello there\r\n"), "")
+	eq(*AgentStatusLineOf("❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n"), StatusLine{"Compacting conversation…", 40_000, true})
+	eq(*AgentStatusLineOf("· Beaming… (3m 12s · ↓ 911 tok     │6 files changed\n  ⎿  Tip: run /remote-control       │x\n\n─────────│────\n❯               │…builder.yml"), StatusLine{"Beaming…", 192_000, true})
+	// Box drawing sharing the spinner row (366e3475).
+	eq(*AgentStatusLineOf("✻ Onioning… (22s · ↓ 767 tokens)      ╭──────────\n\n────\n❯ \n────"), StatusLine{"Onioning…", 22_000, true})
+	eq(*AgentStatusLineOf("✻ Onioning… (22s · ↓ 767 tokens) ────────\n\n────\n❯ \n────"), StatusLine{"Onioning…", 22_000, true})
+	eq(*AgentStatusLineOf("Next scan.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────"), StatusLine{"Waiting for 3 background agents to finish", -1, false})
+	eq(AgentStatusLineOf("• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex").Text, "Working")
+	eq(AgentStatusLineOf("• Ran ls\n\n› Ask Codex") == nil, true)
+	eq(AgentStatusLineOf("✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────").Live, false)
+	eq(AgentStatusLineOf("Done.\n\n────\n❯ \n────") == nil, true)
+	q, ok := SlashQuery("/skill:br")
+	eq([]any{q, ok}, []any{"skill:br", true})
+	_, ok = SlashQuery("/Users/me/shot.png")
+	eq(ok, false)
+}

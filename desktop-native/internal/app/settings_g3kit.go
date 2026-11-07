@@ -1,0 +1,412 @@
+package app
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The pieces the imageGen / rtkSavings / prompts / memory / activity tabs
+// share beyond settings_kit.go: the custom ui/dialog.tsx Dialog, shadcn's
+// Input and Textarea, and the Button variants settings_kit lacks.
+
+// ---- Dialog (src/components/ui/dialog.tsx) ----
+
+// g3DialogW is w-full max-w-md (28rem at the 13px root).
+const g3DialogW = 364
+
+type g3DialogKey struct{}
+
+// g3Dialog is DialogContent: a portaled fixed layer, a bg-black/30
+// backdrop-blur-[3px] backdrop that closes on click, and a centered
+// max-w-md rounded-xl shadow-2xl panel, both fading (and the panel
+// zooming from 95%) over transition-all duration-200; the exit plays the
+// same 200ms before the layer unmounts. Escape closes it.
+func g3Dialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), fn func()) {
+	if !pres.shown(open) {
+		return
+	}
+	ww, wh := c.Size()
+	ui.Overlay(c, func() {
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if open {
+			// pointer-events-none while it leaves: the app underneath is live.
+			root.Modal()
+		} else {
+			root.PassThrough()
+		}
+		v := pres.progress(root, open, dialogDuration, twDefault)
+		if open && root.OverlayShortcut(0, ui.KeyEscape) {
+			onClose()
+		}
+		root.Children(func() {
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go: the panel fades, not the root
+			if open && back.Clicked() {
+				onClose()
+			}
+			w := min(float32(g3DialogW), ww-26)
+			bg, fg, edge := ui.Hex("#ffffff"), ui.Hex("#1e2939"), ui.Hex("#e5e7eb").Alpha(0.6)
+			shadow := ui.RGBA(0, 0, 0, 0.25)
+			if p.Dark {
+				bg, fg, edge = ui.Hex("#262626"), ui.Hex("#f3f4f6"), ui.Hex("#404040").Alpha(0.5)
+				shadow = ui.RGBA(0, 0, 0, 0.3)
+			}
+			// Centered as flex items-center justify-center centers it, from
+			// the height it laid out at last frame (positioned, so it paints
+			// over the positioned backdrop).
+			panel := ui.Column(c.Key("panel"))
+			h := panel.LayoutBounds().H
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*0.9).Radius(radiusXl).Border(1, edge).Background(bg).
+				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
+			if v < 1 {
+				sc := .95 + .05*v
+				panel.Scale(sc, sc).Opacity(v)
+			}
+			panel.Children(fn)
+		})
+	})
+}
+
+// g3DialogFg is the panel's text-gray-800 (dark:text-gray-100).
+func g3DialogFg(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#f3f4f6")
+	}
+	return ui.Hex("#1e2939")
+}
+
+// g3DialogHeader is DialogHeader (px-5 pt-5 pb-3) holding DialogTitle:
+// text-base font-medium leading-none tracking-tight text-gray-700.
+func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
+	fg := ui.Hex("#364153")
+	if p.Dark {
+		fg = ui.Hex("#e5e7eb")
+	}
+	ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Children(func() {
+		ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(fg)
+	})
+}
+
+// g3DialogFooter is DialogFooter: sm:flex-row sm:justify-end sm:space-x-2
+// px-5 pb-5 pt-3.
+func g3DialogFooter(c *ui.Context, fn func()) {
+	ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Justify(ui.End).Gap(6.5).Children(fn)
+}
+
+// ---- Buttons ----
+
+// g3Button is Button size default for the variants settings_kit lacks:
+// ghost with the dialog's text color, destructive (bg-destructive
+// text-white hover:bg-destructive/90).
+func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, disabled bool) ui.Element {
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 11.7).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(6.5).Label(label).Disabled(disabled)
+	polDenBtn(b, swControlH, label == "")
+	hovered := b.Hovered() && !disabled
+	fg := g3DialogFg(p)
+	if destructive {
+		bg := p.Destructive
+		if hovered {
+			bg = p.Destructive.Alpha(0.9)
+		}
+		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		fg = ui.Hex("#ffffff")
+	} else if hovered {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+	})
+}
+
+// g3SmallIconButton is Button size="sm" (h-8 → 26, px-3 with an icon
+// shrinking to has-[>svg]:px-2.5) holding an icon then a label, gap-1.5.
+// primary is the default variant, else outline.
+func g3SmallIconButton(c *ui.Context, p *theme.Palette, primary bool, icon *ui.SVG, iconSize float32, label string, disabled bool) ui.Element {
+	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(4.875).Label(label).Disabled(disabled)
+	hovered := b.Hovered() && !disabled
+	fg := p.Foreground
+	if primary {
+		bg := p.Primary
+		if hovered {
+			bg = p.Primary.Alpha(0.9)
+		}
+		b.Background(bg)
+		fg = p.PrimaryForeground
+	} else {
+		b.Border(1, p.Border)
+		if hovered {
+			b.Background(p.Accent)
+		}
+	}
+	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	return b.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg).Shrink(0)
+		}
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+	})
+}
+
+// g3GhostIcon is Button variant="ghost" size="sm" className="h-8 w-8 p-0"
+// holding one icon: fg, and on hover hoverFg over hoverBg (ghost's
+// muted/50 unless the call overrides it).
+func g3GhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32, label string, fg, hoverFg, hoverBg ui.Color) ui.Element {
+	b := ui.ButtonBase(c).Size(26, 26).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	col := fg
+	if b.Hovered() {
+		b.Background(hoverBg)
+		col = hoverFg
+	}
+	col = fadeColor(b, fgKey{}, col, hoverDuration)
+	b.Transition(colorFade(hoverDuration))
+	return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(col) })
+}
+
+// ---- Input / Textarea ----
+
+// g3Field styles a shadcn Input or Textarea: border-input rounded-md
+// shadow-xs, focus-visible:border-ring ring-[3px] ring-ring/50,
+// dark:bg-input/30, md:text-sm.
+func g3Field(e ui.Element, p *theme.Palette, placeholder string) ui.Element {
+	border := p.Input
+	e.Radius(radiusMd).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).
+		FontSize(textSm).LineHeight(lhSm).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	if e.Focused() {
+		border = p.Ring
+		// p3: index.css draws text controls' focus ring inset
+		// (--tw-ring-inset), inside the border.
+	}
+	mpRing(e, p, e.Focused()) // mp_settings.go: the border snaps, the ring fades
+	bg := ui.Transparent
+	if p.Dark {
+		bg = p.Input.Alpha(0.3)
+	}
+	return e.Background(bg).Border(1, border)
+}
+
+// g3Input is Input: h-9 (29.25) px-3 py-1.
+func g3Input(c *ui.Context, p *theme.Palette, value *string, placeholder string) ui.Element {
+	in := ui.TextInputBase(c, value).Height(swControlH).Padding(0, 9.75)
+	polDenInput(in, swControlH)
+	return g3Field(in, p, placeholder)
+}
+
+// g3Textarea is Textarea: field-sizing-content min-h-16 px-3 py-2, as
+// tall as its text.
+func g3Textarea(c *ui.Context, p *theme.Palette, value *string, placeholder string, maxLines int) ui.Element {
+	if !x2TaInner { // x2_textarea.go: the resizer; 0 lines: as tall as its text
+		return x2TaGrip(c, p, 52, func() ui.Element { return g3Textarea(c, p, value, placeholder, x2TaLines(maxLines)) })
+	}
+	ta := ui.TextAreaBase(c, value).Lines(1, maxLines).MinHeight(52).Padding(6.5, 9.75)
+	return g3Field(ta, p, placeholder)
+}
+
+type g3MountKey struct{}
+
+// g3Mounted reports whether e is new this frame, as a React mount: the
+// page it roots was just entered (useSWR revalidates then).
+func g3Mounted(e ui.Element) bool {
+	m := false
+	ui.Local(e, g3MountKey{}, func() bool { m = true; return true })
+	return m
+}
+
+// ---- AlertDialog (src/components/ui/alert-dialog.tsx) ----
+
+// g3AlertW is w-full max-w-lg (32rem).
+const g3AlertW = 416
+
+type g3OverlayKey struct{}
+
+// g3AlertDialog is AlertDialogContent: a bg-black/50 overlay fading in and
+// out over tw-animate-css's 150ms, and a centered max-w-lg p-6 gap-4
+// bg-background border shadow-lg rounded-lg panel fading and zooming from
+// 95% over duration-200, both along CSS's ease. Escape cancels; the overlay
+// does not (Radix AlertDialog ignores outside clicks). header holds the
+// title and description, footer the buttons.
+func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onCancel func(), title, desc string, footer func()) {
+	if !pres.shown(open) {
+		return
+	}
+	ww, wh := c.Size()
+	ui.Overlay(c, func() {
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if open {
+			root.Modal()
+		} else {
+			root.PassThrough()
+		}
+		v := pres.progress(root, open, dialogDuration, cssEase)
+		target := float32(0)
+		if open {
+			target = 1
+		}
+		if pres.entering {
+			root.Jump(g3OverlayKey{}, 0)
+		}
+		ov := root.AnimateWith(g3OverlayKey{}, target, radixDuration, cssEase)
+		if open && root.OverlayShortcut(0, ui.KeyEscape) {
+			onCancel()
+		}
+		root.Children(func() {
+			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.5*ov))
+			w := min(float32(g3AlertW), ww)
+			panel := ui.Column(c.Key("panel"))
+			h := panel.LayoutBounds().H
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).SnapLifted(h/2).Width(w).Padding(19.5).Gap(13).Radius(8.125).
+				Border(1, p.Border).Background(p.Background).
+				Shadow(n1DlgShadow(p.Dark)).
+				TransformOrigin(0.5, 0.5)
+			if v < 1 {
+				sc := .95 + .05*v
+				panel.Opacity(v).Scale(sc, sc)
+			}
+			panel.Children(func() {
+				ui.Column(c).Gap(6.5).Children(func() {
+					ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
+					ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				})
+				ui.Row(c).Justify(ui.End).Gap(6.5).Children(footer)
+			})
+		})
+	})
+}
+
+// g3AlertButton is AlertDialogCancel / an AlertDialogAction restyled as
+// the outline destructive button: Button default size outside the
+// settings shell (h-9, px-4, rounded-md at 12.125).
+func g3AlertButton(c *ui.Context, p *theme.Palette, destructive bool, label string) ui.Element {
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	polDenBtn(b, swControlH, false)
+	g3OutlineLook(b, p, destructive, false)
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(g3OutlineFg(b, p, destructive, false)).MaxLines(1)
+	})
+}
+
+// g3OutlineLook paints Button variant="outline": border, shadow-xs,
+// hover:bg-accent; destructive is the dialogs' "border border-destructive
+// bg-transparent text-destructive hover:bg-destructive hover:text-white".
+func g3OutlineLook(b ui.Element, p *theme.Palette, destructive, disabled bool) {
+	hovered := b.Hovered() && !disabled
+	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	switch {
+	case destructive:
+		b.Border(1, p.Destructive)
+		if hovered {
+			b.Background(p.Destructive)
+		}
+	case p.Dark:
+		bg := p.Input.Alpha(0.3)
+		if hovered {
+			bg = p.Input.Alpha(0.5)
+		}
+		b.Background(bg).Border(1, p.Input)
+	default:
+		b.Border(1, p.Border)
+		if hovered {
+			b.Background(p.Accent)
+		}
+	}
+}
+
+// g3OutlineFg is the outline button's text color, fading with its hover.
+func g3OutlineFg(b ui.Element, p *theme.Palette, destructive, disabled bool) ui.Color {
+	fg := p.Foreground
+	if destructive {
+		fg = p.Destructive
+		if b.Hovered() && !disabled {
+			fg = ui.Hex("#ffffff")
+		}
+	}
+	return fadeColor(b, fgKey{}, fg, hoverDuration)
+}
+
+// ---- Inputs inside the settings shell ----
+
+// g3ShellInput is Input inside .settings-shell, whose rounded-md is 12px.
+func g3ShellInput(c *ui.Context, p *theme.Palette, value *string, placeholder string) ui.Element {
+	return g3Input(c, p, value, placeholder).Radius(swCardRadius)
+}
+
+// g3NumDraft is NumberField's local draft (src/components/ui/number-field.tsx).
+type g3NumDraft struct {
+	text    string
+	focused bool
+	step    float64 // the step attribute; 0 is 1 (fa2_numstep.go)
+}
+
+// g3NumberInput is NumberField: the text is a draft; a complete in-range
+// value applies live, and on blur or Enter the draft is clamped (or
+// reverted when empty). Outside changes show unless the field is being
+// edited. It reports the new value and whether it changed.
+func g3NumberInput(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, lo, hi float64, integer, disabled bool) (float64, bool) {
+	return g3NumberInputStyled(c, p, d, value, lo, hi, integer, disabled, nil)
+}
+
+// g3NumberInputStyled is g3NumberInput whose input style also restyles
+// (a className such as "w-24 text-right").
+func g3NumberInputStyled(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, lo, hi float64, integer, disabled bool, style func(ui.Element)) (float64, bool) {
+	if !d.focused {
+		d.text = g3FormatNum(value)
+	}
+	in := g3ShellInput(c, p, &d.text, "").Disabled(disabled)
+	if style != nil {
+		style(in)
+	}
+	focused := in.Focused()
+	parse := func(s string) (float64, bool) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return 0, false
+		}
+		if integer {
+			// parseInt: the leading integer, "12.7" is 12.
+			end := 0
+			for end < len(s) && (s[end] >= '0' && s[end] <= '9' || end == 0 && (s[end] == '-' || s[end] == '+')) {
+				end++
+			}
+			n, err := strconv.Atoi(s[:end])
+			return float64(n), err == nil
+		}
+		n, err := strconv.ParseFloat(s, 64)
+		return n, err == nil && !math.IsInf(n, 0) && !math.IsNaN(n)
+	}
+	next, changed := value, false
+	if in.Changed() {
+		if n, ok := parse(d.text); ok && n >= lo && n <= hi && n != value {
+			next, changed = n, true
+		}
+	}
+	if n, ok := fa2NumStepped(in, lo, hi, d.step, nil); ok && n != value { // fa2_numstep.go: ArrowUp/Down
+		next, changed = n, true
+	}
+	commit := in.Submitted() || (d.focused && !focused)
+	d.focused = focused
+	if commit {
+		n, ok := parse(d.text)
+		if !ok {
+			d.text = g3FormatNum(next)
+		} else {
+			n = math.Min(hi, math.Max(lo, n))
+			d.text = g3FormatNum(n)
+			if n != next {
+				next, changed = n, true
+			}
+		}
+	}
+	return next, changed
+}
+
+// g3FormatNum is JavaScript's String(n).
+func g3FormatNum(n float64) string {
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}

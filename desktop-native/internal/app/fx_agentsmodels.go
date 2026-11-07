@@ -1,0 +1,14 @@
+package app
+
+// Agents' AgentModelSelector derives its list from useProviders(), kept
+// current by the providers socket, like Team's (fx_team.go).
+// fxAgentsModelsRefetch fetches the list again on /ws/providers' change
+// events once the page has asked for it, keeping the list shown until
+// the new one arrives, as SWR does.
+func (a *App) fxAgentsModelsRefetch() {
+	st, _ := a.sw.pages["agents"].(*agState)
+	if st == nil || !st.modelsAsked || st.loading || a.client == nil {
+		return
+	}
+	a.chFetchModels(func(opts []chModelOpt) { st.models = opts })
+}

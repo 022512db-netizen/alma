@@ -1,0 +1,512 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/nupdate"
+)
+
+// The packages the server bundle loads at runtime, as
+// scripts/build-server-package.ts lists them (RUNTIME_PACKAGES), which is
+// read when present so the two stay one list.
+var defaultRuntimePackages = []string{
+	"better-sqlite3", "node-pty", "@napi-rs/canvas", "jieba-wasm", "font-list",
+	"ws", "turndown", "turndown-plugin-gfm", "discord.js", "sqlite-vec",
+	"bufferutil", "utf-8-validate",
+}
+
+// What proves the natives load under the bundled Node, as the server
+// package script checks.
+// ptyCheck opens a real pty: requiring node-pty succeeds even when its
+// spawn-helper cannot run, and every terminal then fails with
+// "posix_spawnp failed".
+const ptyCheck = "const p=require('node-pty').spawn('/bin/sh',['-c','exit 7'],{});p.onExit(e=>{if(e.exitCode!==7){console.error('pty exit',e);process.exit(1)}console.log('pty ok')})"
+
+const loadCheck = "const D=require('better-sqlite3');new D(':memory:').prepare('select 1').get();require('node-pty');require('@napi-rs/canvas');require('sqlite-vec').getLoadablePath();console.log('natives ok: node '+process.version+', abi '+process.versions.modules)"
+
+const whisperPkg = "@fugood/whisper.node"
+
+// whisperCheck loads whisper.node's binding the way the speech helper's
+// initWhisper does.
+const whisperCheck = "require('@fugood/whisper.node').loadWhisperModule().then(()=>console.log('whisper.node ok'),e=>{console.error(e);process.exit(1)})"
+
+// whisperPlatformPkg is whisper.node's default build for the target.
+func (p *packer) whisperPlatformPkg() string {
+	platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
+	return "@fugood/node-whisper-" + platform + "-" + arch
+}
+
+// pruneWhisperVariants drops whisper.node's Vulkan and CUDA builds (50 and
+// 110-165 MB), which npm installs as optional dependencies on Linux and
+// Windows: the speech helper only loads the default one.
+func pruneWhisperVariants(nm string) {
+	for _, suf := range []string{"-vulkan", "-cuda"} {
+		matches, _ := filepath.Glob(filepath.Join(nm, "@fugood", "node-whisper-*"+suf))
+		for _, m := range matches {
+			os.RemoveAll(m)
+		}
+	}
+}
+
+// ensureServer makes sure the repo has its headless server bundle.
+func (p *packer) ensureServer() error {
+	if patched, err := p.x4PatchedServer(); patched || err != nil { // x4_serverpatch.go
+		return err
+	}
+	mjs := filepath.Join(p.repo, "bin", "server.mjs")
+	if exists(mjs) && !p.rebuildServer {
+		return nil
+	}
+	if !exists(filepath.Join(p.repo, "scripts", "build-server.ts")) {
+		return fmt.Errorf("%s is not the Alma repo (no scripts/build-server.ts); pass -repo", p.repo)
+	}
+	logf("pnpm build:server in %s", p.repo)
+	return command(p.repo, nil, "pnpm", "build:server")
+}
+
+func (p *packer) runtimePackages() []string {
+	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "build-server-package.ts"))
+	if err != nil {
+		return defaultRuntimePackages
+	}
+	s := string(b)
+	i := strings.Index(s, "const RUNTIME_PACKAGES = [")
+	if i < 0 {
+		return defaultRuntimePackages
+	}
+	s = s[i:]
+	if j := strings.Index(s, "];"); j >= 0 {
+		s = s[:j]
+	}
+	var pkgs []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "//") {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(line, -1) {
+			pkgs = append(pkgs, m[1])
+		}
+	}
+	if len(pkgs) == 0 {
+		return defaultRuntimePackages
+	}
+	return pkgs
+}
+
+// pkgVersion is the version of pkg the repo has installed, else the range
+// its package.json asks for.
+func (p *packer) pkgVersion(pkg string, manifest map[string]string) (string, error) {
+	if b, err := os.ReadFile(filepath.Join(p.repo, "node_modules", pkg, "package.json")); err == nil {
+		var m struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(b, &m) == nil && m.Version != "" {
+			return m.Version, nil
+		}
+	}
+	if v := manifest[pkg]; v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("%s is neither installed in %s nor in its package.json", pkg, p.repo)
+}
+
+func (p *packer) repoDependencies() map[string]string {
+	deps := map[string]string{}
+	b, err := os.ReadFile(filepath.Join(p.repo, "package.json"))
+	if err != nil {
+		return deps
+	}
+	var m struct {
+		Dependencies         map[string]string `json:"dependencies"`
+		DevDependencies      map[string]string `json:"devDependencies"`
+		OptionalDependencies map[string]string `json:"optionalDependencies"`
+	}
+	json.Unmarshal(b, &m)
+	for _, d := range []map[string]string{m.DevDependencies, m.OptionalDependencies, m.Dependencies} {
+		for k, v := range d {
+			deps[k] = v
+		}
+	}
+	return deps
+}
+
+func (p *packer) native() bool { return p.goos == runtime.GOOS && p.goarch == runtime.GOARCH }
+
+// nodeBinary is the Node runtime to bundle.
+func (p *packer) nodeBinary() (string, error) {
+	n := p.node
+	if n == "" {
+		if !p.native() {
+			return "", fmt.Errorf("packaging %s/%s on %s/%s needs -node: a Node binary for the target", p.goos, p.goarch, runtime.GOOS, runtime.GOARCH)
+		}
+		var err error
+		if n, err = exec.LookPath("node"); err != nil {
+			return "", fmt.Errorf("no node on PATH; pass -node")
+		}
+	}
+	n = expandHome(n)
+	if real, err := filepath.EvalSymlinks(n); err == nil {
+		n = real
+	}
+	return filepath.Abs(n)
+}
+
+// npmFor is how to run the npm that ships with node.
+func npmFor(node string) []string {
+	dir := filepath.Dir(node)
+	for _, cli := range []string{
+		filepath.Join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+		filepath.Join(dir, "node_modules", "npm", "bin", "npm-cli.js"),
+	} {
+		if exists(cli) {
+			return []string{node, cli}
+		}
+	}
+	return []string{"npm"}
+}
+
+// stage writes the mygo project of this build: mygo.json, and the
+// resources of the target with the backend in them.
+func (p *packer) stage() error {
+	target := p.goos + "-" + p.goarch
+	p.proj = filepath.Join(p.wt, "build", ".pack", target)
+	if err := os.RemoveAll(p.proj); err != nil {
+		return err
+	}
+	res := filepath.Join(p.proj, "resources", target)
+	srv := filepath.Join(res, "alma-server")
+	if err := os.MkdirAll(srv, 0o755); err != nil {
+		return err
+	}
+
+	// Runtime.
+	node, err := p.nodeBinary()
+	if err != nil {
+		return err
+	}
+	nodeName := "node"
+	if p.goos == "windows" {
+		nodeName = "node.exe"
+	}
+	if err := copyFile(node, filepath.Join(srv, "runtime", nodeName), 0o755); err != nil {
+		return err
+	}
+	if err := p.z1Runtime(filepath.Join(srv, "runtime"), nodeName); err != nil { // z1_electron.go: alma-server
+		return err
+	}
+	if err := p.fa6SignServer(filepath.Join(res, filepath.FromSlash(z1RuntimeRel(p.goos)))); err != nil { // fa6_win.go
+		return err
+	}
+	nodeVersion, abi := "", ""
+	if p.native() {
+		if nodeVersion, err = output("", node, "-p", "process.version"); err != nil {
+			return err
+		}
+		abi, _ = output("", node, "-p", "process.versions.modules")
+	}
+	logf("Bundling Node %s (ABI %s) from %s", nodeVersion, abi, node)
+
+	// Server bundle and its runtime packages.
+	lib := filepath.Join(srv, "lib")
+	if err := copyFile(p.x4ServerMJS(), filepath.Join(lib, "server.mjs"), 0o644); err != nil {
+		return err
+	}
+	if tui := filepath.Join(p.repo, "bin", "tui.mjs"); exists(tui) {
+		copyFile(tui, filepath.Join(lib, "tui.mjs"), 0o644)
+	}
+	manifest := p.repoDependencies()
+	deps := map[string]string{}
+	for _, pkg := range p.runtimePackages() {
+		v, err := p.pkgVersion(pkg, manifest)
+		if err != nil {
+			return err
+		}
+		deps[pkg] = v
+	}
+	// Speech input (internal/app/speech_whisper.go) runs
+	// @fugood/whisper.node under this Node from lib/node_modules: the
+	// binding and its default build for the target. whisper.node pins its
+	// platform packages to its own version.
+	wv, err := p.pkgVersion(whisperPkg, manifest)
+	if err != nil {
+		return fmt.Errorf("speech input: %w", err)
+	}
+	deps[whisperPkg], deps[p.whisperPlatformPkg()] = wv, wv
+	pj, _ := json.MarshalIndent(map[string]any{"name": "alma-server-runtime", "version": p.version, "private": true, "dependencies": deps}, "", "  ")
+	if err := os.WriteFile(filepath.Join(lib, "package.json"), append(pj, '\n'), 0o644); err != nil {
+		return err
+	}
+	installArgs := []string{"install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--loglevel=error"}
+	var env []string
+	npm := npmFor(node)
+	if p.native() {
+		// npm runs install scripts with `node` from PATH: the bundled one.
+		env = append(env, "PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	} else {
+		// The target's node does not run here: the host's npm installs the
+		// target's prebuilt binaries (prebuild-install and node-gyp-build
+		// read these). A module that must compile cannot be cross built,
+		// and the load check below cannot run.
+		host, err := exec.LookPath("node")
+		if err != nil {
+			return fmt.Errorf("cross packaging needs node on PATH to run npm")
+		}
+		npm = npmFor(host)
+		platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+		arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
+		installArgs = append(installArgs, "--os="+platform, "--cpu="+arch)
+		installArgs = append(installArgs, "--force") // k2: npm refuses a named dependency of another cpu (whisper's platform package) without it
+		env = append(env, "npm_config_platform="+platform, "npm_config_arch="+arch)
+	}
+	npmBin, npmArgs := npm[0], append(npm[1:len(npm):len(npm)], installArgs...)
+	logf("npm install %s", strings.Join(sortedPairs(deps), " "))
+	if err := command(lib, env, npmBin, npmArgs...); err != nil {
+		return err
+	}
+	os.Remove(filepath.Join(lib, "package.json"))
+	pruneWhisperVariants(filepath.Join(lib, "node_modules"))
+	if err := ptyHelpersExecutable(filepath.Join(lib, "node_modules")); err != nil {
+		return err
+	}
+	if p.native() {
+		if err := command(lib, nil, node, "-e", loadCheck); err != nil {
+			return fmt.Errorf("native modules do not load under the bundled Node: %w", err)
+		}
+		if p.goos != "windows" {
+			if err := command(lib, nil, node, "-e", ptyCheck); err != nil {
+				return fmt.Errorf("node-pty cannot start a terminal: %w", err)
+			}
+		}
+		if err := command(lib, nil, node, "-e", whisperCheck); err != nil {
+			return fmt.Errorf("%s does not load under the bundled Node: %w", whisperPkg, err)
+		}
+	} else {
+		logf("Not checking the natives load: %s/%s does not run here", p.goos, p.goarch)
+	}
+	pruneNodeModules(filepath.Join(lib, "node_modules"), p.goos)
+
+	// Resources the server reads, laid out like Electron's Resources dir
+	// (ALMA_RESOURCES_PATH points here).
+	rs := filepath.Join(srv, "resources")
+	optional := func(from, to string) {
+		if src := filepath.Join(p.repo, from); exists(src) {
+			if err := copyTree(src, filepath.Join(rs, to)); err != nil {
+				logf("warning: %s: %v", from, err)
+			}
+		} else {
+			logf("Not bundling %s: not in the repo", from)
+		}
+	}
+	optional("electron/skills/bundled", "bundled-skills")
+	optional("bin/alma", "cli/alma")
+	optional("bin/tui.mjs", "cli/tui.mjs")
+	optional("bin/alma-computer-use-mcp.mjs", "cli/alma-computer-use-mcp.mjs")
+	optional("electron/tts", "tts")
+	optional("electron/chrome-extension", "chrome-extension")
+	optional("public/AppIcons", "AppIcons")
+	optional("web/dist", "web")
+	if p.goos == "darwin" {
+		// The AlmaComputerUse helper (pnpm build:computer-use): Computer Use
+		// and Appshots (internal/asdaemon) find it here.
+		optional("computer-use/Alma Computer Use.app", "Alma Computer Use.app")
+		if err := p.x4StageMacHelpers(srv); err != nil { // x4_machelpers.go: CalTool, SimTool, HapticTool
+			return err
+		}
+	}
+	vendorOS := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+	vendorArch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
+	for _, tool := range []string{"bun", "uv", "rtk", "lark-cli"} {
+		if ok, err := p.k2StageVendor(tool, filepath.Join(rs, tool)); err != nil {
+			return err
+		} else if ok {
+			continue
+		}
+		optional(filepath.Join("vendor", tool, vendorOS+"-"+vendorArch), tool)
+	}
+	if err := os.WriteFile(filepath.Join(srv, "VERSION"), []byte(fmt.Sprintf("alma-server %s\nnode %s\nabi %s\nplatform %s/%s\n", p.version, nodeVersion, abi, p.goos, p.goarch)), 0o644); err != nil {
+		return err
+	}
+
+	// Third-party notices (twemoji's CC-BY attribution and the bundled JS).
+	if b, err := os.ReadFile(filepath.Join(p.wt, "THIRD_PARTY_NOTICES.md")); err == nil {
+		if err := os.WriteFile(filepath.Join(res, "THIRD_PARTY_NOTICES.md"), b, 0o644); err != nil {
+			return err
+		}
+	} else {
+		logf("warning: THIRD_PARTY_NOTICES.md: %v", err)
+	}
+
+	// Update feed of the native app.
+	if err := os.WriteFile(filepath.Join(res, nupdate.ConfigFile), []byte(nupdate.ConfigText(p.feedURL, p.channel)), 0o644); err != nil {
+		return err
+	}
+
+	// mygo.json: desktop-native's, with what packaging adds.
+	ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
+	cfg := map[string]any{
+		"name":       "Alma",
+		"slug":       "alma",
+		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "com.yetone.alma"),
+		"version":    p.version,
+		"main":       "github.com/yetone/alma/desktop-native",
+		"icon":       filepath.Join(p.wt, "resources", "icon.png"),
+		"out":        filepath.Join(p.out, "app"),
+		"urlSchemes": []string{"alma"},
+		"macos": map[string]any{
+			"minimumSystemVersion": "12.0",
+			"entitlements":         ent,
+			// The bundled Node runs JavaScript under the hardened runtime:
+			// it needs Electron's JIT and library-validation exemptions.
+			"helperEntitlements": map[string]string{z1RuntimeRel("darwin"): ent},
+			"infoPlist": map[string]any{
+				"NSMicrophoneUsageDescription":          "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
+				"NSCalendarsUsageDescription":           "Alma needs access to your calendars to query and manage events.",
+				"NSCalendarsFullAccessUsageDescription": "Alma needs full access to your calendars to query and manage events.",
+				"LSApplicationCategoryType":             "public.app-category.productivity",
+			},
+		},
+	}
+	// Info.plist keys desktop-native's own mygo.json sets (speech input's
+	// NSMicrophoneUsageDescription, ...) win over the defaults above.
+	if b, err := os.ReadFile(filepath.Join(p.wt, "mygo.json")); err == nil {
+		var own struct {
+			MacOS struct {
+				InfoPlist map[string]any `json:"infoPlist"`
+			} `json:"macos"`
+		}
+		if json.Unmarshal(b, &own) == nil {
+			plist := cfg["macos"].(map[string]any)["infoPlist"].(map[string]any)
+			for k, v := range own.MacOS.InfoPlist {
+				plist[k] = v
+			}
+		}
+	}
+	if sc := os.Getenv("ALMA_WIN_SIGN_COMMAND"); sc != "" {
+		cfg["windows"] = map[string]any{"signCommand": sc}
+	}
+	p.k2Config(cfg)
+	if err := p.x4Config(cfg); err != nil {
+		return err
+	}
+	if err := p.z1Config(cfg); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(cfg, "", "  ")
+	return os.WriteFile(filepath.Join(p.proj, "mygo.json"), append(b, '\n'), 0o644)
+}
+
+func sortedPairs(m map[string]string) []string {
+	var out []string
+	for k, v := range m {
+		out = append(out, k+"@"+v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// pruneNodeModules drops what the app never loads: native builds of other
+// platforms (each a Mach-O, PE or ELF file to sign or ship for nothing) and
+// sources of native modules.
+func pruneNodeModules(dir, goos string) {
+	other := map[string][]string{
+		"darwin":  {"win32", "linux"},
+		"windows": {"darwin", "linux"},
+		"linux":   {"darwin", "win32"},
+	}[goos]
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		parent := filepath.Base(filepath.Dir(p))
+		if parent == "prebuilds" {
+			for _, o := range other {
+				if strings.HasPrefix(d.Name(), o+"-") {
+					os.RemoveAll(p)
+					return filepath.SkipDir
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func copyFile(src, dst string, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// copyTree copies a file or a directory, following symlinks (as the server
+// package script does).
+func copyTree(src, dst string) error {
+	st, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return copyFile(src, dst, st.Mode().Perm())
+	}
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil // a dangling link
+		}
+		if info.IsDir() {
+			if d.Type()&fs.ModeSymlink != 0 {
+				return copyTree(p, to)
+			}
+			return os.MkdirAll(to, 0o755)
+		}
+		if d.Name() == ".DS_Store" {
+			return nil
+		}
+		return copyFile(p, to, info.Mode().Perm())
+	})
+}
+
+// ptyHelpersExecutable gives node-pty's spawn-helper its exec bit. The
+// npm tarball (1.1.0-beta43) carries prebuilds/darwin-*/spawn-helper as
+// 0644, and node-pty exec()s it for every terminal.
+func ptyHelpersExecutable(nodeModules string) error {
+	matches, _ := filepath.Glob(filepath.Join(nodeModules, "node-pty", "prebuilds", "*", "spawn-helper"))
+	if m, _ := filepath.Glob(filepath.Join(nodeModules, "node-pty", "build", "Release", "spawn-helper")); len(m) > 0 {
+		matches = append(matches, m...)
+	}
+	for _, f := range matches {
+		if err := os.Chmod(f, 0o755); err != nil {
+			return fmt.Errorf("node-pty spawn-helper: %w", err)
+		}
+	}
+	return nil
+}

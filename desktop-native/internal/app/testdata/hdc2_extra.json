@@ -1,0 +1,30 @@
+{
+ "pane": {
+  "pane_id": "p3",
+  "workspace_id": "w1",
+  "tab_id": "t3",
+  "cwd": "/Users/me/alma",
+  "agent": "claude",
+  "terminal_title_stripped": "claude",
+  "agent_status": "blocked",
+  "agent_session": {
+   "agent": "claude",
+   "kind": "id",
+   "value": "s3"
+  }
+ },
+ "tab": {
+  "tab_id": "t3",
+  "workspace_id": "w1",
+  "number": 3,
+  "label": "deploy",
+  "agent_status": "blocked"
+ },
+ "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/alma  │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+ "chatFrom": "p2",
+ "uploadPath": "/Users/me/.herdr/uploads/screenshot.png",
+ "restartError": {
+  "code": "quit_timeout",
+  "message": ""
+ }
+}

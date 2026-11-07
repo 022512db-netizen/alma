@@ -100,3 +100,37 @@ export async function captureViaNativeHost(options: HeadlessCaptureOptions): Pro
     }
     return Buffer.from(await res.arrayBuffer());
 }
+
+/** One desktopCapturer source as the native app lists it (no thumbnails). */
+export interface NativeCaptureSource {
+    id: string;
+    name: string;
+    display_id: string;
+}
+
+/**
+ * The screens and windows the native app can capture (GET <url>/sources?types=screen,window),
+ * shaped like desktopCapturer's sources; [] without a host or an answer.
+ */
+export async function listNativeCaptureSources(types: string[]): Promise<NativeCaptureSource[]> {
+    const h = host;
+    if (!h) return [];
+    try {
+        const res = await fetch(`${h.url}/sources?types=${encodeURIComponent(types.join(','))}`, {
+            headers: { 'X-Alma-Capture-Token': h.token },
+            signal: AbortSignal.timeout(5_000),
+        });
+        if (!res.ok) return [];
+        const body = (await res.json().catch(() => null)) as { sources?: unknown } | null;
+        if (!body || !Array.isArray(body.sources)) return [];
+        return body.sources
+            .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && typeof (s as { id?: unknown }).id === 'string')
+            .map(s => ({
+                id: String(s.id),
+                name: typeof s.name === 'string' ? s.name : '',
+                display_id: typeof s.display_id === 'string' ? s.display_id : '',
+            }));
+    } catch {
+        return [];
+    }
+}

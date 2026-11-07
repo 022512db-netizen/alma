@@ -17,7 +17,7 @@ concurrency:
 jobs:
   unit:
     name: Unit tests
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +56,7 @@ jobs:
     # better-sqlite3 binding (Electron ABI) — e.g. the rule-9 replaceAtSlot
     # atomicity tests, which plain-Node vitest cannot load (ABI mismatch).
     name: Native-runtime tests (Electron ABI)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,17 @@
+# The native app's server changes. Each line is "<file>.patch <marker>":
+# almapack (cmd/almapack/x4_serverpatch.go) applies the patch to a copy of
+# the repo before `pnpm build:server`, or, with "-" for the file, the
+# change is in the repo's own source (all of these since main 4a86e25f).
+# The marker is a string the built bin/server.mjs must contain; it is
+# checked either way.
+-   /ws/iab-host
+-   /api/tool-cookies
+-   inbox_mail_batch
+-   /api/plugins/ui-host
+-   /api/mcp-servers/:id/oauth/flow
+-   /api/hooks/app-will-quit
+-   live_open
+-   /api/update/native-host
+-   /api/window-capture/native-host
+-   /api/native-power
+-   /api/remote-launch

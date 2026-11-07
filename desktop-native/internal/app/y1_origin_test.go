@@ -1,0 +1,84 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// Cases from origin src/lib/toolOutputMarkers.test.ts.
+const (
+	y1Spill   = "\n...[alma compacted 48213 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (1200 lines, 51234 bytes) saved to /Users/me/.config/alma/tool-overflow/Bash-stdout-abc.log. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
+	y1Plain   = "\n...[alma compacted 228 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim; rerun narrower commands or use BashOutput filter]...\n"
+	y1Storage = "\n\n[TRUNCATED for storage: 2600000 → 50000 chars; full output saved to /tmp/tool-overflow/storage-output-x.log — read it with Read offset/limit or grep]"
+)
+
+func TestY1StripModelMarkers(t *testing.T) {
+	odd := "\n...[alma compacted 9 chars — Full output saved to /x/[weird]/y.log. Do not re-fetch]...\n"
+	for _, tc := range []struct{ in, want string }{
+		{"head line" + y1Spill + "tail line", "head line\n…\ntail line"},
+		{"a" + y1Plain + "b", "a\n…\nb"},
+		{"a" + odd + "b", "a\n…\nb"},
+		{"kept text" + y1Storage, "kept text\n…"},
+		{"x\n\n[TRUNCATED for storage: 120000 chars]", "x\n…"},
+		{"start" + y1Spill + "middle" + y1Storage, "start\n…\nmiddle\n…"},
+		{"normal output [1/3] done\n[alma] is a word here", "normal output [1/3] done\n[alma] is a word here"},
+	} {
+		if got := y1StripModelMarkers(tc.in); got != tc.want {
+			t.Errorf("strip(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestY1StripPart(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{"stdout": "out" + y1Spill + "end", "stderr": "", "exitCode": 0, "nested": []any{map[string]any{"content": "c" + y1Storage}}})
+	pt := &api.Part{ToolCallID: "t1", Output: raw}
+	got := y1StripPart(pt)
+	if got == pt || !strings.Contains(string(pt.Output), "tool-overflow") {
+		t.Fatal("the stored part must stay untouched, the shown one a copy")
+	}
+	var v map[string]any
+	if err := json.Unmarshal(got.Output, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v["stdout"] != "out\n…\nend" || v["nested"].([]any)[0].(map[string]any)["content"] != "c\n…" || v["exitCode"] != float64(0) {
+		t.Errorf("stripped %s", got.Output)
+	}
+	plain := &api.Part{ToolCallID: "t2", Output: json.RawMessage(`{"stdout":"fine"}`)}
+	if y1StripPart(plain) != plain {
+		t.Error("nothing to strip: the same part")
+	}
+	if y1StripPart(&api.Part{}) == nil {
+		t.Error("an empty part")
+	}
+}
+
+func TestY1HiddenDuplicateReply(t *testing.T) {
+	mk := func(role, meta string) *api.Message {
+		var m api.Message
+		if err := json.Unmarshal([]byte(`{"id":"m","role":"`+role+`","message":{"id":"m","role":"`+role+`","parts":[{"type":"text","text":"hi"}],"metadata":`+meta+`}}`), &m); err != nil {
+			t.Fatal(err)
+		}
+		return &m
+	}
+	if !y1IsHiddenDuplicateReply(mk("assistant", `{"personalDuplicateOf":"m0"}`)) {
+		t.Error("a marked assistant reply is hidden")
+	}
+	for _, m := range []*api.Message{mk("assistant", `{}`), mk("assistant", `{"personalDuplicateOf":""}`), mk("user", `{"personalDuplicateOf":"m0"}`), mk("assistant", `{"personalDuplicateOf":1}`)} {
+		if y1IsHiddenDuplicateReply(m) {
+			t.Errorf("hidden: %+v", m.Message.Metadata)
+		}
+	}
+}
+
+func TestY1HerdrChatANSI(t *testing.T) {
+	out, _ := json.Marshal(map[string]any{"stdout": "$ \x1b[32m✅ Herdr chat started:\x1b[0m \x1b[1mw2:p22\x1b[22m [claude] in \"alma\"\x1b[0m\n✅ Herdr chat started: w2:p22 [claude] in \"alma\""})
+	m := &api.Message{}
+	m.Message.Parts = []api.Part{{Type: "tool-Bash", Output: out}}
+	got := n3aHerdrChats(m)
+	if len(got) != 1 || got[0].paneID != "w2:p22" || got[0].agent != "claude" || got[0].workspace != "alma" || got[0].reused {
+		t.Errorf("chats %+v", got)
+	}
+}

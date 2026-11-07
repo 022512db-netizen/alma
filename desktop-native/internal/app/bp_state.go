@@ -1,0 +1,623 @@
+package app
+
+// The browser panel's state (preview/browserTabs.ts, PreviewContainer.tsx):
+// the tabs of each workspace, their pins, and the mygo web view behind
+// each tab. The tab helpers are ports of browserTabs.ts's pure functions.
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+const (
+	bpNoWorkspace     = "__none__"
+	bpPinsKey         = "alma:browser-pinned-tabs"
+	bpMaxPins         = 16
+	bpMaxBgAgentViews = 4 // MAX_BACKGROUND_AGENT_BROWSERS
+	bpLoadWatchdog    = 30 * time.Second
+)
+
+// bpTab is a BrowserTab plus its native web view.
+type bpTab struct {
+	id      string
+	url     string
+	title   string
+	canBack bool
+	canFwd  bool
+	loading bool
+	origin  string // user | agent
+	pinned  bool
+	envID   string
+
+	view     *mygo.WebView
+	viewEnv  string // the env the view's session belongs to
+	creating bool
+	offs     []func()
+	loadSeq  int
+	loaded   string // the URL last handed to LoadURL
+}
+
+// bpWs is a WorkspaceBrowserState.
+type bpWs struct {
+	tabs     []*bpTab
+	active   string
+	agent    string
+	seeded   bool   // pins merged in
+	followed string // the dev-server URL last followed
+}
+
+// bpPin is one persisted pinned tab.
+type bpPin struct {
+	URL   string `json:"url"`
+	Title string `json:"title,omitempty"`
+	EnvID string `json:"envId,omitempty"`
+}
+
+// bpEnv is a browser environment (settings.browser.environments).
+type bpEnv struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+// bpMenu is an open context menu (tab or plus button).
+type bpMenu struct {
+	tabID string // "" = the plus button's menu
+	x, y  float32
+	sub   bool // the environments submenu is open
+}
+
+type bpState struct {
+	ws map[string]*bpWs
+
+	addr        string
+	addrTab     string // the tab whose URL the address bar shows
+	addrURL     string // that URL, to follow changes while unfocused
+	addrFocus   bool   // ask the input for focus next frame
+	addrFocused bool
+
+	inspecting bool
+	inspectSeq int
+	inspectTab string
+
+	focusMode     bool
+	fcExpanded    bool
+	fcHidden      bool
+	fcHeight      float32
+	fcWasExpanded bool
+	fcTurnID      string
+	fcTurnAt      int64
+	fcNear        bool
+
+	sessions map[string]*mygo.Session
+
+	menu     *bpMenu
+	menuLast bpMenu
+	menuPres presence
+
+	cookieOpen  bool
+	cookiePres  presence
+	profiles    []api.BpProfile
+	profLoading bool
+	profLoaded  bool
+	importing   string
+
+	envDlg  bpEnvDialog
+	envDel  *bpEnv
+	envDelP presence
+
+	pip bpPipState
+
+	nextID int
+	seq    int
+}
+
+var (
+	bpStatesMu sync.Mutex
+	bpStates   = map[*App]*bpState{}
+)
+
+// bpS returns the browser panel's state, creating it on first use.
+func (a *App) bpS() *bpState {
+	bpStatesMu.Lock()
+	defer bpStatesMu.Unlock()
+	s := bpStates[a]
+	if s == nil {
+		s = &bpState{ws: map[string]*bpWs{}, sessions: map[string]*mygo.Session{}}
+		bpStates[a] = s
+	}
+	return s
+}
+
+func bpWsKey(id string) string {
+	if id == "" {
+		return bpNoWorkspace
+	}
+	return id
+}
+
+// bpWorkspace is the tab strip of the dock's workspace, seeded with the
+// pins and a blank tab.
+func (a *App) bpWorkspace(wsID string) *bpWs {
+	s := a.bpS()
+	k := bpWsKey(wsID)
+	w := s.ws[k]
+	if w == nil {
+		w = &bpWs{}
+		s.ws[k] = w
+	}
+	if !w.seeded {
+		w.seeded = true
+		a.bpWithPins(w, k)
+	}
+	if len(w.tabs) == 0 {
+		t := a.bpBlank("")
+		w.tabs, w.active = []*bpTab{t}, t.id
+	}
+	if w.find(w.active) == nil {
+		w.active = w.tabs[0].id
+	}
+	return w
+}
+
+func (a *App) bpBlank(envID string) *bpTab {
+	s := a.bpS()
+	s.nextID++
+	return &bpTab{id: fmt.Sprintf("bt-%d", s.nextID), origin: "user", envID: envID}
+}
+
+func (w *bpWs) find(id string) *bpTab {
+	for _, t := range w.tabs {
+		if t.id == id {
+			return t
+		}
+	}
+	return nil
+}
+
+func (w *bpWs) index(id string) int {
+	for i, t := range w.tabs {
+		if t.id == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (w *bpWs) activeTab() *bpTab { return w.find(w.active) }
+
+// bpUserOwned is isUserOwnedTab.
+func bpUserOwned(t *bpTab) bool { return t.url != "" && (t.origin != "agent" || t.pinned) }
+
+// claim is claimTabForUser.
+func (w *bpWs) claim(t *bpTab) {
+	t.origin = "user"
+	if w.agent == t.id {
+		w.agent = ""
+	}
+}
+
+// insertAfter puts t after the tab id (at the end when it is gone).
+func (w *bpWs) insertAfter(id string, t *bpTab) {
+	i := w.index(id)
+	if i < 0 {
+		w.tabs = append(w.tabs, t)
+		return
+	}
+	w.tabs = append(w.tabs[:i+1], append([]*bpTab{t}, w.tabs[i+1:]...)...)
+}
+
+// bpOpenURL is openUrlInTabs: the active blank tab, any blank tab, or a
+// new one, activated.
+func (a *App) bpOpenURL(w *bpWs, u, origin string) *bpTab {
+	var t *bpTab
+	if at := w.activeTab(); at != nil && at.url == "" {
+		t = at
+	} else {
+		for _, x := range w.tabs {
+			if x.url == "" {
+				t = x
+				break
+			}
+		}
+	}
+	if t == nil {
+		t = a.bpBlank("")
+		if at := w.activeTab(); at != nil {
+			t.envID = at.envID
+		}
+		w.tabs = append(w.tabs, t)
+	}
+	t.url, t.origin, t.title = u, origin, ""
+	w.active = t.id
+	return t
+}
+
+// bpOpenForAgent is openUrlForAgent: the blank active tab, any blank tab or
+// a new one, in envID; the user's reading tab is left in front when userReading.
+func (a *App) bpOpenForAgent(w *bpWs, u string, userReading bool, envID string) *bpTab {
+	return a.x3OpenForAgent(w, u, userReading, envID) // x3_agent_tab.go: never the previous tab or its environment
+}
+
+// bpOpenPopup is openPopupFromTab: after the opener, inheriting its
+// environment and origin.
+func (a *App) bpOpenPopup(w *bpWs, opener *bpTab, u string, background bool) *bpTab {
+	t := a.bpBlank("")
+	t.url = u
+	if opener != nil {
+		t.envID, t.origin = opener.envID, opener.origin
+		if opener.pinned {
+			t.origin = "user"
+		}
+		w.insertAfter(opener.id, t)
+	} else {
+		w.tabs = append(w.tabs, t)
+	}
+	if !background {
+		w.active = t.id
+	}
+	return t
+}
+
+// bpOpenInEnv is openTabInEnvironment: a blank tab changes its env in
+// place, any other is copied into a new tab after it.
+func (a *App) bpOpenInEnv(w *bpWs, src *bpTab, envID string) {
+	if src.url == "" {
+		if src.envID != envID {
+			src.envID = envID
+			a.bpDropView(src)
+		}
+		w.active = src.id
+		return
+	}
+	t := a.bpBlank(envID)
+	t.url, t.title = src.url, src.title
+	w.insertAfter(src.id, t)
+	w.active = t.id
+}
+
+// bpNewTab appends a blank tab (in envID) and focuses the address bar.
+func (a *App) bpNewTab(w *bpWs, envID string) {
+	t := a.bpBlank(envID)
+	w.tabs = append(w.tabs, t)
+	w.active = t.id
+	a.bpS().addrFocus = true
+}
+
+// bpClose closes a tab: the active one moves to the next neighbour, else
+// the previous one, and a strip left empty gets a fresh blank tab.
+func (a *App) bpClose(w *bpWs, id string) {
+	i := w.index(id)
+	if i < 0 || w.tabs[i].pinned {
+		return
+	}
+	t := w.tabs[i]
+	a.bpDropView(t)
+	w.tabs = append(w.tabs[:i], w.tabs[i+1:]...)
+	if w.agent == id {
+		w.agent = ""
+	}
+	if len(w.tabs) == 0 {
+		nt := a.bpBlank("") // closeTab's fresh tab is in the default environment
+		w.tabs, w.active = []*bpTab{nt}, nt.id
+		return
+	}
+	if w.active == id {
+		if i < len(w.tabs) {
+			w.active = w.tabs[i].id
+		} else {
+			w.active = w.tabs[i-1].id
+		}
+	}
+}
+
+// bpCloseEnvTabs is closeEnvironmentTabs (an environment was deleted).
+func (a *App) bpCloseEnvTabs(envID string) {
+	s := a.bpS()
+	for _, w := range s.ws {
+		for _, t := range append([]*bpTab(nil), w.tabs...) {
+			if t.envID == envID {
+				t.pinned = false
+				a.bpClose(w, t.id)
+			}
+		}
+	}
+	a.w2ForgetEnv(envID) // w2_env.go: pins in every workspace, and the env's stored data
+}
+
+// ---- pins ----
+
+func bpLoadPins() map[string][]bpPin {
+	out := map[string][]bpPin{}
+	artPrefGet(bpPinsKey, &out)
+	return out
+}
+
+// bpWithPins is withPinnedTabs at seed time.
+func (a *App) bpWithPins(w *bpWs, key string) {
+	pins := bpLoadPins()[key]
+	if len(pins) == 0 {
+		return
+	}
+	var pinned []*bpTab
+	for _, p := range pins {
+		t := a.bpBlank(p.EnvID)
+		t.url, t.title, t.pinned = p.URL, p.Title, true
+		pinned = append(pinned, t)
+	}
+	if len(w.tabs) == 0 {
+		blank := a.bpBlank("")
+		w.tabs = append(pinned, blank)
+		w.active = pinned[0].id
+		return
+	}
+	w.tabs = append(pinned, w.tabs...)
+}
+
+// bpSavePins writes the workspace's pinned tabs.
+func (a *App) bpSavePins(w *bpWs, wsID string) {
+	pins := bpLoadPins()
+	var list []bpPin
+	seen := map[string]bool{}
+	for _, t := range w.tabs {
+		if !t.pinned || t.url == "" || seen[t.envID+"|"+t.url] || len(list) >= bpMaxPins {
+			continue
+		}
+		seen[t.envID+"|"+t.url] = true
+		list = append(list, bpPin{URL: t.url, Title: t.title, EnvID: t.envID})
+	}
+	pins[bpWsKey(wsID)] = list
+	artPrefSet(bpPinsKey, pins)
+}
+
+// bpSetPinned is setTabPinned: pinning goes to the end of the pinned
+// group, unpinning to the head of the rest.
+func (a *App) bpSetPinned(w *bpWs, wsID string, t *bpTab, pinned bool) {
+	if t.url == "" || t.pinned == pinned {
+		return
+	}
+	i := w.index(t.id)
+	w.tabs = append(w.tabs[:i], w.tabs[i+1:]...)
+	t.pinned = pinned
+	if pinned {
+		w.claim(t)
+	}
+	n := 0
+	for _, x := range w.tabs {
+		if x.pinned {
+			n++
+		}
+	}
+	w.tabs = append(w.tabs[:n], append([]*bpTab{t}, w.tabs[n:]...)...)
+	a.bpSavePins(w, wsID)
+}
+
+// bpTabLabel is tabLabel.
+func bpTabLabel(t *bpTab, fallback string) string {
+	if t.title != "" {
+		return t.title
+	}
+	if t.url != "" {
+		if u, err := url.Parse(t.url); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
+		return t.url
+	}
+	return fallback
+}
+
+// bpAddress is the address bar's submit (PreviewContainer handleAddressSubmit):
+// localhost and bare IPs get http, anything else https.
+func bpAddress(text string) string {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return ""
+	}
+	if strings.Contains(t, "://") || strings.HasPrefix(t, "about:") {
+		return t
+	}
+	if strings.HasPrefix(t, "localhost") || bpIPRe(t) {
+		return "http://" + t
+	}
+	return "https://" + t
+}
+
+func bpIPRe(t string) bool {
+	n := 0
+	for _, r := range t {
+		if (r >= '0' && r <= '9') || r == '.' || r == ':' {
+			n++
+			continue
+		}
+		break
+	}
+	return n > 0
+}
+
+// ---- web views ----
+
+// bpSession is the environment's persistent partition
+// (persist:alma-browser / persist:alma-browser-env-<id>).
+func (a *App) bpSession(envID string) *mygo.Session {
+	s := a.bpS()
+	if sess := s.sessions[envID]; sess != nil {
+		return sess
+	}
+	name := "alma-browser"
+	if envID != "" {
+		name = "alma-browser-env-" + envID
+	}
+	sess := mygo.NewSession(name)
+	s.sessions[envID] = sess
+	return sess
+}
+
+// bpEnsureView creates the tab's web view off the frame (NewWebView waits
+// on the main thread) and loads its URL.
+func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
+	if t.url == "" || a.win == nil || !mygo.WebViewAvailable() {
+		return
+	}
+	if t.view != nil && t.viewEnv != t.envID {
+		a.bpDropView(t)
+	}
+	if t.view != nil {
+		if t.loaded != t.url {
+			a.bpLoad(t, t.url)
+		}
+		return
+	}
+	if t.creating {
+		return
+	}
+	t.creating = true
+	win, env, u := a.win, t.envID, t.url
+	sess := a.bpSession(env)
+	go func() {
+		x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
+		v, err := win.NewWebView(mygo.WebViewOptions{
+			BackgroundColor: "#ffffff",
+			Page: mygo.PageOptions{
+				Session:              sess,
+				Untrusted:            true,
+				PictureInPicture:     true,
+				SwipeNavigation:      true,
+				BackgroundThrottling: mygo.ThrottlingOff,
+				PreloadScript:        bzSelPreload, // bz_guestjs.go: the selection reporter
+			},
+		})
+		a.update(func() {
+			t.creating = false
+			if err != nil || v == nil {
+				t.loading = false
+				return
+			}
+			if w.find(t.id) == nil || t.envID != env {
+				v.Destroy()
+				return
+			}
+			t.view, t.viewEnv = v, env
+			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
+			a.bpWire(w, t)
+			a.bpLoad(t, u)
+		})
+	}()
+}
+
+func (a *App) bpLoad(t *bpTab, u string) {
+	if t.view == nil {
+		return
+	}
+	t.loaded, t.loading = u, true
+	t.loadSeq++
+	seq := t.loadSeq
+	v := t.view
+	go func() { _ = v.Page().LoadURL(u) }()
+	time.AfterFunc(bpLoadWatchdog, func() {
+		a.update(func() {
+			if t.loadSeq == seq {
+				t.loading = false
+			}
+		})
+	})
+}
+
+// bpWire subscribes the tab to its page's events.
+func (a *App) bpWire(w *bpWs, t *bpTab) {
+	pg := t.view.Page()
+	refresh := func() {
+		v := t.view
+		if v == nil || v.IsDestroyed() {
+			return
+		}
+		go func() {
+			u, back, fwd := v.Page().URL(), v.Page().CanGoBack(), v.Page().CanGoForward()
+			a.update(func() {
+				if t.view != v {
+					return
+				}
+				if u != "" && u != "about:blank" {
+					t.url, t.loaded = u, u
+				}
+				t.canBack, t.canFwd = back, fwd
+			})
+		}()
+	}
+	t.offs = append(t.offs,
+		pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
+			e.PreventDefault()
+			title := e.Title
+			a.update(func() { t.title = title })
+		}),
+		pg.OnWillNavigate(func(e *mygo.NavigateEvent) {
+			a.update(func() { t.loading = true })
+		}),
+		pg.OnDidNavigate(func(string) { refresh() }),
+		pg.OnDidFinishLoad(func() {
+			a.update(func() { t.loading = false; t.loadSeq++ })
+			refresh()
+		}),
+		pg.OnDidFailLoad(func(*mygo.LoadError) {
+			a.update(func() { t.loading = false; t.loadSeq++ })
+		}),
+		pg.OnContextMenu(func(e *mygo.ContextMenuEvent) { a.bpGuestMenu(w, t, e) }),
+		pg.OnRenderProcessGone(func(string) { // render-process-gone stops loading
+			a.update(func() { t.loading = false })
+		}),
+	)
+	a.c4WireTab(w, t, refresh) // c4_browser.go: in-page navigation, downloads
+	pg.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		u := req.URL
+		a.update(func() {
+			if bpPopupURLOK(u) { // bp_a3.go: http, https and file only
+				a.bpOpenPopup(w, t, u, req.Disposition == "background-tab")
+			}
+		})
+		return nil
+	})
+}
+
+// bpDropView destroys the tab's web view.
+func (a *App) bpDropView(t *bpTab) {
+	for _, off := range t.offs {
+		off()
+	}
+	t.offs = nil
+	if t.view != nil {
+		v := t.view
+		go v.Destroy()
+	}
+	t.view, t.loaded, t.loading = nil, "", false
+}
+
+// bpNavigate sends the tab to u.
+func (a *App) bpNavigate(w *bpWs, t *bpTab, u string) {
+	if u == "" {
+		return
+	}
+	t.url, t.title = u, ""
+	if t.view != nil {
+		a.bpLoad(t, u)
+	}
+	a.bpEnsureView(w, t)
+}
+
+// bpEval runs js in the tab's page off the frame.
+func (a *App) bpEval(t *bpTab, js string, done func(any, error)) {
+	if t == nil || t.view == nil {
+		done(nil, fmt.Errorf("no page"))
+		return
+	}
+	v := t.view
+	go func() {
+		r, err := v.Page().Eval(js)
+		a.update(func() { done(r, err) })
+	}()
+}

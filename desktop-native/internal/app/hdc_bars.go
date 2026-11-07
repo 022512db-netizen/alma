@@ -1,0 +1,637 @@
+package app
+
+// What sits above a pane's composer (origin herdr/PaneBars.tsx and the
+// bar stack in ChatView.tsx): the turn under way, a restart, or the
+// question the agent waits on.
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdcPromptSt is PromptBanner's state; gen stands for the mounted banner,
+// so a read that lands after it went away changes nothing.
+type hdcPromptSt struct {
+	gen        int
+	mounted    bool
+	prompt     *herdr.PendingPrompt
+	screen     string
+	showScreen bool
+	screenPres presence
+	chosen     string // the choice just sent, ticked until the agent moves on
+	submitting bool
+	editing    string // the "Type something" row being written in
+	draft      string
+	editFocus  bool
+	ghost      bool // a handed-over banner fading out: reads nothing
+}
+
+// hdcBarArea is the AnimatePresence stack over the composer: it opens room
+// for a bar and rises into it, and one bar crossfades to the next.
+func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, restart *hdcRestart, bar string,
+	subagents []herdr.ChatItem, showsWorking bool, activity string, turnStart time.Time, showScreen func()) {
+	sel := ps.sel
+	// One bar handing over to another: the old one crossfades out where it
+	// stood (popLayout RISE exit) while the new one rises in.
+	hdcBarHandover(ps, bar, restart)
+	if bar != "" {
+		ps.barShown = bar
+	}
+	if bar != "working" {
+		ps.barSince = time.Time{}
+	} else if ps.barSince.IsZero() {
+		ps.barSince = time.Now()
+	}
+	if bar != "prompt" && ps.prompt.mounted {
+		ps.stopEffect("prompt-read")
+		ps.prompt = hdcPromptSt{gen: ps.prompt.gen + 1}
+	}
+	if len(subagents) == 0 {
+		ps.subShown = false
+	}
+	shown := ps.barShown
+	body := func(shown string, restart *hdcRestart) {
+		ui.Column(c).FillWidth().Children(func() {
+			switch {
+			case shown == "restart" && restart != nil:
+				a.hdcRestartBar(c.Key("restart"), p, sel, restart, showScreen)
+			case shown == "prompt":
+				a.hdcPromptBanner(c.Key("prompt"), p, ps, func() { ps.focusComposer = true })
+			case shown == "working":
+				// AnimatePresence: the card pops in, and out in the flow
+				// for 0.2s, with the list it showed last.
+				var lists [][]herdr.ChatItem
+				if ps.subShown && len(subagents) > 0 {
+					lists = append(lists, subagents)
+				}
+				for _, l := range hdcKeepOn(c, ui.Box(c.Key("hdc-sublist")).Absolute().Size(0, 0), lists, func([]herdr.ChatItem) string { return "card" }, 200*time.Millisecond) {
+					a.hdcSubagentList(c, p, ps, l.V, l.Leaving)
+				}
+				// Stretched, so the pill stands exactly as tall as the working bar.
+				workRow := ui.Row(c.Key("hdc-work-row")).FillWidth().AlignItems(ui.Stretch).Gap(6.5)
+				pills := hdcKeepOn(c, workRow, hdcPillCount(len(subagents)), func(int) string { return "pill" }, hdcLeaveD)
+				workRow.Children(func() {
+					for _, pl := range pills {
+						hdcSubagentPill(c, p, ps, pl.V, !showsWorking, pl.Leaving)
+					}
+					if showsWorking {
+						ui.Column(c.Key("hdc-work")).Grow(1).MinWidth(0).Children(func() {
+							a.hdcWorkingBar(c, p, ps, activity, turnStart)
+						})
+					}
+				})
+			}
+		})
+	}
+	wrap := ui.Column(c.Key("hdc-bar-wrap")).Shrink(0)
+	p1HdcBarWrapMargin(wrap)
+	wrap.Children(func() {
+		hdcReveal(c, "hdc-bar", bar != "", func() {
+			// -mx-2 -mt-2 px-2 pt-2 pb-2.5: room for the bar's shadow.
+			ui.Column(c.Key("hdc-bar-pad")).FillWidth().Padding(6.5, 6.5, 8.125, 6.5).Children(func() {
+				ui.Column(c.Key("hdc-bar-stack")).FillWidth().Children(func() {
+					hdcRise(c, "bar-"+shown, 8, hdcEnterD, true, func() { body(shown, restart) })
+					a.hdcBarGhost(c, ps, body)
+				})
+			})
+		})
+	})
+	a.hdcSubagentDialog(c, p, s, ps)
+	a.e1AnnoDialog(c, p, s, ps) // e1_annotate.go
+}
+
+// hdcBar is BAR: the glass capsule the working and restart bars share.
+func hdcBar(c *ui.Context, p *theme.Palette, key string, padEnd float32) ui.Element {
+	return ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Gap(8.125).Radius(9999).
+		Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.95)).BackdropBlur(8).
+		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Padding(4.875, padEnd, 4.875, 11.375)
+}
+
+// hdcTick rebuilds on the next whole second, as useNow(1000) does.
+func hdcTick(c *ui.Context, since time.Time) {
+	el := time.Since(since)
+	c.After(time.Second - el%time.Second + 5*time.Millisecond)
+}
+
+// hdcWorkingBar is WorkingBar: Alma typing, what she does, how long, Stop.
+func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, activity string, turnStart time.Time) {
+	appeared := ps.barSince
+	if appeared.IsZero() {
+		appeared = time.Now()
+	}
+	// The turn's start, unless it's missing or implausible; then when the bar showed up.
+	start := appeared
+	if !turnStart.IsZero() && turnStart.Before(appeared.Add(time.Minute)) && appeared.Sub(turnStart) < 6*time.Hour {
+		start = turnStart
+	}
+	hdcTick(c, start)
+	label := activity
+	if label == "" {
+		label = i18n.T("herdr.pane.working", "Working…")
+	}
+	hdcBar(c, p, "hdc-working", 4.875).Children(func() {
+		hdcBusy(c)
+		ui.Row(c.Key("lbl")).Grow(1).MinWidth(0).Children(func() {
+			hdcShimmer(c, p, "shim", label, 13).Grow(1).LineHeight(1.4) // m1: flex-1, the band spans the bar; m2: the reference's 18.2
+		})
+		ui.Text(c, hdcStopwatch(time.Since(start))).FontSize(12).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
+		stop := i18n.T("common.stop", "Stop")
+		b := ui.ButtonBase(c.Key("stop")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Radius(9999).Padding(3.25, 8.125).Label(stop)
+		bg := p.Muted
+		if b.Hovered() {
+			bg = p.Muted.Alpha(.7)
+		}
+		b.Background(bg).Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			ui.Box(c).Size(6.5, 6.5).Radius(1.2).Background(p.Foreground)
+			ui.Text(c, stop).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground) // m2: leading 1.4 (the reference's 16.8)
+		})
+		if b.Clicked() {
+			sel := ps.sel
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+			}()
+		}
+	})
+}
+
+// hdcRestartBar is RestartBar: quitting, reopening, back; or what failed.
+func (a *App) hdcRestartBar(c *ui.Context, p *theme.Palette, sel *hdcSel, r *hdcRestart, showScreen func()) {
+	if r.Phase == hdcRestartFailed {
+		ui.Column(c.Key("hdc-restart-failed")).FillWidth().Gap(8.125).Radius(16.25).Border(1, p.Destructive.Alpha(.3)).
+			Background(p.Background.Alpha(.95)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Padding(9.75).Children(func() {
+			ui.Row(c.Key("top")).FillWidth().AlignItems(ui.Start).Gap(6.5).Children(func() {
+				ui.Icon(c, hdciTriangleAlert).Size(11.375, 11.375).TextColor(p.Destructive).Shrink(0).Margin(1.625, 0, 0, 0)
+				ui.Text(c, r.Message).FontSize(13).LineHeight(1.4).TextColor(p.Foreground).Grow(1).MinWidth(0).TextAlign(ui.Start)
+				if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.Foreground, hoverFg: p.Foreground}).
+					build(c.Key("x"), p, hdciX, i18n.T("common.close", "Close")).Clicked() {
+					a.hdcDismissRestart(sel)
+				}
+			})
+			ui.Row(c.Key("btns")).Gap(6.5).Children(func() {
+				if hdcOutlineBtn(c.Key("retry"), p, hdciRotateCw, i18n.T("herdr.restart.retry", "Retry")).Clicked() {
+					then := r.ThenPrompt
+					a.hdcDismissRestart(sel)
+					a.hdcRestartAgent(sel, then)
+				}
+				if hdcOutlineBtn(c.Key("screen"), p, hdciSquareTerminal, i18n.T("herdr.pane.showScreen", "Show terminal")).Clicked() {
+					showScreen()
+				}
+			})
+		})
+		return
+	}
+	step := 2
+	title := i18n.T("herdr.restart.back", "{{name}} is back", "name", r.AgentName)
+	switch r.Phase {
+	case hdcRestartQuitting:
+		step, title = 0, i18n.T("herdr.restart.quitting", "Quitting {{name}}…", "name", r.AgentName)
+	case hdcRestartReopening:
+		step, title = 1, i18n.T("herdr.restart.reopening", "Reopening the session…")
+	}
+	if step < 2 {
+		hdcTick(c, r.Started)
+	}
+	hdcBar(c, p, "hdc-restart", 11.375).Children(func() {
+		if step == 2 {
+			ui.Icon(c, hdciCircleCheck).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+		} else {
+			hdcSpin(c, 11.375, p.MutedForeground)
+		}
+		ui.Text(c, title).FontSize(13).TextColor(p.Foreground).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+		ui.Row(c.Key("dots")).Gap(3.25).Children(func() {
+			for i := 0; i < 3; i++ {
+				d := ui.Box(c.Key(i)).Size(4.875, 4.875).Radius(9999).Background(p.Foreground)
+				o := float32(.15)
+				if i <= step {
+					o = .75
+				}
+				d.Opacity(fadeValue(d, dimKey{}, o, hoverDuration))
+			}
+		})
+		if step < 2 {
+			ui.Text(c, hdcStopwatch(time.Since(r.Started))).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground)
+		}
+	})
+}
+
+// ---- PromptBanner ----
+
+func (ps *hdcPaneSt) stopEffect(name string) {
+	if e := ps.effects[name]; e != nil {
+		if e.cancel != nil {
+			e.cancel()
+		}
+		delete(ps.effects, name)
+	}
+}
+
+// hdcPromptReread reads the screen and takes the question on it.
+func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
+	sel := ps.sel
+	text, err := sel.Backend.Screen(ctx, sel.Pane.ID, true)
+	if err != nil {
+		return
+	}
+	next := herdr.ParsePrompt(herdr.PromptStripAnsi(text))
+	a.update(func() {
+		pr := &ps.prompt
+		if pr.gen != gen {
+			return
+		}
+		pr.screen = text
+		if !herdr.SamePrompt(pr.prompt, next) {
+			pr.prompt = next
+		}
+	})
+}
+
+// hdcPromptConfirm is confirm: the question on screen now, if it is still
+// seen; anything else shows instead, and nothing is sent.
+func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen *herdr.PendingPrompt) *herdr.PendingPrompt {
+	sel := ps.sel
+	text, err := sel.Backend.Screen(ctx, sel.Pane.ID, true)
+	if err != nil {
+		return nil
+	}
+	now := herdr.ParsePrompt(herdr.PromptStripAnsi(text))
+	same := now != nil && herdr.IsSameQuestion(now, seen)
+	a.update(func() {
+		pr := &ps.prompt
+		if pr.gen != gen {
+			return
+		}
+		pr.screen = text
+		if !same {
+			pr.prompt, pr.chosen = now, ""
+			a.showToast(i18n.T("herdr.prompt.changed", "The question changed on the computer. Nothing was sent."))
+		} else if !herdr.SamePrompt(pr.prompt, now) {
+			pr.prompt = now
+		}
+	})
+	if !same {
+		return nil
+	}
+	return now
+}
+
+// hdcPromptPress is press: Enter on row, or the option's number when the
+// cursor can't be seen.
+func hdcPromptPress(ctx context.Context, sel *hdcSel, number string, row int, p *herdr.PendingPrompt) {
+	if steps, ok := p.StepsTo(row); ok {
+		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
+	} else {
+		_ = sel.Backend.SendText(ctx, sel.Pane.ID, number)
+	}
+}
+
+func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPrompt, onChat func()) {
+	pr := &ps.prompt
+	option := seen.Options[index]
+	gen, sel := pr.gen, ps.sel
+	switch {
+	case seen.IsFreeText(index):
+		pr.draft = option.Label
+		if strings.HasPrefix(option.Label, "Type something") {
+			pr.draft = ""
+		}
+		pr.editing, pr.editFocus = option.Number, false
+	case option.Checked != nil:
+		// A box toggles and the question stays: read it again.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+			if now == nil {
+				return
+			}
+			hdcPromptPress(ctx, sel, option.Number, now.RowOfOption(index), now)
+			hdcSleep(ctx, 300*time.Millisecond)
+			a.hdcPromptReread(ctx, ps, gen)
+		}()
+	default:
+		pr.chosen = option.Number
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+			if now == nil {
+				return
+			}
+			hdcPromptPress(ctx, sel, option.Number, now.RowOfOption(index), now)
+			if strings.HasPrefix(option.Label, "Chat about this") {
+				a.update(onChat)
+			}
+		}()
+	}
+}
+
+// hdcPromptType is type: the user's own words on the "Type something" row.
+func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.PendingPrompt) {
+	pr := &ps.prompt
+	words := strings.TrimSpace(text)
+	pr.editing = ""
+	if words == "" {
+		return
+	}
+	gen, sel := pr.gen, ps.sel
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+		if now == nil {
+			return
+		}
+		steps, ok := now.StepsTo(now.RowOfOption(index))
+		if !ok {
+			return
+		}
+		old := now.Options[index].Label
+		erase := 0
+		if !strings.HasPrefix(old, "Type something") {
+			erase = len([]rune(old))
+		}
+		keys := herdr.MoveKeys(steps)
+		for i := 0; i < erase; i++ {
+			keys = append(keys, "backspace")
+		}
+		err := sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...)
+		if err == nil {
+			err = sel.Backend.SendText(ctx, sel.Pane.ID, words)
+		}
+		if err == nil && now.Submit == nil {
+			n := now.Options[index].Number
+			a.update(func() {
+				if ps.prompt.gen == gen {
+					ps.prompt.chosen = n
+				}
+			})
+			_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "enter")
+		}
+		hdcSleep(ctx, 300*time.Millisecond)
+		a.hdcPromptReread(ctx, ps, gen)
+	}()
+}
+
+func (a *App) hdcPromptSubmit(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
+	pr := &ps.prompt
+	pr.submitting = true
+	gen, sel := pr.gen, ps.sel
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+		if now != nil && now.Submit != nil {
+			if steps, ok := now.StepsTo(now.Submit.Row); ok {
+				_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
+				hdcSleep(ctx, 400*time.Millisecond)
+				a.hdcPromptReread(ctx, ps, gen)
+			}
+		}
+		a.update(func() {
+			if ps.prompt.gen == gen {
+				ps.prompt.submitting = false
+			}
+		})
+	}()
+}
+
+// hdcPromptBanner is PromptBanner: the agent's pending question and its
+// choices, as buttons. Every answer reads the screen again first and goes
+// only to the question it was meant for.
+func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, onChat func()) {
+	pr := &ps.prompt
+	sel := ps.sel
+	if !pr.mounted {
+		pr.mounted = true
+		pr.gen++
+	}
+	gen := pr.gen
+	// The prompt may still be drawing when the status flips: read twice.
+	if !pr.ghost {
+		ps.effect("prompt-read", sel.Pane.ID+"|"+sel.Pane.AgentStatus+"|"+itoa(gen), func(ctx context.Context) {
+			a.update(func() {
+				if ps.prompt.gen == gen {
+					ps.prompt.chosen = ""
+				}
+			})
+			for i := 0; i < 2 && ctx.Err() == nil; i++ {
+				a.hdcPromptReread(ctx, ps, gen)
+				hdcSleep(ctx, 700*time.Millisecond)
+			}
+		})
+	}
+	prompt := pr.prompt
+	bg := p.Background
+	if p.Dark {
+		bg = p.Foreground.Alpha(.04)
+	}
+	ui.Column(c.Key("hdc-prompt")).FillWidth().Gap(6.5).Radius(14).Background(bg).
+		Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .04)).Padding(9.75, 4.875, 4.875, 4.875).Children(func() {
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(0, 4.875, 0, 9.75).Children(func() {
+			q := i18n.T("herdr.prompt.waiting", "Waiting for you")
+			if prompt != nil && prompt.Question != nil {
+				q = *prompt.Question
+			}
+			ui.Text(c, q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			label := i18n.T("herdr.pane.showScreen", "Show terminal")
+			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
+				build(c.Key("screen"), p, hdciScanText, label).Clicked() {
+				pr.showScreen = true
+			}
+		})
+		if prompt != nil && prompt.Context != nil {
+			hdcPromptContext(c.Key("ctx"), p, prompt.Context, func() { pr.showScreen = true })
+		}
+		if prompt != nil {
+			ready := false
+			for _, o := range prompt.Options {
+				if o.Checked != nil && *o.Checked {
+					ready = true
+				}
+			}
+			ui.Column(c.Key("opts")).FillWidth().Children(func() {
+				for i := range prompt.Options {
+					a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
+				}
+				if prompt.Submit != nil && prompt.Cursor >= 0 {
+					b := hdcPrimaryBtn(c.Key("submit"), p, prompt.Submit.Label, pr.submitting, !ready || pr.submitting)
+					b.Margin(4.875, 4.875, 1.625, 4.875)
+					if b.Clicked() && ready && !pr.submitting {
+						a.hdcPromptSubmit(ps, prompt)
+					}
+				}
+			})
+		}
+	})
+	hdcDialog(c, p, "hdc-prompt-screen", &pr.screenPres, pr.showScreen, func() { pr.showScreen = false }, 860, .8,
+		i18n.T("herdr.pane.screen", "Terminal"), func() {
+			ui.Column(c.Key("hdc-screen-body")).FillWidth().Padding(0, 19.5, 19.5, 19.5).Children(func() {
+				a.n3bTerminalText(c, p, pr.screen)
+			})
+		})
+}
+
+func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, onChat func()) {
+	pr := &ps.prompt
+	o := prompt.Options[index]
+	editing := pr.editing == o.Number
+	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
+	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
+	switch {
+	case o.Selected:
+		fg, bg = p.Foreground, p.Foreground.Alpha(.045)
+	case row.Hovered() || row.Focused():
+		bg = p.Foreground.Alpha(.03)
+	}
+	row.Background(bg).Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(11.375).Shrink(0)
+		if o.Checked != nil {
+			if *o.Checked {
+				ui.Icon(c, hdciSquareCheck).Size(11.375, 11.375).TextColor(p.Primary).Shrink(0)
+			} else {
+				ui.Icon(c, hdciSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+			}
+		}
+		if editing {
+			ph := o.Label
+			if strings.HasPrefix(o.Label, "Type something") {
+				ph = i18n.T("herdr.prompt.typeSomething", "Type something")
+			}
+			in := ui.TextInputBase(c.Key("edit"), &pr.draft).AutoFocus().Grow(1).MinWidth(0).FontSize(13.5).
+				TextColor(p.Foreground).Placeholder(ph).PlaceholderColor(p.MutedForeground.Alpha(.7))
+			focused := in.Focused()
+			switch {
+			case in.Submitted():
+				a.hdcPromptType(ps, pr.draft, index, prompt)
+			case in.Shortcut(0, ui.KeyEscape):
+				pr.editing = ""
+			case pr.editFocus && !focused: // onBlur
+				pr.editing = ""
+			}
+			pr.editFocus = focused
+		} else {
+			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
+		}
+		if pr.chosen == o.Number {
+			ui.Icon(c, hdcs2Check).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
+		}
+	})
+	if row.Clicked() && !editing {
+		a.hdcPromptChoose(ps, index, prompt, onChat)
+	}
+}
+
+// hdcPromptContext is ContextView: what the agent asks about, the command
+// in full on a click.
+func hdcPromptContext(c *ui.Context, p *theme.Palette, ctx *herdr.PromptContext, onShowAll func()) {
+	ui.Column(c).FillWidth().Gap(4.875).Padding(0, 9.75).Children(func() {
+		ui.Text(c, ctx.Title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		for i, line := range ctx.Detail {
+			ui.Text(c.Key(i), line).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start)
+		}
+		if ctx.Command != nil {
+			cmd := *ctx.Command
+			wrap := ui.Box(c.Key("cmd")).FillWidth()
+			hover := wrap.Hovered()
+			wrap.Children(func() {
+				b := ui.ButtonBase(c.Key("all")).FillWidth().Padding(0, 22.75, 0, 0).Label(cmd)
+				b.Children(func() {
+					ui.Text(c, cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).MaxLines(4).Ellipsis("…").
+						TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start).FillWidth()
+				})
+				if b.Clicked() {
+					onShowAll()
+				}
+				cp := ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground, hoverFg: p.Foreground}.
+					build(c.Key("copy"), p, hdciCopy, i18n.T("common.copy", "Copy"))
+				cp.Absolute().Top(-1.625).Right(0).Opacity(fadeValue(cp, dimKey{}, boolf(hover), hoverDuration))
+				if cp.Clicked() {
+					c.WriteClipboard(cmd)
+				}
+			})
+		}
+		for i, note := range ctx.Notes {
+			ui.Row(c.Key("n" + itoa(i))).Gap(4.875).AlignItems(ui.Start).Children(func() {
+				ui.Icon(c, hdciTriangleAlert).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0).Margin(1.625, 0, 0, 0)
+				ui.Text(c, note).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start).Grow(1).MinWidth(0)
+			})
+		}
+	})
+}
+
+// hdcPrimaryBtn is Button (default variant, h-9) in a rounded-full cut.
+func hdcPrimaryBtn(c *ui.Context, p *theme.Palette, label string, spin, disabled bool) ui.Element {
+	b := ui.ButtonBase(c).Height(29.25).Radius(9999).Padding(0, 13).Gap(6.5).Justify(ui.Center).AlignItems(ui.Center).
+		Label(label).Disabled(disabled)
+	bg := p.Primary
+	if b.Hovered() && !disabled {
+		bg = p.Primary.Alpha(.9)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+	// disabled:opacity-50 is Disabled's own (mygo's ownAlpha).
+	b.Children(func() {
+		if spin {
+			hdcSpin(c, 11.375, p.PrimaryForeground)
+		}
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).TextColor(p.PrimaryForeground)
+	})
+	return b
+}
+
+// hdcDialog is the shadcn Dialog (cvDialog's panel) at max-w-[w] and
+// max-h-[maxH*100vh], with its title and X; the body scrolls.
+func hdcDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), width, maxH float32, title string, fn func()) {
+	if !pres.shown(open) {
+		return
+	}
+	ww, wh := c.Size()
+	ui.Overlay(c, func() {
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if open {
+			root.Modal()
+		} else {
+			root.PassThrough()
+		}
+		v := pres.progress(root, open, dialogDuration, twDefault)
+		if open && root.OverlayShortcut(0, ui.KeyEscape) {
+			onClose()
+		}
+		root.Children(func() {
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			if open && back.Clicked() {
+				onClose()
+			}
+			w := min(width, ww-26)
+			bg, fg, edge := ui.Hex("#ffffff"), ui.Hex("#1e2939"), ui.Hex("#e5e7eb").Alpha(0.6)
+			shadow := ui.RGBA(0, 0, 0, 0.14) // p1: shadow-[0_8px_24px_-8px_rgba(0,0,0,0.14)]
+			if p.Dark {
+				bg, fg, edge = ui.Hex("#262626"), ui.Hex("#f3f4f6"), ui.Hex("#404040").Alpha(0.5)
+				shadow = ui.RGBA(0, 0, 0, 0.4)
+			}
+			panel := ui.Column(c.Key("panel"))
+			h := panel.LayoutBounds().H
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*maxH).Radius(radiusXl).Border(1, edge).Background(bg).
+				TextColor(fg).Shadow(0, 8, 24, -8, shadow).TransformOrigin(0.5, 0.5).Clip() // p1: the soft shadow
+			if v < 1 {
+				sc := .95 + .05*v
+				panel.Opacity(v).Scale(sc, sc)
+			}
+			panel.Children(func() {
+				p1HdcDialogHead(c, p, key, title) // p1: ui/dialog.tsx's header, no close button (p1_dialog.go)
+				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
+			})
+		})
+	})
+}

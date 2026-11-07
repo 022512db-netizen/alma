@@ -1,0 +1,792 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// GeneralSettings.tsx: Tool Model, Vision Model, Coding Agent, Language,
+// App Icon, Windows Shell, Startup, Window Behavior, Quick Chat,
+// Permission Request and Privacy, one Card each, space-y-6 apart.
+
+// translateTargets is TRANSLATE_TARGETS, each named in itself.
+var translateTargets = []selOpt{
+	{"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}, {"en", "English"}, {"ja", "日本語"},
+	{"ko", "한국어"}, {"fr", "Français"}, {"de", "Deutsch"}, {"es", "Español"},
+}
+
+// uiLanguages is getSupportedLanguages().
+var uiLanguages = []selOpt{{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}}
+
+func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	s.loadProviders(a)
+	mac := runtime.GOOS == "darwin"
+	T := i18n.T
+	ui.Column(c).Gap(19.5).Children(func() {
+		// Tool Model
+		a2Card("settings-general-tool-model", c.Key("tool-model"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.toolModel.title", "Tool Model"), 6.5)
+			ui.Column(c).Margin(0, 0, 13, 0).Children(func() {
+				sDesc(c, p, T("settings.toolModel.description", ""), 0)
+				if sLink(c, p, T("common.learnMore", "Learn more")).Margin(3.25, 0, 0, 0).Clicked() {
+					openExternal("https://alma.now/docs/settings/general#tool-model")
+				}
+			})
+			a.modelSelector(c, p, &s.toolPick, false)
+		})
+
+		// Vision Model
+		a2Card("settings-general-vision-model", c.Key("vision-model"), p, func() { // a2_anchor.go
+			ui.Row(c).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, 6.5, 0).Children(func() {
+				sH3(c, p, T("settings.visionModel.title", "Vision Model"), 0)
+				if sSwitch(c, p, T("settings.visionModel.title", "Vision Model"), s.on("visionModel.enabled")) {
+					s.set("visionModel.enabled", !s.on("visionModel.enabled"))
+				}
+			})
+			sDesc(c, p, T("settings.visionModel.description", ""), 13)
+			if s.on("visionModel.enabled") {
+				a.modelSelector(c, p, &s.visionPick, true)
+			}
+		})
+
+		// Coding Agent
+		a2Card("settings-general-coding-agent", c.Key("coding-agent"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.codingAgent.title", "Coding Agent"), 6.5)
+			sDesc(c, p, T("settings.codingAgent.description", ""), 13)
+			sStack(c, 13, func() {
+				var acp []api.Provider
+				for _, pr := range s.providers {
+					if pr.Type == "acp" {
+						acp = append(acp, pr)
+					}
+				}
+				opts := []selOpt{
+					{"__auto__", T("settings.codingAgent.auto", "Auto")},
+					{"__claude_code__", T("settings.codingAgent.claudeCode", "Claude Code")},
+					{"__builtin__", T("settings.codingAgent.builtin", "Built-in")},
+				}
+				for _, pr := range acp {
+					opts = append(opts, selOpt{pr.ID, pr.Name})
+				}
+				cur := s.str("chat.coderAgentProviderId")
+				known := false
+				for _, o := range opts {
+					known = known || o.value == cur
+				}
+				if !known {
+					cur = "__auto__"
+				}
+				ui.Column(c).Children(func() {
+					sLabel(c, p, T("settings.codingAgent.selectLabel", "Default Coding Agent")).Margin(0, 0, 9.75, 0)
+					if v, ok := s.sSelect(c, p, "coding-agent", cur, opts); ok {
+						s.set("chat.coderAgentProviderId", v)
+					}
+				})
+				ui.Column(c).Gap(3.25).Children(func() {
+					for _, k := range []string{"autoDesc", "claudeCodeDesc", "builtinDesc", "acpProviderDesc"} {
+						sDesc(c, p, T("settings.codingAgent."+k, ""), 0)
+					}
+				})
+				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(swCardRadius).
+					Border(1, p.Border.Alpha(0.5)).Padding(6.5, 9.75).Children(func() {
+					msg := T("settings.codingAgent.noAcpProviders", "No ACP providers configured yet.")
+					if len(acp) > 0 {
+						msg = fmt.Sprintf("%s: %d", T("settings.codingAgent.acpProviderGroup", "ACP Providers"), len(acp))
+					}
+					sDesc(c, p, msg, 0)
+					if sButton(c.Key("manage"), p, btnOutlineSm, T("settings.codingAgent.manageProviders", "Manage Providers"), false).Clicked() {
+						s.tab, a.settingsTab = "providers", "providers"
+					}
+				})
+			})
+		})
+
+		// Language
+		a2Card("settings-general-language", c.Key("language"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.language", "Language"), 13)
+			sStack(c, 13, func() {
+				ui.Column(c).Children(func() {
+					sLabel(c, p, T("settings.language", "Language")).Margin(0, 0, 9.75, 0)
+					lang := i18n.Language() // a2: getCurrentLanguage(), the live language
+					if v, ok := s.sSelect(c, p, "language", lang, uiLanguages); ok {
+						i18n.SetLanguage(v) // changeLanguage: live, before Save
+						s.set("general.language", v)
+						a.invalidateAll()
+					}
+				})
+				ui.Column(c).Children(func() {
+					sLabel(c, p, T("settings.translateTo.title", "Translate To")).Margin(0, 0, 9.75, 0)
+					sDesc(c, p, T("settings.translateTo.description", ""), 6.5)
+					opts := append([]selOpt{{"auto", T("settings.translateTo.auto", "Auto")}}, translateTargets...)
+					if v, ok := s.sSelect(c, p, "translate-to", s.str("general.translateTo"), opts); ok {
+						s.set("general.translateTo", v)
+					}
+				})
+			})
+		})
+
+		// App Icon
+		a2Card("settings-general-app-icon", c.Key("app-icon"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.appIcon.title", "App Icon"), 13)
+			sDesc(c, p, T("settings.appIcon.description", ""), 13)
+			ui.Row(c).Gap(13).Children(func() {
+				for _, ic := range []struct{ key, label string }{
+					{"default", T("settings.generalUi.iconDefault", "Default")},
+					{"alt1", T("settings.generalUi.iconAlt", "Alternative")},
+				} {
+					if appIconChoice(c.Key("icon-"+ic.key), p, ic.key, ic.label, s.str("general.appIcon") == ic.key) {
+						s.set("general.appIcon", ic.key)
+						setAppIcon(ic.key)
+					}
+				}
+			})
+		})
+
+		// Windows shell for the Bash tool
+		if runtime.GOOS == "windows" {
+			sCard(c.Key("windows-shell"), p, func() {
+				sH3(c, p, T("settings.windowsShell.title", "Shell"), 13)
+				sDesc(c, p, T("settings.windowsShell.description", ""), 13)
+				opts := []selOpt{
+					{"auto", T("settings.windowsShell.auto", "Auto")},
+					{"gitbash", T("settings.windowsShell.gitbash", "Git Bash")},
+					{"powershell", T("settings.windowsShell.powershell", "PowerShell")},
+				}
+				if v, ok := s.sSelect(c, p, "windows-shell", s.str("general.windowsShell"), opts); ok {
+					s.set("general.windowsShell", v)
+				}
+			})
+		}
+
+		// Startup
+		a2Card("settings-general-startup", c.Key("startup"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.startup.title", "Startup"), 13)
+			sStack(c, 13, func() {
+				s.checkbox(c, p, "general.autoStart", T("settings.startup.autoStart", "Launch at login"), false)
+				s.checkbox(c, p, "general.startMinimized", T("settings.startup.startMinimized", "Start minimized"), false)
+			})
+		})
+
+		// Window Behavior
+		a2Card("settings-general-window", c.Key("window"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.window.title", "Window Behavior"), 13)
+			hideTray := s.get("general.hideTrayIcon") == true
+			ui.Column(c).Children(func() {
+				sStack(c, 13, func() {
+					s.checkbox(c, p, "general.minimizeToTray", T("settings.window.minimizeToTray", "Minimize to tray"), false)
+					s.checkbox(c, p, "general.closeToTray", T("settings.window.closeToTray", "Close to tray"), false)
+					if mac {
+						ui.Column(c).Children(func() {
+							s.checkbox(c, p, "general.hideDockIcon", T("settings.window.hideDockIcon", "Hide Dock icon"), hideTray)
+							sHint(c, p, T("settings.window.hideDockIconDesc", ""), 3.25)
+						})
+					}
+					ui.Column(c).Children(func() {
+						key := "settings.window.hideTrayIcon"
+						if mac {
+							key = "settings.window.hideMenuBarIcon"
+						}
+						s.checkbox(c, p, "general.hideTrayIcon", T(key, "Hide tray icon"), mac && s.on("general.hideDockIcon"))
+						sHint(c, p, T(key+"Desc", ""), 3.25)
+					})
+				})
+				sDesc(c, p, T("settings.window.trayDescription", ""), 0).Margin(6.5, 0, 0, 0)
+			})
+		})
+
+		// Quick Chat
+		a2Card("settings-general-quick-chat", c.Key("quick-chat"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.quickChat.title", "Quick Chat"), 13)
+			sStack(c, 13, func() {
+				s.checkbox(c, p, "general.quickChatHideOnBlur", T("settings.quickChat.hideOnBlur", ""), false)
+				sHint(c, p, T("settings.quickChat.hideOnBlurDesc", ""), 0)
+				s.checkbox(c, p, "general.quickChatInjectScreenContext", T("settings.generalUi.injectScreenContext", ""), false)
+				sHint(c, p, T("settings.generalUi.injectScreenContextDesc", ""), 0)
+				s.checkbox(c, p, "general.quickChatClickThroughDefault", T("settings.generalUi.ambientMode", ""), false)
+				sHint(c, p, T("settings.generalUi.ambientModeDesc", ""), 0)
+			})
+		})
+
+		s.d1HerdrNotifyCard(c, p) // d1_herdr_notify.go: herdr agent notifications
+
+		// Permission Request
+		a2Card("settings-general-permissions", c.Key("permissions"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.general.permissionRequest.title", "Permission Request"), 13)
+			s.switchRow(c, p, "security.autoApproveToolRequests",
+				T("settings.general.permissionRequest.autoApprove", ""), T("settings.general.permissionRequest.autoApproveDesc", ""))
+		})
+
+		// Privacy / Analytics
+		a2Card("settings-general-analytics", c.Key("analytics"), p, func() { // a2_anchor.go
+			sH3(c, p, T("settings.general.analytics.title", "Privacy"), 13)
+			s.switchRow(c, p, "general.analyticsEnabled",
+				T("settings.general.analytics.enable", ""), T("settings.general.analytics.enableDesc", ""))
+		})
+	})
+}
+
+// checkbox is one labelled Checkbox bound to path; dim is opacity-50 and
+// disabled.
+func (s *settingsWindow) checkbox(c *ui.Context, p *theme.Palette, path, label string, dim bool) {
+	if sCheckbox(c.Key(path), p, label, s.on(path), dim) && !dim {
+		v := !s.on(path)
+		s.set(path, v)
+		switch path {
+		case "general.autoStart":
+			setAutoStart(v)
+		case "general.hideDockIcon":
+			setDockVisible(!v)
+		case "general.hideTrayIcon":
+			setTrayVisible(!v)
+		}
+	}
+}
+
+// switchRow is the flex justify-between row of a text-sm caption over a
+// text-xs hint (flex-1 mr-4) and a Switch bound to path.
+func (s *settingsWindow) switchRow(c *ui.Context, p *theme.Palette, path, label, desc string) {
+	ui.Row(c.Key(path)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Margin(0, 13, 0, 0).Children(func() {
+			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+			sDesc(c, p, desc, 0).Margin(3.25, 0, 0, 0)
+		})
+		if sSwitch(c, p, label, s.on(path)) {
+			s.set(path, !s.on(path))
+		}
+	})
+}
+
+// appIconChoice is one App Icon button: rounded-lg border-2 p-3, a 52px
+// rounded-xl image over its text-xs name, border-primary bg-primary/5
+// with a check badge when selected, hover:border-primary/50 otherwise.
+func appIconChoice(c *ui.Context, p *theme.Palette, key, label string, selected bool) bool {
+	b := ui.ButtonBase(c).Padding(9.75).Gap(6.5).Column().AlignItems(ui.Center).Radius(swCardRadius).Label(label)
+	border := p.Border
+	switch {
+	case selected:
+		border = p.Primary
+		b.Background(p.Primary.Alpha(0.05))
+	case b.Hovered():
+		border = p.Primary.Alpha(0.5)
+	}
+	b.Border(2, border).Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		ui.Image(c, theme.AppIcon(key)).Size(52, 52).Radius(swCardRadius)
+		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+		if selected {
+			ui.Box(c).Absolute().Right(-4.875).Top(-4.875).Size(16.25, 16.25).Radius(8.125).Background(p.Primary).
+				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, siCheck).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
+			})
+		}
+	})
+	return b.Clicked()
+}
+
+// loadProviders fetches the provider list once per window.
+func (s *settingsWindow) loadProviders(a *App) {
+	if s.providersAsked || a.client == nil {
+		return
+	}
+	s.providersAsked = true
+	client := a.client
+	go func() {
+		ps, err := client.Providers(a.ctx)
+		if err != nil {
+			return
+		}
+		a.update(func() { s.providers = ps })
+	}()
+}
+
+// ---- ToolModelSelector / VisionModelSelector ----
+
+type modelPick struct {
+	open   bool
+	pres   presence
+	search string
+	hi     int
+	h      float32
+
+	focused bool
+	testing bool
+	testSeq int
+	result  *api.ToolModelTest
+	testErr string
+	lastEff string
+	seenEff bool
+
+	// path / placeholder override the tool picker's toolModel.model and
+	// "Select Tool Model" (Memory's memory.toolModel); with a path set the
+	// auto-detected tool model is not the effective one.
+	path, placeholder string
+}
+
+type pickRow struct {
+	header    string
+	favorites bool
+	model     *api.Model
+	useNone   bool
+	selected  bool
+	auto      bool
+
+	provType, provIcon string // w7: the group header's ProviderLogo
+}
+
+// modelSelector is the shared shape of ToolModelSelector and
+// VisionModelSelector: an outline lg combobox trigger (h-10, flex-1)
+// opening a trigger-wide popover with a search row over a 300px list of
+// provider groups; the tool picker adds the flask Test button and its
+// result card.
+func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, vision bool) {
+	s := &a.sw
+	T := i18n.T
+	path := "toolModel.model"
+	if vision {
+		path = "visionModel.model"
+	}
+	if st.path != "" {
+		path = st.path
+	}
+	if a.a2PickGate(c, p, vision, st.path == "") { // a2_modelpick.go: loading / no providers
+		return
+	}
+	value := s.str(path)
+	eff := value
+	if eff == "" && !vision { // a2: value || autoDetectedModel in every ToolModelSelector
+		eff = a.toolModel
+	}
+	// A new effective model is tested right away (not on first mount).
+	if !vision {
+		if !st.seenEff {
+			st.seenEff, st.lastEff = true, eff
+		} else if st.lastEff != eff {
+			st.lastEff = eff
+			st.result, st.testErr = nil, ""
+			if eff != "" {
+				a.testToolModel(st, eff)
+			}
+		}
+	}
+	models := a.a2PickModels(vision) // a2_modelpick.go: ready providers' available models
+	var selected *api.Model
+	for i := range models {
+		if models[i].Key() == eff {
+			selected = &models[i]
+		}
+	}
+	display := ""
+	switch {
+	case selected != nil:
+		display = selected.ID
+	case eff != "":
+		display = eff[strings.Index(eff, ":")+1:]
+	}
+
+	ui.Column(c).Gap(6.5).Children(func() {
+		ui.Row(c).Gap(6.5).AlignItems(ui.Stretch).Children(func() {
+			trig := ui.ButtonBase(c.Key("pick-trigger")).Grow(1).MinWidth(0).Height(32.5).Padding(0, 13).Radius(swCardRadius).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(display)
+			outlineSurface(trig, p)
+			trig.Children(func() {
+				ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					if display == "" {
+						ph := T("settings.toolModel.selectModel", "Select Tool Model")
+						if vision {
+							ph = T("settings.visionModel.selectModel", "Select Vision Model")
+						}
+						if st.placeholder != "" {
+							ph = st.placeholder
+						}
+						ui.Text(c, ph).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1)
+						return
+					}
+					if selected != nil { // w7: ProviderLogo (size-4 text-foreground/40)
+						provLogo(c, p, selected.ProviderType, selected.ProviderIcon, 13, p.Foreground.Alpha(0.4))
+					}
+					ui.Text(c, display).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					if !vision && value == "" && a.toolModel != "" {
+						ui.Text(c, "("+T("settings.toolModel.autoDetected", "auto-detected")+")").Shrink(0).
+							FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					}
+				})
+				ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, 6.5).TextColor(p.Foreground).Opacity(0.5)
+			})
+			if trig.Clicked() {
+				st.open = !st.open
+				if st.open {
+					st.search, st.hi, st.focused = "", 0, false
+				}
+			}
+			a.modelPopover(c, p, st, trig, models, value, eff, vision)
+
+			if !vision {
+				test := ui.ButtonBase(c.Key("pick-test")).Width(31.9).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+					Label(T("settings.toolModel.test", "Test")).Tooltip(T("settings.toolModel.test", "Test")).
+					Disabled(st.testing || eff == "")
+				outlineSurface(test, p) // Disabled is the opacity-50.
+				// z6: the retro bevel (win98 raised, XP/Longhorn gradient)
+				tfg := w3Button(test, btnOutline, test.Hovered(), test.Pressed(), p.Foreground)
+				test.Children(func() {
+					if st.testing {
+						ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(tfg).Rotate(test.Loop("spin", time.Second, ui.Linear) * 360)
+					} else {
+						ui.Icon(c, siFlaskConical).Size(13, 13).TextColor(tfg)
+					}
+				})
+				if test.Clicked() && !st.testing && eff != "" {
+					a.testToolModel(st, eff)
+				}
+			}
+		})
+		if !vision {
+			if st.result != nil || st.testErr != "" {
+				toolTestCard(c, p, st)
+			}
+			if value == "" && a.toolModel != "" {
+				sDesc(c, p, T("settings.toolModel.autoDetectedDesc", ""), 0)
+			}
+		}
+	})
+}
+
+// outlineSurface paints Button variant="outline"'s surface on b.
+func outlineSurface(b ui.Element, p *theme.Palette) {
+	if p.Dark {
+		bg := p.Input.Alpha(0.3)
+		if b.Hovered() {
+			bg = p.Input.Alpha(0.5)
+		}
+		b.Background(bg).Border(1, p.Input)
+	} else {
+		b.Background(p.Background).Border(1, p.Border)
+		if b.Hovered() {
+			b.Background(p.Accent)
+		}
+	}
+	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+}
+
+func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig ui.Element, models []api.Model, value, eff string, vision bool) {
+	s := &a.sw
+	T := i18n.T
+	open := st.open
+	shown := st.pres.shown(open)
+	if !shown {
+		return
+	}
+	// flatItems: use-default, favorites, then provider groups with the
+	// selected provider (and model) first.
+	q := strings.ToLower(strings.TrimSpace(st.search))
+	var filtered []api.Model
+	for _, m := range models {
+		if q == "" || strings.Contains(strings.ToLower(m.ID), q) || strings.Contains(strings.ToLower(m.ProviderName), q) {
+			filtered = append(filtered, m)
+		}
+	}
+	selProv := ""
+	for _, m := range models {
+		if m.Key() == eff {
+			selProv = m.ProviderID
+		}
+	}
+	var rows []pickRow
+	if value != "" && q == "" {
+		rows = append(rows, pickRow{useNone: true})
+	}
+	isAuto := func(m api.Model) bool { return !vision && value == "" && a.toolModel == m.Key() }
+	var favs []pickRow
+	for _, f := range a.favoriteModel {
+		for i := range filtered {
+			if filtered[i].Key() == f {
+				m := filtered[i]
+				favs = append(favs, pickRow{model: &m, selected: m.Key() == eff, auto: isAuto(m)})
+			}
+		}
+	}
+	if len(favs) > 0 {
+		rows = append(rows, pickRow{header: T("chat.modelPicker.favorites", "Favorites"), favorites: true})
+		rows = append(rows, favs...)
+	}
+	var order []string
+	groups := map[string][]api.Model{}
+	names := map[string]string{}
+	for _, m := range filtered {
+		if _, ok := groups[m.ProviderID]; !ok {
+			order = append(order, m.ProviderID)
+			names[m.ProviderID] = m.ProviderName
+		}
+		groups[m.ProviderID] = append(groups[m.ProviderID], m)
+	}
+	for i, id := range order {
+		if id == selProv && i > 0 {
+			order = append([]string{id}, append(order[:i:i], order[i+1:]...)...)
+			break
+		}
+	}
+	for _, id := range order {
+		rows = append(rows, pickRow{header: names[id], provType: groups[id][0].ProviderType, provIcon: groups[id][0].ProviderIcon})
+		g := groups[id]
+		for i := range g {
+			if g[i].Key() == eff && i > 0 {
+				m := g[i]
+				g = append([]api.Model{m}, append(g[:i:i], g[i+1:]...)...)
+				break
+			}
+		}
+		for i := range g {
+			m := g[i]
+			rows = append(rows, pickRow{model: &m, selected: m.Key() == eff, auto: isAuto(m)})
+		}
+	}
+	var selectable []int
+	for i, r := range rows {
+		if r.header == "" {
+			selectable = append(selectable, i)
+		}
+	}
+	reveal := w7PickTrack(st) // w7_pickers.go: a search change resets the highlight
+	if st.hi >= len(selectable) {
+		st.hi = max(len(selectable)-1, 0)
+	}
+	choose := func(r pickRow) {
+		path := "toolModel.model"
+		if vision {
+			path = "visionModel.model"
+		}
+		if st.path != "" {
+			path = st.path
+		}
+		if r.useNone {
+			s.set(path, a2NoneValue(st.path)) // a2_modelpick.go
+		} else if r.model != nil {
+			s.set(path, r.model.Key())
+		}
+		st.open = false
+	}
+
+	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0)
+		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
+			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+		_, wh := c.Size()
+		ab := trig.Bounds()
+		if h := panel.Bounds().H; h > 0 {
+			st.h = h
+		}
+		if st.h > 0 && ab.Y+ab.H+4+st.h > wh {
+			st.pres.radix(panel, open, 0, slide, 0, 1)
+		} else {
+			st.pres.radix(panel, open, 0, -slide, 0, 0)
+		}
+		panel.Children(func() {
+			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+				ui.Icon(c, siSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
+				in := ui.TextInputBase(c.Key("pick-search"), &st.search).PlainSelection().Placeholder(T("settings.toolModel.searchModels", "Search models...")).
+					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+				if !st.focused {
+					in.Focus()
+					st.focused = true
+				}
+				in.OnTextKey(func(k ui.TextKey) bool {
+					if k.Mods != 0 {
+						return false
+					}
+					switch k.Key {
+					case ui.KeyDown:
+						st.hi = min(st.hi+1, len(selectable)-1)
+					case ui.KeyUp:
+						st.hi = max(st.hi-1, 0)
+					case ui.KeyEnter:
+						if st.hi < len(selectable) {
+							choose(rows[selectable[st.hi]])
+						}
+					case ui.KeyEscape:
+						st.open = false
+					default:
+						return false
+					}
+					return true
+				})
+			})
+			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(3.25).Children(func() {
+				if len(rows) == 0 {
+					ui.Text(c, T("settings.toolModel.noResults", "No models found")).Padding(19.5, 0).TextAlign(ui.Center).
+						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+					return
+				}
+				si := 0
+				for i, r := range rows {
+					if r.header != "" {
+						ui.Row(c.Key(fmt.Sprint("h", i))).Height(32).Padding(0, 6.5).Gap(4.875).AlignItems(ui.Center).Children(func() {
+							if r.favorites {
+								ui.Icon(c, siStar).Size(13, 13).Padding(1.625).TextColor(p.MutedForeground)
+							} else {
+								provLogo(c, p, r.provType, r.provIcon, 13, p.Foreground.Alpha(0.4)) // w7
+							}
+							ui.Text(c, r.header).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+						})
+						continue
+					}
+					idx := si
+					si++
+					hi := idx == st.hi
+					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(1, 0).Label(rowLabel(r))
+					if r.useNone {
+						wrap.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4))
+					}
+					if hi && reveal {
+						wrap.ScrollIntoView() // w7: virtualizer.scrollToIndex(align: 'auto')
+					}
+					if wrap.Hovered() && st.hi != idx {
+						st.hi = idx
+					}
+					wrap.Children(func() {
+						inner := ui.Row(c).Grow(1).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusSm)
+						switch {
+						case hi:
+							inner.Background(p.Muted.Alpha(0.5))
+						case r.selected:
+							inner.Background(p.Muted.Alpha(0.6))
+						}
+						inner.Children(func() {
+							if r.useNone {
+								ui.Icon(c, siX).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+								l := T("settings.toolModel.useDefault", "Use default")
+								if vision {
+									l = T("settings.visionModel.disable", "None")
+								}
+								ui.Text(c, l).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+								return
+							}
+							op := float32(0)
+							if r.selected {
+								op = 1
+							}
+							ui.Icon(c, siCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
+							ui.Text(c, r.model.ID).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+								MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
+							if r.auto {
+								ui.Text(c, "("+T("settings.toolModel.recommended", "recommended")+")").Shrink(0).
+									FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+							}
+						})
+					})
+					if wrap.Clicked() && open {
+						choose(r)
+					}
+				}
+			})
+		})
+	})
+	if open && !shown {
+		st.open = false
+	}
+}
+
+func rowLabel(r pickRow) string {
+	if r.model != nil {
+		return r.model.ID
+	}
+	return "none"
+}
+
+// testToolModel is handleTest: one POST /api/tool-model/test, the latest
+// run winning, timed out after 100s.
+func (a *App) testToolModel(st *modelPick, model string) {
+	if a.client == nil {
+		return
+	}
+	st.testSeq++
+	seq := st.testSeq
+	st.testing, st.result, st.testErr = true, nil, ""
+	client := a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 100*time.Second)
+		defer cancel()
+		r, err := client.TestToolModel(ctx, model)
+		a.update(func() {
+			if seq != st.testSeq {
+				return
+			}
+			st.testing = false
+			switch {
+			case ctx.Err() == context.DeadlineExceeded:
+				st.testErr = i18n.T("settings.toolModel.testTimedOut", "Test timed out")
+			case err != nil:
+				st.testErr = err.Error()
+			default:
+				st.result = r
+			}
+		})
+	}()
+}
+
+// toolTestCard is the test result: p-3 rounded-lg border bg-muted/30,
+// a 13px status icon beside the verdict, the picked tools, time and price.
+func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
+	T := i18n.T
+	amberIcon, amberText := ui.Hex("#d97706").Alpha(0.7), ui.Hex("#b45309").Alpha(0.9)
+	greenIcon, greenText := ui.Hex("#059669").Alpha(0.7), ui.Hex("#047857").Alpha(0.9)
+	redIcon, redText := p.Destructive.Alpha(0.7), p.Destructive.Alpha(0.9)
+	if p.Dark {
+		amberIcon, amberText = ui.Hex("#f59e0b").Alpha(0.7), ui.Hex("#f59e0b").Alpha(0.8)
+		greenIcon, greenText = ui.Hex("#10b981").Alpha(0.7), ui.Hex("#10b981").Alpha(0.8)
+		redText = p.Destructive.Alpha(0.8)
+	}
+	r := st.result
+	icon, iconC, title, titleC := siCircleX, redIcon, T("settings.toolModel.testFailed", "Test failed"), redText
+	var inPrice, outPrice *float64
+	if r != nil && r.Pricing != nil {
+		inPrice, outPrice = r.Pricing.Input, r.Pricing.Output
+	}
+	if r != nil && r.Success {
+		total := r.Metrics.TotalTimeMs
+		expensive := (inPrice != nil && *inPrice > 0.8) || (outPrice != nil && *outPrice > 4)
+		switch {
+		case total > 5000:
+			title = T("settings.toolModel.testUnusable", "Too slow")
+		case expensive:
+			icon, iconC, title, titleC = siTriangleAlert, amberIcon, T("settings.toolModel.testExpensive", "Expensive"), amberText
+		case total > 2500:
+			icon, iconC, title, titleC = siTriangleAlert, amberIcon, T("settings.toolModel.testSlow", "Slow"), amberText
+		default:
+			icon, iconC, title, titleC = siCircleCheck, greenIcon, T("settings.toolModel.testSuccess", "Test passed"), greenText
+		}
+	}
+	ui.Row(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Gap(6.5).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(iconC)
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(titleC)
+			if r == nil || !r.Success {
+				msg := st.testErr
+				if r != nil {
+					msg = r.Error
+				}
+				sDesc(c, p, msg, 0).Margin(3.25, 0, 0, 0)
+				return
+			}
+			sDesc(c, p, T("settings.toolModel.selectedTools", "Selected tools")+": "+strings.Join(r.SelectedTools, ", "), 0).Margin(3.25, 0, 0, 0)
+			ui.Row(c).Wrap().GapY(3.25).GapX(13).Margin(6.5, 0, 0, 0).Children(func() {
+				sDesc(c, p, fmt.Sprintf("%s: %dms", T("settings.toolModel.totalTime", "Total time"), int(r.Metrics.TotalTimeMs)), 0)
+				if inPrice != nil {
+					sDesc(c, p, fmt.Sprintf("Input: $%.2f/M", *inPrice), 0)
+				}
+				if outPrice != nil {
+					sDesc(c, p, fmt.Sprintf("Output: $%.2f/M", *outPrice), 0)
+				}
+			})
+		})
+	})
+}

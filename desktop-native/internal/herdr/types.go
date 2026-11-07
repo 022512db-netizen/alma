@@ -1,0 +1,558 @@
+// Package herdr is the native client of herdr, the terminal multiplexer that
+// runs coding agents on a computer: its snapshot over /ws/herdr, actions over
+// /api/herdr/rpc. A port of origin src/lib/herdr/*.ts (models.ts snapshot
+// half here; the chat half is models.go).
+package herdr
+
+import (
+	"encoding/json"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// AgentStatus is what an agent is doing: blocked, working, done, idle or
+// unknown.
+type AgentStatus string
+
+// The statuses herdr reports.
+const (
+	StatusBlocked AgentStatus = "blocked"
+	StatusWorking AgentStatus = "working"
+	StatusDone    AgentStatus = "done"
+	StatusIdle    AgentStatus = "idle"
+	StatusUnknown AgentStatus = "unknown"
+)
+
+var statusRank = map[AgentStatus]int{StatusBlocked: 0, StatusDone: 1, StatusWorking: 2, StatusIdle: 3, StatusUnknown: 4}
+
+// ParseStatus maps any JSON value to a status, unknown when it is none.
+func ParseStatus(v any) AgentStatus {
+	if s, ok := v.(string); ok {
+		if _, ok := statusRank[AgentStatus(s)]; ok {
+			return AgentStatus(s)
+		}
+	}
+	return StatusUnknown
+}
+
+// CompareStatus orders what needs the user first (lower sorts first).
+func CompareStatus(a, b AgentStatus) int { return rank(a) - rank(b) }
+
+func rank(s AgentStatus) int {
+	if r, ok := statusRank[s]; ok {
+		return r
+	}
+	return 4
+}
+
+// StatusNeedsYou is blocked or done.
+func StatusNeedsYou(s AgentStatus) bool { return s == StatusBlocked || s == StatusDone }
+
+// Workspace is a herdr workspace (a "space" in the sidebar).
+type Workspace struct {
+	ID       string
+	Label    string
+	TabCount int
+}
+
+// Tab is a tab of a workspace: one conversation in the sidebar.
+type Tab struct {
+	ID          string
+	WorkspaceID string
+	Number      int
+	Label       string
+	AgentStatus AgentStatus
+}
+
+// Pane is a terminal of a tab and the agent in it. Empty strings stand for
+// the TS nulls.
+type Pane struct {
+	ID          string
+	WorkspaceID string
+	TabID       string
+	Cwd         string
+	Agent       string
+	// Title is terminal_title_stripped.
+	Title string
+	// TurnTitle is what the session's latest turn was about.
+	TurnTitle   string
+	AgentStatus AgentStatus
+	// SessionAgent, SessionKind and SessionID are agent_session.{agent,kind,value}.
+	SessionAgent string
+	SessionKind  string
+	SessionID    string
+	// Scrollback is scroll.max_offset_from_bottom, -1 when not reported.
+	Scrollback int
+}
+
+// Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
+// once published: every change builds new slices.
+type Snapshot struct {
+	Version    string
+	Workspaces []Workspace
+	Tabs       []Tab
+	Panes      []Pane
+}
+
+func jstr(m map[string]any, k string) string {
+	if s, ok := m[k].(string); ok {
+		return s
+	}
+	return ""
+}
+
+func jnum(m map[string]any, k string) (int, bool) {
+	if f, ok := m[k].(float64); ok {
+		return int(f), true
+	}
+	return 0, false
+}
+
+func jobj(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
+func jlist(v any) []map[string]any {
+	l, _ := v.([]any)
+	out := make([]map[string]any, 0, len(l))
+	for _, x := range l {
+		if m := jobj(x); m != nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ParseSnapshotJSON parses the snapshot object of a {"type":"snapshot"} frame.
+func ParseSnapshotJSON(raw []byte) Snapshot {
+	var v any
+	_ = json.Unmarshal(raw, &v)
+	return ParseSnapshot(v)
+}
+
+// ParseSnapshot parses a decoded snapshot, dropping entries without ids.
+func ParseSnapshot(v any) Snapshot {
+	j := jobj(v)
+	s := Snapshot{Version: jstr(j, "version")}
+	for _, w := range jlist(j["workspaces"]) {
+		id := jstr(w, "workspace_id")
+		if id == "" {
+			continue
+		}
+		label := id
+		if l, ok := w["label"].(string); ok {
+			label = l
+		}
+		n, _ := jnum(w, "tab_count")
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n})
+	}
+	for _, t := range jlist(j["tabs"]) {
+		id, ws := jstr(t, "tab_id"), jstr(t, "workspace_id")
+		if id == "" || ws == "" {
+			continue
+		}
+		n, _ := jnum(t, "number")
+		s.Tabs = append(s.Tabs, Tab{ID: id, WorkspaceID: ws, Number: n, Label: jstr(t, "label"), AgentStatus: ParseStatus(t["agent_status"])})
+	}
+	for _, p := range jlist(j["panes"]) {
+		id, ws, tab := jstr(p, "pane_id"), jstr(p, "workspace_id"), jstr(p, "tab_id")
+		if id == "" || ws == "" || tab == "" {
+			continue
+		}
+		sess := jobj(p["agent_session"])
+		sb := -1
+		if n, ok := jnum(jobj(p["scroll"]), "max_offset_from_bottom"); ok {
+			sb = n
+		}
+		s.Panes = append(s.Panes, Pane{
+			ID: id, WorkspaceID: ws, TabID: tab,
+			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
+			TurnTitle: jstr(p, "turn_title"), AgentStatus: ParseStatus(p["agent_status"]),
+			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
+			Scrollback: sb,
+		})
+	}
+	return s
+}
+
+// TabDisplayName is the tab's label, else "Tab N".
+func TabDisplayName(t Tab) string {
+	if t.Label != "" {
+		return t.Label
+	}
+	return "Tab " + strconv.Itoa(t.Number)
+}
+
+// PaneHasChat is whether the pane can be shown as a chat rather than a screen.
+func PaneHasChat(p Pane) bool {
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex") && p.SessionKind == "id") ||
+		(p.SessionAgent == "pi" && p.SessionKind != "")
+}
+
+// PaneOpensAsChat is a pane with a transcript, or an agent that will have one.
+func PaneOpensAsChat(p Pane) bool {
+	if PaneHasChat(p) {
+		return true
+	}
+	if p.SessionID != "" {
+		return false
+	}
+	for _, k := range AgentKinds {
+		if string(k.Kind) == p.Agent {
+			return true
+		}
+	}
+	return false
+}
+
+// PaneCanRestart is whether the computer can quit the agent and reopen it.
+func PaneCanRestart(p Pane) bool { return PaneHasChat(p) && p.Agent != "" }
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
+// PaneAgentName is the agent's name in a sentence ("Restart Claude").
+func PaneAgentName(p Pane) string {
+	a := p.SessionAgent
+	if a == "" {
+		a = p.Agent
+	}
+	switch a {
+	case "claude":
+		return "Claude"
+	case "codex":
+		return "Codex"
+	case "pi":
+		return "pi"
+	case "":
+		return "the agent"
+	}
+	return capitalize(a)
+}
+
+// PaneAgentLabel is the agent's short label, "" for a shell.
+func PaneAgentLabel(p Pane) string {
+	if p.Agent == "" {
+		return ""
+	}
+	return PaneAgentName(p)
+}
+
+// PaneDisplayName is the pane's title, agent, folder or id.
+func PaneDisplayName(p Pane) string {
+	if p.Title != "" {
+		return p.Title
+	}
+	if p.Agent != "" {
+		return capitalize(p.Agent)
+	}
+	if p.Cwd != "" {
+		parts := strings.Split(p.Cwd, "/")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if parts[i] != "" {
+				return parts[i]
+			}
+		}
+		return p.Cwd
+	}
+	return p.ID
+}
+
+var homeRe = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)?$`)
+
+// ShortCwd is the folder with the home folder as ~ ("" stays "").
+func ShortCwd(cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	if m := homeRe.FindStringSubmatch(cwd); m != nil {
+		return "~" + m[1]
+	}
+	if cwd == "/root" || strings.HasPrefix(cwd, "/root/") {
+		return "~" + cwd[len("/root"):]
+	}
+	return cwd
+}
+
+// TabsOf is the workspace's tabs in herdr's order.
+func (s Snapshot) TabsOf(workspaceID string) []Tab {
+	var out []Tab
+	for _, t := range s.Tabs {
+		if t.WorkspaceID == workspaceID {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// PanesOf is the tab's panes.
+func (s Snapshot) PanesOf(tabID string) []Pane {
+	var out []Pane
+	for _, p := range s.Panes {
+		if p.TabID == tabID {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// FindPane returns the pane with id, or nil.
+func (s Snapshot) FindPane(id string) *Pane {
+	for i := range s.Panes {
+		if s.Panes[i].ID == id {
+			return &s.Panes[i]
+		}
+	}
+	return nil
+}
+
+// FindTab returns the tab with id, or nil.
+func (s Snapshot) FindTab(id string) *Tab {
+	for i := range s.Tabs {
+		if s.Tabs[i].ID == id {
+			return &s.Tabs[i]
+		}
+	}
+	return nil
+}
+
+// FindWorkspace returns the workspace with id, or nil.
+func (s Snapshot) FindWorkspace(id string) *Workspace {
+	for i := range s.Workspaces {
+		if s.Workspaces[i].ID == id {
+			return &s.Workspaces[i]
+		}
+	}
+	return nil
+}
+
+// PaneName is what to call a pane: its tab's name.
+func PaneName(s Snapshot, p Pane) string {
+	if t := s.FindTab(p.TabID); t != nil {
+		return TabDisplayName(*t)
+	}
+	return PaneDisplayName(p)
+}
+
+var (
+	genericLabel = regexp.MustCompile(`(?i)^(\d+|tab \d+)$`)
+	genericTitle = regexp.MustCompile(`(?i)^(claude( code)?|codex|pi|zsh|bash|fish|sh|~.*|/.*)$`)
+)
+
+// ConversationTitle is the tab's name when someone gave it one, else the
+// topic in the terminal title, else the tab's number.
+func ConversationTitle(s Snapshot, p Pane) string {
+	t := s.FindTab(p.TabID)
+	label := ""
+	if t != nil {
+		label = strings.TrimSpace(t.Label)
+	}
+	if label != "" && !genericLabel.MatchString(label) {
+		return label
+	}
+	// Claude Code leads its title with a spinner glyph.
+	title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }))
+	if title != "" && !genericTitle.MatchString(title) {
+		return title
+	}
+	if t != nil {
+		return TabDisplayName(*t)
+	}
+	return PaneDisplayName(p)
+}
+
+// LatestTask is the latest turn's topic when it says more than title.
+func LatestTask(p Pane, title string) string {
+	turn := strings.TrimSpace(p.TurnTitle)
+	if turn != "" && turn != title {
+		return turn
+	}
+	return ""
+}
+
+// NeedsYou is the agents waiting on the user, most urgent first.
+func NeedsYou(s Snapshot) []Pane {
+	var out []Pane
+	for _, p := range s.Panes {
+		if p.Agent != "" && StatusNeedsYou(p.AgentStatus) {
+			out = append(out, p)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return CompareStatus(out[i].AgentStatus, out[j].AgentStatus) < 0 })
+	return out
+}
+
+// PrimaryPane is the pane a tab shows: the one with an agent, else the first.
+func PrimaryPane(s Snapshot, t Tab) *Pane {
+	var first *Pane
+	for i := range s.Panes {
+		p := &s.Panes[i]
+		if p.TabID != t.ID {
+			continue
+		}
+		if p.Agent != "" {
+			return p
+		}
+		if first == nil {
+			first = p
+		}
+	}
+	return first
+}
+
+// Moving returns ids with moved put at offset among those inGroup, the rest
+// left where they are. offset counts as tab.move does: before the item is
+// taken out.
+func Moving[T any](moved string, offset int, items []T, id func(T) string, inGroup func(T) bool) []T {
+	var group []T
+	from := -1
+	for _, t := range items {
+		if inGroup(t) {
+			if id(t) == moved {
+				from = len(group)
+			}
+			group = append(group, t)
+		}
+	}
+	if from < 0 {
+		return items
+	}
+	item := group[from]
+	group = append(group[:from:from], group[from+1:]...)
+	at := offset
+	if offset > from {
+		at = offset - 1
+	}
+	at = min(max(at, 0), len(group))
+	group = append(group[:at:at], append([]T{item}, group[at:]...)...)
+	out := make([]T, len(items))
+	i := 0
+	for k, t := range items {
+		if inGroup(t) {
+			out[k] = group[i]
+			i++
+		} else {
+			out[k] = t
+		}
+	}
+	return out
+}
+
+func indexOf(l []string, s string) int {
+	for i, x := range l {
+		if x == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// TabMoveOffset is where tab.move should put moved so it lands as in order
+// (the order shown). all is every tab of the space in herdr's order. ok is
+// false when the order shown is the one it already has.
+func TabMoveOffset(all []string, moved string, order []string) (int, bool) {
+	at, from := indexOf(order, moved), indexOf(all, moved)
+	if at < 0 || from < 0 {
+		return 0, false
+	}
+	var before []string
+	for _, id := range all {
+		if indexOf(order, id) >= 0 {
+			before = append(before, id)
+		}
+	}
+	same := true
+	for i, id := range before {
+		if i >= len(order) || order[i] != id {
+			same = false
+			break
+		}
+	}
+	if same {
+		return 0, false
+	}
+	off := -1
+	if at+1 < len(order) {
+		off = indexOf(all, order[at+1])
+	} else if at > 0 {
+		off = indexOf(all, order[at-1]) + 1
+	}
+	if off < 0 {
+		return 0, false
+	}
+	return off, true
+}
+
+// AgentKind is an agent a new tab can start; the value is its command.
+type AgentKind string
+
+// AgentKindInfo names an AgentKind.
+type AgentKindInfo struct {
+	Kind  AgentKind
+	Title string
+}
+
+// AgentKinds is the agents a new tab can start, in menu order.
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}}
+
+// RestartErrorMessage words a restart-agent error.
+func RestartErrorMessage(code, detail, name string) string {
+	switch code {
+	case "quit_timeout":
+		return name + " wouldn't quit, even when it was killed."
+	case "start_failed":
+		if detail != "" {
+			return name + " quit but didn't open again: " + detail
+		}
+		return name + " quit but didn't open again."
+	case "no_agent_session":
+		return name + " has no session to open again yet."
+	case "unsupported_agent":
+		return name + " can't be restarted from here."
+	case "pane_not_found":
+		return "This pane is no longer open."
+	}
+	if detail != "" {
+		return detail
+	}
+	return "The restart didn't work."
+}
+
+// FirstString is the first string under key anywhere in a decoded value.
+func FirstString(key string, v any) string {
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			if s := FirstString(key, e); s != "" {
+				return s
+			}
+		}
+	case map[string]any:
+		if s, ok := x[key].(string); ok {
+			return s
+		}
+		// Object.values order is insertion order; Go maps have none, so
+		// visit keys sorted for a stable answer.
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if s := FirstString(key, x[k]); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}

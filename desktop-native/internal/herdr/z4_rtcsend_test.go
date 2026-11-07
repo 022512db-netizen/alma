@@ -1,0 +1,173 @@
+package herdr
+
+import (
+	"encoding/json"
+	"image"
+	"image/color"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+)
+
+// TestZ4RTCSendLoop connects the sender to rtc_peer.go's receiver over
+// loopback: the offer leads with the best profile the encoder makes, the
+// pictures arrive and decode with their colours, a resized picture still
+// comes through, and text on the 'input' channel reaches the sender.
+func TestZ4RTCSendLoop(t *testing.T) {
+	if !Z4RTCAvailable() || rtcNewDecoder == nil {
+		t.Skip("no H.264 encoder or decoder here")
+	}
+	var mu sync.Mutex
+	var states, inputs []string
+	var over atomic.Bool // no logging once the test is over
+	toRecv := make(chan map[string]any, 64)
+	toSend := make(chan map[string]any, 64)
+	jsonOf := func(v any) map[string]any {
+		b, _ := json.Marshal(v)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return m
+	}
+	s, err := Z4NewRTCSend([]any{}, false, Z4RTCHandlers{
+		Offer: func(sdp string) { toRecv <- map[string]any{"type": "rtc_offer", "sdp": sdp} },
+		ICE:   func(c webrtc.ICECandidateInit) { toRecv <- map[string]any{"type": "rtc_ice", "candidate": jsonOf(c)} },
+		State: func(st string) { mu.Lock(); states = append(states, st); mu.Unlock() },
+		Input: func(text string) { mu.Lock(); inputs = append(inputs, text); mu.Unlock() },
+		Log: func(m string) {
+			if !over.Load() {
+				t.Log(m)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	defer over.Store(true)
+	offer := <-toRecv
+	sdp := offer["sdp"].(string)
+	want := map[string]string{"high": "640c1f", "main": "4d001f", "baseline": "42e01f"}[z4Profs[0]]
+	if !strings.Contains(sdp, "profile-level-id="+want) || !strings.Contains(sdp, "transport-cc") {
+		t.Fatalf("offer lacks %s or transport-cc:\n%s", want, sdp)
+	}
+	r, err := Z4RTCReceive(sdp, []any{}, func(m any) { toSend <- jsonOf(m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case m := <-toRecv:
+				if m["type"] == "rtc_ice" {
+					r.AddICE(m["candidate"])
+				}
+			case m := <-toSend:
+				switch m["type"] {
+				case "rtc_answer":
+					s.Answer(m["sdp"].(string))
+				case "rtc_ice":
+					s.AddICE(m["candidate"])
+				}
+			}
+		}
+	}()
+	flat := func(w, h int, c color.RGBA) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for p := 0; p < len(img.Pix); p += 4 {
+			img.Pix[p], img.Pix[p+1], img.Pix[p+2], img.Pix[p+3] = c.R, c.G, c.B, 255
+		}
+		return img
+	}
+	near := func(a, b color.RGBA) bool {
+		d := func(x, y uint8) int { return max(int(x)-int(y), int(y)-int(x)) }
+		return d(a.R, b.R) < 28 && d(a.G, b.G) < 28 && d(a.B, b.B) < 28
+	}
+	red, blue := color.RGBA{220, 30, 30, 255}, color.RGBA{30, 30, 220, 255}
+	// Before the connection is up: the picture waits for it.
+	s.Frame(flat(640, 480, red))
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				mu.Lock()
+				var got any
+				if img := r.Latest(); img != nil {
+					got = []any{img.Rect, img.RGBAAt(img.Rect.Dx()/2, img.Rect.Dy()/2)}
+				}
+				t.Fatalf("timed out waiting for %s (states %v, %d decoded, latest %v)", what, states, r.Frames(), got)
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	wait("red", func() bool {
+		img := r.Latest()
+		return img != nil && img.Rect.Dx() == 640 && near(img.RGBAAt(320, 240), red)
+	})
+	mu.Lock()
+	if len(states) == 0 || states[len(states)-1] != "connected" {
+		t.Errorf("states %v", states)
+	}
+	mu.Unlock()
+	if f := s.track.bound(); !strings.Contains(f, want) {
+		t.Errorf("bound %q, want %s", f, want)
+	}
+	// A new size (the panel resized) restarts the encoder. One picture
+	// shows: the receiver lets a frame out on its marker.
+	s.Frame(flat(800, 600, blue))
+	wait("blue 800x600", func() bool {
+		img := r.Latest()
+		return img != nil && img.Rect.Dx() == 800 && img.Rect.Dy() == 600 && near(img.RGBAAt(400, 300), blue)
+	})
+	wait("data channel", func() bool { return r.Input(`{"type":"tap","x":1,"y":2}`) })
+	wait("input", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(inputs) > 0
+	})
+	mu.Lock()
+	if inputs[0] != `{"type":"tap","x":1,"y":2}` {
+		t.Errorf("input %q", inputs[0])
+	}
+	mu.Unlock()
+	// A picture far past the cap is scaled to fit it.
+	s.Frame(flat(3840, 2160, red))
+	wait("capped red", func() bool {
+		img := r.Latest()
+		return img != nil && img.Rect.Dx() <= z4RTCMaxW && img.Rect.Dy() <= z4RTCMaxH && near(img.RGBAAt(img.Rect.Dx()/2, img.Rect.Dy()/2), red)
+	})
+	// A detailed key frame is a probe cluster (at 6x the start rate, as
+	// libwebrtc's first probes): over loopback it gets through, and the
+	// estimate jumps rather than growing 8% a second from 300 kbit/s.
+	// A key frame that comes while the last one's cluster still awaits its
+	// feedback is no probe, so a few go, each a key frame. Twice the start
+	// is the probe's doing (GCC's own increase gets nowhere near it in the
+	// time); a slow machine's loopback measures under the 6x sent.
+	probed := func() bool { return s.bwe.GetTargetBitrate() > z4RTCStartBitrate*2 }
+	for k := 0; k < 8 && !probed(); k++ {
+		noise := flat(1280, 720, red)
+		for i := range noise.Pix {
+			if i%4 != 3 {
+				noise.Pix[i] = byte((i + k) * 2654435761 >> 13)
+			}
+		}
+		s.mu.Lock()
+		s.key = true
+		s.mu.Unlock()
+		s.Frame(noise)
+		for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end) && !probed(); {
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	wait("probe", probed)
+	t.Logf("profile %s, %d frames decoded, estimate %d", z4ProfileOf(s.track.bound()), r.Frames(), s.bwe.GetTargetBitrate())
+}

@@ -1,0 +1,185 @@
+package app
+
+// Generative UI (src/components/generative-ui): the registry of tools whose
+// calls render as UI instead of a tool block (widgetRenderer, pieChart,
+// barChart), and GenerativeUIBlock, which hands the tool's input to the
+// component with isStreaming.
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// bpgTools is the registry setupDefaultGenerativeUIComponents fills.
+var bpgTools = map[string]bool{"widgetRenderer": true, "pieChart": true, "barChart": true}
+
+// bpgIsTool is isGenerativeUITool for a part's tool name.
+func bpgIsTool(name string) bool { return bpgTools[name] }
+
+// bpgDatum is one plottable chart point.
+type bpgDatum struct {
+	label string
+	value float64
+	text  string // the value as JS prints it
+}
+
+// bpgInput is a tool part's parsed input, kept while its bytes hold.
+type bpgInput struct {
+	raw   []byte
+	title string
+	desc  string
+	html  string
+	data  []bpgDatum
+	pie   *bpgPie // derived by bpChartPie
+	bar   *bpgBar // derived by bpChartBar
+}
+
+// bpgState is the generative UI state of an App (UI thread only).
+type bpgState struct {
+	inputs  map[string]*bpgInput
+	widgets map[string]*bpgWidget
+	sweep   bool
+}
+
+var bpgStates = map[*App]*bpgState{}
+
+func (a *App) bpg() *bpgState {
+	st := bpgStates[a]
+	if st == nil {
+		st = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}}
+		bpgStates[a] = st
+	}
+	return st
+}
+
+// bpgStreaming is isToolStreaming: the input is not complete yet.
+func bpgStreaming(pt *api.Part) bool {
+	return pt.State != "output-available" && pt.State != "output-error" && pt.State != "output-denied"
+}
+
+// bpgPartKey identifies a tool part across frames.
+func bpgPartKey(m *api.Message, pt *api.Part) string {
+	if pt.ToolCallID != "" {
+		return pt.ToolCallID
+	}
+	return m.ID + "/" + pt.Type
+}
+
+// bpgParse is extractToolInput plus usePlottable, cached per part while
+// its input bytes do not change.
+func (a *App) bpgParse(key string, pt *api.Part) *bpgInput {
+	raw := []byte(pt.Input)
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		raw = nil
+	}
+	if raw == nil && len(pt.Raw) > 0 {
+		var r struct {
+			Args json.RawMessage `json:"args"`
+		}
+		if json.Unmarshal(pt.Raw, &r) == nil {
+			raw = r.Args
+		}
+	}
+	st := a.bpg()
+	if in := st.inputs[key]; in != nil && bytes.Equal(in.raw, raw) {
+		return in
+	}
+	in := &bpgInput{raw: append([]byte(nil), raw...)}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) == nil {
+		in.title = bpgStr(obj["title"])
+		in.desc = bpgStr(obj["description"])
+		in.html = bpgStr(obj["html"])
+		var items []json.RawMessage
+		if json.Unmarshal(obj["data"], &items) == nil {
+			for _, it := range items {
+				var o map[string]any
+				if json.Unmarshal(it, &o) != nil {
+					continue
+				}
+				label, _ := o["label"].(string)
+				v, txt, ok := bpgNumber(o["value"])
+				if label == "" || !ok {
+					continue
+				}
+				in.data = append(in.data, bpgDatum{label: label, value: v, text: txt})
+			}
+		}
+	}
+	st.inputs[key] = in
+	return in
+}
+
+func bpgStr(r json.RawMessage) string {
+	var s string
+	if json.Unmarshal(r, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+// bpgNumber is usePlottable's Number(value) with the finite check.
+func bpgNumber(v any) (float64, string, bool) {
+	var f float64
+	switch x := v.(type) {
+	case float64:
+		f = x
+	case string:
+		s := bytes.TrimSpace([]byte(x))
+		if len(s) == 0 {
+			f = 0
+		} else {
+			p, err := strconv.ParseFloat(string(s), 64)
+			if err != nil {
+				return 0, "", false
+			}
+			f = p
+		}
+	default:
+		return 0, "", false
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, "", false
+	}
+	return f, bpgNum(f), true
+}
+
+// bpgNum prints a number as JS's String(n) does for ordinary values.
+func bpgNum(f float64) string {
+	if f == math.Trunc(f) && math.Abs(f) < 1e21 {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// bpGenUI renders pt as its generative UI component, reporting whether it
+// is one (msgToolCard's hook). GenerativeUIBlock's my-2 wrapper collapses
+// into the components' own my-3, so it adds no margin here.
+func (a *App) bpGenUI(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) bool {
+	name := msgToolName(pt)
+	if !bpgIsTool(name) {
+		return false
+	}
+	key := bpgPartKey(m, pt)
+	in := a.bpgParse(key, pt)
+	streaming := bpgStreaming(pt)
+	top, bottom := azBpgMargins(m, pt) // az_genui.go
+	ui.Column(c.Key("bpg-"+key)).Margin(top, 0, bottom, 0).Children(func() {
+		switch name {
+		case "pieChart":
+			bpChartPie(c, p, in)
+		case "barChart":
+			bpChartBar(c, p, in)
+		case "widgetRenderer":
+			a.bpWidget(c, p, key, in, streaming)
+		}
+	})
+	return true
+}

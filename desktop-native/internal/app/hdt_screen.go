@@ -1,0 +1,982 @@
+package app
+
+// A herdr pane's screen (origin herdr/ScreenView.tsx): the terminal's text
+// in color, history read when scrolled up past it, the keyboard going to
+// the pane, the clipboard both ways and input methods composing where the
+// user clicked. Rows are shaped once per change of their text and size and
+// drawn from that cache, so a frame of a 200×60 colored screen allocates
+// nothing.
+
+import (
+	"context"
+	"math"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	hdtPadX      = 13    // px-4
+	hdtPadTop    = 9.75  // pt-3
+	hdtPadBottom = 13    // pb-4
+	hdtLeading   = 1.25  // leading-[1.25]
+	hdtPinSlack  = 24    // pinned within 24px of the bottom
+	hdtCellProbe = 10    // the probe's "0000000000"
+	hdtViewInset = 32    // clientWidth − 32
+	hdtSizeMin   = 8     // setSize's clamp
+	hdtSizeMax   = 22    // …and fit's
+	hdtFitMin    = 5     // fit's floor
+	hdtCtlTop    = 8.125 // top-2.5
+)
+
+// hdtRun is a stretch of a row in one style, shaped.
+type hdtRun struct {
+	glyphs []ui.Glyph
+	x, w   float32
+	style  herdr.AnsiStyle
+	rune0  int
+}
+
+// hdtRow is one line of the screen, shaped at one size.
+type hdtRow struct {
+	runs []hdtRun
+	w    float32
+	text []rune
+	// xs is where each rune starts; xs[len(text)] is the row's end.
+	xs   []float32
+	seen uint64
+}
+
+// hdtMetrics is the mono face at a size.
+type hdtMetrics struct {
+	size, lh, asc, desc, half float32
+}
+
+func hdtMetricsFor(family string, size, dpr float32) hdtMetrics {
+	fm := ui.Font{Family: family, Size: size}.Metrics()
+	lh := ga1RowPitch(size, dpr) // ga1: whole device pixels a row
+	return hdtMetrics{size: size, lh: lh, asc: fm.Ascent, desc: fm.Descent, half: (lh - (fm.Ascent + fm.Descent)) / 2}
+}
+
+// hdtCell is one cell's width per point of size in family (the probe).
+var hdtCellCache sync.Map
+
+func hdtCell(family string) float32 {
+	if v, ok := hdtCellCache.Load(family); ok {
+		return v.(float32)
+	}
+	g := ui.Shape(strings.Repeat("0", hdtCellProbe), ui.Font{Family: family, Size: 12})
+	w := float32(0)
+	for _, x := range g {
+		w += x.Advance
+	}
+	cell := float32(0.6)
+	if w > 0 {
+		cell = w / hdtCellProbe / 12
+	}
+	hdtCellCache.Store(family, cell)
+	return cell
+}
+
+// hdtRows shapes text's lines at size from cache, keyed by each line's
+// spans; frame stamps them so the cache can drop the unused.
+func hdtRows(cache map[string]*hdtRow, raw, family string, size float32, frame uint64, out []*hdtRow) []*hdtRow {
+	out = out[:0]
+	if raw == "" {
+		return out
+	}
+	var kb strings.Builder
+	for _, spans := range herdr.AnsiLines(raw) {
+		kb.Reset()
+		n3bRowKeyPrefix(&kb, family, size) // n3b: rows shaped in another face or size are others
+		for _, s := range spans {
+			st := s.Style
+			kb.WriteByte(byte(st.Fg.Kind))
+			kb.WriteByte(st.Fg.R)
+			kb.WriteByte(st.Fg.G)
+			kb.WriteByte(st.Fg.B)
+			kb.WriteByte(byte(st.Bg.Kind))
+			kb.WriteByte(st.Bg.R)
+			kb.WriteByte(st.Bg.G)
+			kb.WriteByte(st.Bg.B)
+			var f byte
+			for i, on := range [...]bool{st.Bold, st.Dim, st.Italic, st.Underline, st.Inverse, st.Cursor} {
+				if on {
+					f |= 1 << i
+				}
+			}
+			kb.WriteByte(f)
+			kb.WriteString(s.Text)
+			kb.WriteByte(0)
+		}
+		key := kb.String()
+		rw := cache[key]
+		if rw == nil {
+			rw = hdtShapeRow(spans, family, size)
+			cache[key] = rw
+		}
+		rw.seen = frame
+		out = append(out, rw)
+	}
+	return out
+}
+
+func hdtShapeRow(spans []herdr.AnsiSpan, family string, size float32) *hdtRow {
+	rw := &hdtRow{}
+	x := float32(0)
+	for _, s := range spans {
+		f := ui.Font{Family: family, Size: size, Italic: s.Style.Italic}
+		if s.Style.Bold {
+			f.Weight = 600
+		}
+		rs := []rune(s.Text)
+		g := ui.Shape(s.Text, f)
+		r0 := len(rw.text)
+		// On the cell grid, a wide character two cells (hdt_screen_sel.go).
+		xs, w := m2HdtNaturalSpan(s.Text, g, x) // m2: Electron's advances, no grid (m2_hdt_text.go)
+		rw.xs = append(rw.xs, xs...)
+		rw.text = append(rw.text, rs...)
+		rw.runs = append(rw.runs, hdtRun{glyphs: g, x: x, w: w, style: s.Style, rune0: r0})
+		x += w
+	}
+	rw.w = x
+	rw.xs = append(rw.xs, x)
+	return rw
+}
+
+// at is the rune boundary nearest x.
+func (rw *hdtRow) at(x float32) int {
+	for i := 0; i+1 < len(rw.xs); i++ {
+		if x < (rw.xs[i]+rw.xs[i+1])/2 {
+			return i
+		}
+	}
+	return len(rw.text)
+}
+
+// hdtColorOf resolves an ANSI color against the palette.
+func hdtColorOf(p *theme.Palette, c herdr.Color, def ui.Color) (ui.Color, bool) {
+	switch c.Kind {
+	case herdr.ColorText:
+		return p.Foreground, true
+	case herdr.ColorSecondary:
+		return p.MutedForeground, true
+	case herdr.ColorBackground:
+		return p.Background, true
+	case herdr.ColorRGB:
+		return ui.RGB(c.R, c.G, c.B), true
+	}
+	return def, false
+}
+
+// hdtSel is a selection in rows and runes.
+type hdtSel struct {
+	on, dragging bool
+	a, b         [2]int
+}
+
+func (s hdtSel) ordered() (r0, c0, r1, c1 int) {
+	a, b := s.a, s.b
+	if b[0] < a[0] || (b[0] == a[0] && b[1] < a[1]) {
+		a, b = b, a
+	}
+	return a[0], a[1], b[0], b[1]
+}
+
+func (s hdtSel) empty() bool { return !s.on || s.a == s.b }
+
+// hdtPaint draws rows from (x, y), the visible ones of clip.
+func hdtPaint(pt *ui.Painter, p *theme.Palette, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+	hdtPaintOn(pt, p, p.Foreground, rows, m, x, y, clip, sel, look)
+}
+
+// hdtPaintOn is hdtPaint with def the text color a run with none of its
+// own inherits (a painted screen's, herdr.ScreenBackground).
+func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+	if sc := pt.Scale(); sc > 0 {
+		x = float32(math.Round(float64(x*sc))) / sc
+		y = float32(math.Round(float64(y*sc))) / sc
+	}
+	first := max(0, int((clip.Y-y)/m.lh))
+	last := min(len(rows), int((clip.Y+clip.H-y)/m.lh)+1)
+	selBg := p.Primary.Alpha(0.3)
+	r0, c0, r1, c1 := sel.ordered()
+	for i := first; i < last; i++ {
+		rw := rows[i]
+		top := y + float32(i)*m.lh
+		boxY, boxH := top, m.lh // ga1: a painted run is the full height of its row
+		for k := range rw.runs {
+			ru := &rw.runs[k]
+			_, bgc, op := herdr.SpanColors(ru.style)
+			if ru.style.Cursor && look.drawn() {
+				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, n3bCellFg(p, ru.style), 0) // n3b: the block
+				continue
+			}
+			if bg, ok := hdtColorOf(p, bgc, ui.Transparent); ok {
+				if op > 0 {
+					bg = bg.Alpha(op)
+				}
+				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, bg, 0)
+			}
+		}
+		if !sel.empty() && i >= r0 && i <= r1 {
+			from, to := 0, len(rw.text)
+			if i == r0 {
+				from = min(c0, to)
+			}
+			if i == r1 {
+				to = min(c1, to)
+			}
+			x0, x1 := rw.xs[from], rw.xs[max(from, to)]
+			if i != r1 {
+				x1 += m.size * 0.3 // the line break, selected
+			}
+			if x1 > x0 {
+				pt.Fill(ui.Rect{X: x + x0, Y: top, W: x1 - x0, H: m.lh}, selBg, 0)
+			}
+		}
+		base := top + m.half + m.asc
+		for k := range rw.runs {
+			ru := &rw.runs[k]
+			fgc, _, op := herdr.SpanColors(ru.style)
+			fg, _ := hdtColorOf(p, fgc, def)
+			if op > 0 {
+				fg = fg.Alpha(op)
+			}
+			if ru.style.Cursor {
+				fg = look.cursorText(pt, p, ru.style, def, ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}) // n3b
+			}
+			if len(ru.glyphs) > 0 {
+				pt.Glyphs(ru.glyphs, x, base, fg)
+			}
+			if ru.style.Underline {
+				th := max(1, m.size/12)
+				pt.Fill(ui.Rect{X: x + ru.x, Y: base + m.desc*0.45, W: ru.w, H: th}, fg, 0)
+			}
+		}
+	}
+}
+
+// MARK: - The screen
+
+// hdtScreenState is one pane's screen while shown.
+type hdtScreenState struct {
+	feed    *herdr.ScreenFeed
+	backend *herdr.Backend
+	paneID  string
+	working atomic.Bool
+	seen    uint64
+
+	history        *string
+	loadingHistory bool
+	keepFromBottom float32 // < 0: none
+	pinned         bool
+	scrollY        float32
+	scrollX        float32
+	maxY, maxX     float32
+	wheelRest      float32
+
+	qmu     sync.Mutex
+	queue   []herdr.TerminalInput
+	sending bool
+
+	composing       string
+	clickAt         ui.Point
+	clicked         bool
+	focusReq        bool
+	topReached      bool // scrolled to the top: load the history (hdtScreen)
+	copyReq         bool
+	pasteReq        bool
+	sel             hdtSel
+	selMode         hdtSelMode
+	selFrom, selTo  [2]int // the word or line a double or triple click took
+	barS            hdtBar
+	now             time.Time // the last input's time, the frames' clock
+	hovered         bool
+	viewW, viewH    float32
+	focused         bool
+	cancelHistories context.CancelFunc
+	n3b             n3bScreenX // n3b: cursor blink, uploads
+	ga1             ga1ScreenX // ga1: the redraw a key press answers is followed
+	z6cb            z6cb       // z6: the classic (non-overlay) bar
+
+	// Layout.
+	layKey   string
+	rawLines int
+	rows     []*hdtRow
+	cache    map[string]*hdtRow
+	frame    uint64
+	metrics  hdtMetrics
+	contentW float32
+	contentH float32
+	// The background a full-screen app paints its screen with, carried to
+	// the view's edges, and the text color on it (herdr.ScreenBackground);
+	// paintOK false: the view's own.
+	paintBg, paintFg herdr.Color
+	paintOK          bool
+}
+
+// paintColors are the view's painted background (ok false: none) and the
+// text color a run with none of its own inherits.
+func (st *hdtScreenState) paintColors(p *theme.Palette) (bg, fg ui.Color, ok bool) {
+	fg = p.Foreground
+	if !st.paintOK {
+		return ui.Transparent, fg, false
+	}
+	bg, ok = hdtColorOf(p, st.paintBg, ui.Transparent)
+	if st.paintFg.Set() {
+		fg, _ = hdtColorOf(p, st.paintFg, p.Foreground)
+	}
+	return bg, fg, ok
+}
+
+func (st *hdtScreenState) close() {
+	st.feed.Close()
+	if st.cancelHistories != nil {
+		st.cancelHistories()
+	}
+}
+
+func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
+	s := a.hdt()
+	key := pane.HostID + "|" + pane.ID
+	st := s.screens[key]
+	if st == nil || st.backend != pane.Backend {
+		if st != nil {
+			st.close()
+		}
+		st = &hdtScreenState{backend: pane.Backend, paneID: pane.ID, pinned: true, keepFromBottom: -1, cache: map[string]*hdtRow{}}
+		ctx, cancel := context.WithCancel(context.Background())
+		_ = ctx
+		st.cancelHistories = cancel
+		w := &st.working
+		st.feed = herdr.NewScreenFeed(pane.Backend, pane.ID, w.Load, a.hdtRedraw)
+		s.screens[key] = st
+	}
+	st.seen = s.gen
+	st.working.Store(pane.working())
+	a.hdtStartSweep()
+	return st
+}
+
+// hdtSend queues input for the pane: like goes with like, one call after
+// another in the order pressed.
+func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
+	st.history = nil
+	st.pinned = true
+	st.ga1Input() // ga1
+	st.sel = hdtSel{}
+	st.qmu.Lock()
+	if n := len(st.queue); n > 0 {
+		last := &st.queue[n-1]
+		switch {
+		case last.Keys == nil && next.Keys == nil:
+			last.Text += next.Text
+			next = herdr.TerminalInput{}
+		case last.Keys != nil && next.Keys != nil:
+			last.Keys = append(last.Keys, next.Keys...)
+			next = herdr.TerminalInput{}
+		}
+	}
+	if next.Keys != nil || next.Text != "" {
+		st.queue = append(st.queue, next)
+	}
+	if st.sending {
+		st.qmu.Unlock()
+		return
+	}
+	st.sending = true
+	st.qmu.Unlock()
+	b, id := st.backend, st.paneID
+	go func() {
+		for {
+			st.qmu.Lock()
+			if len(st.queue) == 0 {
+				st.sending = false
+				st.qmu.Unlock()
+				return
+			}
+			item := st.queue[0]
+			st.queue = st.queue[1:]
+			st.qmu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if item.Keys != nil {
+				_ = b.SendKeys(ctx, id, item.Keys)
+			} else {
+				_ = b.SendText(ctx, id, item.Text)
+			}
+			cancel()
+			st.feed.Wake() // n3b: what was typed shows without the poll's wait
+		}
+	}()
+}
+
+// hdtLoadHistory reads the lines above the screen, once.
+func (a *App) hdtLoadHistory(st *hdtScreenState) {
+	if st.history != nil || st.loadingHistory {
+		return
+	}
+	st.loadingHistory = true
+	b, id, shown := st.backend, st.paneID, st.rawLines
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		text, ok := b.ReadHistory(ctx, id, shown)
+		cancel()
+		a.update(func() {
+			st.loadingHistory = false
+			if ok {
+				st.keepFromBottom = st.contentH - st.scrollY
+				st.history = &text
+			}
+		})
+	}()
+}
+
+func (a *App) hdtSetSize(v float32) {
+	s := a.hdt()
+	s.size = hdtClamp(float32(math.Round(float64(v))), hdtSizeMin, n3bSizeMax)
+	artPrefSet(hdtPrefSize, s.size)
+}
+
+// hdtScreen is the pane's screen, filling what it is given.
+func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
+	s := a.hdt()
+	st := a.hdtScreenFor(pane)
+	if st.topReached {
+		st.topReached = false
+		a.hdtLoadHistory(st)
+	}
+	fs := st.feed.State()
+	ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		g := ui.Box(c).Grow(1).Fill().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
+			Label(i18n.T("herdr.screen.terminalInput", "Terminal input"))
+		b := g.Bounds()
+		// The layout follows the last frame's size, as the ResizeObserver.
+		face := a.n3bFace()
+		fontSize := a.n3bSize(s)
+		cell := hdtCell(face.family)
+		viewport := b.W - hdtViewInset - z6cbGutterW() // z6: the stable gutter
+		columns := fs.Cols
+		if columns <= 0 {
+			columns = max(fs.Widest, 80)
+		}
+		fitSize := fontSize
+		windowColumns := columns
+		if viewport > 0 {
+			fitSize = hdtClamp(viewport/(float32(columns)*cell), hdtFitMin, hdtSizeMax)
+			windowColumns = int(math.Floor(float64(viewport / (fontSize * cell))))
+		}
+		shownSize := fontSize
+		if s.mode == "fit" {
+			shownSize = fitSize
+		}
+		shown := fs.Text
+		if st.history != nil {
+			shown = *st.history
+		}
+		dpr := c.DeviceScale() // ga1
+		key := itoa(int(dpr*1000)) + "|" + s.mode + "|" + itoa(columns) + "|" + itoa(windowColumns) + "|" + itoa(int(shownSize*1000)) + "|" + itoa(int(fs.Version)) + "|" + face.family
+		if st.history != nil {
+			key += "|h" + itoa(len(*st.history))
+		}
+		if key != st.layKey {
+			st.layKey = key
+			st.rawLines = 0
+			if fs.Text != "" {
+				st.rawLines = strings.Count(fs.Text, "\n") + 1
+			}
+			raw := ""
+			st.paintOK = false
+			if shown != "" {
+				// A full-screen app's painted background, carried to the view's edges.
+				st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(herdr.AnsiLines(shown))
+				marked := n3bMarked(shown, st.history == nil, fs) // n3b: the cursor, on the live screen
+				if s.mode == "reflow" && windowColumns < columns {
+					raw = herdr.Reflow(marked, columns, windowColumns)
+				} else {
+					raw = herdr.FittingRules(marked, columns)
+				}
+			}
+			st.frame++
+			st.metrics = hdtMetricsFor(face.family, shownSize, dpr)
+			st.rows = hdtRows(st.cache, raw, face.family, shownSize, st.frame, st.rows)
+			st.n3bCursorRow()
+			st.ga1Drawn(raw, st.metrics.lh) // ga1
+			st.contentW = 0
+			for _, r := range st.rows {
+				st.contentW = max(st.contentW, r.w)
+			}
+			if len(st.cache) > 4*len(st.rows)+64 {
+				for k, r := range st.cache {
+					if r.seen != st.frame {
+						delete(st.cache, k)
+					}
+				}
+			}
+		}
+		m := st.metrics
+		st.contentH = hdtPadTop + float32(len(st.rows))*m.lh + hdtPadBottom
+		st.maxY = max(0, st.contentH-b.H)
+		st.maxX = 0
+		if s.mode == "original" {
+			st.maxX = max(0, st.contentW+2*hdtPadX-(b.W-z6cbGutterW()))
+		}
+		switch {
+		case st.keepFromBottom >= 0:
+			st.scrollY = st.contentH - st.keepFromBottom
+			st.keepFromBottom = -1
+		case st.ga1Follow(b.H): // ga1: what a key changed, not the bottom
+		case st.pinned:
+			st.scrollY = st.maxY
+		}
+		st.n3bClampY() // n3b: a redraw can pin the view, never unpin it
+		st.scrollX = hdtClamp(st.scrollX, 0, st.maxX)
+		st.viewW, st.viewH = b.W, b.H
+		st.z6cbTick(c) // z6: a held arrow or track repeats
+		st.hovered = g.Hovered()
+		if !st.hovered {
+			st.barS.hover = false
+		}
+
+		if st.focusReq {
+			st.focusReq = false
+			g.Focus()
+		}
+		if st.copyReq {
+			st.copyReq = false
+			if t := st.selText(); t != "" {
+				c.WriteClipboard(t)
+			}
+		}
+		if st.pasteReq {
+			st.pasteReq = false
+			// n3b: a pasted file or image goes up, its path pasted.
+			if t := c.ReadClipboard(); !a.n3bPasteFiles(c, st) && t != "" {
+				a.hdtSend(st, herdr.TerminalInput{Text: herdr.PastedText(t)})
+			}
+		}
+		st.focused = g.Focused()
+		caret := ui.Rect{X: hdtPadX, Y: b.H - 9.75 - 20, W: 1, H: 20}
+		if st.clicked {
+			caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - m.lh/2, W: 1, H: m.lh}
+		}
+		g.TextCaret(caret)
+		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
+		rows, sel := st.rows, st.sel
+		look := a.n3bLookOf(st, face)
+		a.n3bDrop(g, st)
+		paintBg, paintFg, painted := st.paintColors(p)
+		g.Draw(func(pt *ui.Painter, r ui.Rect) {
+			if painted {
+				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
+			}
+			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
+				hdtPaintOn(pt, p, paintFg, rows, m, r.X+hdtPadX-st.scrollX, r.Y+hdtPadTop-st.scrollY, r, sel, look.at(pt))
+			})
+			hdtPaintBar(pt, p, st, r)
+		})
+		if shown == "" {
+			g.Children(func() {
+				ui.Text(c, i18n.T("herdr.screen.loading", "Reading the screen…")).FontSize(12.5).LineHeight(1.5).
+					TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Margin(32.5, 0, 0, 0)
+			})
+		}
+
+		a.hdtScreenControls(c, p, s, shownSize)
+		a.n3bUploadPill(c, p, st)
+		if st.composing != "" {
+			x, y := float32(hdtPadX), float32(-1)
+			if st.clicked {
+				x, y = st.clickAt.X, st.clickAt.Y+m.lh/2+4
+			}
+			box := ui.Box(c).Absolute().Left(x).MaxWidthPercent(60).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).
+				Padding(4, 8)
+			if y >= 0 {
+				box.Top(y)
+			} else {
+				box.Bottom(9.75)
+			}
+			hdtShadowSm(box).Children(func() {
+				ui.Text(c, st.composing).Font(theme.FontMono).FontSize(13).LineHeight(20.0 / 13).TextColor(p.Foreground).Underline()
+			})
+		}
+		if !st.focused && shown != "" {
+			btn := ui.ButtonBase(c).Absolute().Bottom(9.75).Left(0).Right(0).Margin(0, 0).Justify(ui.Center).PassThrough()
+			btn.Children(func() {
+				pill := ui.ButtonBase(c).Radius(999).Border(1, p.Border.Alpha(0.7)).Background(p.Background.Alpha(0.9)).Padding(3.25, 9.75).
+					Label(i18n.T("herdr.screen.clickToType", "Click to type in the terminal"))
+				fg := p.MutedForeground
+				if pill.Hovered() {
+					fg = p.Foreground
+				}
+				fg = fadeColor(pill, fgKey{}, fg, hoverDuration)
+				hdtShadowSm(pill).Children(func() {
+					ui.Text(c, i18n.T("herdr.screen.clickToType", "Click to type in the terminal")).FontSize(11.5).LineHeight(16.0 / 11.5).TextColor(fg)
+				})
+				if pill.Clicked() {
+					st.focusReq = true
+				}
+			})
+		}
+	})
+}
+
+// hdtScreenControls is the size and width pill at the top right.
+func (a *App) hdtScreenControls(c *ui.Context, p *theme.Palette, s *hdtState, shownSize float32) {
+	fit := s.mode == "fit"
+	pill := ui.Row(c).Absolute().Top(hdtCtlTop).Right(hdtPadX).AlignItems(ui.Center).Gap(3.25).Radius(999).
+		Border(1, p.Border.Alpha(0.7)).Background(p.Background.Alpha(0.9)).Padding(1.625)
+	hdtShadowSm(pill).Children(func() {
+		if hdtGhost(c, hdtIconMinus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.smaller", "Smaller text"), fit).Clicked() {
+			a.hdtSetSize(shownSize - 1)
+		}
+		ui.Text(c, itoa(int(math.Round(float64(shownSize))))+" pt").Width(29.25).TextAlign(ui.Center).FontSize(11).LineHeight(16.0 / 11).
+			FontFeatures("tnum").TextColor(p.MutedForeground)
+		if hdtGhost(c, hdtIconPlus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.larger", "Larger text"), fit).Clicked() {
+			a.hdtSetSize(shownSize + 1)
+		}
+		icon := hdtIconWrapText
+		switch s.mode {
+		case "original":
+			icon = hdtIconArrowLeftRight
+		case "fit":
+			icon = hdtIconShrink
+		}
+		trig := z6Title(c, p, hdtGhost(c, icon, 19.5, 11.375, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.width", "Screen width"), false), i18n.T("herdr.screen.width", "Screen width"))
+		if trig.Clicked() {
+			s.modeOpen = !s.modeOpen
+		}
+		hdtPopover(c, p, trig, &s.modeOpen, &s.modePres, 156, 3.25, true, func(panel ui.Element) {
+			ui.Column(c).FillWidth().Children(func() {
+				for _, md := range [...]struct {
+					mode  string
+					icon  *ui.SVG
+					label string
+				}{
+					{"reflow", hdtIconWrapText, i18n.T("herdr.screen.reflow", "Wrap to window")},
+					{"original", hdtIconArrowLeftRight, i18n.T("herdr.screen.original", "Original width")},
+					{"fit", hdtIconShrink, i18n.T("herdr.screen.fit", "Shrink to fit")},
+				} {
+					cur := s.mode == md.mode
+					row := hdtMenuRow(c, p, md.icon, md.label, func() {
+						if cur {
+							ui.Box(c).Size(4.875, 4.875).Radius(999).Background(p.Primary).Shrink(0)
+						}
+					}).Key(md.mode)
+					if row.Clicked() {
+						s.mode = md.mode
+						artPrefSet(hdtPrefMode, md.mode)
+					}
+				}
+			})
+		})
+	})
+}
+
+// selText is the selection's text.
+//
+// z6: as Chromium copies origin's rows (white-space: pre divs, an empty
+// row an empty div; z6-out/copy): the text as drawn, trailing spaces
+// kept, and a line break leaving each row unless the last character
+// copied is one already (or none was), so a run of empty rows copies
+// one "\n": "abc", "", "def" from b to e is "bc\nde".
+func (st *hdtScreenState) selText() string {
+	if st.sel.empty() {
+		return ""
+	}
+	r0, c0, r1, c1 := st.sel.ordered()
+	return z6SelText(st.rows, r0, c0, r1, c1)
+}
+
+// pos is the row and rune under a point of the element.
+func (st *hdtScreenState) pos(x, y float32) [2]int {
+	m := st.metrics
+	if len(st.rows) == 0 || m.lh <= 0 {
+		return [2]int{0, 0}
+	}
+	cy := y + st.scrollY - hdtPadTop
+	r := int(math.Floor(float64(cy / m.lh)))
+	if r < 0 {
+		return [2]int{0, 0}
+	}
+	if r >= len(st.rows) {
+		return [2]int{len(st.rows) - 1, len(st.rows[len(st.rows)-1].text)}
+	}
+	return [2]int{r, st.rows[r].at(x + st.scrollX - hdtPadX)}
+}
+
+// hdtScreenInput is the screen's keyboard, pointer and wheel.
+func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent) bool {
+	s := a.hdt()
+	if !ev.Time.IsZero() {
+		st.now = ev.Time
+	}
+	switch ev.Kind {
+	case ui.InputKeyDown:
+		mods := ev.Mods
+		if mods&ui.Super != 0 && mods&(ui.Ctrl|ui.Alt) == 0 && s.mode != "fit" {
+			switch ev.Key {
+			case ui.KeyEqual:
+				a.hdtSetSize(a.n3bSize(s) + 1)
+				return true
+			case ui.KeyMinus:
+				a.hdtSetSize(a.n3bSize(s) - 1)
+				return true
+			case ui.Key0:
+				a.n3bResetSize() // back to Settings → Terminal's size
+				return true
+			}
+		}
+		if st.composing != "" {
+			return false
+		}
+		if a.n3bPageKey(st, pane, ev) {
+			return true
+		}
+		out := herdr.TerminalKeyInput(hdtDOMKey(ev))
+		if out == nil {
+			return false
+		}
+		a.hdtSend(st, *out)
+		return true
+	case ui.InputText:
+		st.composing = ""
+		if ev.Text == "" {
+			return false
+		}
+		a.hdtSend(st, herdr.TerminalInput{Text: ev.Text})
+		return true
+	case ui.InputCompose:
+		st.composing = ev.Text
+		return true
+	case ui.InputCommand:
+		switch ev.Text {
+		case "copy":
+			if st.sel.empty() {
+				return false
+			}
+			st.copyReq = true
+			return true
+		case "paste", "pasteAndMatchStyle":
+			st.pasteReq = true
+			return true
+		case "selectAll":
+			if n := len(st.rows); n > 0 {
+				st.sel = hdtSel{on: true, a: [2]int{0, 0}, b: [2]int{n - 1, len(st.rows[n-1].text)}}
+			}
+			return true
+		}
+		return false
+	case ui.InputPointerDown:
+		if ev.Button != 0 {
+			return false
+		}
+		if z6Classic() && st.z6cbPress(ev.X, ev.Y) || st.barPress(ev.X, ev.Y) { // z6: the classic bar
+			return true
+		}
+		st.clickAt, st.clicked = ui.Point{X: ev.X, Y: ev.Y}, true
+		st.selectAt(ev.X, ev.Y, ev.Clicks)
+		return true
+	case ui.InputPointerMove:
+		st.z6cb.at = ui.Point{X: ev.X, Y: ev.Y} // z6: the classic bar's hover
+		if st.barS.dragging {
+			st.barDrag(ev.Y)
+			return true
+		}
+		if ev.Button < 0 {
+			st.hoverBar(ev.X)
+		}
+		if !st.sel.dragging {
+			return false
+		}
+		st.selectTo(ev.X, ev.Y)
+		return true
+	case ui.InputPointerUp:
+		if st.z6cbRelease() { // z6
+			return true
+		}
+		if st.barS.dragging {
+			st.barS.dragging = false
+			st.hoverBar(ev.X)
+			return true
+		}
+		if !st.sel.dragging {
+			return false
+		}
+		st.sel.dragging = false
+		// A click types into the screen, unless it selected text to copy.
+		if st.sel.a == st.sel.b {
+			st.sel = hdtSel{}
+			st.focusReq = true
+		}
+		return true
+	case ui.InputScroll:
+		atTop := st.scrollY <= 0
+		atBottom := st.maxY-st.scrollY < 2
+		if herdr.WheelGoesToApp(pane.Agent, pane.Scrollback) && st.history == nil {
+			edge := (ev.DY < 0 && atTop) || (ev.DY > 0 && atBottom)
+			if edge {
+				st.wheelRest += ev.DY
+				n := int(st.wheelRest / herdr.WheelNotchPx)
+				if n != 0 {
+					st.wheelRest -= float32(n) * herdr.WheelNotchPx
+					a.hdtSend(st, herdr.TerminalInput{Text: herdr.WheelInput(n)})
+				}
+				return true
+			}
+		} else if ev.DY < 0 && atTop {
+			a.hdtLoadHistory(st)
+		} else if ev.DY > 0 && st.history != nil && atBottom {
+			st.history = nil
+			st.pinned = true
+			return true
+		}
+		st.scrollY = hdtClamp(st.scrollY+ev.DY, 0, st.maxY)
+		st.scrollX = hdtClamp(st.scrollX+ev.DX, 0, st.maxX)
+		st.scrolled()
+		if st.scrollY <= 0 && ev.DY < 0 {
+			a.hdtLoadHistory(st)
+		}
+		return true
+	}
+	return false
+}
+
+// MARK: - Pieces H2's pane uses
+
+// hdtTerminalTextIn is ANSI text in a face, one row per line
+// (origin TerminalText); n3b: in Settings → Terminal's face (n3bTerminalText).
+func hdtTerminalTextIn(c *ui.Context, p *theme.Palette, text, family string, size float32) {
+	t := hdtTexts.get(text, family, size)
+	m := hdtMetricsFor(family, size, c.DeviceScale()) // ga1
+	rows := t.rows
+	ui.Box(c).Size(t.w, float32(len(rows))*m.lh).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+		hdtPaint(pt, p, rows, m, r.X, r.Y, pt.Visible(), hdtSel{}, n3bLook{})
+	})
+}
+
+// hdtTextCache keeps the shaped rows of static texts.
+type hdtTextCache struct {
+	mu    sync.Mutex
+	frame uint64
+	rows  map[string]*hdtRow
+	texts map[string]*hdtText
+}
+
+type hdtText struct {
+	rows []*hdtRow
+	w    float32
+	seen uint64
+}
+
+var hdtTexts = &hdtTextCache{rows: map[string]*hdtRow{}, texts: map[string]*hdtText{}}
+
+func (tc *hdtTextCache) get(text, family string, size float32) *hdtText {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	tc.frame++
+	key := family + "\x00" + itoa(int(size*100)) + "\x00" + text
+	t := tc.texts[key]
+	if t == nil {
+		t = &hdtText{rows: hdtRows(tc.rows, text, family, size, tc.frame, nil)}
+		for _, r := range t.rows {
+			t.w = max(t.w, r.w)
+		}
+		tc.texts[key] = t
+	}
+	t.seen = tc.frame
+	// Forget what has not been shown for a long while.
+	if len(tc.texts) > 256 {
+		for k, v := range tc.texts {
+			if tc.frame-v.seen > 4096 {
+				delete(tc.texts, k)
+			}
+		}
+		live := map[*hdtRow]bool{}
+		for _, v := range tc.texts {
+			for _, r := range v.rows {
+				live[r] = true
+			}
+		}
+		for k, r := range tc.rows {
+			if !live[r] {
+				delete(tc.rows, k)
+			}
+		}
+	}
+	return t
+}
+
+// hdtKeys are the keys a terminal agent needs that a composer can't type.
+var hdtKeys = [...]struct {
+	label string
+	key   string
+}{
+	{"esc", "esc"}, {"⌃C", "ctrl+c"}, {"⇧⇥", "shift+tab"}, {"⇥", "tab"}, {"↑", "up"},
+	{"↓", "down"}, {"←", "left"}, {"→", "right"}, {"⏎", "enter"}, {"⌫", "backspace"},
+}
+
+// hdtKeyStrip is origin KeyStrip: a row of round key buttons.
+func hdtKeyStrip(c *ui.Context, p *theme.Palette, send func(keys ...string)) {
+	ui.Row(c).Gap(4.875).Padding(1.625).Children(func() {
+		for _, k := range hdtKeys {
+			b := ui.ButtonBase(c).MinWidth(38).Shrink(0).Radius(999).Border(1, p.Border.Alpha(0.7)).Background(p.Background).
+				Padding(3.25, 9.75).Justify(ui.Center).Label(k.label).Key(k.key)
+			if b.Hovered() {
+				b.Background(p.Muted)
+			}
+			to := float32(1)
+			if b.Pressed() {
+				to = 0.94
+			}
+			sc := b.AnimateWith(hdtPressKey{}, to, hoverDuration, cssEase)
+			b.Scale(sc, sc).Transition(colorFade(hoverDuration)).Children(func() {
+				ui.Text(c, k.label).Font(theme.FontMono).FontSize(12).FontWeight(500).LineHeight(16.0 / 12).TextColor(p.Foreground)
+			})
+			if b.Clicked() {
+				send(k.key)
+			}
+		}
+	})
+}
+
+type hdtPressKey struct{}
+
+// hdtKeysToggle is the round "keys" toggle beside a composer; true when
+// clicked.
+func hdtKeysToggle(c *ui.Context, p *theme.Palette, on bool) bool {
+	return hdtKeysToggleSized(c, p, on, 29.25)
+}
+
+// hdtKeysToggleSized is hdtKeysToggle at size (the herdr composer's
+// density makes its icon buttons 22.75).
+func hdtKeysToggleSized(c *ui.Context, p *theme.Palette, on bool, size float32) bool {
+	label := i18n.T("herdr.screen.showKeys", "Show keys")
+	if on {
+		label = i18n.T("herdr.screen.hideKeys", "Hide keys")
+	}
+	b := ui.ButtonBase(c).Size(size, size).Radius(999).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label)
+	szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+	fg := p.Foreground
+	switch {
+	case on && b.Hovered():
+		b.Background(p.Primary.Alpha(0.9))
+		fg = p.PrimaryForeground
+	case on:
+		b.Background(p.Primary)
+		fg = p.PrimaryForeground
+	case b.Hovered():
+		b.Background(p.Muted)
+	}
+	b.Transition(colorFade(hoverDuration)).Children(func() {
+		ui.Icon(c, hdtIconCommand).Size(13, 13).TextColor(fg)
+	})
+	return b.Clicked()
+}

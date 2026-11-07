@@ -1,0 +1,423 @@
+package app
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The slash picker is PromptsPicker, as ChatComposer wires it: a "/"
+// at the start or after a space opens it over the form, filtered by what
+// follows; built-in commands, skills and saved prompts, picked with the
+// arrows (or Ctrl+N/P, Tab) and Enter, or the mouse.
+//
+// ACP agent commands and plugin commands come from tk_slash.go; running
+// a plugin command is a stub there (no server route).
+
+var (
+	cmpSparkles = lucide(`<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle>`)
+
+	// cmpSlashTrigger is ChatComposer's /(?:^|\s)\/(\S*)$/.
+	cmpSlashTrigger = regexp.MustCompile(`(?:^|\s)/(\S*)$`)
+	cmpSlashSpaces  = regexp.MustCompile(`\s{2,}`)
+	cmpGray500      = ui.Hex("#6a7282")
+)
+
+const (
+	cmpSlashBuiltIn = iota
+	cmpSlashSkill
+	cmpSlashPrompt
+	cmpSlashACP
+	cmpSlashPlugin
+)
+
+type cmpSlashItem struct {
+	kind    int
+	id      string
+	name    string
+	label   string // "/compact", "/skills:name", "/prompts:name"
+	desc    string
+	content string
+	hint    string // an ACP command's input hint
+}
+
+type cmpSlashState struct {
+	key, text string
+	sig       time.Time // the lists' load time the items were built from
+	tkGen     int       // a.tk.slashGen the items were built from
+	match     bool
+	dismissed bool
+	header    string
+	items     []cmpSlashItem
+	sel, hov  int
+	scroll    bool
+	p         cmpHover
+}
+
+func (a *App) cmpSlashS() *cmpSlashState {
+	if a.cmp.slash == nil {
+		a.cmp.slash = &cmpSlashState{hov: -1}
+	}
+	return a.cmp.slash
+}
+
+// cmpSlashRefresh finds the trigger and filters the items again, only
+// when the text, the thread or the lists changed.
+func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
+	s := a.cmpSlashS()
+	a.tkSlashLoad(key, text)
+	if s.key == key && s.text == text && s.sig.Equal(a.cmp.listsAt) && s.tkGen == a.tk.slashGen && s.items != nil {
+		return s
+	}
+	if s.key != key || s.text != text {
+		s.dismissed = false
+	}
+	s.key, s.text, s.sig, s.tkGen = key, text, a.cmp.listsAt, a.tk.slashGen
+	n := len(s.items)
+	s.items = s.items[:0]
+	if s.items == nil {
+		s.items = make([]cmpSlashItem, 0, 16)
+	}
+	m := cmpSlashTrigger.FindStringSubmatch(text)
+	s.match = m != nil
+	search := ""
+	if m != nil {
+		search = m[1]
+	}
+	lower := strings.ToLower(search)
+	builtIn := key != "" // Chat.tsx passes /compact; Main.tsx has no built-ins
+	var skills int
+	for _, sk := range a.cmp.skillList {
+		if sk.Enabled {
+			skills++
+		}
+	}
+	prompts := len(a.cmp.prompts)
+	acpN, plugN := a.tkSlashCounts(key)
+	hasCmds, hasPrompts, hasSkills := builtIn || acpN > 0 || plugN > 0, prompts > 0, skills > 0
+	switch {
+	case hasCmds && hasPrompts && hasSkills:
+		s.header = i18n.T("chat.commandsPromptsAndSkills", "Commands, Prompts & Skills")
+	case hasCmds && hasSkills:
+		s.header = i18n.T("chat.commandsAndSkills", "Commands & Skills")
+	case hasPrompts && hasSkills:
+		s.header = i18n.T("chat.promptsAndSkills", "Prompts & Skills")
+	case hasCmds && hasPrompts:
+		s.header = i18n.T("chat.commandsAndPrompts", "Commands & Prompts")
+	case hasSkills:
+		s.header = i18n.T("chat.skills.title", "Skills")
+	case hasCmds:
+		s.header = i18n.T("chat.commands", "Commands")
+	default:
+		s.header = i18n.T("settings.prompts.title", "Prompts")
+	}
+	if !hasCmds && !hasPrompts && !hasSkills {
+		s.match = false
+	}
+	if !s.match {
+		s.sel = 0
+		return s
+	}
+	if builtIn {
+		desc := i18n.T("chat.compact.commandDescription", "Compress conversation history to save tokens")
+		if search == "" || strings.Contains("compact", lower) || strings.Contains(strings.ToLower(desc), lower) {
+			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "compact", name: "compact", label: "/compact", desc: desc})
+		}
+	}
+	s.items = a.tkSlashItems(s.items, key, search, lower)
+	for _, sk := range a.cmp.skillList {
+		if !sk.Enabled {
+			continue
+		}
+		ln := strings.ToLower(sk.Name)
+		if search == "" || strings.Contains(ln, lower) || strings.Contains(strings.ToLower(sk.Description), lower) || strings.Contains("skills:"+ln, lower) {
+			s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, desc: strings.Join(strings.Fields(sk.Description), " ")})
+		}
+	}
+	// Prompts rank a name prefix over a name substring over the body.
+	bare := strings.TrimPrefix(lower, "prompts:")
+	start := len(s.items)
+	score := make([]int, 0, prompts)
+	for _, pr := range a.cmp.prompts {
+		sc := 0
+		if search != "" {
+			n := strings.ToLower(pr.Name)
+			ns := "prompts:" + n
+			body := strings.ToLower(pr.Content)
+			switch {
+			case strings.HasPrefix(n, bare) || strings.HasPrefix(ns, lower):
+				sc = 0
+			case strings.Contains(n, bare) || strings.Contains(ns, lower):
+				sc = 1
+			case strings.Contains(body, lower) || strings.Contains(body, bare):
+				sc = 2
+			default:
+				continue
+			}
+		}
+		s.items = append(s.items, cmpSlashItem{kind: cmpSlashPrompt, id: pr.ID, name: pr.Name, label: "/prompts:" + pr.Name, desc: strings.Join(strings.Fields(pr.Content), " "), content: pr.Content})
+		score = append(score, sc)
+	}
+	sort.Stable(cmpSlashByScore{s.items[start:], score})
+	if len(s.items) != n {
+		s.sel = 0
+	}
+	if s.sel >= len(s.items) {
+		s.sel = 0
+	}
+	return s
+}
+
+type cmpSlashByScore struct {
+	items []cmpSlashItem
+	score []int
+}
+
+func (b cmpSlashByScore) Len() int           { return len(b.items) }
+func (b cmpSlashByScore) Less(i, j int) bool { return b.score[i] < b.score[j] }
+func (b cmpSlashByScore) Swap(i, j int) {
+	b.items[i], b.items[j] = b.items[j], b.items[i]
+	b.score[i], b.score[j] = b.score[j], b.score[i]
+}
+
+// cmpSlashKey is PromptsPicker's capture-phase keydown while it is open
+// with items: move, pick, close.
+func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bool {
+	s := a.cmp.slash
+	if s == nil || s.key != key || !s.p.open || len(s.items) == 0 {
+		return false
+	}
+	n := len(s.items)
+	ctrl := k.Mods&ui.Ctrl != 0
+	switch {
+	case k.Key == ui.KeyDown || ctrl && k.Key == ui.KeyN || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0:
+		s.sel = (s.sel + 1) % n
+		s.scroll = true
+	case k.Key == ui.KeyUp || ctrl && k.Key == ui.KeyP || k.Key == ui.KeyTab:
+		s.sel = (s.sel - 1 + n) % n
+		s.scroll = true
+	case k.Key == ui.KeyEnter:
+		it := s.items[s.sel]
+		t := a.cmpSlashPick(key, it, k.Text(), submit)
+		k.SetText(t)
+		a.draft[key] = t
+		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(t), key
+	case k.Key == ui.KeyEscape:
+		s.dismissed = true
+	default:
+		return false
+	}
+	a.update(func() {})
+	return true
+}
+
+// cmpSlashPick is handleSlashSelect: the trigger comes out, then a prompt
+// or a command is sent, and a skill's <name> token is toggled with the
+// skill selection. It returns the composer's new text.
+func (a *App) cmpSlashPick(key string, it cmpSlashItem, input string, submit func(string) bool) string {
+	s := a.cmpSlashS()
+	s.dismissed = true
+	base := strings.TrimSpace(cmpSlashTrigger.ReplaceAllString(input, ""))
+	join := func(x string) string {
+		if base == "" {
+			return x
+		}
+		return base + " " + x
+	}
+	switch it.kind {
+	case cmpSlashPrompt, cmpSlashBuiltIn:
+		t := join(it.content)
+		if it.kind == cmpSlashBuiltIn {
+			t = join("/" + it.id)
+		}
+		if submit(t) {
+			return ""
+		}
+		return t
+	}
+	if t, ok := a.tkSlashPick(it, base, submit); ok {
+		return t
+	}
+	tok := "<" + it.name + ">"
+	on := !cmpHasToken(base, tok)
+	sel := a.cmpSkills(key)
+	var ids []string
+	if sel.auto {
+		if on {
+			ids = []string{it.id}
+		}
+	} else {
+		for _, id := range sel.ids {
+			if id != it.id {
+				ids = append(ids, id)
+			}
+		}
+		if on {
+			ids = append(ids, it.id)
+			if cmpHasID(sel.ids, it.id) {
+				ids = sel.ids
+			}
+		}
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	a.cmpSetSkills(key, cmpSel{ids: ids})
+	if on {
+		return join(tok) + " "
+	}
+	return strings.TrimSpace(cmpSlashSpaces.ReplaceAllString(cmpDropToken(base, tok), " "))
+}
+
+func cmpHasID(ids []string, id string) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// cmpTokenAt reports whether tok at i stands alone: (?:^|\s)tok(?=\s|$).
+func cmpTokenAt(s, tok string, i int) bool {
+	if i > 0 && !strings.ContainsAny(s[i-1:i], " \t\n\r\f\v") {
+		return false
+	}
+	j := i + len(tok)
+	return j == len(s) || strings.ContainsAny(s[j:j+1], " \t\n\r\f\v")
+}
+
+func cmpHasToken(s, tok string) bool {
+	for i := 0; ; {
+		k := strings.Index(s[i:], tok)
+		if k < 0 {
+			return false
+		}
+		if cmpTokenAt(s, tok, i+k) {
+			return true
+		}
+		i += k + 1
+	}
+}
+
+// cmpDropToken replaces each standalone tok (and the space before it)
+// with one space.
+func cmpDropToken(s, tok string) string {
+	var b strings.Builder
+	for i := 0; ; {
+		k := strings.Index(s[i:], tok)
+		if k < 0 {
+			b.WriteString(s[i:])
+			return b.String()
+		}
+		at := i + k
+		if !cmpTokenAt(s, tok, at) {
+			b.WriteString(s[i : at+1])
+			i = at + 1
+			continue
+		}
+		from := at
+		if from > i && from > 0 {
+			from-- // the \s the match starts with
+		}
+		b.WriteString(s[i:from])
+		b.WriteByte(' ')
+		i = at + len(tok)
+	}
+}
+
+// cmpSlashPicker builds the picker for the form it is in: an anchor at
+// the form's top start (PopoverAnchor's absolute bottom-full left-0 span)
+// and the PopoverContent over it (side top, sideOffset 8, w-[320px]).
+func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, text *string, submit func(string) bool) {
+	s := a.cmpSlashRefresh(key, *text)
+	want := s.match && !s.dismissed
+	if !want && !s.p.open && !s.p.pres.leaving {
+		s.p.pres.shown(false)
+		return
+	}
+	anchor := ui.Box(c).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
+	s.p.top = true
+	s.p.open = want
+	if want && !s.p.pres.was {
+		s.sel, s.scroll = 0, true // reset as the picker opens
+	}
+	a.cmpCard(c, p, anchor, &s.p, 320, 8, func(panel ui.Element) {
+		panel.KeepFocus()
+		ui.Column(c).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Children(func() {
+			ui.Text(c, s.header).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
+			ui.Scroll(c).MaxHeight(240).Padding(3.25).Children(func() {
+				if len(s.items) == 0 {
+					ui.Text(c, i18n.T("settings.prompts.noPrompts", "No prompts yet")).FontSize(textSm).LineHeight(lhSm).
+						TextColor(cmpGray500).Padding(13, 0).TextAlign(ui.Center).FillWidth()
+					return
+				}
+				hov := -1
+				for i := range s.items {
+					if a.cmpSlashRow(c, p, s, i, key, text, submit) {
+						hov = i
+					}
+				}
+				if hov != s.hov {
+					if hov >= 0 {
+						s.sel = hov
+					}
+					s.hov = hov
+				}
+			})
+		})
+	})
+	if want && !s.p.open {
+		s.dismissed = true // Escape or a press outside closed it
+	}
+}
+
+// cmpSlashRow is one item: a 14px icon, the mono command in primary and
+// its truncated description in gray-500. It reports whether it is hovered.
+func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i int, key string, text *string, submit func(string) bool) bool {
+	it := s.items[i]
+	row := ui.ButtonBase(c).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
+	hovered := row.Hovered()
+	switch {
+	case i == s.sel:
+		row.Background(p.Foreground.Alpha(0.1))
+	case hovered:
+		row.Background(p.Foreground.Alpha(0.05))
+	}
+	icon, fg := cmpSparkles, g5Yellow500
+	switch it.kind {
+	case cmpSlashBuiltIn:
+		icon, fg = luTerminal, g5Green500
+	case cmpSlashSkill:
+		icon, fg = cmpWand2, g5Purple500
+	case cmpSlashACP:
+		icon, fg = luTerminal, p.MutedForeground
+	case cmpSlashPlugin:
+		icon, fg = tkPlug, g5Blue500
+	}
+	row.Transition(colorFade(150 * time.Millisecond)).Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(fg).Shrink(0)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			a.tkSlashLabel(c, p, it)
+			ui.Text(c, it.desc).FontSize(textXs).LineHeight(lhXs).TextColor(cmpGray500).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
+		})
+	})
+	if i == s.sel && s.scroll {
+		row.ScrollIntoView()
+		s.scroll = false
+	}
+	if row.Clicked() {
+		t := a.cmpSlashPick(key, it, *text, submit)
+		*text = t
+		a.draft[key] = t
+		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(t), key
+	}
+	return hovered
+}

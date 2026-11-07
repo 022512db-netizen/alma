@@ -1,0 +1,1392 @@
+package app
+
+// HerdrSidebar: the sidebar's herdr side. One computer's conversations,
+// newest first, grouped by workspace, with what needs you on top
+// (HerdrSidebar.tsx, motion.tsx).
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// motion.tsx: springs without bounce for what moves, a strong ease-out
+// for what comes and goes. SPRING is framer's own physics (hds_spring.go).
+var (
+	hdsSpring  = ui.Animation{Spring: hdsFramerSpring(350*time.Millisecond, 0)}
+	hdsEaseOut = ui.CubicBezier(.23, 1, .32, 1)
+)
+
+const (
+	hdsEnter = 220 * time.Millisecond
+	hdsLeave = 140 * time.Millisecond
+)
+
+// ENTER and LEAVE: what comes into view, and what goes, quicker.
+var (
+	hdsEnterAnim = ui.Animation{Duration: hdsEnter, Ease: hdsEaseOut}
+	hdsLeaveAnim = ui.Animation{Duration: hdsLeave, Ease: hdsEaseOut}
+)
+
+// hdsItem is ITEM: a row or card arriving (fade and scale on ENTER) or
+// leaving (on LEAVE) among others, which close ranks on the spring.
+func hdsItem() ui.ElementTransition {
+	return ui.ElementTransition{Animation: &hdsSpring, Position: true,
+		Enter: &ui.Motion{Scale: .97, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Scale: .97, Animation: &hdsLeaveAnim}}
+}
+
+// hdsGroupMotion is a workspace group's ITEM, but for its place while the
+// Needs you section above springs open or shut: motion.div's height moves
+// what is below with the layout, as framer never animates a layout change
+// that no render made. With a spring of its own the group chased the
+// section frame by frame and lagged onto the cards.
+func (a *App) hdsGroupMotion() ui.ElementTransition {
+	t := hdsItem()
+	if a.hds.folding {
+		t.Position, t.Colors = false, true // Colors: a group has none, and none set would animate all
+	}
+	return t
+}
+
+// hdsPop is the scale-and-fade of a small thing coming (ENTER) and going
+// (LEAVE): the unread pill, a row's accessory.
+func hdsPop(scale float32) ui.ElementTransition {
+	return ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut, Enter: &ui.Motion{Scale: scale}, Exit: &ui.Motion{Scale: scale, Animation: &hdsLeaveAnim}}
+}
+
+type (
+	hdsChipMatch   struct{}
+	hdsRowMatch    struct{}
+	hdsRevealKey   struct{}
+	hdsRevealOpKey struct{}
+	hdsChevronKey  struct{}
+	hdsSpinKey     struct{}
+	hdsDragKey     struct{}
+	hdsPressKey    struct{}
+)
+
+// hdsReveal is Reveal: a body opening by its height on the spring.
+//
+// It reports whether the height is still springing.
+func hdsReveal(c *ui.Context, key string, open bool, fn func(body ui.Element)) (moving bool) {
+	outer := ui.Column(c.Key(key)).Shrink(0).Clip()
+	t := float32(0)
+	d := hdsLeave
+	if open {
+		t, d = 1, hdsEnter
+	}
+	v := outer.Spring(hdsRevealKey{}, t, hdsSpring.Spring)
+	o := outer.AnimateWith(hdsRevealOpKey{}, t, d, hdsEaseOut)
+	if !open && v <= 0.001 {
+		outer.Height(0)
+		return false
+	}
+	if o < 1 {
+		outer.Opacity(max(o, 0))
+	}
+	// body is made inside outer: an element joins the parent being built
+	// when it is made, and one made before outer.Children sat beside outer,
+	// which only sprang an empty gap above the content (the cards dropped
+	// onto the rows below, then jumped back).
+	outer.Children(func() {
+		body := ui.Column(c.Key(key + "-in")).Shrink(0)
+		if h := body.LayoutBounds().H; v < 0.999 || !open {
+			outer.Height(max(v*h, 0))
+		}
+		fn(body)
+	})
+	return v < 0.999 || !open
+}
+
+// hdsSpin turns an icon once a second.
+func hdsSpin(ic ui.Element) ui.Element {
+	return ic.Rotate(ic.Loop(hdsSpinKey{}, time.Second, ui.Linear) * 360)
+}
+
+// hdsRouteOf splits an /agents route: its host, its pane, whether it is
+// a computer's screen.
+func hdsRouteOf(route string) (host, pane string, screen bool) {
+	h, p, ok := herdr.AgentsRoute(route)
+	if !ok {
+		return "", "", false
+	}
+	if p == "screen" {
+		return h, "", true
+	}
+	return h, p, false
+}
+
+func hdsErrText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// hdsFail is a failed action's toast: the title says what, with why.
+func (a *App) hdsFail(key, fallback string, err error) {
+	a.update(func() {
+		a.pushToast(toastError, i18n.T(key, fallback, "error", hdsErrText(err)), "")
+	})
+}
+
+// hdsSidebar is the card the herdr side shows (PersistentSidebar picks it
+// for /agents routes).
+func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
+	collapsed := !a.sidebarShown
+	sel := a.hdsSelected()
+	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
+		Background(p.Card).Border(1, p.CardEdge).Radius(17.875).
+		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+	if op < 1 {
+		card.Opacity(op)
+	}
+	card.Children(func() {
+		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !collapsed {
+			a.hdsToggle(c, p, 0)
+		}
+		if sel.Reg != nil {
+			a.hdsHeader(c, p, sel)
+			a.hdsNav(c, p, sel)
+		}
+		a.sbResizeHandle(c, p)
+	})
+	if sel.Reg != nil {
+		a.hdsCtxMenuView(c, p, sel)
+		a.hdsDialogs(c, p, sel)
+	}
+}
+
+// hdsActivePane is the pane the route shows on the selected host.
+func hdsActivePane(sel hdsSel, route string) string {
+	h, pane, _ := hdsRouteOf(route)
+	if sel.Host == nil || h != sel.Host.ID {
+		return ""
+	}
+	return pane
+}
+
+// hdsProjectOf is the workspace the sidebar shows, nil for all: one
+// closed since shows everything again.
+func (a *App) hdsProjectOf(sel hdsSel) *herdr.Workspace {
+	if sel.Host == nil || sel.Store == nil {
+		return nil
+	}
+	id := a.hdsProject(sel.Host.ID)
+	if id == "" {
+		return nil
+	}
+	return sel.State.Snapshot.FindWorkspace(id)
+}
+
+// ---- header ----
+
+func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	project := a.hdsProjectOf(sel)
+	unread := 0
+	if sel.Store != nil {
+		act := sel.Activity.State()
+		pid := ""
+		if project != nil {
+			pid = project.ID
+		}
+		for _, cv := range herdr.Conversations(snap, &act, pid) {
+			if cv.Unread {
+				unread++
+			}
+		}
+	}
+	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(14, 8, 8, 8).Gap(2).AlignItems(ui.Center).Children(func() {
+		// The computer.
+		b := ui.ButtonBase(c.Key("hds-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
+			Label(hdsHostName(sel.Host))
+		if look := hdsLookOf(sel.Host); look != nil && look.text != "" {
+			szTitleTip(c, p, b, look.text) // z6: title=, the system tooltip
+		}
+		if b.Hovered() || s.hostMenu {
+			b.Background(p.Foreground.Alpha(0.04))
+		}
+		b.Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			ui.Text(c, hdsHostName(sel.Host)).FontSize(13.5).FontWeight(600).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
+				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
+			ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+		})
+		if b.Clicked() {
+			s.hostMenu = !s.hostMenu
+		}
+		a.hdsHostMenu(c, p, b, sel)
+		if s.barGone && len(snap.Workspaces) > 1 {
+			a.hdsSpaceSwitcher(c, p, sel, project)
+		}
+		ui.Box(c).Grow(1)
+
+		// Unread: shows while something is, or while it is on.
+		if unread > 0 || s.unreadOnly {
+			u := ui.ButtonBase(c.Key("hds-unread")).Height(18).MinWidth(18).Shrink(0).Gap(4).Radius(999).Padding(0, 6).
+				Margin(0, 2, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("herdr.sidebar.unread", "Unread"))
+			if s.unreadOnly {
+				szTitleTip(c, p, u, i18n.T("herdr.sidebar.showAll", "Show all")) // z6: title=, the system tooltip
+			} else {
+				szTitleTip(c, p, u, i18n.T("herdr.sidebar.showUnread", "Show only unread")) // z6: title=, the system tooltip
+			}
+			hov := u.Hovered()
+			fg, bell := p.Foreground.Alpha(0.45), p.Foreground.Alpha(0.45)
+			switch {
+			case s.unreadOnly:
+				u.Background(p.Foreground.Alpha(0.1))
+				fg, bell = p.Foreground, p.Foreground
+			case hov:
+				u.Background(p.Foreground.Alpha(0.06))
+				fg = p.Foreground.Alpha(0.8)
+			}
+			tr := hdsPop(.85)
+			tr.Colors = true
+			u.Transition(tr)
+			fg = fadeColor(u, fgKey{}, fg, 200*time.Millisecond)
+			bell = fadeColor(u, dimKey{}, bell, 200*time.Millisecond)
+			sc := float32(1)
+			if u.Pressed() {
+				sc = .94
+			}
+			if sc = fadeValue(u, scaleKey{}, sc, 150*time.Millisecond); sc != 1 {
+				u.TransformOrigin(.5, .5).Scale(sc, sc)
+			}
+			u.Children(func() {
+				ui.Icon(c, hdsRBell).Size(10, 10).Translate(0, .5).TextColor(bell)
+				if unread > 0 {
+					ui.Text(c, strconv.Itoa(unread)).FontSize(11).FontWeight(500).LineHeight(1).FontFeatures("tnum").TextColor(fg).NoWrap()
+				}
+			})
+			if u.Clicked() {
+				s.unreadOnly = !s.unreadOnly
+			}
+		}
+
+		more := a.hdsIconButton(c, p, "hds-more", hdsIMoreHorizontal, i18n.T("herdr.sidebar.more", "More"), false, false, s.moreMenu)
+		if more.Clicked() {
+			s.moreMenu = !s.moreMenu
+		}
+		a.hdsMoreMenu(c, p, more, sel, project)
+
+		online := sel.Store != nil && sel.State.HerdrOnline
+		nt := a.hdsIconButton(c, p, "hds-newtab", hdsISquarePen, i18n.T("herdr.sidebar.newTab", "New tab"), !online || s.starting, s.starting, s.newTabMenu)
+		szTitleTip(c, p, nt, i18n.T("herdr.sidebar.newTab", "New tab")) // z6: title=, the system tooltip
+		if nt.Clicked() && online && !s.starting {
+			s.newTabMenu = !s.newTabMenu
+		}
+		a.hdsNewTabMenu(c, p, nt, sel, project)
+	})
+}
+
+// hdsSpaceSwitcher is the header's "/ space ⌄" once the space chips
+// scrolled out of the list's sight: it names the space in view and
+// switches it from a menu of All and each space.
+func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	all := i18n.T("herdr.sidebar.all", "All")
+	label, pid := all, ""
+	if project != nil {
+		label, pid = project.Label, project.ID
+	}
+	ui.Row(c.Key("hds-space")).MinWidth(0).Shrink(1).AlignItems(ui.Center).
+		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
+			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsLeaveAnim}}).
+		Children(func() {
+			ui.Text(c, "/").Shrink(0).FontSize(13.5).LineHeight(18.9 / 13.5).TextColor(p.Foreground.Alpha(0.25))
+			b := ui.ButtonBase(c.Key("hds-space-btn")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 6).AlignItems(ui.Center).
+				Label(label)
+			if b.Hovered() || s.spaceMenu {
+				b.Background(p.Foreground.Alpha(0.04))
+			}
+			b.Transition(colorFade(hoverDuration))
+			b.Children(func() {
+				ui.Text(c, label).FontSize(13.5).FontWeight(500).LineHeight(18.9 / 13.5).TextColor(p.Foreground.Alpha(0.75)).
+					TextAlign(ui.Start).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
+				ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+			})
+			if b.Clicked() {
+				s.spaceMenu = !s.spaceMenu
+			}
+			hdsPopover(c, p, b, &s.spaceMenu, &s.spacePres, 182, false, func() {
+				_, winH := c.Size()
+				ui.Scroll(c.Key("hds-space-menu")).FillWidth().MaxHeight(winH * 0.6).Role(ui.RoleMenu).Children(func() {
+					ui.Column(c).FillWidth().Children(func() {
+						spaces := []*herdr.Workspace{nil} // All first
+						for i := range snap.Workspaces {
+							spaces = append(spaces, &snap.Workspaces[i])
+						}
+						for _, ws := range spaces {
+							id, name := "", all
+							if ws != nil {
+								id, name = ws.ID, ws.Label
+							}
+							on := id == pid
+							it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
+								AlignItems(ui.Center).Label(name).Role(ui.RoleMenuItemRadio).Checked(on)
+							if it.Hovered() {
+								it.Background(p.Muted)
+							}
+							it.Children(func() {
+								dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
+								if on {
+									dot.Background(p.Foreground)
+								}
+								ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).
+									TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+								if ws == nil {
+									return
+								}
+								for _, pn := range snap.Panes {
+									if pn.WorkspaceID == ws.ID && pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
+										hdsStatusDot(c, p, herdr.StatusBlocked, "space-dot-"+ws.ID)
+										break
+									}
+								}
+								if sel.State.Muted != nil && sel.State.Muted[ws.ID] {
+									ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.4))
+								}
+							})
+							if it.Clicked() && s.spaceMenu {
+								s.spaceMenu = false
+								a.hdsSetProject(sel.Host.ID, id)
+								s.navScroll.Y = 0
+							}
+						}
+					})
+				})
+			})
+		})
+}
+
+// hdsIconButton is the header's ghost icon-sm buttons: 26 square,
+// rounded-lg, fg/45 to fg on hover; spin swaps the icon for a turning
+// Loader2.
+func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, disabled, spin, open bool) ui.Element {
+	// z6: no shadcn tip (More has none; New tab its title=)
+	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Shrink(0).Radius(8.125).Label(label).Disabled(disabled).
+		Justify(ui.Center).AlignItems(ui.Center)
+	hov := b.Hovered() && !disabled
+	fg := p.Foreground.Alpha(0.45)
+	if hov || open {
+		b.Background(p.Muted)
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	if disabled {
+		b.Opacity(.5)
+	}
+	b.Children(func() {
+		if spin {
+			hdsSpin(ui.Icon(c, hdsILoader2).Size(11.375, 11.375).TextColor(fg))
+			return
+		}
+		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
+	})
+	return b
+}
+
+// ---- popovers ----
+
+// hdsPopover shows a header popover under anchor, at its start or end.
+func hdsPopover(c *ui.Context, p *theme.Palette, anchor ui.Element, open *bool, pres *presence, w float32, end bool, fn func()) {
+	o := *open
+	shown := pres.shown(o)
+	if !shown {
+		return
+	}
+	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+		ox := float32(0)
+		if end {
+			ox = 1
+			panel.AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd)
+		} else {
+			panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart)
+		}
+		panel.Margin(3.25, 0, 0, 0)
+		pres.radix(panel, o, 0, -slide, ox, 0)
+		menuPanel(panel, p, w)
+		panel.Children(fn)
+	})
+	if o && !shown {
+		*open = false
+	}
+}
+
+// hdsPopItem is the popovers' menu row: h-8, gap-2, px-2, a size-4 icon in
+// muted and text-sm.
+func hdsPopItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fg ui.Color, disabled bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
+		Label(label).Disabled(disabled)
+	if b.Hovered() && !disabled {
+		b.Background(p.Muted)
+	}
+	if disabled {
+		b.Opacity(.5)
+	}
+	iconFg := p.MutedForeground
+	if fg != p.Foreground {
+		iconFg = fg
+	}
+	return b.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(iconFg)
+		}
+		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
+			MaxLines(1).Ellipsis("…")
+	})
+}
+
+// hdsSection is a popover's quiet section header (text-[11.5px] muted).
+func hdsSection(c *ui.Context, p *theme.Palette, label string, top float32) {
+	ui.Text(c, label).FillWidth().Padding(top, 6.5, 3.25, 6.5).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).
+		TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+}
+
+func hdsPopSep(c *ui.Context, p *theme.Palette) {
+	ui.Box(c).Height(1).Shrink(0).Margin(3.25, 0).Background(p.Border)
+}
+
+func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel) {
+	s := &a.hds
+	hosts := sel.Hosts.Hosts
+	hdsPopover(c, p, anchor, &s.hostMenu, &s.hostPres, 208, false, func() {
+		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
+		var away []string
+		remote := false
+		for i := range hosts {
+			h := hosts[i]
+			if h.Remote {
+				remote = true
+				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
+					away = append(away, h.ID)
+				}
+			}
+			b := ui.ButtonBase(c.Key("host-"+h.ID)).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+				Label(hdsHostName(&h))
+			if b.Hovered() {
+				b.Background(p.Muted)
+			}
+			b.Children(func() {
+				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
+				if h.ID == sel.Hosts.Selected {
+					dot.Background(p.Foreground)
+				}
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(c, hdsHostName(&h)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					hdsRouteLine(c, p, &h)
+				})
+				if st := s.reg.Running(h.ID); st != nil {
+					act := s.reg.Activity(h.ID).State()
+					if n := herdr.AttentionCount(st.State().Snapshot, &act); n > 0 {
+						ui.Text(c, strconv.Itoa(n)).Padding(0, 4.875).Radius(5).Background(p.Muted).FontSize(11).FontWeight(500).
+							FontFeatures("tnum").TextColor(p.Foreground).NoWrap()
+					}
+				}
+			})
+			if b.Clicked() && s.hostMenu {
+				s.hostMenu = false
+				s.reg.Select(h.ID)
+				a.navigate("/agents")
+			}
+		}
+		hdsPopSep(c, p)
+		if len(away) > 0 && hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.hostMenu {
+			s.hostMenu = false
+			for _, id := range away {
+				s.reg.Reconnect(id)
+			}
+		}
+		add := hdsPopItem(c, p, "add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, !sel.Hosts.CanRemember)
+		if !sel.Hosts.CanRemember {
+			szTitleTip(c, p, add, i18n.T("herdr.host.noKeychain", "This computer can't store keys safely, so it can't remember other computers.")) // z6: title=, the system tooltip
+		}
+		if add.Clicked() && s.hostMenu && sel.Hosts.CanRemember {
+			s.hostMenu = false
+			a.hdmOpenAdd()
+		}
+		if remote && hdsPopItem(c, p, "manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && s.hostMenu {
+			s.hostMenu = false
+			s.hdm.managing = true
+		}
+	})
+}
+
+func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace) {
+	s := &a.hds
+	hdsPopover(c, p, anchor, &s.moreMenu, &s.morePres, 182, true, func() {
+		online := sel.Store != nil && sel.State.HerdrOnline
+		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, !online).Clicked() && s.moreMenu {
+			s.moreMenu = false
+			a.hdsOpenNewWorkspace(sel)
+		}
+		if project != nil && sel.Store != nil {
+			ws := *project
+			hdsPopSep(c, p)
+			hdsSection(c, p, ws.Label, 3.25)
+			if hdsPopItem(c, p, "rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
+			}
+			if sel.State.Muted != nil {
+				muted := sel.State.Muted[ws.ID]
+				icon, label := hdsIBellOff, i18n.T("herdr.menu.muteWorkspace", "Mute notifications")
+				if muted {
+					icon, label = hdsIBell, i18n.T("herdr.menu.unmuteWorkspace", "Unmute notifications")
+				}
+				if hdsPopItem(c, p, "mute", icon, label, p.Foreground, false).Clicked() && s.moreMenu {
+					s.moreMenu = false
+					a.hdsMuteWorkspace(sel.Store, ws, !muted)
+				}
+			}
+			if hdsPopItem(c, p, "close", hdsIX, i18n.T("herdr.menu.closeWorkspace", "Close workspace…"), p.Destructive, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsAsk(&hdsPending{kind: "closeWorkspace", ws: ws})
+			}
+		}
+		hdsPopSep(c, p)
+		if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
+			s.moreMenu = false
+			switch {
+			case sel.Host == nil || sel.Store == nil:
+			case sel.Host.Remote:
+				s.reg.Reconnect(sel.Host.ID)
+			default:
+				sel.Store.Kick()
+			}
+		}
+	})
+}
+
+func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, true, func() {
+		if len(snap.Workspaces) == 0 {
+			if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
+				s.newTabMenu = false
+				a.hdsOpenNewWorkspace(sel)
+			}
+			return
+		}
+		cur := project
+		if cur == nil {
+			if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
+				cur = snap.FindWorkspace(pane.WorkspaceID)
+			}
+		}
+		if cur == nil {
+			cur = &snap.Workspaces[0]
+		}
+		ws := *cur
+		hdsSection(c, p, ws.Label, 4.875)
+		for _, k := range herdr.AgentKinds {
+			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
+			if b.Hovered() {
+				b.Background(p.Muted)
+			}
+			b.Children(func() {
+				hdsAgentMark(c, p, string(k.Kind), false, false)
+				ui.Text(c, k.Title).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			})
+			if b.Clicked() && s.newTabMenu {
+				a.hdsNewTab(sel, ws, k.Kind)
+			}
+		}
+		if len(snap.Workspaces) > 1 {
+			hdsPopSep(c, p)
+			hdsSection(c, p, i18n.T("herdr.newTab.elsewhere", "In another workspace"), 3.25)
+			ui.Scroll(c.Key("elsewhere")).FillWidth().MaxHeight(156).Children(func() {
+				for _, w := range snap.Workspaces {
+					if w.ID == ws.ID {
+						continue
+					}
+					w := w
+					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(w.Label)
+					if b.Hovered() {
+						b.Background(p.Muted)
+					}
+					b.Children(func() {
+						ui.Text(c, w.Label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, "Claude Code").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+					})
+					if b.Clicked() && s.newTabMenu {
+						a.hdsNewTab(sel, w, "claude")
+					}
+				}
+			})
+		}
+		hdsPopSep(c, p)
+		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
+			s.newTabMenu = false
+			a.hdsOpenNewWorkspace(sel)
+		}
+	})
+}
+
+// hdsNewTab starts an agent in a new tab of ws, in the folder of its first
+// tab, and opens it.
+func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
+	s := &a.hds
+	if sel.Store == nil || sel.Host == nil || s.starting {
+		return
+	}
+	s.newTabMenu = false
+	s.starting = true
+	snap := sel.State.Snapshot
+	cwd := ""
+	if tabs := snap.TabsOf(ws.ID); len(tabs) > 0 {
+		if panes := snap.PanesOf(tabs[0].ID); len(panes) > 0 {
+			cwd = panes[0].Cwd
+		}
+	}
+	st, host := sel.Store, sel.Host.ID
+	go func() {
+		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent)
+		a.update(func() {
+			s.starting = false
+			if err != nil {
+				a.pushToast(toastError, i18n.T("herdr.newTab.failed", "Couldn't open a new tab: {{error}}", "error", err.Error()), "")
+				return
+			}
+			a.hdsOpenPane(host, id)
+		})
+	}()
+}
+
+func (a *App) hdsMuteWorkspace(st *herdr.Store, ws herdr.Workspace, on bool) {
+	go func() {
+		if err := st.SetWorkspaceMuted(a.ctx, ws, on); err != nil {
+			a.hdsFail("herdr.menu.muteFailed", "Couldn't change notifications: {{error}}", err)
+		}
+	}()
+}
+
+func (a *App) hdsMuteTab(st *herdr.Store, t herdr.Tab, on bool) {
+	go func() {
+		if err := st.SetTabMuted(a.ctx, t, on); err != nil {
+			a.hdsFail("herdr.menu.muteFailed", "Couldn't change notifications: {{error}}", err)
+		}
+	}()
+}
+
+// ---- the list ----
+
+func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	nav := ui.Scroll(c.Key("hds-nav")).Grow(1).MinHeight(0).FillWidth().Label(i18n.T("herdr.sidebar.agentsOn", "Agents on {{name}}", "name", hdsHostName(sel.Host)))
+	if sel.Store != nil && !sel.State.Live {
+		nav.Opacity(.6)
+	}
+	s := &a.hds
+	nav.TrackScroll(&s.navScroll)
+	s.barIn = false
+	nav.Children(func() {
+		in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
+		in.Children(func() {
+			a.hdsList(c, p, sel)
+		})
+		if s.barIn {
+			s.barBottom -= in.LayoutBounds().Y // in the list's content
+		}
+	})
+	// IntersectionObserver rooted at the nav: an edge that only touches
+	// its top still intersects, so the bar is gone once scrolled past it.
+	gone := s.barIn && s.navScroll.Y > s.barBottom
+	if gone != s.barGone {
+		s.barGone = gone
+		c.Invalidate()
+	}
+}
+
+// hdsPlaceholder is Placeholder: a centred title, a detail, a spinner.
+func hdsPlaceholder(c *ui.Context, p *theme.Palette, title, detail string, spinner bool, extra func()) {
+	ui.Column(c.Key("hds-ph")).Grow(1).Padding(32.5, 13).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		if spinner {
+			hdsSpin(ui.Icon(c, hdsILoader2).Size(13, 13).Margin(0, 0, 9.75, 0).TextColor(p.MutedForeground))
+		}
+		ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1.5).TextColor(p.Foreground).TextAlign(ui.Center)
+		if detail != "" {
+			ui.Text(c, detail).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).TextAlign(ui.Center)
+		}
+		if extra != nil {
+			extra()
+		}
+	})
+}
+
+func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	s := &a.hds
+	st := sel.State
+	if sel.Store == nil || st.Available == herdr.AvailUnknown {
+		failing := sel.Host != nil && sel.Host.Status != nil &&
+			(sel.Host.Status.State == herdr.TunnelError || sel.Host.Status.State == herdr.TunnelClosed)
+		if failing {
+			hdsPlaceholder(c, p, i18n.T("herdr.empty.unreachable", "Can't reach {{name}}", "name", hdsHostName(sel.Host)), sel.Host.Status.Error, false, nil)
+		} else {
+			hdsPlaceholder(c, p, i18n.T("herdr.empty.connecting", "Connecting…"), "", true, nil)
+		}
+		return
+	}
+	if st.Available == herdr.AvailNo {
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."), "", false, nil)
+		return
+	}
+	if !st.HerdrOnline {
+		d := i18n.T("herdr.empty.offlineDetail", "Start herdr on that computer and its agents show up here.")
+		if st.OfflineReason != "" {
+			d += " " + st.OfflineReason + "."
+		}
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.offline", "herdr isn't running"), d, false, nil)
+		return
+	}
+	snap := st.Snapshot
+	if len(snap.Workspaces) == 0 && !st.Live {
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.connecting", "Connecting…"), "", true, nil)
+		return
+	}
+	if len(snap.Workspaces) == 0 {
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.noWorkspaces", "No workspaces"), i18n.T("herdr.empty.noWorkspacesDetail", "Start one to run an agent in a folder."), false, func() {
+			if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: i18n.T("herdr.newWorkspace.menu", "New workspace…")}).Margin(9.75, 0, 0, 0).Clicked() {
+				a.hdsOpenNewWorkspace(sel)
+			}
+		})
+		return
+	}
+
+	project := a.hdsProjectOf(sel)
+	pid := ""
+	if project != nil {
+		pid = project.ID
+	}
+	act := sel.Activity.State()
+	list := herdr.Conversations(snap, &act, pid)
+	activeTab := ""
+	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
+		activeTab = pane.TabID
+	}
+	var urgent []herdr.Conversation
+	for _, cv := range list {
+		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked {
+			urgent = append(urgent, cv)
+		}
+	}
+	for _, cv := range list {
+		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusDone && cv.Unread {
+			urgent = append(urgent, cv)
+		}
+	}
+	shown := list
+	if s.unreadOnly {
+		shown = nil
+		for _, cv := range list {
+			if cv.Unread || cv.Tab.ID == activeTab {
+				shown = append(shown, cv)
+			}
+		}
+	}
+
+	if len(snap.Workspaces) > 1 {
+		a.hdsWorkspaceBar(c, p, sel, pid)
+	}
+	a.hds.folding = false
+	if len(urgent) > 0 {
+		a.hdsNeedsYou(c, p, sel, urgent, activeTab)
+	}
+	switch {
+	case s.unreadOnly && len(shown) == 0:
+		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.allRead", "All caught up"), "", false, func() {
+			if g4Btn(c, p, g4B{v: g4Ghost, sm: true, label: i18n.T("herdr.sidebar.showAll", "Show all"), fg: p.Foreground.Alpha(0.6)}).Margin(6.5, 0, 0, 0).Clicked() {
+				s.unreadOnly = false
+			}
+		})
+		return
+	case len(list) == 0:
+		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
+		return
+	}
+	spaces := snap.Workspaces
+	if project != nil {
+		spaces = []herdr.Workspace{*project}
+	}
+	now := c.Now()
+	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
+	// Only a header with nothing above it sits close to the top.
+	first := len(urgent) == 0 && len(snap.Workspaces) <= 1
+	for _, ws := range spaces {
+		var items []herdr.Conversation
+		for _, cv := range shown {
+			if cv.Tab.WorkspaceID == ws.ID {
+				items = append(items, cv)
+			}
+		}
+		if len(items) == 0 && !(project != nil && !s.unreadOnly) {
+			continue
+		}
+		top := float32(14)
+		if first {
+			top = 4
+		}
+		first = false
+		ws := ws
+		ui.Column(c.Key("ws:" + ws.ID)).Shrink(0).Transition(a.hdsGroupMotion()).Children(func() {
+			if project != nil {
+				ui.Box(c).Height(8).Shrink(0)
+			} else {
+				ui.Text(c, ws.Label).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
+					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			}
+			var tabIDs []string
+			for _, t := range snap.TabsOf(ws.ID) {
+				tabIDs = append(tabIDs, t.ID)
+			}
+			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now.UnixMilli())
+		})
+	}
+}
+
+// hdsStatusLabel is the Needs You card's state.
+func hdsStatusLabel(s herdr.AgentStatus) string {
+	if s == herdr.StatusBlocked {
+		return i18n.T("herdr.sidebar.needsInput", "Needs input")
+	}
+	return i18n.T("herdr.sidebar.done", "Done")
+}
+
+// hdsWorkspaceBar is WorkspaceBar: All and each space as chips, wrapped;
+// the one chosen wears a pill that glides between them.
+func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	snap := sel.State.Snapshot
+	waiting := map[string]bool{}
+	for _, pn := range snap.Panes {
+		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
+			waiting[pn.WorkspaceID] = true
+		}
+	}
+	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(6).Padding(2, 0)
+	if r := bar.LayoutBounds(); r.H > 0 { // last frame's; laid out once, it is where the header looks
+		a.hds.barBottom, a.hds.barIn = r.Y+r.H, true
+	}
+	bar.Children(func() {
+		a.hdsChip(c, p, sel, nil, selected == "", false, false)
+		for i := range snap.Workspaces {
+			ws := snap.Workspaces[i]
+			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID])
+		}
+	})
+}
+
+func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on, waiting, muted bool) {
+	id, label := "", i18n.T("herdr.sidebar.all", "All")
+	if ws != nil {
+		id, label = ws.ID, ws.Label
+	}
+	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(999).Label(label)
+	hov := b.Hovered()
+	fg := p.Foreground.Alpha(0.75)
+	switch {
+	case on:
+		fg = p.Background
+	case hov:
+		b.Background(p.Foreground.Alpha(0.1))
+	default:
+		b.Background(p.Foreground.Alpha(0.06))
+	}
+	b.Transition(colorFade(150 * time.Millisecond))
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .96
+	}
+	if sc = fadeValue(b, scaleKey{}, sc, 150*time.Millisecond); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	content := func() {
+		if waiting {
+			hdsStatusDot(c, p, herdr.StatusBlocked, "chip:"+id)
+		}
+		ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(fg).MaxLines(1).Ellipsis("…")
+		if muted {
+			bc := p.Foreground.Alpha(0.4)
+			if on {
+				bc = p.Background.Alpha(0.7)
+			}
+			ui.Icon(c, hdsIBellOff).Size(11, 11).Shrink(0).TextColor(bc)
+		}
+	}
+	b.Children(func() {
+		// Absolute children paint over the ones in flow: the label is a
+		// layer over the pill, sized by an invisible copy in flow.
+		ui.Row(c.Key("room")).MinWidth(0).Shrink(1).Height(26).Gap(5).Padding(0, 11).AlignItems(ui.Center).Invisible().Children(content)
+		if on {
+			ui.Box(c.Key("pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(999).Background(p.Foreground).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsChipMatch{}})
+		}
+		ui.Row(c.Key("fg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Gap(5).Padding(0, 11).AlignItems(ui.Center).PassThrough().Children(content)
+	})
+	if b.Clicked() && sel.Host != nil {
+		a.hdsSetProject(sel.Host.ID, id)
+	}
+	if ws != nil && b.RightClicked() {
+		bb := b.Bounds()
+		x, y, _ := b.PointerPosition()
+		w := *ws
+		a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil})
+	}
+}
+
+// hdsNeedsYou is the "Needs you" section: the agents asking, then the
+// finished ones unread, as cards; it folds to its header.
+func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []herdr.Conversation, activeTab string) {
+	s := &a.hds
+	if !s.foldedRead {
+		s.foldedRead = true
+		var v string
+		artPrefGet("alma.herdr.needsYouFolded", &v)
+		s.folded = v == "1"
+	}
+	snap := sel.State.Snapshot
+	blocked := false
+	for _, cv := range urgent {
+		if cv.Pane.AgentStatus == herdr.StatusBlocked {
+			blocked = true
+		}
+	}
+	// Its height springs only as it comes and goes (motion.div from height
+	// 0 to auto): a fold inside is Reveal's alone. Animating every size
+	// change made it chase Reveal's spring and still be settling, a few
+	// DIPs too tall, long after (the drag shot sat ~5 DIPs low).
+	ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).
+		Transition(ui.ElementTransition{Animation: &hdsSpring, Colors: true, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{}}).Children(func() {
+		h := ui.ButtonBase(c.Key("ny-head")).FillWidth().Gap(6).Radius(6).Padding(3, 8).AlignItems(ui.Center).
+			Label(i18n.T("herdr.sidebar.needsYou", "Needs you"))
+		fg := p.Foreground.Alpha(0.45)
+		if h.Hovered() {
+			fg = p.Foreground.Alpha(0.7)
+		}
+		fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
+		h.Children(func() {
+			ui.Text(c, i18n.T("herdr.sidebar.needsYou", "Needs you")).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+			if s.folded {
+				ui.Row(c.Key("ny-count")).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
+					if blocked {
+						hdsStatusDot(c, p, herdr.StatusBlocked, "ny-count")
+					}
+					ui.Text(c, strconv.Itoa(len(urgent))).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+				})
+			}
+			ui.Box(c).Grow(1)
+			rot := float32(0)
+			if s.folded {
+				rot = -90
+			}
+			ic := ui.Icon(c.Key("ny-chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(fg)
+			if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
+				ic.Rotate(rot)
+			}
+		})
+		if h.Clicked() {
+			s.folded = !s.folded
+			v := ""
+			if s.folded {
+				v = "1"
+			}
+			artPrefSet("alma.herdr.needsYouFolded", v)
+		}
+		s.folding = hdsReveal(c, "ny-reveal", !s.folded, func(body ui.Element) {
+			body.Children(func() {
+				ui.Column(c.Key("ny-cards")).Gap(4).Padding(3, 0, 0, 0).Children(func() {
+					for _, cv := range urgent {
+						space := ""
+						if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+							space = w.Label
+						}
+						a.hdsNeedsYouCard(c, p, sel, cv, cv.Tab.ID == activeTab, space)
+					}
+				})
+			})
+		})
+	})
+}
+
+func (a *App) hdsNeedsYouCard(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, active bool, space string) {
+	task := herdr.LatestTask(cv.Pane, cv.Title)
+	b := ui.ButtonBase(c.Key("card:"+cv.Tab.ID)).FillWidth().Radius(10).Padding(7, 10).Label(cv.Title).Transition(hdsItem())
+	hov := b.Hovered()
+	switch {
+	case active:
+		b.Border(1, p.Foreground.Alpha(0.2)).Background(p.Foreground.Alpha(0.07))
+	case hov:
+		b.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.05))
+	default:
+		b.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.025))
+	}
+	if task != "" && space != "" {
+		szTitleTip(c, p, b, space) // z6: title=, the system tooltip
+	}
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .98
+	}
+	if sc = b.AnimateWith(hdsPressKey{}, sc, 150*time.Millisecond, twEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	agent := cv.Pane.SessionAgent
+	if agent == "" {
+		agent = cv.Pane.Agent
+	}
+	b.Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
+				hdsAgentMark(c, p, agent, true, !active)
+				ui.Text(c, cv.Title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(600).LineHeight(18.0 / 13).
+					TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+				ui.Row(c).Shrink(0).Gap(5).AlignItems(ui.Center).Children(func() {
+					hdsStatusDot(c, p, cv.Pane.AgentStatus, "card:"+cv.Tab.ID)
+					ui.Text(c, hdsStatusLabel(cv.Pane.AgentStatus)).FontSize(11).LineHeight(15.0 / 11).TextColor(p.Foreground.Alpha(0.5)).NoWrap()
+				})
+			})
+			line := task
+			if line == "" {
+				line = space
+			}
+			ui.Text(c, line).FillWidth().Margin(1, 0, 0, 0).PaddingStart(18).FontSize(11).LineHeight(15.0 / 11).
+				TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		})
+	})
+	if b.Clicked() && sel.Host != nil {
+		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
+	}
+}
+
+// hdsSpaceRows is SpaceRows: a space's rows in herdr's order. Dragging one
+// moves it among them; the others make way, and the drop is one tab.move.
+func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr.Workspace, items []herdr.Conversation, tabIDs []string, showProject bool, activeTab string, now int64) {
+	s := &a.hds
+	if s.rowTop == nil {
+		s.rowTop, s.rowH = map[string]float32{}, map[string]float32{}
+	}
+	canDrag := sel.Store != nil && len(items) >= 2
+	byID := map[string]herdr.Conversation{}
+	for _, cv := range items {
+		byID[cv.Tab.ID] = cv
+	}
+	order := items
+	d := s.drag
+	if d != nil && d.ws == ws.ID {
+		order = nil
+		seen := map[string]bool{}
+		for _, id := range d.order {
+			if cv, ok := byID[id]; ok {
+				order = append(order, cv)
+				seen[id] = true
+			}
+		}
+		for _, cv := range items {
+			if !seen[cv.Tab.ID] {
+				order = append(order, cv)
+			}
+		}
+	} else {
+		d = nil
+	}
+	ui.Column(c.Key("rows:" + ws.ID)).Shrink(0).Children(func() {
+		for _, cv := range order {
+			cv := cv
+			id := cv.Tab.ID
+			dragging := d != nil && d.id == id && d.moved
+			w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7)
+			lb := w.LayoutBounds()
+			s.rowTop[id], s.rowH[id] = lb.Y, lb.H
+			if dragging {
+				if p.Dark {
+					w.Background(p.Sidebar).Shadow(0, 6, 18, -4, ui.RGBA(0, 0, 0, 0.6)).Shadow(0, 0, 0, .5, ui.RGBA(255, 255, 255, 0.08))
+				} else {
+					w.Background(p.Background).Shadow(0, 4, 14, -4, ui.RGBA(0, 0, 0, 0.25)).Shadow(0, 0, 0, .5, ui.RGBA(0, 0, 0, 0.08))
+				}
+				ty := d.originY + d.dy - lb.Y
+				w.Jump(hdsDragKey{}, ty)
+				w.Translate(0, ty).TransformOrigin(.5, .5).Scale(1.02, 1.02)
+			} else {
+				w.Transition(hdsItem())
+				// A row let go of settles from where it was dropped.
+				if ty := w.Spring(hdsDragKey{}, 0, hdsSpring.Spring); ty != 0 {
+					w.Translate(0, ty)
+				}
+			}
+			w.Children(func() {
+				muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				row := a.hdsRow(c, p, sel, cv, ws.Label, showProject, cv.Tab.ID == activeTab, muted, now)
+				if !canDrag {
+					return
+				}
+				if _, dy, ok := row.Dragged(); ok {
+					if s.drag == nil || s.drag.id != id {
+						ids := make([]string, 0, len(order))
+						for _, o := range order {
+							ids = append(ids, o.Tab.ID)
+						}
+						s.drag = &hdsDrag{ws: ws.ID, id: id, order: ids, originY: lb.Y}
+					}
+					s.drag.dy += dy
+					if !s.drag.moved && (s.drag.dy > 3 || s.drag.dy < -3) {
+						s.drag.moved = true
+					}
+					if s.drag.moved {
+						s.drag.order = a.hdsDragOrder(s.drag, order)
+					}
+				} else if s.drag != nil && s.drag.id == id && !row.Pressed() {
+					a.hdsDrop(sel, cv.Tab, tabIDs)
+				}
+			})
+		}
+	})
+}
+
+// hdsDragOrder is the order with the dragged row where its middle is now.
+func (a *App) hdsDragOrder(d *hdsDrag, rows []herdr.Conversation) []string {
+	s := &a.hds
+	if len(rows) == 0 {
+		return d.order
+	}
+	top := s.rowTop[rows[0].Tab.ID]
+	for _, r := range rows {
+		top = min(top, s.rowTop[r.Tab.ID])
+	}
+	mid := d.originY + d.dy + s.rowH[d.id]/2
+	out := make([]string, 0, len(rows))
+	y := top
+	placed := false
+	for _, id := range d.order {
+		if id == d.id {
+			continue
+		}
+		h := s.rowH[id]
+		if !placed && mid < y+h/2 {
+			out = append(out, d.id)
+			placed = true
+		}
+		out = append(out, id)
+		y += h
+	}
+	if !placed {
+		out = append(out, d.id)
+	}
+	return out
+}
+
+// hdsDrop ends a drag: one tab.move to herdr, which the store shows at
+// once; a click right after is the drop's, not an open.
+func (a *App) hdsDrop(sel hdsSel, t herdr.Tab, tabIDs []string) {
+	s := &a.hds
+	d := s.drag
+	s.drag = nil
+	if d == nil || !d.moved {
+		return
+	}
+	s.dragged = time.Now()
+	off, ok := herdr.TabMoveOffset(tabIDs, t.ID, d.order)
+	if !ok || sel.Store == nil {
+		return
+	}
+	st := sel.Store
+	go func() {
+		if err := st.MoveTab(a.ctx, t, off); err != nil {
+			a.hdsFail("herdr.menu.moveFailed", "Couldn't move it: {{error}}", err)
+		}
+	}()
+}
+
+// hdsRow is ConversationRow.
+func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64) ui.Element {
+	s := &a.hds
+	task := herdr.LatestTask(cv.Pane, cv.Title)
+	status := herdr.AgentStatus("")
+	if cv.Pane.Agent != "" {
+		status = cv.Pane.AgentStatus
+	}
+	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(8).Radius(7).Padding(0, 8).Label(cv.Title)
+	if task != "" {
+		b.MinHeight(32).Padding(5, 8).AlignItems(ui.Start)
+	} else {
+		b.Height(32).AlignItems(ui.Center)
+	}
+	var tip []string
+	if showProject && space != "" {
+		tip = append(tip, space)
+	}
+	if sc := herdr.ShortCwd(cv.Pane.Cwd); sc != "" {
+		tip = append(tip, sc)
+	}
+	if len(tip) > 0 {
+		szTitleTip(c, p, b, strings.Join(tip, " · ")) // z6: title=, the system tooltip
+	}
+	// An open context menu is modal: nothing under it is hovered.
+	hov := b.Hovered() && s.ctxMenu == nil
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if hov && s.drag == nil {
+		b.Background(p.Foreground.Alpha(0.035))
+	}
+	b.Transition(colorFade(150 * time.Millisecond))
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	sc := float32(1)
+	if b.Pressed() && s.drag == nil {
+		sc = .985
+	}
+	if sc = b.AnimateWith(hdsPressKey{}, sc, 150*time.Millisecond, twEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	agent := cv.Pane.SessionAgent
+	if agent == "" {
+		agent = cv.Pane.Agent
+	}
+	b.Children(func() {
+		if active {
+			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
+		}
+		m := hdsAgentMark(c, p, agent, true, !active)
+		if task != "" {
+			m.Margin(4.5, 0, 0, 0)
+		}
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			t := ui.Text(c, cv.Title).FontSize(13.5).LineHeight(20.0 / 13.5).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			if cv.Unread {
+				t.FontWeight(600).TextColor(p.Foreground)
+			} else {
+				t.TextColor(fg)
+			}
+			if task != "" {
+				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			}
+		})
+		if muted {
+			bo := ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3))
+			if task != "" {
+				bo.Margin(4, 0, 0, 0)
+			}
+		}
+		acc := "time"
+		switch status {
+		case herdr.StatusBlocked, herdr.StatusWorking, herdr.StatusDone:
+			acc = string(status)
+		}
+		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Transition(hdsPop(.8))
+		if task != "" {
+			box.Height(20)
+		}
+		box.Children(func() {
+			switch acc {
+			case string(herdr.StatusBlocked):
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.Tab.ID)
+					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(11.5).LineHeight(1.5).TextColor(p.Foreground.Alpha(0.55)).NoWrap()
+				})
+			case string(herdr.StatusWorking):
+				hdsSpin(ui.Icon(c, hdsILoader2).Size(12, 12).TextColor(p.Foreground.Alpha(0.4)).Label(i18n.T("herdr.sidebar.working", "Working…")))
+			case string(herdr.StatusDone):
+				hdsStatusDot(c, p, herdr.StatusDone)
+			default:
+				if cv.Time != 0 {
+					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(11.5).LineHeight(1.5).FontFeatures("tnum").TextColor(p.Foreground.Alpha(0.28)).NoWrap()
+				}
+			}
+		})
+	})
+	if b.Clicked() && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
+		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
+	}
+	if b.RightClicked() {
+		bb := b.Bounds()
+		x, y, _ := b.PointerPosition()
+		t := cv.Tab
+		a.hdsOpenCtx(&hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil})
+	}
+	return b
+}
+
+// ---- context menus ----
+
+func (a *App) hdsOpenCtx(m *hdsCtxMenu) {
+	a.hds.ctxMenu = m
+}
+
+// hdsCtxMenuView is a row's or a chip's context menu: rename, mute, close.
+func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	s := &a.hds
+	open := s.ctxMenu != nil
+	if open {
+		s.ctxShown = *s.ctxMenu
+	}
+	if !s.ctxPres.shown(open) {
+		return
+	}
+	m := s.ctxShown
+	const w = 169
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("hds-ctx")), p, w)
+		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
+		panel.Absolute().Left(x).Top(y)
+		s.ctxPres.radix(panel, open, dx, 0, .5, .5)
+		panel.Children(func() {
+			renameL, closeL := i18n.T("herdr.menu.renameTab", "Rename tab…"), i18n.T("herdr.menu.closeTab", "Close tab…")
+			muteL := i18n.T("herdr.menu.muteTab", "Mute notifications")
+			if m.muted {
+				muteL = i18n.T("herdr.menu.unmuteTab", "Unmute notifications")
+			}
+			if m.ws != nil {
+				renameL, closeL = i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), i18n.T("herdr.menu.closeWorkspace", "Close workspace…")
+				muteL = i18n.T("herdr.menu.muteWorkspace", "Mute notifications")
+				if m.muted {
+					muteL = i18n.T("herdr.menu.unmuteWorkspace", "Unmute notifications")
+				}
+			}
+			pend := func(kind string) *hdsPending {
+				if m.ws != nil {
+					return &hdsPending{kind: kind + "Workspace", ws: *m.ws}
+				}
+				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
+			}
+			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
+				s.ctxMenu = nil
+				a.hdsAsk(pend("rename"))
+			}
+			if m.canMu {
+				icon := hdsIBellOff
+				if m.muted {
+					icon = hdsIBell
+				}
+				if sbMenuItem(c, p, "mute", icon, p.Foreground, muteL, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					if sel.Store != nil {
+						if m.ws != nil {
+							a.hdsMuteWorkspace(sel.Store, *m.ws, !m.muted)
+						} else {
+							a.hdsMuteTab(sel.Store, *m.tab, !m.muted)
+						}
+					}
+				}
+			}
+			menuSeparator(c, p)
+			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {
+				s.ctxMenu = nil
+				a.hdsAsk(pend("close"))
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			s.ctxMenu = nil
+		}
+	})
+}

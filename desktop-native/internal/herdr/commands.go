@@ -1,0 +1,183 @@
+package herdr
+
+// Port of origin src/lib/herdr/agentCommands.ts: what "/" offers in a
+// pane's composer.
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// SlashCommand is HerdrSlashCommand.
+type SlashCommand struct {
+	Name        string
+	Description string
+	Hint        string
+	// Source: builtin | command | skill | prompt.
+	Source string
+}
+
+func builtin(name, desc string, hint ...string) SlashCommand {
+	c := SlashCommand{Name: name, Description: desc, Source: "builtin"}
+	if len(hint) > 0 {
+		c.Hint = hint[0]
+	}
+	return c
+}
+
+var claudeCommands = []SlashCommand{
+	builtin("compact", "Clear the conversation but keep a summary in context", "<instructions>"),
+	builtin("clear", "Clear the conversation and free up context"),
+	builtin("context", "Show how the context is used"),
+	builtin("cost", "Show the cost and duration of this session"),
+	builtin("init", "Write a CLAUDE.md with notes on the codebase"),
+	builtin("review", "Review a pull request", "<pr>"),
+	builtin("security-review", "Review the changes on this branch for security issues"),
+	builtin("pr-comments", "Get the comments on a GitHub pull request", "<pr>"),
+	builtin("add-dir", "Add a working directory", "<path>"),
+	builtin("model", "Switch to another model", "<model>"),
+}
+
+var codexCommands = []SlashCommand{
+	builtin("model", "Choose what model and reasoning effort to use"),
+	builtin("permissions", "Choose what Codex is allowed to do"),
+	builtin("review", "Review any changes and find issues"),
+	builtin("new", "Start a new chat during a conversation"),
+	builtin("resume", "Resume a saved chat"),
+	builtin("fork", "Fork the current chat"),
+	builtin("init", "Create an AGENTS.md file with instructions for Codex"),
+	builtin("compact", "Summarize the conversation to prevent hitting the context limit"),
+	builtin("diff", "Show git diff (including untracked files)"),
+	builtin("mention", "Mention a file"),
+	builtin("status", "Show current session configuration and token usage"),
+	builtin("mcp", "List configured MCP tools"),
+	builtin("quit", "Exit Codex"),
+}
+
+var piCommands = []SlashCommand{
+	builtin("model", "Select model", "<provider/model>"),
+	builtin("thinking", "Set thinking level", "<level>"),
+	builtin("new", "Start a new session"),
+	builtin("resume", "Resume a different session"),
+	builtin("compact", "Manually compact the session context"),
+	builtin("tree", "Navigate the session tree"),
+	builtin("fork", "Create a new fork from a previous user message"),
+	builtin("clone", "Duplicate the current session at the current position"),
+	builtin("session", "Show session info and stats"),
+	builtin("name", "Set session display name"),
+	builtin("settings", "Open settings menu"),
+	builtin("scoped-models", "Enable or disable models for Ctrl+P cycling"),
+	builtin("export", "Export the session"),
+	builtin("copy", "Copy the last agent message to the clipboard"),
+	builtin("reload", "Reload keybindings, extensions, skills, prompts and themes"),
+	builtin("hotkeys", "Show all keyboard shortcuts"),
+	builtin("quit", "Quit pi"),
+}
+
+// BuiltinSlashCommands is builtinSlashCommands.
+func BuiltinSlashCommands(agent string) []SlashCommand {
+	switch agent {
+	case "claude":
+		return claudeCommands
+	case "codex":
+		return codexCommands
+	case "pi":
+		return piCommands
+	}
+	return nil
+}
+
+var reCommandName = regexp.MustCompile(`^[\w:.-]+$`)
+
+// ParseSlashCommands is parseSlashCommands, given the "commands" array.
+func ParseSlashCommands(v any) []SlashCommand {
+	list, _ := v.([]any)
+	var out []SlashCommand
+	for _, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		if !reCommandName.MatchString(name) {
+			continue
+		}
+		c := SlashCommand{Name: name, Source: "command"}
+		c.Description, _ = m["description"].(string)
+		c.Hint, _ = m["hint"].(string)
+		if s, _ := m["source"].(string); s == "skill" || s == "prompt" {
+			c.Source = s
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// MergeSlashCommands is mergeSlashCommands.
+func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
+	mine := map[string]bool{}
+	for _, c := range own {
+		mine[c.Name] = true
+	}
+	out := make([]SlashCommand, 0, len(builtins)+len(own))
+	for _, c := range builtins {
+		if !mine[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return append(out, own...)
+}
+
+var reSlashQuery = regexp.MustCompile(`^/([\w:.-]*)$`)
+
+// SlashQuery is slashQuery; ok is false when text isn't just a command name.
+func SlashQuery(text string) (string, bool) {
+	m := reSlashQuery.FindStringSubmatch(text)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// MatchSlashCommands is matchSlashCommands.
+func MatchSlashCommands(commands []SlashCommand, query string) []SlashCommand {
+	q := strings.ToLower(query)
+	if q == "" {
+		return commands
+	}
+	rank := func(c SlashCommand) int {
+		n := strings.ToLower(c.Name)
+		if strings.HasPrefix(n, q) {
+			return 0
+		}
+		for _, part := range strings.Split(n, ":") {
+			if strings.HasPrefix(part, q) {
+				return 0
+			}
+		}
+		if strings.Contains(n, q) {
+			return 1
+		}
+		if strings.Contains(strings.ToLower(c.Description), q) {
+			return 2
+		}
+		return 3
+	}
+	type ranked struct {
+		c SlashCommand
+		r int
+	}
+	var list []ranked
+	for _, c := range commands {
+		if r := rank(c); r < 3 {
+			list = append(list, ranked{c, r})
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].r < list[j].r })
+	out := make([]SlashCommand, len(list))
+	for i, x := range list {
+		out[i] = x.c
+	}
+	return out
+}

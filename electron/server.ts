@@ -16838,6 +16838,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 iabNativeHost.setEngine(IAB_PAGE_ENGINE);
                 iabNativeHost.attach(ws);
                 iabLiveHost.attachHost(ws);
+                // It is also the screen/browser WebRTC bridge once it says so (no hidden page there).
+                iabRtcBridge.attachNativeHost(ws);
             } else if (path.startsWith('/ws/iab/') && iabNativeHost.isConnected()) {
                 // The phone's Browser tab while the native app hosts the in-app browser: relayed to it.
                 iabLiveHost.attachPhone(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });

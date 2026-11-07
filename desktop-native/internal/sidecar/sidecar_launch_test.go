@@ -1,0 +1,106 @@
+package sidecar
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The test binary doubles as a fake alma-server (ALMA_SERVER_CMD points
+// at it): it answers /api/health on ALMA_PORT and reports its environment.
+func TestMain(m *testing.M) {
+	if os.Getenv("SIDECAR_FAKE_SERVER") == "1" {
+		http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"status":"ok","dataDir":%q}`, os.Getenv("ALMA_DATA_DIR"))
+		})
+		http.ListenAndServe("127.0.0.1:"+os.Getenv("ALMA_PORT"), nil)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func freePort(t *testing.T) int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestResolveBundle(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "alma-server")
+	node := filepath.Join(dir, "runtime", "node")
+	if runtime.GOOS == "windows" {
+		node += ".exe"
+	}
+	if resolveBundle(dir) != nil {
+		t.Fatal("resolved an empty bundle")
+	}
+	for _, p := range []string{node, filepath.Join(dir, "lib", "server.mjs")} {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, nil, 0o755)
+	}
+	l := resolveBundle(dir)
+	if l == nil || !l.Bundled || l.Name != node || len(l.Args) != 1 || !strings.HasSuffix(l.Args[0], "server.mjs") {
+		t.Fatalf("launch %+v", l)
+	}
+	if !strings.Contains(strings.Join(l.Env, "\n"), "ALMA_RESOURCES_PATH="+filepath.Join(dir, "resources")) || !slices.Contains(l.Env, "ALMA_APP_PATH="+dir) {
+		t.Fatalf("env %v", l.Env)
+	}
+}
+
+func TestBundleDir(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		if got := BundleDir("/Applications/Alma.app/Contents/MacOS/Alma"); got != "/Applications/Alma.app/Contents/Resources/alma-server" {
+			t.Fatal(got)
+		}
+		return
+	}
+	exe := filepath.Join(t.TempDir(), "alma")
+	if got := BundleDir(exe); got != filepath.Join(filepath.Dir(exe), "alma-server") {
+		t.Fatal(got)
+	}
+}
+
+func TestStartWithoutAttach(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALMA_SERVER_CMD", exe)
+	port := freePort(t)
+	data := t.TempDir()
+	s, err := StartWith(context.Background(), Options{Port: port, DataDir: data, Env: []string{"SIDECAR_FAKE_SERVER=1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	if !s.Owned || s.Port != port {
+		t.Fatalf("server %+v", s)
+	}
+	resp, err := http.Get(s.BaseURL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	buf := make([]byte, 512)
+	n, _ := resp.Body.Read(buf)
+	b.Write(buf[:n])
+	resp.Body.Close()
+	if !strings.Contains(b.String(), filepath.Base(data)) {
+		t.Fatalf("server did not get the data dir: %s", b.String())
+	}
+	// Attach finds the running one instead of starting another.
+	s2, err := StartWith(context.Background(), Options{Port: port, Attach: true})
+	if err != nil || s2.Owned {
+		t.Fatalf("attach: %+v %v", s2, err)
+	}
+}

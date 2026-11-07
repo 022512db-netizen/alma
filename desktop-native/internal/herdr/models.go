@@ -1,0 +1,655 @@
+package herdr
+
+// The chat half of origin src/lib/herdr/models.ts: transcript items, their
+// parsing, and the small text helpers the chat pane uses. The pane and
+// snapshot half is H1's (types.go); chat_mirror.go mirrors what this file
+// needs of it until the integrator unifies them.
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// ChatImage is HerdrImage: a backend path or URL of an image.
+type ChatImage struct {
+	URL string `json:"url"`
+}
+
+// ToolCall is HerdrToolCall.
+type ToolCall struct {
+	ID           string
+	Name         string
+	Summary      string
+	Input        map[string]any
+	Result       string
+	HasResult    bool
+	ResultImages []ChatImage
+	IsError      bool
+	Done         bool
+}
+
+// ChatItemKind: user | assistant | thinking | tool | notice | recap | teammate.
+type ChatItemKind string
+
+const (
+	KindUser      ChatItemKind = "user"
+	KindAssistant ChatItemKind = "assistant"
+	KindThinking  ChatItemKind = "thinking"
+	KindTool      ChatItemKind = "tool"
+	KindNotice    ChatItemKind = "notice"
+	KindRecap     ChatItemKind = "recap"
+	KindTeammate  ChatItemKind = "teammate"
+)
+
+// ChatItem is HerdrChatItem.
+type ChatItem struct {
+	ID      string
+	Kind    ChatItemKind
+	Text    string
+	From    string
+	Summary string
+	Images  []ChatImage
+	Tool    *ToolCall
+	Queued  bool
+	// Command: "input" (a slash command the agent ran) or "output".
+	Command string
+	// OnTerminal: an echo the chat put in itself.
+	OnTerminal bool
+	Time       time.Time
+}
+
+// QueuedMessage is HerdrQueuedMessage.
+type QueuedMessage struct {
+	ID   string
+	Text string
+}
+
+// ChatPage is HerdrChatPage.
+type ChatPage struct {
+	Items      []ChatItem
+	Start, End int
+}
+
+// AgentSettings is HerdrAgentSettings; "" / 0 is null.
+type AgentSettings struct {
+	Model          string
+	Effort         string
+	Cwd            string
+	GitBranch      string
+	PermissionMode string
+	ContextTokens  int
+}
+
+var chatKinds = map[string]bool{"user": true, "assistant": true, "thinking": true, "tool": true, "notice": true, "recap": true, "teammate": true}
+
+func chatJstr(v any) (string, bool) {
+	s, ok := v.(string)
+	return s, ok
+}
+
+func chatJnum(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, false
+		}
+		return n, true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	case int:
+		return float64(n), true
+	}
+	return 0, false
+}
+
+func parseImages(v any) []ChatImage {
+	list, _ := v.([]any)
+	var out []ChatImage
+	for _, j := range list {
+		m, _ := j.(map[string]any)
+		if u, ok := chatJstr(m["url"]); ok && u != "" {
+			out = append(out, ChatImage{URL: u})
+		}
+	}
+	return out
+}
+
+func parseTool(j map[string]any) *ToolCall {
+	id, _ := chatJstr(j["id"])
+	name, _ := chatJstr(j["name"])
+	if id == "" || name == "" {
+		return nil
+	}
+	t := &ToolCall{ID: id, Name: name}
+	t.Summary, _ = chatJstr(j["summary"])
+	if in, ok := j["input"].(map[string]any); ok {
+		t.Input = in
+	} else {
+		t.Input = map[string]any{}
+	}
+	t.Result, t.HasResult = chatJstr(j["result"])
+	t.ResultImages = parseImages(j["result_images"])
+	t.IsError = j["is_error"] == true
+	t.Done = j["done"] == true
+	return t
+}
+
+// ParseChatItem is parseChatItem; ok is false for what it can't read.
+func ParseChatItem(v any) (ChatItem, bool) {
+	j, _ := v.(map[string]any)
+	id, _ := chatJstr(j["id"])
+	kind, _ := chatJstr(j["kind"])
+	if id == "" || !chatKinds[kind] {
+		return ChatItem{}, false
+	}
+	it := ChatItem{ID: id, Kind: ChatItemKind(kind)}
+	it.Text, _ = chatJstr(j["text"])
+	it.From, _ = chatJstr(j["from"])
+	it.Summary, _ = chatJstr(j["summary"])
+	it.Images = parseImages(j["images"])
+	if tj, ok := j["tool"].(map[string]any); ok {
+		it.Tool = parseTool(tj)
+	}
+	it.Queued = j["queued"] == true
+	if c, _ := chatJstr(j["command"]); c == "input" || c == "output" {
+		it.Command = c
+	}
+	if ts, _ := chatJstr(j["time"]); ts != "" {
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			it.Time = t
+		}
+	}
+	return it, true
+}
+
+// ParseQueued is parseQueued.
+func ParseQueued(v any) []QueuedMessage {
+	list, _ := v.([]any)
+	var out []QueuedMessage
+	for _, q := range list {
+		m, _ := q.(map[string]any)
+		id, _ := chatJstr(m["id"])
+		text, ok := chatJstr(m["text"])
+		if id != "" && ok {
+			out = append(out, QueuedMessage{ID: id, Text: text})
+		}
+	}
+	return out
+}
+
+// ParseAgentSettings is parseAgentSettings; nil when nothing was sent.
+func ParseAgentSettings(v any) *AgentSettings {
+	j, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	s := func(k string) string { x, _ := chatJstr(j[k]); return strings.TrimSpace(x) }
+	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode")}
+	if n, ok := chatJnum(j["contextTokens"]); ok && n > 0 {
+		out.ContextTokens = int(n)
+	}
+	return out
+}
+
+// ParseChatPage is parseChatPage; nil without start and end.
+func ParseChatPage(v any) *ChatPage {
+	j, _ := v.(map[string]any)
+	start, ok1 := chatJnum(j["start"])
+	end, ok2 := chatJnum(j["end"])
+	if !ok1 || !ok2 {
+		return nil
+	}
+	p := &ChatPage{Start: int(start), End: int(end)}
+	list, _ := j["items"].([]any)
+	for _, x := range list {
+		if it, ok := ParseChatItem(x); ok {
+			p.Items = append(p.Items, it)
+		}
+	}
+	return p
+}
+
+var reClaudeModel = regexp.MustCompile(`(?i)^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$`)
+
+// ModelDisplayName: "claude-opus-5-5" reads "Opus 5.5".
+func ModelDisplayName(model string) string {
+	m := reClaudeModel.FindStringSubmatch(strings.TrimSpace(model))
+	if m == nil {
+		return strings.TrimSpace(model)
+	}
+	v := m[2]
+	if m[3] != "" {
+		v += "." + m[3]
+	}
+	name := strings.ToUpper(m[1][:1]) + strings.ToLower(m[1][1:])
+	s := name + " " + v
+	if m[4] != "" {
+		s += " (1M)"
+	}
+	return s
+}
+
+// AbbreviateHome writes the home folder as ~.
+func AbbreviateHome(dir, home string) string {
+	h := strings.TrimRight(home, `\/`)
+	if h == "" {
+		return dir
+	}
+	if dir == h {
+		return "~"
+	}
+	if strings.HasPrefix(dir, h) && (dir[len(h)] == '/' || dir[len(h)] == '\\') {
+		return "~" + dir[len(h):]
+	}
+	return dir
+}
+
+// TruncateMiddle cuts text in the middle to max characters (UTF-16 units in
+// the TS; runes here).
+func TruncateMiddle(text string, max int) string {
+	r := []rune(text)
+	if len(r) <= max {
+		return text
+	}
+	keepEnd := int(math.Ceil(float64(max-1) * 0.6))
+	keepStart := max - 1 - keepEnd
+	return string(r[:keepStart]) + "…" + string(r[len(r)-keepEnd:])
+}
+
+// CompactTokens: 1234 → "1.2k", 135278 → "135k", 1.2M.
+func CompactTokens(n int) string {
+	f := float64(n)
+	one := func(x float64) string { return strings.TrimSuffix(strconv.FormatFloat(x, 'f', 1, 64), ".0") }
+	switch {
+	case n < 1000:
+		return strconv.Itoa(int(math.Round(f)))
+	case n < 10_000:
+		return one(f/1000) + "k"
+	case n < 1_000_000:
+		return fmt.Sprintf("%dk", int(math.Round(f/1000)))
+	}
+	return one(f/1_000_000) + "M"
+}
+
+// ImageExtensions is IMAGE_EXTENSIONS.
+var ImageExtensions = map[string]bool{"png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true, "heic": true}
+
+// MediaPath is mediaPath: the backend path for an image the chat refers to.
+func MediaPath(ref string) string {
+	if strings.HasPrefix(ref, "/api/") {
+		return ref
+	}
+	return "/api/herdr/file?path=" + chatEncodeURI(ref)
+}
+
+// chatEncodeURI is JS's.
+func chatEncodeURI(s string) string {
+	const keep = "-_.!~*'()"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte(keep, c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// EncodeURIComponent exports it for the UI's routes.
+func EncodeURIComponent(s string) string { return chatEncodeURI(s) }
+
+// NoticeEvent is a notice Claude Code writes about work it set going.
+type NoticeEvent struct {
+	Subject  string // command | agent | monitor | task
+	Name     string
+	State    string // done | failed | waiting | stopped | other
+	ExitCode *int
+	Rest     string
+}
+
+var (
+	reNotice        = regexp.MustCompile(`(?i)^\s*(background command|background task|command|subagent|agent|monitor|task|workflow)\s+"([^"\n]+)"\s+([^\n]+?)\s*$`)
+	reExitCode      = regexp.MustCompile(`(?i)exit code (-?\d+)`)
+	reNoticeFailed  = regexp.MustCompile(`(?i)\b(fail|error|crash)`)
+	reNoticeWaiting = regexp.MustCompile(`(?i)\bwaiting\b`)
+	reNoticeStopped = regexp.MustCompile(`(?i)\b(stopped|killed|cancel+ed|interrupted|timed out)\b`)
+	reNoticeDone    = regexp.MustCompile(`(?i)^(has )?(finished|completed|succeeded|done)\b`)
+	noticeSubjects  = map[string]string{"background command": "command", "command": "command", "agent": "agent", "subagent": "agent", "monitor": "monitor", "task": "task", "background task": "task", "workflow": "task"}
+)
+
+// ParseNoticeEvent is noticeEvent.
+func ParseNoticeEvent(text string) *NoticeEvent {
+	m := reNotice.FindStringSubmatch(text)
+	if m == nil {
+		return nil
+	}
+	rest := strings.TrimSuffix(m[3], ".")
+	ev := &NoticeEvent{Subject: noticeSubjects[strings.ToLower(m[1])], Name: strings.TrimSpace(m[2]), State: "other", Rest: rest}
+	if c := reExitCode.FindStringSubmatch(rest); c != nil {
+		n, _ := strconv.Atoi(c[1])
+		ev.ExitCode = &n
+		if n == 0 {
+			ev.State = "done"
+		} else {
+			ev.State = "failed"
+		}
+	} else if reNoticeFailed.MatchString(rest) {
+		ev.State = "failed"
+	} else if reNoticeWaiting.MatchString(rest) {
+		ev.State = "waiting"
+	} else if reNoticeStopped.MatchString(rest) {
+		ev.State = "stopped"
+	} else if reNoticeDone.MatchString(rest) {
+		ev.State = "done"
+	}
+	return ev
+}
+
+// ImagePathsIn is imagePathsIn, scanned by hand: Go's regexp has no
+// lookahead. A path starts at ~/ or / (not //) where the character before
+// isn't a word or path character, runs to whitespace or a stop character,
+// and ends in an image extension not followed by a word character or
+// another extension.
+func ImagePathsIn(text string) []string {
+	const stops = "`)]\"'<>，。；、！？）」》"
+	isWordish := func(r rune) bool {
+		return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_./~\\-", r))
+	}
+	isAfter := func(r rune) bool {
+		return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-')
+	}
+	isAlnum := func(r rune) bool { return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
+	rs := []rune(text)
+	seen := map[string]bool{}
+	var out []string
+	for i := 0; i < len(rs); i++ {
+		if i > 0 && isWordish(rs[i-1]) {
+			continue
+		}
+		j := i
+		if rs[j] == '~' {
+			j++
+		}
+		if j >= len(rs) || rs[j] != '/' || (j+1 < len(rs) && rs[j+1] == '/') {
+			continue
+		}
+		// The longest run of path characters.
+		end := j
+		for end < len(rs) && !unicode.IsSpace(rs[end]) && !strings.ContainsRune(stops, rs[end]) {
+			end++
+		}
+		// Backtrack to the longest prefix ending in an image extension
+		// that the lookahead accepts (regex greedy semantics).
+		found := -1
+		for k := end; k > j+1; k-- {
+			if !hasImageExt(rs[j+1 : k]) {
+				continue
+			}
+			if k < len(rs) {
+				if isAfter(rs[k]) {
+					continue
+				}
+				if rs[k] == '.' && k+1 < len(rs) && isAlnum(rs[k+1]) {
+					continue
+				}
+			}
+			found = k
+			break
+		}
+		if found < 0 {
+			continue
+		}
+		p := string(rs[i:found])
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+		i = found - 1
+	}
+	return out
+}
+
+func hasImageExt(r []rune) bool {
+	s := strings.ToLower(string(r))
+	for _, e := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"} {
+		if strings.HasSuffix(s, e) && len(s) > len(e) {
+			return true
+		}
+	}
+	return false
+}
+
+var reSuggestion = regexp.MustCompile(`^(?:\x1b\[0m)?\x1b\[2m([^\x1b]+)\x1b\[0m\s*$`)
+
+// ClaudeSuggestion is claudeSuggestion: the dim text on an empty prompt line.
+func ClaudeSuggestion(ansi string) string {
+	lines := splitLines(ansi)
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if !strings.HasPrefix(line, "❯ ") && !strings.HasPrefix(line, "❯ ") {
+			continue
+		}
+		_, sz := utf8.DecodeRuneInString(line)
+		rest := line[sz:]
+		_, sz2 := utf8.DecodeRuneInString(rest)
+		rest = rest[sz2:]
+		m := reSuggestion.FindStringSubmatch(rest)
+		if m == nil {
+			return ""
+		}
+		return strings.TrimSpace(m[1])
+	}
+	return ""
+}
+
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Split(s, "\n")
+}
+
+// StatusLine is AgentStatusLine.
+type StatusLine struct {
+	Text      string
+	ElapsedMs int64 // -1 when the line has no counter
+	Live      bool
+}
+
+var (
+	reCounters = regexp.MustCompile(`\s*\(([^()]*)\)?\s*$`)
+	reCounted  = regexp.MustCompile(`\d+s|interrupt|tokens`)
+	reCounter  = regexp.MustCompile(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
+	spinners   = "·✢✳✶✻✽*•"
+)
+
+func counterMs(c string) int64 {
+	m := reCounter.FindStringSubmatch(c)
+	if m == nil || (m[1] == "" && m[2] == "" && m[3] == "") {
+		return -1
+	}
+	n := func(s string) int64 { v, _ := strconv.ParseInt(s, 10, 64); return v }
+	return ((n(m[1])*60+n(m[2]))*60 + n(m[3])) * 1000
+}
+
+func trimEdge(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return r == '│' || r == ' ' || unicode.IsSpace(r) })
+}
+
+// AgentStatusLineOf is agentStatusLine: the spinner line above the input box.
+func AgentStatusLineOf(screen string) *StatusLine {
+	raw := splitLines(screen)
+	lines := make([]string, len(raw))
+	for i, l := range raw {
+		l = trimEdge(l)
+		if k := strings.Index(l, "│"); k >= 0 {
+			l = l[:k]
+		}
+		lines[i] = trimEdge(l)
+	}
+	input := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "❯") || strings.HasPrefix(lines[i], "›") {
+			input = i
+			break
+		}
+	}
+	if input < 0 {
+		return nil
+	}
+	for i := input - 1; i >= max(0, input-8); i-- {
+		line := lines[i]
+		if line == "" || strings.HasPrefix(line, "⎿") || strings.Trim(line, "─━═╭╮╰╯") == "" {
+			continue
+		}
+		g, sz := utf8.DecodeRuneInString(line)
+		if !strings.ContainsRune(spinners, g) {
+			return nil
+		}
+		text := strings.TrimSpace(line[sz:])
+		if g == '•' && !strings.Contains(text, "interrupt") {
+			return nil
+		}
+		// Whatever box drawing shares the row (a rule, a panel's border) is
+		// not the status.
+		if k := strings.IndexFunc(text, func(r rune) bool { return r >= 0x2500 && r <= 0x257f }); k >= 0 {
+			text = strings.TrimRight(text[:k], " \t")
+		}
+		st := &StatusLine{ElapsedMs: -1}
+		if loc := reCounters.FindStringSubmatchIndex(text); loc != nil {
+			inner := ""
+			if loc[2] >= 0 {
+				inner = text[loc[2]:loc[3]]
+			}
+			if reCounted.MatchString(inner) {
+				text = text[:loc[0]]
+				st.ElapsedMs = counterMs(inner)
+				st.Live = true
+			}
+		}
+		if text == "" {
+			return nil
+		}
+		st.Text = text
+		return st
+	}
+	return nil
+}
+
+// ChatRestartErrorMessage is restartErrorMessage.
+func ChatRestartErrorMessage(code, detail, name string) string {
+	switch code {
+	case "quit_timeout":
+		return name + " wouldn't quit, even when it was killed."
+	case "start_failed":
+		if detail != "" {
+			return name + " quit but didn't open again: " + detail
+		}
+		return name + " quit but didn't open again."
+	case "no_agent_session":
+		return name + " has no session to open again yet."
+	case "unsupported_agent":
+		return name + " can't be restarted from here."
+	case "pane_not_found":
+		return "This pane is no longer open."
+	}
+	if detail != "" {
+		return detail
+	}
+	return "The restart didn't work."
+}
+
+// ChatFirstString is firstString: the first string under key anywhere in v.
+func ChatFirstString(key string, v any) string {
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			if s := ChatFirstString(key, e); s != "" {
+				return s
+			}
+		}
+	case map[string]any:
+		if s, ok := x[key].(string); ok {
+			return s
+		}
+		for _, e := range x {
+			if s := ChatFirstString(key, e); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// LocalCommandEcho is a command the chat shows itself.
+type LocalCommandEcho struct {
+	ID          string
+	Name        string
+	Text        string
+	AfterID     string // "" when the chat was empty
+	CountAtSend int
+	Time        time.Time
+}
+
+// CommandCount is commandCount.
+func CommandCount(items []ChatItem, queued []QueuedMessage, name string) int {
+	sent := func(text string) bool {
+		t := strings.ToLower(strings.TrimSpace(text))
+		return t == "/"+name || strings.HasPrefix(t, "/"+name+" ") || strings.HasPrefix(t, "/"+name+"\n")
+	}
+	n := 0
+	for _, it := range items {
+		if !it.OnTerminal && (it.Kind == KindUser || (it.Kind == KindNotice && it.Command != "output")) && sent(it.Text) {
+			n++
+		}
+	}
+	for _, q := range queued {
+		if sent(q.Text) {
+			n++
+		}
+	}
+	return n
+}
+
+// WithCommandEchoes is withCommandEchoes.
+func WithCommandEchoes(items []ChatItem, queued []QueuedMessage, echoes []LocalCommandEcho) []ChatItem {
+	var shown []LocalCommandEcho
+	for _, e := range echoes {
+		if CommandCount(items, queued, e.Name) <= e.CountAtSend {
+			shown = append(shown, e)
+		}
+	}
+	if len(shown) == 0 {
+		return items
+	}
+	out := append([]ChatItem(nil), items...)
+	for _, e := range shown {
+		item := ChatItem{ID: e.ID, Kind: KindNotice, Text: e.Text, Command: "input", OnTerminal: true, Time: e.Time}
+		at := 0
+		if e.AfterID != "" {
+			at = len(out)
+			for i := range out {
+				if out[i].ID == e.AfterID {
+					at = i + 1
+					break
+				}
+			}
+		}
+		for at < len(out) && out[at].OnTerminal {
+			at++
+		}
+		out = append(out, ChatItem{})
+		copy(out[at+1:], out[at:])
+		out[at] = item
+	}
+	return out
+}

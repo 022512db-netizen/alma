@@ -1,0 +1,795 @@
+package herdr
+
+// RemoteTunnel is HostTunnel (electron/herdr-remote/tunnel.ts): one
+// encrypted tunnel from this desktop to another computer's Alma. Straight
+// to the host on the LAN when it is there and answers, else through the
+// relay, and it keeps looking for the host nearby while on the relay. The
+// same E2E handshake on either road, so the pairing code authenticates
+// both.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RemoteLan is where the host's LAN-direct server listens, as GET
+// /__alma_lan__ says (LanCandidates).
+type RemoteLan struct {
+	Port  int      `json:"port"`
+	Hosts []string `json:"hosts"`
+}
+
+// RemoteParseLan is parseLanCandidates; nil when it is not one.
+func RemoteParseLan(raw []byte) *RemoteLan {
+	var v struct {
+		Port  *float64 `json:"port"`
+		Hosts []any    `json:"hosts"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v.Port == nil || v.Hosts == nil {
+		return nil
+	}
+	p := *v.Port
+	if p != float64(int(p)) || p < 1 || p > 65535 {
+		return nil
+	}
+	var hosts []string
+	for _, h := range v.Hosts {
+		if s, ok := h.(string); ok && s != "" {
+			hosts = append(hosts, s)
+		}
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	return &RemoteLan{Port: int(p), Hosts: hosts}
+}
+
+// RemoteLanURL is lanTunnelUrl.
+func RemoteLanURL(host string, port int) string {
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	return "ws://" + host + ":" + strconv.Itoa(port) + "/__alma_e2e__"
+}
+
+// RemoteNetwork is this computer's network, as far as LAN-direct cares.
+type RemoteNetwork struct {
+	// Local: on a network where the host may be (a private IPv4 address).
+	Local bool
+	// Key tells one network from another.
+	Key string
+}
+
+func rmtPrivateIPv4(ip net.IP) bool {
+	ip = ip.To4()
+	return ip != nil && (ip[0] == 10 || ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31 || ip[0] == 192 && ip[1] == 168)
+}
+
+// RemoteCurrentNetwork is currentNetwork.
+func RemoteCurrentNetwork() RemoteNetwork {
+	ifs, _ := net.Interfaces()
+	var parts []string
+	local := false
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok || ipn.IP.To4() == nil || ipn.IP.IsLoopback() {
+				continue
+			}
+			parts = append(parts, ifc.Name+"="+ipn.IP.String())
+			local = local || rmtPrivateIPv4(ipn.IP)
+		}
+	}
+	sort.Strings(parts)
+	key := strings.Join(parts, ",")
+	if key == "" {
+		key = "offline"
+	}
+	return RemoteNetwork{Local: local, Key: key}
+}
+
+// RemoteFirstReachable is firstReachable: the first candidate that
+// accepts a TCP connection within timeout, all tried at once.
+func RemoteFirstReachable(c RemoteLan, timeout time.Duration) string {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	found := make(chan string, len(c.Hosts))
+	var d net.Dialer
+	for _, h := range c.Hosts {
+		go func(h string) {
+			conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(h, strconv.Itoa(c.Port)))
+			if err != nil {
+				found <- ""
+				return
+			}
+			conn.Close()
+			found <- h
+		}(h)
+	}
+	for range c.Hosts {
+		select {
+		case h := <-found:
+			if h != "" {
+				return h
+			}
+		case <-ctx.Done():
+			return ""
+		}
+	}
+	return ""
+}
+
+// RemoteCandidateKey is candidateKey: a host's remembered LAN candidates,
+// never keyed 1:1 by the code.
+func RemoteCandidateKey(code string) string {
+	sum := sha256.Sum256([]byte("herdr-remote-lan:" + code))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// RemoteTunnelDeps are HostTunnelDeps.
+type RemoteTunnelDeps struct {
+	MakeClient     func(directURL string, timeout time.Duration, onState func(state, err string)) *RemoteClient
+	Probe          func(c RemoteLan, timeout time.Duration) string
+	Network        func() RemoteNetwork
+	LoadCandidates func() *RemoteLan
+	SaveCandidates func(c *RemoteLan)
+	Log            func(msg string)
+}
+
+// The tunnel's timings (tunnel.ts); vars so tests can shorten them.
+var (
+	rmtLanProbe         = 700 * time.Millisecond
+	rmtLanHandshake     = 3 * time.Second
+	rmtRelayHandshake   = 20 * time.Second
+	rmtLanUpgrade       = 60 * time.Second
+	rmtLanFailureMemory = 180 * time.Second
+	rmtHeartbeat        = 20 * time.Second
+	rmtHeartbeatTimeout = 15 * time.Second
+	rmtWakeCheck        = 5 * time.Second
+	rmtNetworkPoll      = 3 * time.Second
+	rmtRouteSwitch      = 8 * time.Second
+	rmtRelayRetry       = []time.Duration{time.Second, 2 * time.Second, 3 * time.Second}
+	rmtBusyWait         = time.Second
+	rmtSettleWait       = time.Second
+)
+
+// RemoteRouteSwitchReason is ROUTE_SWITCH_REASON.
+const RemoteRouteSwitchReason = "Switching connection route"
+
+type rmtDialing struct {
+	done chan struct{}
+	err  error
+}
+
+// RemoteTunnel is one host's tunnel.
+type RemoteTunnel struct {
+	deps RemoteTunnelDeps
+
+	mu            sync.Mutex
+	client        *RemoteClient
+	route         Route
+	dialing       *rmtDialing
+	epoch         int
+	status        TunnelStatus
+	lanFailures   map[string]time.Time
+	timerStop     chan struct{}
+	netStop       chan struct{}
+	lastNetwork   *RemoteNetwork
+	tryingDirect  bool
+	switchingTill time.Time
+	replaced      bool
+	listeners     map[int]func(TunnelStatus)
+	nlisten       int
+	lastUsed      time.Time
+	openSockets   int
+}
+
+// NewRemoteTunnel returns an idle tunnel.
+func NewRemoteTunnel(deps RemoteTunnelDeps) *RemoteTunnel {
+	return &RemoteTunnel{deps: deps, status: TunnelStatus{State: TunnelIdle}, lanFailures: map[string]time.Time{}, listeners: map[int]func(TunnelStatus){}, lastUsed: time.Now()}
+}
+
+func (t *RemoteTunnel) log(msg string) {
+	if t.deps.Log != nil {
+		t.deps.Log(msg)
+	}
+}
+
+// Status is the tunnel now.
+func (t *RemoteTunnel) Status() TunnelStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.statusLocked()
+}
+
+func (t *RemoteTunnel) statusLocked() TunnelStatus {
+	s := t.status
+	s.Switching = time.Now().Before(t.switchingTill)
+	return s
+}
+
+// OnStatus calls fn after every status change.
+func (t *RemoteTunnel) OnStatus(fn func(TunnelStatus)) (off func()) {
+	t.mu.Lock()
+	k := t.nlisten
+	t.nlisten++
+	t.listeners[k] = fn
+	t.mu.Unlock()
+	return func() {
+		t.mu.Lock()
+		delete(t.listeners, k)
+		t.mu.Unlock()
+	}
+}
+
+func (t *RemoteTunnel) setStatus(state string, route Route, errMsg string, repair bool) {
+	t.mu.Lock()
+	if state != t.status.State || route != t.status.Route {
+		line := "status: " + state
+		if route != "" {
+			line += " (" + string(route) + ")"
+		}
+		if errMsg != "" {
+			line += ": " + errMsg
+		}
+		defer t.log(line)
+	}
+	t.status = TunnelStatus{State: state, Route: route, Error: errMsg, Repair: repair}
+	s := t.statusLocked()
+	fns := make([]func(TunnelStatus), 0, len(t.listeners))
+	for _, fn := range t.listeners {
+		fns = append(fns, fn)
+	}
+	t.mu.Unlock()
+	for _, fn := range fns {
+		fn(s)
+	}
+}
+
+// Idle is how long nothing has used the tunnel, and its open sockets.
+func (t *RemoteTunnel) Idle() (time.Duration, int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return time.Since(t.lastUsed), t.openSockets
+}
+
+func (t *RemoteTunnel) touch(sockets int) {
+	t.mu.Lock()
+	t.lastUsed = time.Now()
+	t.openSockets += sockets
+	t.mu.Unlock()
+}
+
+// Fetch sends a request to the host, dialling first when needed.
+func (t *RemoteTunnel) Fetch(ctx context.Context, method, path string, header map[string]string, body []byte) (*RemoteResponse, error) {
+	t.touch(0)
+	c, err := t.ready()
+	if err != nil {
+		return nil, err
+	}
+	return c.Fetch(ctx, method, path, header, body)
+}
+
+// OpenWebSocket opens a socket on the host, dialling first when needed.
+func (t *RemoteTunnel) OpenWebSocket(path string, h RemoteSocketHandlers) (*RemoteSocket, error) {
+	t.touch(0)
+	c, err := t.ready()
+	if err != nil {
+		return nil, err
+	}
+	return c.OpenWebSocket(path, h), nil
+}
+
+func (t *RemoteTunnel) ready() (*RemoteClient, error) {
+	for range 2 {
+		t.mu.Lock()
+		c := t.client
+		t.mu.Unlock()
+		if c != nil && c.State() == RemoteReady {
+			return c, nil
+		}
+		if err := t.Connect(); err != nil {
+			return nil, err
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.client != nil {
+		return t.client, nil
+	}
+	if t.status.Error != "" {
+		return nil, errors.New(t.status.Error)
+	}
+	return nil, errors.New("Not connected to the computer")
+}
+
+// Connect dials, or waits for the dial under way.
+func (t *RemoteTunnel) Connect() error {
+	t.mu.Lock()
+	if t.replaced {
+		t.mu.Unlock()
+		return errors.New(RemotePairingReplacedError)
+	}
+	if t.client != nil && t.client.State() == RemoteReady {
+		t.mu.Unlock()
+		return nil
+	}
+	if d := t.dialing; d != nil {
+		t.mu.Unlock()
+		<-d.done
+		return d.err
+	}
+	t.epoch++
+	epoch := t.epoch
+	d := &rmtDialing{done: make(chan struct{})}
+	t.dialing = d
+	t.mu.Unlock()
+	t.watchNetwork()
+	t.setStatus(TunnelConnecting, "", "", false)
+	go func() {
+		d.err = t.dial(epoch)
+		t.mu.Lock()
+		if t.dialing == d {
+			t.dialing = nil
+		}
+		t.mu.Unlock()
+		close(d.done)
+	}()
+	<-d.done
+	return d.err
+}
+
+func (t *RemoteTunnel) current(epoch int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return epoch == t.epoch
+}
+
+func (t *RemoteTunnel) dial(epoch int) error {
+	direct := t.dialDirect(epoch)
+	if !t.current(epoch) {
+		if direct != nil {
+			direct.Close()
+		}
+		return errors.New("Disconnected")
+	}
+	if direct != nil {
+		t.install(direct, "direct")
+		return nil
+	}
+	relay, err := t.dialRelay(epoch)
+	if err != nil {
+		return err
+	}
+	if !t.current(epoch) {
+		relay.Close()
+		return errors.New("Disconnected")
+	}
+	t.install(relay, "relay")
+	return nil
+}
+
+// Close closes the tunnel and stops watching.
+func (t *RemoteTunnel) Close() {
+	t.mu.Lock()
+	t.epoch++
+	t.stopTimersLocked()
+	if t.netStop != nil {
+		close(t.netStop)
+		t.netStop = nil
+	}
+	t.lastNetwork = nil
+	c := t.client
+	t.client, t.route = nil, ""
+	t.mu.Unlock()
+	if c != nil {
+		c.Close()
+	}
+	t.setStatus(TunnelClosed, "", "", false)
+}
+
+func (t *RemoteTunnel) dialClient(directURL string, timeout time.Duration) (*RemoteClient, error) {
+	var c *RemoteClient
+	c = t.deps.MakeClient(directURL, timeout, func(state, err string) { t.clientChanged(c, state, err) })
+	if err := c.Connect(context.Background()); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (t *RemoteTunnel) failedHere(key string) {
+	t.mu.Lock()
+	t.lanFailures[key] = time.Now()
+	t.mu.Unlock()
+}
+
+func (t *RemoteTunnel) dialDirect(epoch int) *RemoteClient {
+	cands := t.deps.LoadCandidates()
+	if cands == nil {
+		return nil
+	}
+	nw := t.deps.Network()
+	if !nw.Local {
+		t.log("route: relay (not on a local network)")
+		return nil
+	}
+	t.mu.Lock()
+	failed, ok := t.lanFailures[nw.Key]
+	t.mu.Unlock()
+	if ok && time.Since(failed) < rmtLanFailureMemory {
+		t.log("route: relay (direct failed on this network recently)")
+		return nil
+	}
+	host := t.deps.Probe(*cands, rmtLanProbe)
+	if host == "" {
+		t.log("route: relay (host not reachable on the LAN: " + strings.Join(cands.Hosts, ", ") + ":" + strconv.Itoa(cands.Port) + ")")
+		t.failedHere(nw.Key)
+		return nil
+	}
+	if !t.current(epoch) {
+		return nil
+	}
+	c, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
+	if err != nil {
+		t.log("route: relay (direct handshake with " + host + " failed: " + err.Error() + ")")
+		t.failedHere(nw.Key)
+		return nil
+	}
+	t.mu.Lock()
+	delete(t.lanFailures, nw.Key)
+	t.mu.Unlock()
+	t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port))
+	return c
+}
+
+func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {
+	for attempt := 0; ; attempt++ {
+		c, err := t.dialClient("", rmtRelayHandshake)
+		if err == nil {
+			return c, nil
+		}
+		if !t.current(epoch) {
+			return nil, err
+		}
+		msg := err.Error()
+		t.log("relay dial " + strconv.Itoa(attempt+1) + " failed: " + msg)
+		if msg == RemotePairingReplacedError {
+			t.mu.Lock()
+			t.replaced = true
+			t.mu.Unlock()
+			t.setStatus(TunnelError, "", msg, true)
+			return nil, err
+		}
+		if attempt >= len(rmtRelayRetry) {
+			t.setStatus(TunnelError, "", msg, false)
+			return nil, err
+		}
+		time.Sleep(rmtRelayRetry[attempt])
+		if !t.current(epoch) {
+			return nil, err
+		}
+	}
+}
+
+func (t *RemoteTunnel) install(c *RemoteClient, route Route) {
+	t.mu.Lock()
+	prev := t.client
+	t.client, t.route = c, route
+	epoch := t.epoch
+	t.mu.Unlock()
+	if prev != nil && prev != c {
+		prev.Close()
+	}
+	t.setStatus(TunnelReady, route, "", false)
+	t.startTimers(epoch)
+	go t.afterReady(epoch)
+}
+
+func (t *RemoteTunnel) clientChanged(c *RemoteClient, state, errMsg string) {
+	if state == RemoteReady || state == RemoteConnecting {
+		return
+	}
+	t.mu.Lock()
+	if c == nil || c != t.client {
+		t.mu.Unlock()
+		return
+	}
+	// The live client went away (heartbeat, host restart, network). The
+	// next use dials again; the sockets on it have already been closed.
+	t.client, t.route = nil, ""
+	t.epoch++
+	t.stopTimersLocked()
+	t.mu.Unlock()
+	st := TunnelClosed
+	if state == RemoteError {
+		st = TunnelError
+	}
+	t.setStatus(st, "", errMsg, false)
+}
+
+func (t *RemoteTunnel) stopTimersLocked() {
+	if t.timerStop != nil {
+		close(t.timerStop)
+		t.timerStop = nil
+	}
+}
+
+func (t *RemoteTunnel) startTimers(epoch int) {
+	t.mu.Lock()
+	t.stopTimersLocked()
+	stop := make(chan struct{})
+	t.timerStop = stop
+	t.mu.Unlock()
+	go func() {
+		// Nothing on the relay pings us; prove the whole path to the host
+		// ourselves, or a dead link after sleep looks ready for minutes.
+		beat := time.NewTicker(rmtHeartbeat)
+		upgrade := time.NewTicker(rmtLanUpgrade)
+		defer beat.Stop()
+		defer upgrade.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-beat.C:
+				go t.heartbeat(epoch, rmtHeartbeatTimeout)
+			case <-upgrade.C:
+				go t.tryDirect(epoch, "periodic")
+			}
+		}
+	}()
+}
+
+// Wake is the computer waking: a link that died during sleep is found and
+// redialled now.
+func (t *RemoteTunnel) Wake() {
+	t.mu.Lock()
+	has, epoch := t.client != nil, t.epoch
+	t.mu.Unlock()
+	if has {
+		go t.heartbeat(epoch, rmtWakeCheck)
+	}
+}
+
+func (t *RemoteTunnel) live(epoch int) *RemoteClient {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if epoch != t.epoch {
+		return nil
+	}
+	return t.client
+}
+
+func (t *RemoteTunnel) heartbeat(epoch int, timeout time.Duration) {
+	c := t.live(epoch)
+	if c == nil {
+		return
+	}
+	if t.refreshCandidates(c, timeout) || t.live(epoch) != c {
+		return
+	}
+	t.log("heartbeat: host did not answer; closing the tunnel")
+	c.Close()
+}
+
+// refreshCandidates is GET /__alma_lan__ through the tunnel; false when
+// the host did not answer at all.
+func (t *RemoteTunnel) refreshCandidates(c *RemoteClient, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	res, err := c.Fetch(ctx, "GET", "/__alma_lan__", nil, nil)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return false
+	}
+	// A failed request keeps what we knew; an answer without a server
+	// forgets it.
+	if res.Status == 200 || res.Status == 404 {
+		var lan *RemoteLan
+		if res.Status == 200 {
+			lan = RemoteParseLan(body)
+		}
+		t.deps.SaveCandidates(lan)
+	}
+	return true
+}
+
+func (t *RemoteTunnel) onRelay(epoch int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return epoch == t.epoch && t.route == "relay"
+}
+
+func (t *RemoteTunnel) afterReady(epoch int) {
+	c := t.live(epoch)
+	if c == nil {
+		return
+	}
+	t.refreshCandidates(c, rmtHeartbeatTimeout)
+	if !t.onRelay(epoch) {
+		return
+	}
+	// Let the sockets that just (re)dialled land so the first look isn't
+	// skipped as busy.
+	for i := 0; i < 5; i++ {
+		c := t.live(epoch)
+		if c == nil || c.InFlight() == 0 {
+			break
+		}
+		time.Sleep(rmtBusyWait)
+		if !t.current(epoch) {
+			return
+		}
+	}
+	t.tryDirect(epoch, "ready")
+}
+
+// tryDirect moves a relay tunnel onto the LAN when the host answers there:
+// built before the relay is let go, and only while nothing is in flight,
+// so the switch loses nothing; open sockets close and their owners redial.
+func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
+	t.mu.Lock()
+	if epoch != t.epoch || t.route != "relay" || t.tryingDirect || t.client == nil {
+		t.mu.Unlock()
+		return
+	}
+	c := t.client
+	t.mu.Unlock()
+	nw := t.deps.Network()
+	cands := t.deps.LoadCandidates()
+	if !nw.Local || cands == nil || c.InFlight() > 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.tryingDirect {
+		t.mu.Unlock()
+		return
+	}
+	t.tryingDirect = true
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		t.tryingDirect = false
+		t.mu.Unlock()
+	}()
+	host := t.deps.Probe(*cands, rmtLanProbe)
+	if host == "" {
+		t.failedHere(nw.Key)
+		return
+	}
+	if !t.current(epoch) {
+		return
+	}
+	direct, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
+	if err != nil {
+		t.log("direct check (" + trigger + "): handshake with " + host + " failed: " + err.Error())
+		t.failedHere(nw.Key)
+		return
+	}
+	t.mu.Lock()
+	delete(t.lanFailures, nw.Key)
+	busy := epoch != t.epoch || t.route != "relay" || t.client == nil || t.client.InFlight() > 0
+	var old *RemoteClient
+	if !busy {
+		t.switchingTill = time.Now().Add(rmtRouteSwitch)
+		old = t.client
+		t.client = nil
+		t.epoch++
+	}
+	t.mu.Unlock()
+	if busy {
+		t.log("direct check (" + trigger + "): reachable via " + host + ", but the tunnel got busy; staying on the relay")
+		direct.Close()
+		return
+	}
+	t.log("route: relay → direct via " + host + ":" + strconv.Itoa(cands.Port) + " (" + trigger + ")")
+	if old != nil {
+		old.Close()
+	}
+	t.install(direct, "direct")
+}
+
+func (t *RemoteTunnel) watchNetwork() {
+	t.mu.Lock()
+	if t.lastNetwork != nil {
+		t.mu.Unlock()
+		return
+	}
+	t.mu.Unlock()
+	nw := t.deps.Network()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lastNetwork != nil {
+		return
+	}
+	t.lastNetwork = &nw
+	// Kept apart from the per-connection timers: it outlives a dropped
+	// client.
+	if t.netStop != nil {
+		close(t.netStop)
+	}
+	stop := make(chan struct{})
+	t.netStop = stop
+	go func() {
+		tick := time.NewTicker(rmtNetworkPoll)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				if !t.networkTick(stop) {
+					return
+				}
+			}
+		}
+	}()
+}
+
+// networkTick is one look at the network; false stops watching.
+func (t *RemoteTunnel) networkTick(stop chan struct{}) bool {
+	t.mu.Lock()
+	if t.status.State == TunnelClosed && t.client == nil && t.dialing == nil && t.openSockets == 0 {
+		if t.netStop == stop {
+			close(stop)
+			t.netStop = nil
+			t.lastNetwork = nil
+		}
+		t.mu.Unlock()
+		return false
+	}
+	t.mu.Unlock()
+	snap := t.deps.Network()
+	t.mu.Lock()
+	prev := t.lastNetwork
+	t.lastNetwork = &snap
+	if prev == nil || prev.Key == snap.Key || t.client == nil {
+		t.mu.Unlock()
+		return true
+	}
+	route := t.route
+	var old *RemoteClient
+	if route == "direct" {
+		t.switchingTill = time.Now().Add(rmtRouteSwitch)
+		old = t.client
+		t.client = nil
+		t.epoch++
+	}
+	epoch := t.epoch
+	t.mu.Unlock()
+	t.log("network changed: " + prev.Key + " → " + snap.Key)
+	switch {
+	case old != nil:
+		// Off the network the direct road ran on, that socket is dead or
+		// about to be.
+		t.log("route: leaving direct (network changed); redialing")
+		old.Close()
+		go func() { _ = t.Connect() }()
+	case route == "relay" && snap.Local:
+		// A just-joined network may still be settling its routes.
+		go func() {
+			time.Sleep(rmtSettleWait)
+			t.tryDirect(epoch, "network change")
+		}()
+	}
+	return true
+}

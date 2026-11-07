@@ -1,0 +1,114 @@
+package herdr
+
+// Screen capture for the phone's view of the Mac (screen live, origin
+// c37f69b0): the bridge's {kind:'display'} source, a whole display or one
+// window captured as the video track directly, with the computer's sound
+// alongside. Electron's hidden bridge page gets it from Chromium's
+// getUserMedia(chromeMediaSource:'desktop'); the native app captures with
+// ScreenCaptureKit through purego (sl_sck_darwin.go). Elsewhere there is
+// none: electron/screen-live.ts only offers a display source on macOS.
+
+import (
+	"strconv"
+	"strings"
+)
+
+// SlCaptureOptions is one capture.
+type SlCaptureOptions struct {
+	// DisplayID (CGDirectDisplayID) or, when 0, WindowID (CGWindowID).
+	DisplayID uint32
+	WindowID  uint32
+	// MaxW×MaxH is the box the picture is made to fit (even sizes).
+	MaxW, MaxH int
+	FPS        int
+	// Audio captures the system's sound too (PCM gets it).
+	Audio bool
+	// Video gets each new picture (it retains what it keeps).
+	Video func(Z4NativeFrame)
+	// PCM gets the sound as interleaved 48 kHz stereo float32.
+	PCM func(pcm []float32)
+	// Stopped is told when the system ends the capture.
+	Stopped func(err error)
+}
+
+// SlCapture is a running capture.
+type SlCapture interface {
+	// Size is the size the pictures are made at.
+	Size() (w, h int)
+	// Audio says whether sound is being captured.
+	Audio() bool
+	Stop()
+}
+
+// SlSource is one capturable thing, as desktopCapturer lists it.
+type SlSource struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	DisplayID string `json:"display_id"`
+}
+
+var (
+	slStartCapture func(SlCaptureOptions) (SlCapture, error)
+	slListSources  func(screens, windows bool) ([]SlSource, error)
+)
+
+const errSlNoCapture = slErr("no screen capture on this system")
+
+// SlCaptureAvailable says whether this OS can capture a display source.
+func SlCaptureAvailable() bool { return slStartCapture != nil }
+
+// SlStartCapture starts a capture.
+func SlStartCapture(o SlCaptureOptions) (SlCapture, error) {
+	if slStartCapture == nil {
+		return nil, errSlNoCapture
+	}
+	if o.FPS <= 0 {
+		o.FPS = 30
+	}
+	if o.MaxW <= 0 || o.MaxH <= 0 {
+		o.MaxW, o.MaxH = z4RTCMaxW, z4RTCMaxH
+	}
+	return slStartCapture(o)
+}
+
+// SlListSources lists the displays and/or windows (none where there is no
+// capture). It needs the Screen Recording permission on macOS; the caller
+// checks first, since asking prompts.
+func SlListSources(screens, windows bool) ([]SlSource, error) {
+	if slListSources == nil {
+		return nil, nil
+	}
+	return slListSources(screens, windows)
+}
+
+// SlParseSource reads a desktopCapturer id: screen:<display>:0 or
+// window:<window>:0.
+func SlParseSource(id string) (display, window uint32, ok bool) {
+	parts := strings.Split(id, ":")
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	n, err := strconv.ParseUint(parts[1], 10, 32)
+	if err != nil {
+		return 0, 0, false
+	}
+	switch parts[0] {
+	case "screen":
+		return uint32(n), 0, true
+	case "window":
+		if n == 0 {
+			return 0, 0, false
+		}
+		return 0, uint32(n), true
+	}
+	return 0, 0, false
+}
+
+// slFit is the even size w×h scales down to within mw×mh.
+func slFit(w, h float64, mw, mh int) (int, int) {
+	if w < 2 || h < 2 {
+		return 2, 2
+	}
+	sc := min(1.0, float64(mw)/w, float64(mh)/h)
+	return max(2, int(w*sc)&^1), max(2, int(h*sc)&^1)
+}

@@ -1,0 +1,533 @@
+package app
+
+import (
+	"encoding/json"
+	"sort"
+	"time"
+	"unsafe"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// sbState is the sidebar's own state: the persisted width, the caches the
+// three modes build their rows from, the menus and confirms.
+type sbState struct {
+	inited bool
+
+	// width is settings.ui.sidebarWidth (200–500); resizing drags it.
+	width        float32
+	widthSaved   float32
+	resizing     bool
+	resizeFrom   float32
+	resizeMoved  float32
+	lastHandleAt time.Time
+
+	// ver bumps on every local change the caches read (favorite, status,
+	// labels, pins), with the thread slice's identity.
+	ver int
+
+	// Simple: the visible threads, as indices into a.threads.
+	visKey sbVisKey
+	vis    []int
+
+	// External chats: the list is refetched when the toggle changes.
+	extSeen bool
+
+	// Projects and labels from the server.
+	workspaces []api.Workspace
+	wsAsked    bool
+	lp         uiSPage // the label list and LabelDialog (settings' own)
+
+	// Project mode.
+	projCollapsed map[string]bool
+	projRevealed  map[string]bool
+	pinnedClosed  bool
+	projKey       sbProjKey
+	projItems     []sbProjItem
+	projList      ui.ListState
+	proj          sbProjState
+
+	// GTD mode.
+	gtdOpen     map[string]bool // gtdSidebarSections: true = open
+	gtdMore     map[string]bool
+	gtdKey      sbProjKey
+	gtdItems    []sbGtdItem
+	gtdList     ui.ListState
+	gtdRev      int
+	gtdLabels   []api.UISThreadLabel // the labels the items were built from
+	gtdFlat     []int                // the shown rows' threads, for Shift ranges
+	gtdMenu     *sbGtdMenuState
+	gtdMenuLast sbGtdMenuState
+	gtdMenuPres presence
+	settingsVer int
+
+	// Menus and confirms.
+	menu       *sbMenuState
+	menuShown  sbMenuState
+	menuPres   presence
+	subOpen    string // the open submenu: "pin", "status", "labels"
+	delID      string
+	delShown   string
+	delPres    presence
+	batch      bool
+	batchPres  presence
+	wsDel      *api.Workspace
+	wsDelShown api.Workspace
+	wsDelCount int
+	wsDelPres  presence
+	wsMenu     *sbWsMenuState
+	wsMenuPres presence
+	wsMenuLast sbWsMenuState
+
+	fv          sbFrameVals
+	teamHosting bool // GET /api/team/status: mode host and running
+	renameFocus bool
+
+	// The rows' motion: ghosts, stagger, fades, the highlight.
+	mo sbMotion
+
+	// Selection mode's Shift-click anchor.
+	lastSel int
+	// The double-click rename guard: the row a first click activated.
+	clickID string
+	clickAt time.Time
+}
+
+type sbVisKey struct {
+	ptr unsafe.Pointer
+	n   int
+	ver int
+	g   int // the ghosts' version
+}
+
+type sbProjKey struct {
+	vis      sbVisKey
+	ws       int
+	labels   int
+	current  string
+	settings int
+	rev      int
+	minute   int64
+}
+
+// sbInit seeds the maps once.
+func (a *App) sbInit() {
+	s := &a.sb
+	if s.inited {
+		return
+	}
+	s.inited = true
+	s.width = 256
+	s.projCollapsed = map[string]bool{}
+	s.projRevealed = map[string]bool{}
+	s.gtdOpen = map[string]bool{}
+	s.gtdMore = map[string]bool{}
+	s.lastSel = -1
+	s.extSeen = a.showExternal
+	// The renderer's lists are virtualized by scrollTop: rows coming or
+	// going above leave the offset where it is (a new chat shows at the
+	// top), rather than following the row at the top.
+	a.threadList.KeepOffset = true
+	s.projList.KeepOffset = true
+	a.threadList.Key = func(i int) any {
+		if rows := a.sb.mo.shown; i < len(rows) {
+			if t := a.sbThread(rows[i]); t != nil {
+				return t.ID
+			}
+		}
+		return i
+	}
+	s.projList.Key = func(i int) any {
+		if i < len(a.sb.projItems) {
+			return a.sb.projItems[i].key
+		}
+		return i
+	}
+	s.gtdList.Key = func(i int) any {
+		if i < len(a.sb.gtdItems) {
+			return a.sb.gtdItems[i].key
+		}
+		return i
+	}
+}
+
+// sbTouch invalidates the caches after a local change to a thread.
+func (a *App) sbTouch() { a.sb.ver++ }
+
+func (a *App) sbVisKeyNow() sbVisKey {
+	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver}
+	if len(a.threads) > 0 {
+		k.ptr = unsafe.Pointer(&a.threads[0])
+	}
+	return k
+}
+
+// sbVisible returns the visible threads as indices into a.threads,
+// rebuilt only when the slice or a local change says so.
+func (a *App) sbVisible() []int {
+	k := a.sbVisKeyNow()
+	if k == a.sb.visKey && a.sb.vis != nil {
+		return a.sb.vis
+	}
+	a.sb.visKey = k
+	out := a.sb.vis[:0]
+	for i := range a.threads {
+		t := &a.threads[i]
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] {
+			continue
+		}
+		out = append(out, i)
+	}
+	if out == nil {
+		out = []int{}
+	}
+	a.sb.vis = out
+	a.sbMotionDiff(out)
+	if k.g != a.sb.mo.gver {
+		a.sb.visKey.g = a.sb.mo.gver
+	}
+	return out
+}
+
+// sbFrame runs once a frame before the sidebar builds: the settings it
+// follows and the external-chats toggle.
+func (a *App) sbFrame() {
+	a.sbInit()
+	s := &a.sb
+	if s.extSeen != a.showExternal {
+		s.extSeen = a.showExternal
+		a.sbFetchThreads()
+	}
+	if !s.wsAsked && a.client != nil && a.connected {
+		s.wsAsked = true
+		a.sbFetchWorkspaces()
+		a.uiSFetchLabels(&s.lp.labels)
+		a.sbFetchTeam()
+		a.sbFetchPluginUpdates()
+	}
+}
+
+// sbFetchTeam reads whether this app hosts a running team (the Share
+// with team item shows only then).
+func (a *App) sbFetchTeam() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		st, err := c.TeamStatus(a.ctx)
+		if err != nil || st == nil {
+			return
+		}
+		on := st.Mode == "host" && st.Host.Running
+		a.update(func() { a.sb.teamHosting = on })
+	}()
+}
+
+// sbApplySettings reads the sidebar's keys from the settings tree (on
+// every load and settings broadcast).
+func (a *App) sbApplySettings(tree map[string]any) {
+	a.sbInit()
+	s := &a.sb
+	u, _ := tree["ui"].(map[string]any)
+	if u == nil {
+		return
+	}
+	if w, ok := u["sidebarWidth"].(float64); ok && !s.resizing {
+		s.width = sbClampW(float32(w))
+		s.widthSaved = s.width
+	}
+	if m, ok := u["projectSidebarSections"].(map[string]any); ok {
+		s.projCollapsed = map[string]bool{}
+		for k, v := range m {
+			if b, _ := v.(bool); b {
+				s.projCollapsed[k] = true
+			}
+		}
+	}
+	if m, ok := u["gtdSidebarSections"].(map[string]any); ok {
+		s.gtdOpen = map[string]bool{}
+		for k, v := range m {
+			switch v := v.(type) {
+			case bool:
+				s.gtdOpen[k] = v
+			case map[string]any:
+				for id, lv := range v {
+					if b, _ := lv.(bool); b {
+						s.gtdOpen["label:"+id] = true
+					}
+				}
+			}
+		}
+	}
+	s.settingsVer++
+	if s.proj.pluginAsked {
+		a.sbFetchPluginUpdates()
+	}
+	s.proj.pluginAsked = true
+}
+
+func sbClampW(w float32) float32 { return min(max(w, 200), 500) }
+
+// sbSaveUI writes keys under settings.ui, over the whole ui object as the
+// renderer's updateSettings({ui: {...settings.ui, k: v}}) does.
+func (a *App) sbSaveUI(kv map[string]any) {
+	u := map[string]any{}
+	if a.settingsTree != nil {
+		if cur, ok := a.settingsTree["ui"].(map[string]any); ok {
+			for k, v := range cur {
+				u[k] = v
+			}
+		} else {
+			a.settingsTree["ui"] = u
+		}
+	}
+	for k, v := range kv {
+		u[k] = v
+	}
+	if a.settingsTree != nil {
+		a.settingsTree["ui"] = u
+	}
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": u}); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+}
+
+// sbFetchThreads refetches the list honoring the external-chats toggle.
+func (a *App) sbFetchThreads() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	ext := a.showExternal
+	go func() {
+		ts, err := c.Threads(a.ctx, ext)
+		a.update(func() {
+			if err != nil {
+				a.showError("Couldn't load chats: " + err.Error())
+				return
+			}
+			live := ts[:0:0]
+			for _, t := range ts {
+				if !a.goneThreads[t.ID] {
+					live = append(live, t)
+				}
+			}
+			a.threads = live
+			a.threadsReady = true
+		})
+	}()
+}
+
+func (a *App) sbFetchWorkspaces() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		ws, err := c.Workspaces(a.ctx, true, true)
+		if err != nil {
+			return
+		}
+		a.update(func() {
+			a.sb.workspaces = ws
+			a.sbTouch()
+		})
+	}()
+}
+
+// ---- thread metadata ----
+
+// sbMeta is the part of ChatThreadMetadata the sidebar reads.
+type sbMeta struct {
+	GtdStatus  string   `json:"gtdStatus"`
+	LabelIDs   []string `json:"labelIds"`
+	TeamShared any      `json:"teamShared"`
+	AutoTodo   *struct {
+		What string `json:"what"`
+	} `json:"autoTodo"`
+	ConversationEnd any `json:"lastConversationTime"`
+}
+
+func sbThreadMeta(t *api.Thread) sbMeta {
+	var m sbMeta
+	if len(t.Metadata) > 0 {
+		_ = json.Unmarshal(t.Metadata, &m)
+	}
+	if m.GtdStatus == "" {
+		m.GtdStatus = "inbox"
+	}
+	return m
+}
+
+// sbPatchMeta merges fields into a thread's metadata, locally and on the
+// server.
+func (a *App) sbPatchMeta(id string, fields map[string]any) {
+	t := a.threadByID(id)
+	if t == nil {
+		return
+	}
+	m := map[string]any{}
+	if len(t.Metadata) > 0 {
+		_ = json.Unmarshal(t.Metadata, &m)
+	}
+	for k, v := range fields {
+		m[k] = v
+	}
+	b, _ := json.Marshal(m)
+	t.Metadata = b
+	a.sbTouch()
+	a.sbUpdateThread(id, map[string]any{"metadata": m, "skipUpdatedAt": true})
+}
+
+// sbUpdateThread PUTs a patch, refetching the list when it fails.
+func (a *App) sbUpdateThread(id string, patch map[string]any) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if _, err := c.UpdateThread(a.ctx, id, patch); err != nil {
+			a.update(func() {
+				a.showError(err.Error())
+				a.fetchThreads()
+			})
+		}
+	}()
+}
+
+// sbToggleFavorite is handleFavoriteToggle: unfavoriting also unpins.
+func (a *App) sbToggleFavorite(id string) {
+	t := a.threadByID(id)
+	if t == nil {
+		return
+	}
+	fav := !t.IsFavorited
+	t.IsFavorited = fav
+	patch := map[string]any{"isFavorited": fav, "skipUpdatedAt": true}
+	if !fav {
+		t.IsFavoritePinned, t.FavoritePinnedOrder = false, nil
+		patch["isFavoritePinned"] = false
+		patch["favoritePinnedOrder"] = nil
+	}
+	a.sbTouch()
+	a.sbUpdateThread(id, patch)
+}
+
+// sbToggleFavoritePin is handleFavoritePinToggle.
+func (a *App) sbToggleFavoritePin(id string) {
+	t := a.threadByID(id)
+	if t == nil || !t.IsFavorited {
+		return
+	}
+	pin := !t.IsFavoritePinned
+	var order any
+	if pin {
+		mx := 0.0
+		for i := range a.threads {
+			if o := a.threads[i].FavoritePinnedOrder; a.threads[i].IsFavoritePinned && o != nil && *o > mx {
+				mx = *o
+			}
+		}
+		v := mx + 1
+		t.FavoritePinnedOrder = &v
+		order = v
+	} else {
+		t.FavoritePinnedOrder = nil
+	}
+	t.IsFavoritePinned = pin
+	a.sbTouch()
+	a.sbUpdateThread(id, map[string]any{"isFavoritePinned": pin, "favoritePinnedOrder": order, "skipUpdatedAt": true})
+}
+
+// sbPinned returns the sidebar-pinned threads by slot (1–3).
+func (a *App) sbPinned() [3]*api.Thread {
+	var out [3]*api.Thread
+	for _, i := range a.sbVisible() {
+		t := &a.threads[i]
+		if t.SidebarPinSlot != nil && *t.SidebarPinSlot >= 1 && *t.SidebarPinSlot <= 3 {
+			out[*t.SidebarPinSlot-1] = t
+		}
+	}
+	return out
+}
+
+// sbSetPin pins id into slot (0 unpins), moving any thread out of it.
+func (a *App) sbSetPin(id string, slot int) {
+	for i := range a.threads {
+		t := &a.threads[i]
+		if t.SidebarPinSlot != nil && (t.ID == id || slot > 0 && *t.SidebarPinSlot == slot) {
+			t.SidebarPinSlot = nil
+		}
+	}
+	var sp *int
+	if slot > 0 {
+		v := slot
+		sp = &v
+		if t := a.threadByID(id); t != nil {
+			t.SidebarPinSlot = &v
+		}
+	}
+	a.sbTouch()
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.SetSidebarPin(a.ctx, id, sp); err != nil {
+			a.update(func() { a.showError(err.Error()); a.fetchThreads() })
+		}
+	}()
+}
+
+// sbFreePinSlot returns the first empty slot, 0 when all three are taken.
+func (a *App) sbFreePinSlot() int {
+	p := a.sbPinned()
+	for i, t := range p {
+		if t == nil {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// sbNavigateRelative is app:nextThread / app:previousThread (Ctrl+Tab):
+// through the visible list with wrap-around.
+func (a *App) sbNavigateRelative(dir int) {
+	vis := a.sbVisible()
+	if len(vis) == 0 {
+		return
+	}
+	cur := -1
+	for k, i := range vis {
+		if a.threads[i].ID == a.current {
+			cur = k
+			break
+		}
+	}
+	if cur < 0 {
+		a.navigate(a.threads[vis[0]].ID)
+		return
+	}
+	n := (cur + dir + len(vis)) % len(vis)
+	a.navigate(a.threads[vis[n]].ID)
+}
+
+// sbSortedLabels returns the labels in their sortOrder.
+func (a *App) sbSortedLabels() []api.UISThreadLabel {
+	l := a.sb.lp.labels.list
+	if sort.SliceIsSorted(l, func(i, j int) bool { return l[i].SortOrder < l[j].SortOrder }) {
+		return l
+	}
+	out := append([]api.UISThreadLabel(nil), l...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SortOrder < out[j].SortOrder })
+	return out
+}

@@ -1,0 +1,394 @@
+package app
+
+// The PiP stack (electron/pip/pipStack.ts + pipStackHtml.ts): a frameless,
+// always-on-top 380×250 panel at the bottom right that mirrors a browser
+// tab (CapturePage frames) or the agent's computer-use desktop (the
+// server's /api/pip/frame), polled every 220ms. Content-first: the frame
+// fills the panel, the whole surface drags, and the controls and the
+// item switcher fade in on hover only.
+
+import (
+	"encoding/base64"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+const (
+	bpPipW, bpPipH = 380, 250
+	bpPipMargin    = 16
+	bpPipFrameMs   = 220
+)
+
+type bpPipItem struct {
+	id, kind, label string
+	ws              *bpWs
+	tab             *bpTab
+	threadID        string // c4_pip.go: the thread a browser mirror belongs to
+}
+
+type bpPipState struct {
+	win     *mygo.Window
+	opening bool
+	items   []bpPipItem
+	active  string
+	frame   ui.ImageSource
+	cursor  *[2]float64
+	frameW  int
+	seq     int
+	server  bool // computer-use polling started
+	busy    bool
+}
+
+type bpPipCtlKey struct{}
+
+func (a *App) bpPipOpen() bool { return a.bpS().pip.win != nil || a.bpS().pip.opening }
+
+// bpPipHidesTab: frames are captured from the tab's own view, so the
+// dock keeps showing it.
+func (a *App) bpPipHidesTab(*bpTab) bool { return false }
+
+func (a *App) bpPipActive() *bpPipItem {
+	ps := &a.bpS().pip
+	for i := range ps.items {
+		if ps.items[i].id == ps.active {
+			return &ps.items[i]
+		}
+	}
+	if n := len(ps.items); n > 0 {
+		return &ps.items[n-1]
+	}
+	return nil
+}
+
+// bpPipOpenTab pushes the tab onto the stack and shows the panel.
+func (a *App) bpPipOpenTab(w *bpWs, t *bpTab) {
+	ps := &a.bpS().pip
+	id := a.c4PipID(w, t) // c4_pip.go: one mirror per workspace
+	found := false
+	for i := range ps.items {
+		if ps.items[i].id == id {
+			found = true
+		}
+	}
+	if !found {
+		ps.items = append(ps.items, a.c4PipNewItem(id, w, t))
+	}
+	ps.active = id
+	a.bpPipShow()
+}
+
+func (a *App) bpPipShow() {
+	ps := &a.bpS().pip
+	ps.frame, ps.cursor = nil, nil
+	ps.seq++
+	a.bzPipRefit() // bz_pip.go: a new source reshapes the panel
+	if ps.win != nil {
+		ps.win.Invalidate()
+		a.bpPipPoll(ps.seq)
+		return
+	}
+	if a.win == nil || ps.opening {
+		return
+	}
+	ps.opening = true
+	go a.win.Update(func() {
+		ps.opening = false
+		// br_iab_pip.go: an automatic show never takes focus.
+		quiet := brIabPipTakeQuiet()
+		pb := a.bzPipBounds() // bz_pip.go: the remembered size, above the composer
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title: "Alma PiP", Width: pb.Width, Height: pb.Height, MinWidth: bzPipMinW, MinHeight: bzPipMinH,
+			X: pb.X, Y: pb.Y, Hidden: quiet,
+			Frameless: true, AlwaysOnTop: true, SkipTaskbar: true,
+			DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true,
+			BackgroundColor: "#1c1c1e",
+			Vibrancy:        vbPipVibrancy(), // vb_window.go
+			Content:         ui.View(a.bpPipView),
+		})
+		ps.win = win
+		win.SetVisibleOnAllWorkspaces(true) // pipStack: on every Space
+		if quiet {
+			win.ShowInactive()
+		}
+		a.bzPipWatch(win) // bz_pip.go: save the size
+		win.OnClosed(func() {
+			a.update(func() {
+				if ps.win == win {
+					ps.win, ps.items, ps.active, ps.frame = nil, nil, "", nil
+					ps.seq++
+				}
+			})
+		})
+		a.bpPipPoll(ps.seq)
+	})
+}
+
+// bpPipClose closes the panel (the server's stack too).
+func (a *App) bpPipClose() {
+	ps := &a.bpS().pip
+	ps.seq++
+	hadComputer := false
+	for _, it := range ps.items {
+		if it.kind == "computer" {
+			hadComputer = true
+		}
+	}
+	ps.items, ps.active, ps.frame = nil, "", nil
+	if ps.win != nil {
+		w := ps.win
+		ps.win = nil
+		go w.Close()
+	}
+	if hadComputer && a.client != nil {
+		go func() { _ = a.client.BpPipHide(a.ctx) }()
+	}
+}
+
+// bpPipRetire drops one item (the close button with a stack).
+func (a *App) bpPipRetire(id string) {
+	ps := &a.bpS().pip
+	out := ps.items[:0]
+	for _, it := range ps.items {
+		if it.id != id {
+			out = append(out, it)
+		}
+	}
+	ps.items = out
+	if len(ps.items) == 0 {
+		a.bpPipClose()
+		return
+	}
+	ps.active = ps.items[len(ps.items)-1].id
+	a.bpPipShow()
+}
+
+// bpPipPoll fetches the active item's frame every 220ms for one session.
+func (a *App) bpPipPoll(seq int) {
+	ps := &a.bpS().pip
+	if ps.seq != seq || ps.win == nil || ps.busy {
+		return
+	}
+	it := a.bpPipActive()
+	if it == nil {
+		return
+	}
+	next := func() {
+		time.AfterFunc(bpPipFrameMs*time.Millisecond, func() { a.update(func() { a.bpPipPoll(seq) }) })
+	}
+	ps.busy = true
+	done := func(img ui.ImageSource, cur *[2]float64) {
+		a.update(func() {
+			ps.busy = false
+			if ps.seq != seq {
+				return
+			}
+			if img != nil && !a.bzPipCompleting(it.id) {
+				ps.frame, ps.cursor = img, cur
+				a.bzPipFit(it.id, img) // bz_pip.go: the source's aspect
+			}
+			if ps.win != nil {
+				ps.win.Invalidate()
+			}
+			next()
+		})
+	}
+	switch it.kind {
+	case "browser":
+		a.c4PipFollow(it) // c4_pip.go: the agent's tab, the thread title
+		v := it.tab.view
+		if v == nil || it.ws.find(it.tab.id) == nil {
+			if it.ws.find(it.tab.id) == nil {
+				a.bzPipComplete(it.id) // bz_pip.go: the tab is gone
+			}
+			ps.busy = false
+			next()
+			return
+		}
+		go func() {
+			png, err := v.CapturePage()
+			var img ui.ImageSource
+			if err == nil && len(png) > 0 {
+				img, _ = ui.DecodeImage(png)
+			}
+			done(img, nil)
+		}()
+	default:
+		if a.client == nil {
+			ps.busy = false
+			return
+		}
+		id := it.id
+		go func() {
+			f, err := a.client.BpPipFrame(a.ctx, id)
+			var img ui.ImageSource
+			var cur *[2]float64
+			if err == nil && f.Success && f.ImageBase64 != "" {
+				if b, err := base64.StdEncoding.DecodeString(f.ImageBase64); err == nil {
+					img, _ = ui.DecodeImage(b)
+				}
+				if f.Cursor != nil {
+					cur = &[2]float64{f.Cursor.X, f.Cursor.Y}
+				}
+			}
+			done(img, cur)
+		}()
+	}
+}
+
+// bpPipServerSync mirrors the server's computer-use items into the stack.
+func (a *App) bpPipServerSync() {
+	ps := &a.bpS().pip
+	if ps.server || a.client == nil || a.win == nil {
+		return
+	}
+	ps.server = true
+	go func() {
+		for a.ctx.Err() == nil {
+			st, err := a.client.BpPipState(a.ctx)
+			if err == nil {
+				a.onUI(func() {
+					if a.bpPipMerge(st) {
+						a.redrawAll()
+					}
+				})
+			}
+			time.Sleep(1500 * time.Millisecond)
+		}
+	}()
+}
+
+// bpPipMerge reports whether the stack changed: the poll redraws only then.
+func (a *App) bpPipMerge(st *api.BpPipState) (dirty bool) {
+	ps := &a.bpS().pip
+	want := map[string]api.BpPipItem{}
+	if st.Open {
+		for _, it := range st.Items {
+			if it.Kind == "computer" {
+				want[it.ID] = it
+			}
+		}
+	}
+	changed := false
+	out := ps.items[:0]
+	for _, it := range ps.items {
+		if it.kind == "computer" {
+			if _, ok := want[it.id]; !ok {
+				dirty = dirty || !a.bzPipCompleting(it.id)
+				a.bzPipComplete(it.id) // bz_pip.go: it leaves after the completion effect
+				out = append(out, it)
+				continue
+			}
+			delete(want, it.id)
+		}
+		out = append(out, it)
+	}
+	ps.items = out
+	for _, it := range st.Items {
+		if w, ok := want[it.ID]; ok {
+			ps.items = append(ps.items, bpPipItem{id: w.ID, kind: "computer", label: w.Label})
+			ps.active = w.ID
+			changed = true
+		}
+	}
+	if !changed {
+		return dirty
+	}
+	if len(ps.items) == 0 {
+		if ps.win != nil {
+			a.bpPipClose()
+		}
+		return true
+	}
+	a.bpPipShow()
+	return true
+}
+
+// bpPipView draws the panel.
+func (a *App) bpPipView(c *ui.Context) {
+	ps := &a.bpS().pip
+	it := a.bpPipActive()
+	dark := ui.RGBA(28, 28, 30, 1)
+	root := ui.Box(c.Key("bp-pip")).Fill().Background(vbPipBackdrop(c, dark)).Radius(10).Clip().DragWindow()
+	hover := root.Hovered()
+	root.Children(func() {
+		if ps.frame != nil {
+			a.bzPipFrame(c, ps.frame, ps.cursor, it) // bz_pip.go: top-centre, fade-in, completion
+		} else {
+			msg := "Nothing to show"
+			if it != nil {
+				msg = "Waiting for the page…"
+				if it.kind == "computer" {
+					msg = "Waiting for the screen…"
+				}
+			}
+			ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, msg).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.5))
+			})
+		}
+		// "Control fog".
+		fog := ui.Row(c.Key("bp-pip-ctl")).Absolute().Top(8).Right(8).Gap(5)
+		o := fog.AnimateWith(bpPipCtlKey{}, boolf(hover), 160*time.Millisecond, twEaseOut)
+		fog.Opacity(o).Translate(0, -2*(1-o))
+		fog.Children(func() {
+			if a.bpPipBtn(c, "bp-pip-expand", bpIExpand, "Bring Alma to the front") {
+				a.c4PipExpand(it) // c4_pip.go: the thread and its dock Browser
+			}
+			if a.bpPipBtn(c, "bp-pip-close", bpIX, "Close") {
+				a.brIabPipNoteClose(it) // br_iab_pip.go
+				if len(ps.items) > 1 && it != nil {
+					a.bpPipRetire(it.id)
+				} else {
+					a.bpPipClose()
+				}
+			}
+		})
+		if len(ps.items) > 1 {
+			sw := ui.Row(c.Key("bp-pip-sw")).Absolute().Left(8).Right(8).Bottom(8).Gap(4)
+			sw.Opacity(o).Translate(0, 3*(1-o))
+			sw.Children(func() {
+				for _, x := range ps.items {
+					on := it != nil && x.id == it.id
+					ch := ui.ButtonBase(c.Key("bp-pip-chip-"+x.id)).Row().AlignItems(ui.Center).Gap(4).MaxWidth(148).
+						Padding(3, 8).Radius(999).Tooltip(x.label)
+					fg, bg := ui.RGBA(255, 255, 255, 0.72), ui.RGBA(28, 28, 30, 0.55)
+					switch {
+					case on:
+						fg, bg = ui.RGBA(28, 28, 30, 1), ui.RGBA(255, 255, 255, 0.9)
+					case ch.Hovered():
+						fg, bg = ui.RGBA(255, 255, 255, 1), ui.RGBA(28, 28, 30, 0.8)
+					}
+					ch.Background(bg)
+					ico := bpIGlobe
+					if x.kind == "computer" {
+						ico = bpIMonitor
+					}
+					ch.Children(func() {
+						ui.Icon(c, ico).Size(11, 11).TextColor(fg).Shrink(0)
+						ui.Text(c, x.label).FontSize(11).TextColor(fg).MaxLines(1).Ellipsis("…")
+					})
+					if ch.Clicked() && !on {
+						id := x.id
+						ps.active = id
+						a.bpPipShow()
+					}
+				}
+			})
+		}
+	})
+}
+
+func (a *App) bpPipBtn(c *ui.Context, key string, icon *ui.SVG, label string) bool {
+	b := ui.ButtonBase(c.Key(key)).Size(24, 24).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
+	bg := ui.RGBA(28, 28, 30, 0.55)
+	if b.Hovered() {
+		bg = ui.RGBA(28, 28, 30, 0.8)
+	}
+	b.Background(bg).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(ui.RGBA(255, 255, 255, 0.9))
+	})
+	return b.Clicked()
+}

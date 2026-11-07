@@ -1,0 +1,964 @@
+package herdr
+
+// The sending side of the phone's live-browser video, for the native app:
+// electron/iab-rtc-bridge.ts with pion in place of a hidden Chromium page.
+// One Z4RTCSend is one peer connection: an H.264 offer (High before Main
+// before Baseline, as far as the OS encoder goes; Constrained High is
+// offered as 640c1f directly, the profile the phone's hardware decoder
+// advertises), an ordered 'input' data channel, the picture encoded with
+// the OS's encoder (z4_h264enc*.go) at its own size, send-side bandwidth
+// estimation (GCC over transport-cc, with libwebrtc's pacing and probing)
+// driving the encoder's bitrate from Chromium's 300 kbit/s up to 8 Mbit/s, key frames on PLI/FIR, and the bridge's key-frame refresh once
+// the estimate has grown well past what the last key frame was made at.
+
+import (
+	"encoding/json"
+	"errors"
+	"image"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/cc"
+	"github.com/pion/rtcp"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+	xdraw "golang.org/x/image/draw"
+)
+
+const (
+	z4RTCMaxBitrate   = 8_000_000       // sendEncodings maxBitrate
+	z4RTCStartBitrate = 300_000         // Chromium's default start (the bridge passes none)
+	z4RTCMinBitrate   = 30_000          // and its default minimum
+	z4RTCStatsEvery   = 2 * time.Second // STATS_INTERVAL_MS
+	z4RTCRefreshGrow  = 1.8             // REFRESH_GROWTH
+	z4RTCRefreshGap   = 2500 * time.Millisecond
+	z4RTCRefreshMax   = 5
+	z4RTCMaxW         = 2560 // past this the picture is scaled down to fit
+	z4RTCMaxH         = 1600
+	z4RTCFallbackW    = 1920 // and to this when the encoder refuses a size
+	z4RTCFallbackH    = 1080
+	z4RTCRedo         = 150 * time.Millisecond // a dropped picture goes again after
+	z4RTCFrameGap     = time.Second / 30       // sendEncodings maxFramerate 30
+)
+
+// Z4RTCHandlers are told what the peer connection does (iab-rtc-bridge.ts
+// SessionHandlers).
+type Z4RTCHandlers struct {
+	Offer func(sdp string)
+	ICE   func(candidate webrtc.ICECandidateInit)
+	State func(state string)
+	Input func(text string)
+	Log   func(msg string)
+	// Stats gets the live numbers every z4RTCStatsEvery while connected
+	// (the bridge's {t:'stats', live}); nil for none.
+	Stats func(Z4RTCLive)
+}
+
+// Z4RTCOptions are one session's limits (the bridge's create message);
+// zero values are the defaults above.
+type Z4RTCOptions struct {
+	MaxBitrate, StartBitrate, MinBitrate int
+	// MaxW×MaxH is the box the picture is scaled down into.
+	MaxW, MaxH int
+	// Audio adds a sendonly stereo Opus track (SendAudio feeds it).
+	Audio bool
+}
+
+// Z4RTCLive is the bridge's live stats message (RtcLiveStats).
+type Z4RTCLive struct {
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	FPS        int    `json:"fps"`
+	Kbps       int    `json:"kbps"`
+	TargetKbps int    `json:"targetKbps"`
+	QP         int    `json:"qp"`
+	RTTMs      int    `json:"rttMs"`
+	Codec      string `json:"codec"`
+	Profile    string `json:"profile"`
+	Encoder    string `json:"encoder"`
+	Path       string `json:"path"`
+	Limit      string `json:"limit"`
+	Refreshes  int    `json:"refreshes"`
+}
+
+// Z4NativeFrame is a picture in the OS's own form (a captured
+// CVPixelBuffer on macOS), handed to an encoder that takes it as is.
+// Retain and Release count references; the sender holds one while it keeps
+// the frame.
+type Z4NativeFrame interface {
+	Size() (w, h int)
+	Retain()
+	Release()
+}
+
+// z4NativeEncoder is an encoder that takes native frames of its size.
+type z4NativeEncoder interface {
+	EncodeNative(f Z4NativeFrame, ts time.Duration, key bool) error
+}
+
+// z4OpusPT is the Opus payload type offered (Chromium's).
+const z4OpusPT = 111
+
+// Z4RTCSend is one video session.
+type Z4RTCSend struct {
+	h       Z4RTCHandlers
+	pc      *webrtc.PeerConnection
+	opts    Z4RTCOptions
+	track   *z4BoundTrack
+	audio   *webrtc.TrackLocalStaticSample // nil without sound
+	audioTx *webrtc.RTPSender
+	// audioOff: the phone's answer declined the sound (mu).
+	audioOff bool
+	sender   *webrtc.RTPSender
+	profile  string // what the encoder would make before negotiation
+
+	encMu     sync.Mutex // held while the encoder is used outside mu
+	mu        sync.Mutex
+	closed    bool
+	connected bool
+	bwe       cc.BandwidthEstimator
+	img       *image.RGBA // the latest picture (kept for key frames)
+	nat       Z4NativeFrame
+	dirty     bool
+	key       bool
+	wake      chan struct{}
+	enc       Z4H264
+	encW      int
+	encH      int
+	encProf   string
+	small     bool      // the encoder refused the full size
+	lastOut   time.Time // out's: when the last access unit went
+	lastKey   bool      // the picture being encoded was to be a key frame
+	bitrate   int
+	keyRate   int
+	keyAt     time.Time
+	refreshes int
+	started   time.Time
+	encAt     time.Time // when the last picture went to the encoder
+	gapWait   bool      // a wake-up after the frame gap is pending
+	frames    int
+	bytes     int
+	statAt    time.Time // the last stats message: when, and the counts then
+	statFr    int
+	statBy    int
+}
+
+var (
+	z4ProfOnce sync.Once
+	z4Profs    []string
+)
+
+// Z4RTCAvailable says whether this machine can encode the video
+// (iabRtcBridge.available).
+func Z4RTCAvailable() bool {
+	z4ProfOnce.Do(func() { z4Profs = Z4H264Profiles() })
+	return len(z4Profs) > 0
+}
+
+// z4RTCCodecs are the H.264 formats offered, best first.
+var z4RTCCodecs = []struct {
+	profile string
+	fmtp    string
+	pt      webrtc.PayloadType
+}{
+	{"high", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640c1f", 102},
+	{"main", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f", 104},
+	{"baseline", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", 106},
+}
+
+// z4ProfileOf is the encoder profile for a negotiated fmtp line.
+func z4ProfileOf(fmtp string) string {
+	f := strings.ToLower(fmtp)
+	if i := strings.Index(f, "profile-level-id="); i >= 0 && len(f) >= i+19 {
+		switch f[i+17 : i+19] {
+		case "64":
+			return "high"
+		case "4d":
+			return "main"
+		}
+	}
+	return "baseline"
+}
+
+// z4BoundTrack records which H.264 format the answer bound the track to.
+type z4BoundTrack struct {
+	*webrtc.TrackLocalStaticSample
+	mu   sync.Mutex
+	fmtp string
+}
+
+func (t *z4BoundTrack) Bind(c webrtc.TrackLocalContext) (webrtc.RTPCodecParameters, error) {
+	p, err := t.TrackLocalStaticSample.Bind(c)
+	if err == nil {
+		t.mu.Lock()
+		t.fmtp = p.SDPFmtpLine
+		t.mu.Unlock()
+	}
+	return p, err
+}
+
+func (t *z4BoundTrack) bound() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.fmtp
+}
+
+// Z4NewRTCSend makes the peer connection and sends its offer through h.
+// iceServers is the wire list ([{urls, username?, credential?}]).
+func Z4NewRTCSend(iceServers any, relayOnly bool, h Z4RTCHandlers) (*Z4RTCSend, error) {
+	return Z4NewRTCSendWith(iceServers, relayOnly, Z4RTCOptions{}, h)
+}
+
+// Z4NewRTCSendWith is Z4NewRTCSend with the session's own limits.
+func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHandlers) (*Z4RTCSend, error) {
+	o = z4RTCDefaults(o)
+	if !Z4RTCAvailable() {
+		return nil, errors.New("no H.264 encoder")
+	}
+	have := map[string]bool{}
+	for _, p := range z4Profs {
+		have[p] = true
+	}
+	me := &webrtc.MediaEngine{}
+	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "transport-cc"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
+	best := ""
+	for _, c := range z4RTCCodecs {
+		if !have[c.profile] {
+			continue
+		}
+		if best == "" {
+			best = c.fmtp
+		}
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: c.fmtp, RTCPFeedback: fb},
+			PayloadType:        c.pt,
+		}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
+	}
+	ir := &interceptor.Registry{}
+	ccf, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+		// GCC with libwebrtc's pacing and probing (z4_rtcprobe.go).
+		return newZ4BWE(o.StartBitrate, o.MinBitrate, o.MaxBitrate)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if o.Audio {
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1", RTCPFeedback: []webrtc.RTCPFeedback{{Type: "transport-cc"}}},
+			PayloadType:        z4OpusPT,
+		}, webrtc.RTPCodecTypeAudio); err != nil {
+			return nil, err
+		}
+	}
+	s := &Z4RTCSend{h: h, opts: o, wake: make(chan struct{}, 1), bitrate: o.StartBitrate, profile: z4ProfileOf(best)}
+	bweCh := make(chan cc.BandwidthEstimator, 1)
+	ccf.OnNewPeerConnection(func(_ string, e cc.BandwidthEstimator) {
+		select {
+		case bweCh <- e:
+		default:
+		}
+	})
+	ir.Add(ccf)
+	if err := webrtc.ConfigureTWCCHeaderExtensionSender(me, ir); err != nil {
+		return nil, err
+	}
+	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
+		return nil, err
+	}
+	cfg := webrtc.Configuration{ICEServers: rtcIceServers(iceServers), BundlePolicy: webrtc.BundlePolicyMaxBundle}
+	if relayOnly {
+		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+	}
+	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir)).NewPeerConnection(cfg)
+	if err != nil {
+		return nil, err
+	}
+	s.pc = pc
+	select {
+	case s.bwe = <-bweCh:
+	default:
+	}
+	fail := func(err error) (*Z4RTCSend, error) {
+		pc.Close()
+		return nil, err
+	}
+	inner, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
+	if err != nil {
+		return fail(err)
+	}
+	s.track = &z4BoundTrack{TrackLocalStaticSample: inner}
+	tr, err := pc.AddTransceiverFromTrack(s.track, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly})
+	if err != nil {
+		return fail(err)
+	}
+	s.sender = tr.Sender()
+	if o.Audio {
+		at, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "iab")
+		if err != nil {
+			return fail(err)
+		}
+		atr, err := pc.AddTransceiverFromTrack(at, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly})
+		if err != nil {
+			return fail(err)
+		}
+		s.audio, s.audioTx = at, atr.Sender()
+		go func() { // drain the audio sender's RTCP so its interceptors run
+			for {
+				if _, _, err := atr.Sender().ReadRTCP(); err != nil {
+					return
+				}
+			}
+		}()
+	}
+	ordered := true
+	dc, err := pc.CreateDataChannel("input", &webrtc.DataChannelInit{Ordered: &ordered})
+	if err != nil {
+		return fail(err)
+	}
+	dc.OnMessage(func(m webrtc.DataChannelMessage) {
+		if h.Input != nil {
+			h.Input(string(m.Data))
+		}
+	})
+	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
+		if c != nil && h.ICE != nil {
+			h.ICE(c.ToJSON())
+		}
+	})
+	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return
+		}
+		up := st == webrtc.PeerConnectionStateConnected
+		s.connected = up
+		if up {
+			// A connected track gets a key frame of what is there now.
+			s.key = true
+			s.dirty = s.has()
+			if s.started.IsZero() {
+				s.started = time.Now()
+			}
+		}
+		s.mu.Unlock()
+		if up {
+			s.poke()
+		}
+		if h.State != nil {
+			h.State(st.String())
+		}
+	})
+	pc.OnICEConnectionStateChange(func(st webrtc.ICEConnectionState) {
+		if st == webrtc.ICEConnectionStateFailed && h.State != nil {
+			h.State("failed")
+		}
+	})
+	if s.bwe != nil {
+		if b, ok := s.bwe.(*z4BWE); ok {
+			b.log = s.log
+		}
+		s.bwe.OnTargetBitrateChange(func(bps int) { s.setRate(bps) })
+	}
+	go s.rtcp()
+	go s.loop()
+	offer, err := pc.CreateOffer(nil)
+	if err == nil {
+		err = pc.SetLocalDescription(offer)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	if h.Offer != nil {
+		h.Offer(pc.LocalDescription().SDP)
+	}
+	return s, nil
+}
+
+func (s *Z4RTCSend) log(msg string) {
+	if s.h.Log != nil {
+		s.h.Log(msg)
+	}
+}
+
+// Answer takes the phone's answer (with the bridge's Opus munge: stereo at
+// up to 128 kbit/s, which the phone's answer does not ask for itself).
+func (s *Z4RTCSend) Answer(sdp string) {
+	if s.audio != nil {
+		if !z4AnswerTakesOpus(sdp) {
+			// A phone that declines the sound still gets the picture
+			// (pion would refuse the whole answer for the track).
+			if err := s.pc.RemoveTrack(s.audioTx); err != nil {
+				s.log("audio: " + err.Error())
+			}
+			s.mu.Lock()
+			s.audioOff = true
+			s.mu.Unlock()
+		}
+		sdp = Z4MungeOpus(sdp)
+	}
+	if err := s.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
+		s.log("answer: " + err.Error())
+	}
+}
+
+// AddICE takes one of the phone's candidates ({candidate, sdpMid, ...}).
+func (s *Z4RTCSend) AddICE(v any) {
+	b, _ := json.Marshal(v)
+	var c webrtc.ICECandidateInit
+	if json.Unmarshal(b, &c) != nil || c.Candidate == "" {
+		return
+	}
+	if err := s.pc.AddICECandidate(c); err != nil {
+		s.log("ice: " + err.Error())
+	}
+}
+
+// Frame queues a picture; the encoder takes the latest one.
+func (s *Z4RTCSend) Frame(img image.Image) {
+	rgba, ok := img.(*image.RGBA)
+	if !ok || rgba.Rect.Min != (image.Point{}) {
+		b := img.Bounds()
+		rgba = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		xdraw.Draw(rgba, rgba.Rect, img, b.Min, xdraw.Src)
+	}
+	s.mu.Lock()
+	old := s.nat
+	s.img, s.nat, s.dirty = rgba, nil, true
+	s.mu.Unlock()
+	if old != nil {
+		old.Release()
+	}
+	s.poke()
+}
+
+// FrameNative queues a native picture (the sender retains it while it is
+// the latest); it is encoded at its own size, which the capture fits
+// into the session's box.
+func (s *Z4RTCSend) FrameNative(f Z4NativeFrame) {
+	f.Retain()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		f.Release()
+		return
+	}
+	old := s.nat
+	s.img, s.nat, s.dirty = nil, f, true
+	s.mu.Unlock()
+	if old != nil {
+		old.Release()
+	}
+	s.poke()
+}
+
+// HasAudio says whether the session sends sound.
+func (s *Z4RTCSend) HasAudio() bool { return s.audio != nil }
+
+// SendAudio puts one Opus packet of dur on the audio track (no-op
+// without one, or before the phone is connected).
+func (s *Z4RTCSend) SendAudio(pkt []byte, dur time.Duration) {
+	if s.audio == nil {
+		return
+	}
+	s.mu.Lock()
+	up := s.connected && !s.closed && !s.audioOff
+	s.mu.Unlock()
+	if up {
+		_ = s.audio.WriteSample(media.Sample{Data: pkt, Duration: dur})
+	}
+}
+
+// has says whether there is a picture to send (mu held).
+func (s *Z4RTCSend) has() bool { return s.img != nil || s.nat != nil }
+
+// Close ends the session.
+func (s *Z4RTCSend) Close() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	enc := s.enc
+	s.enc = nil
+	if s.nat != nil {
+		s.nat.Release()
+		s.nat = nil
+	}
+	frames, bytes, started := s.frames, s.bytes, s.started
+	refreshes := s.refreshes
+	s.mu.Unlock()
+	s.poke()
+	if enc != nil {
+		s.encMu.Lock() // a frame being encoded finishes first
+		enc.Close()
+		s.encMu.Unlock()
+	}
+	if !started.IsZero() {
+		secs := max(0.001, time.Since(started).Seconds())
+		s.log(strings.Join([]string{
+			"session: ", time.Since(started).Round(time.Second).String(), ", ",
+			strconv.Itoa(frames), " frames, ", strconv.Itoa(int(float64(bytes) * 8 / secs / 1000)), " kbit/s, ",
+			strconv.Itoa(refreshes), " refreshes",
+		}, ""))
+	}
+	_ = s.pc.Close()
+}
+
+func (s *Z4RTCSend) poke() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Z4RTCSend) setRate(bps int) {
+	bps = min(max(bps, s.opts.MinBitrate), s.opts.MaxBitrate)
+	s.mu.Lock()
+	s.bitrate = bps
+	s.mu.Unlock()
+	s.encMu.Lock()
+	defer s.encMu.Unlock()
+	s.mu.Lock()
+	enc := s.enc
+	s.mu.Unlock()
+	if enc != nil {
+		enc.SetBitrate(bps)
+	}
+}
+
+// rtcp turns the phone's PLI/FIR into key frames.
+func (s *Z4RTCSend) rtcp() {
+	for {
+		pkts, _, err := s.sender.ReadRTCP()
+		if err != nil {
+			return
+		}
+		for _, p := range pkts {
+			switch p.(type) {
+			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+				s.mu.Lock()
+				s.key = true
+				s.dirty = s.has()
+				s.mu.Unlock()
+				s.poke()
+			}
+		}
+	}
+}
+
+// loop encodes the latest picture whenever there is one, and every two
+// seconds weighs a sharper key frame (iab-rtc-bridge.ts maybeRefresh).
+func (s *Z4RTCSend) loop() {
+	stats := time.NewTicker(z4RTCStatsEvery)
+	defer stats.Stop()
+	for {
+		select {
+		case <-s.wake:
+		case <-stats.C:
+			s.maybeRefresh()
+			s.sendStats()
+		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return
+		}
+		if !s.connected || !s.dirty || !s.has() {
+			s.mu.Unlock()
+			continue
+		}
+		// At most maxFramerate: a picture that comes sooner waits (the
+		// latest one wins) until the gap is up.
+		if wait := z4RTCFrameGap - time.Since(s.encAt); !s.encAt.IsZero() && wait > 0 {
+			if !s.gapWait {
+				s.gapWait = true
+				time.AfterFunc(wait, func() {
+					s.mu.Lock()
+					s.gapWait = false
+					s.mu.Unlock()
+					s.poke()
+				})
+			}
+			s.mu.Unlock()
+			continue
+		}
+		img, nat, key := s.img, s.nat, s.key
+		if nat != nil {
+			nat.Retain() // a newer frame may replace it while it is encoded
+		}
+		s.dirty, s.key = false, false
+		s.encAt = time.Now()
+		s.lastKey = key
+		s.mu.Unlock()
+		s.encMu.Lock()
+		var err error
+		if nat != nil {
+			err = s.encodeNative(nat, key)
+			nat.Release()
+		} else {
+			err = s.encode(img, key)
+		}
+		s.encMu.Unlock()
+		if err != nil {
+			s.mu.Lock()
+			closed := s.closed // closing closes the encoder under it
+			s.mu.Unlock()
+			if !closed {
+				s.log("encode: " + err.Error())
+			}
+		}
+	}
+}
+
+func (s *Z4RTCSend) maybeRefresh() {
+	if s.bwe == nil {
+		return
+	}
+	target := s.bwe.GetTargetBitrate()
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.connected || target <= 0 {
+		return
+	}
+	if s.keyRate == 0 {
+		s.keyRate, s.keyAt = target, now
+		return
+	}
+	if s.refreshes >= z4RTCRefreshMax || float64(target) < float64(s.keyRate)*z4RTCRefreshGrow || now.Sub(s.keyAt) < z4RTCRefreshGap {
+		return
+	}
+	s.keyRate, s.keyAt = target, now
+	s.refreshes++
+	s.key = true
+	s.dirty = s.has()
+	if s.dirty {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// z4Fit is the even size img is encoded at (within mw×mh).
+func z4Fit(w, h, mw, mh int) (int, int) {
+	sc := min(1.0, float64(mw)/float64(w), float64(mh)/float64(h))
+	return max(2, int(float64(w)*sc)&^1), max(2, int(float64(h)*sc)&^1)
+}
+
+func (s *Z4RTCSend) encode(img *image.RGBA, key bool) error {
+	b := img.Bounds()
+	if b.Dx() < 2 || b.Dy() < 2 {
+		return nil
+	}
+	prof := s.profile
+	if f := s.track.bound(); f != "" {
+		prof = z4ProfileOf(f)
+	}
+	s.mu.Lock()
+	mw, mh := s.opts.MaxW, s.opts.MaxH
+	if s.small {
+		mw, mh = z4RTCFallbackW, z4RTCFallbackH
+	}
+	w, h := z4Fit(b.Dx(), b.Dy(), mw, mh)
+	s.mu.Unlock()
+	enc, key, w, h, err := s.encoderFor(w, h, prof, key, func() (int, int) {
+		return z4Fit(b.Dx(), b.Dy(), z4RTCFallbackW, z4RTCFallbackH)
+	})
+	if enc == nil {
+		return err
+	}
+	pic := img
+	if w != b.Dx() || h != b.Dy() {
+		pic = image.NewRGBA(image.Rect(0, 0, w, h))
+		xdraw.ApproxBiLinear.Scale(pic, pic.Rect, img, b, xdraw.Src, nil)
+	}
+	return enc.Encode(pic, time.Since(s.startedAt()), key)
+}
+
+// encoderFor is the encoder for w×h of prof, made (or remade) as needed;
+// key is true for a new one. small gives the fallback size for an encoder
+// that refuses w×h (nil: no fallback). A nil encoder with a nil error
+// means the session closed.
+func (s *Z4RTCSend) encoderFor(w, h int, prof string, key bool, small func() (int, int)) (Z4H264, bool, int, int, error) {
+	s.mu.Lock()
+	enc := s.enc
+	if enc != nil && (s.encProf != prof || s.encW != w || s.encH != h) {
+		s.enc = nil
+	} else {
+		enc = nil
+	}
+	rate := s.bitrate
+	s.mu.Unlock()
+	if enc != nil {
+		enc.Close()
+	}
+	s.mu.Lock()
+	enc = s.enc
+	s.mu.Unlock()
+	if enc != nil {
+		return enc, key, w, h, nil
+	}
+	key = true
+	var err error
+	if enc, err = Z4NewH264(w, h, prof, rate, s.out); err != nil {
+		if small == nil {
+			return nil, key, w, h, err
+		}
+		fw, fh := small()
+		if fw == w && fh == h {
+			return nil, key, w, h, err
+		}
+		// Too big for this encoder: stay at the smaller size from now on.
+		w, h = fw, fh
+		if enc, err = Z4NewH264(w, h, prof, rate, s.out); err != nil {
+			return nil, key, w, h, err
+		}
+		s.mu.Lock()
+		s.small = true
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		enc.Close()
+		return nil, key, w, h, nil
+	}
+	s.enc, s.encW, s.encH, s.encProf = enc, w, h, prof
+	s.mu.Unlock()
+	return enc, key, w, h, nil
+}
+
+// encodeNative encodes a native frame at its own size.
+func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
+	w, h := f.Size()
+	if w < 2 || h < 2 {
+		return nil
+	}
+	prof := s.profile
+	if fm := s.track.bound(); fm != "" {
+		prof = z4ProfileOf(fm)
+	}
+	enc, key, _, _, err := s.encoderFor(w&^1, h&^1, prof, key, nil)
+	if enc == nil {
+		return err
+	}
+	ne, ok := enc.(z4NativeEncoder)
+	if !ok {
+		return errors.New("this encoder takes no native frames")
+	}
+	return ne.EncodeNative(f, time.Since(s.startedAt()), key)
+}
+
+// sendStats tells Stats the last interval's numbers (iab-rtc-bridge.ts liveStats).
+func (s *Z4RTCSend) sendStats() {
+	if s.h.Stats == nil {
+		return
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if !s.connected || s.closed {
+		s.mu.Unlock()
+		return
+	}
+	at := s.statAt
+	if at.IsZero() {
+		at = s.started
+	}
+	dt := max(0.001, now.Sub(at).Seconds())
+	live := Z4RTCLive{
+		Width: s.encW, Height: s.encH,
+		FPS:       int(float64(s.frames-s.statFr)/dt + 0.5),
+		Kbps:      int(float64(s.bytes-s.statBy)*8/dt/1000 + 0.5),
+		Codec:     "H264",
+		Profile:   z4ProfileHex(s.encProf),
+		Encoder:   z4EncoderName,
+		Refreshes: s.refreshes,
+	}
+	s.statAt, s.statFr, s.statBy = now, s.frames, s.bytes
+	rate := s.bitrate
+	s.mu.Unlock()
+	if s.bwe != nil {
+		rate = s.bwe.GetTargetBitrate()
+	}
+	live.TargetKbps = rate / 1000
+	if rate <= s.opts.MinBitrate*11/10 {
+		live.Limit = "bandwidth"
+	}
+	live.RTTMs, live.Path = z4PairStats(s.pc)
+	s.h.Stats(live)
+}
+
+// z4ProfileHex is the profile-level-id the encoder's profile is sent as.
+func z4ProfileHex(prof string) string {
+	switch prof {
+	case "high":
+		return "640c1f"
+	case "main":
+		return "4d001f"
+	case "baseline":
+		return "42e01f"
+	}
+	return ""
+}
+
+// z4PairStats is the selected candidate pair's round trip and path
+// ("host->srflx", as the bridge says it).
+func z4PairStats(pc *webrtc.PeerConnection) (int, string) {
+	rep := pc.GetStats()
+	for _, v := range rep {
+		p, ok := v.(webrtc.ICECandidatePairStats)
+		if !ok || p.State != webrtc.StatsICECandidatePairStateSucceeded || !p.Nominated {
+			continue
+		}
+		path := "?->?"
+		l, lok := rep[p.LocalCandidateID].(webrtc.ICECandidateStats)
+		r, rok := rep[p.RemoteCandidateID].(webrtc.ICECandidateStats)
+		if lok && rok {
+			path = l.CandidateType.String() + "->" + r.CandidateType.String()
+		}
+		return int(p.CurrentRoundTripTime*1000 + 0.5), path
+	}
+	return 0, ""
+}
+
+// z4RTCDefaults fills the zero options in.
+func z4RTCDefaults(o Z4RTCOptions) Z4RTCOptions {
+	if o.MaxBitrate <= 0 {
+		o.MaxBitrate = z4RTCMaxBitrate
+	}
+	if o.MinBitrate <= 0 {
+		o.MinBitrate = z4RTCMinBitrate
+	}
+	if o.StartBitrate <= 0 {
+		o.StartBitrate = z4RTCStartBitrate
+	}
+	o.MinBitrate = min(o.MinBitrate, o.MaxBitrate)
+	o.StartBitrate = min(max(o.StartBitrate, o.MinBitrate), o.MaxBitrate)
+	if o.MaxW <= 0 || o.MaxH <= 0 {
+		o.MaxW, o.MaxH = z4RTCMaxW, z4RTCMaxH
+	}
+	return o
+}
+
+// z4AnswerTakesOpus says whether an answer accepts an audio section with
+// Opus in it.
+func z4AnswerTakesOpus(sdp string) bool {
+	audio := false
+	for _, l := range strings.Split(strings.ReplaceAll(sdp, "\r\n", "\n"), "\n") {
+		if rest, ok := strings.CutPrefix(l, "m="); ok {
+			f := strings.Fields(rest)
+			audio = len(f) > 1 && f[0] == "audio" && f[1] != "0"
+			continue
+		}
+		if rest, ok := strings.CutPrefix(l, "a=rtpmap:"); ok && audio {
+			if sp := strings.IndexByte(rest, ' '); sp > 0 && strings.HasPrefix(strings.ToLower(rest[sp+1:]), "opus/48000") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Z4MungeOpus is the bridge's mungeOpus: the Opus payload's fmtp gets
+// stereo=1;sprop-stereo=1;maxaveragebitrate=128000 (replacing what it had
+// of those), or an fmtp line with them after its rtpmap.
+func Z4MungeOpus(sdp string) string {
+	nl := "\r\n"
+	if !strings.Contains(sdp, "\r\n") {
+		nl = "\n"
+	}
+	lines := strings.Split(sdp, nl)
+	pt := ""
+	for _, l := range lines {
+		if rest, ok := strings.CutPrefix(l, "a=rtpmap:"); ok {
+			if sp := strings.IndexByte(rest, ' '); sp > 0 && strings.HasPrefix(strings.ToLower(rest[sp+1:]), "opus/48000") {
+				pt = rest[:sp]
+				break
+			}
+		}
+	}
+	if pt == "" {
+		return sdp
+	}
+	want := []string{"stereo=1", "sprop-stereo=1", "maxaveragebitrate=" + strconv.Itoa(SlOpusBitrate)}
+	fmtp := "a=fmtp:" + pt + " "
+	out := make([]string, 0, len(lines)+1)
+	had := false
+	for _, l := range lines {
+		if strings.HasPrefix(l, fmtp) {
+			had = true
+			var keep []string
+			for _, kv := range strings.Split(strings.TrimPrefix(l, fmtp), ";") {
+				k, _, _ := strings.Cut(strings.TrimSpace(kv), "=")
+				switch strings.ToLower(k) {
+				case "stereo", "sprop-stereo", "maxaveragebitrate", "":
+				default:
+					keep = append(keep, strings.TrimSpace(kv))
+				}
+			}
+			l = fmtp + strings.Join(append(keep, want...), ";")
+		}
+		out = append(out, l)
+	}
+	if !had {
+		withFmtp := make([]string, 0, len(out)+1)
+		for _, l := range out {
+			withFmtp = append(withFmtp, l)
+			if strings.HasPrefix(l, "a=rtpmap:"+pt+" ") {
+				withFmtp = append(withFmtp, fmtp+strings.Join(want, ";"))
+			}
+		}
+		out = withFmtp
+	}
+	return strings.Join(out, nl)
+}
+
+// out puts one access unit on the track, timed by when it came out.
+func (s *Z4RTCSend) out(au []byte, key bool) {
+	if au == nil {
+		// The encoder's rate control skipped the picture: a page that then
+		// holds still would never show it, so it goes again shortly.
+		time.AfterFunc(z4RTCRedo, func() {
+			s.mu.Lock()
+			if !s.closed && s.has() {
+				s.dirty = true
+				s.key = s.key || s.lastKey
+			}
+			s.mu.Unlock()
+			s.poke()
+		})
+		return
+	}
+	now := time.Now()
+	dur := 33 * time.Millisecond
+	if !s.lastOut.IsZero() {
+		dur = max(now.Sub(s.lastOut), time.Millisecond)
+	}
+	s.lastOut = now
+	if b, ok := s.bwe.(*z4BWE); ok && (key || z4IsIDR(au)) {
+		b.keyFrame() // a probe cluster when one is due
+	}
+	_ = s.track.WriteSample(media.Sample{Data: au, Duration: dur})
+	s.mu.Lock()
+	s.frames++
+	s.bytes += len(au)
+	s.mu.Unlock()
+}
+
+func (s *Z4RTCSend) startedAt() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started.IsZero() {
+		s.started = time.Now()
+	}
+	return s.started
+}

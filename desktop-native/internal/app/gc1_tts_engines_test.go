@@ -1,0 +1,111 @@
+package app
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+func TestGc1EngineChoices(t *testing.T) {
+	engines := []api.TTSEngineInfo{
+		{ID: "cosyvoice2", Installable: true},
+		{ID: "cosyvoice3", Installable: true, Installed: true},
+		{ID: "qwen3"}, // legacy, not installed: hidden
+	}
+	if got := strings.Join(gc1EngineChoices("cosyvoice2", engines), ","); got != "cosyvoice2,cosyvoice3,sherpa" {
+		t.Fatalf("choices %s", got)
+	}
+	// The chosen engine stays listed even when it can't be installed.
+	if got := strings.Join(gc1EngineChoices("qwen3", engines), ","); got != "cosyvoice2,cosyvoice3,qwen3,sherpa" {
+		t.Fatalf("choices %s", got)
+	}
+	engines[2].Installed = true
+	if got := strings.Join(gc1EngineChoices("sherpa", engines), ","); got != "cosyvoice2,cosyvoice3,qwen3,sherpa" {
+		t.Fatalf("choices %s", got)
+	}
+}
+
+func TestGc1EngineLabel(t *testing.T) {
+	for id, want := range map[string]string{"cosyvoice2": "CosyVoice 2", "cosyvoice3": "CosyVoice 3", "qwen3": "Qwen3-TTS", "other": "other"} {
+		if got := gc1EngineLabel(id); got != want {
+			t.Fatalf("%s: %q", id, got)
+		}
+	}
+	if gc1EngineLabel("sherpa") == "" || gc1EngineLabel("sherpa") == "sherpa" {
+		t.Fatalf("sherpa label %q", gc1EngineLabel("sherpa"))
+	}
+}
+
+func TestGc1InstallPercent(t *testing.T) {
+	cases := []struct {
+		in   *api.TTSEngineInstall
+		want int
+	}{
+		{nil, 0},
+		{&api.TTSEngineInstall{Phase: "runtime"}, 0},
+		{&api.TTSEngineInstall{Phase: "download", Downloaded: 5}, 0},
+		{&api.TTSEngineInstall{Phase: "download", Downloaded: 1, Total: 3}, 33},
+		{&api.TTSEngineInstall{Phase: "download", Downloaded: 12, Total: 10}, 100},
+	}
+	for _, c := range cases {
+		if got := gc1InstallPercent(c.in); got != c.want {
+			t.Fatalf("%+v: %d want %d", c.in, got, c.want)
+		}
+	}
+	if got := gc1FormatGB(2.5 * 1024 * 1024 * 1024); got != "2.5 GB" {
+		t.Fatalf("gb %q", got)
+	}
+}
+
+func TestGc1TtsEngineToast(t *testing.T) {
+	a := &App{}
+	a.gc1TtsEngineToast(api.TTSEvent{Type: "engine-progress", Engine: "cosyvoice3", Phase: "download", Downloaded: 1 << 30, Total: 4 << 30})
+	if len(a.toasts) != 1 || a.toasts[0].c2Key != "tts-engine-cosyvoice3" || a.toasts[0].w4Body == nil {
+		t.Fatalf("progress toast %+v", a.toasts)
+	}
+	if d := a.toasts[0].w4Body; d.percent != 25 || d.label != "CosyVoice 3" || d.loading {
+		t.Fatalf("progress body %+v", d)
+	}
+	a.gc1TtsEngineToast(api.TTSEvent{Type: "engine-progress", Engine: "cosyvoice3", Phase: "runtime"})
+	if len(a.toasts) != 1 || a.toasts[0].w4Body.percent != 0 {
+		t.Fatalf("runtime toast %+v", a.toasts[0].w4Body)
+	}
+	a.gc1TtsEngineToast(api.TTSEvent{Type: "engine-error", Engine: "cosyvoice3", Message: "disk full"})
+	if it := a.toasts[0]; len(a.toasts) != 1 || it.kind != toastError || it.desc != "disk full" || it.w4Body != nil {
+		t.Fatalf("error toast %+v", it)
+	}
+	a.gc1TtsEngineToast(api.TTSEvent{Type: "engine-ready", Engine: "cosyvoice2"})
+	byKey := func(k string) *toastItem {
+		for _, it := range a.toasts {
+			if it.c2Key == k {
+				return it
+			}
+		}
+		t.Fatalf("no toast %s", k)
+		return nil
+	}
+	if len(a.toasts) != 2 || byKey("tts-engine-cosyvoice2").kind != toastSuccess {
+		t.Fatalf("ready toast %+v", a.toasts)
+	}
+	a.gc1TtsEngineToast(api.TTSEvent{Type: "engine-cancelled", Engine: "cosyvoice3"})
+	if byKey("tts-engine-cosyvoice3").removed.IsZero() || !byKey("tts-engine-cosyvoice2").removed.IsZero() {
+		t.Fatal("cancel dismissed the wrong toast")
+	}
+}
+
+func TestGc1TtsSet(t *testing.T) {
+	s := &settingsWindow{}
+	s.begin(map[string]any{"tts": map[string]any{"voiceId": "v1", "cosyvoice": map[string]any{"refAudioPath": "/a.wav", "refText": "hi"}}})
+	gc1TtsSet(s, map[string]any{"engine": "cosyvoice3"})
+	if s.get("tts.engine") != "cosyvoice3" || s.get("tts.voiceId") != "v1" || s.get("tts.provider") != "elevenlabs" {
+		t.Fatalf("tts = %#v", s.get("tts"))
+	}
+	// cosyvoice: undefined drops the key (JSON.stringify).
+	gc1TtsSet(s, map[string]any{"cosyvoice": nil})
+	want := map[string]any{"provider": "elevenlabs", "apiKey": "", "voiceId": "v1", "engine": "cosyvoice3"}
+	if got := s.get("tts"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tts = %#v", got)
+	}
+}

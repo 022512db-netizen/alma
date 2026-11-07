@@ -1,0 +1,238 @@
+package app
+
+// Inline code that names a file, as async-code-block.tsx's AsyncCode shows
+// it: a link (text-primary, no background; hover bg-primary/10 and an
+// underline) titled "Preview in sidebar", which opens the file in the
+// dock's Files tab (fileReference.ts's openFileReferenceLive), or says it
+// is not in the workspace.
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// tsFileRefScheme marks a link made of inline code naming a file.
+const tsFileRefScheme = "alma-fileref:"
+
+var (
+	tsLineSuffix  = regexp.MustCompile(`:(\d+)(?::\d+)?$`)
+	tsAbsolute    = regexp.MustCompile(`^(/|[A-Za-z]:/)`)
+	tsCodeish     = regexp.MustCompile("[\\s()<>{}\\[\\]\"'`;=|*?!$%^&@,]")
+	tsExt         = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9]{0,7}$`)
+	tsNonFilename = regexp.MustCompile("[<>\"|?*`]")
+	tsCodeURL     = regexp.MustCompile(`^https?://\S+$`)
+)
+
+// tsLooksLikeFilePath is looksLikeFilePath: a path-shaped string whose
+// last segment has a letter-initial extension.
+func tsLooksLikeFilePath(raw string) bool {
+	s := tsLineSuffix.ReplaceAllString(strings.TrimSpace(raw), "")
+	if s == "" || len([]rune(s)) > 256 || tsCodeish.MatchString(s) {
+		return false
+	}
+	base := s
+	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
+		base = s[i+1:]
+	}
+	return tsExt.MatchString(base)
+}
+
+func tsLooksLikeAbsoluteFilePath(p string) bool {
+	if len([]rune(p)) > 512 || tsNonFilename.MatchString(p) {
+		return false
+	}
+	base := p[strings.LastIndex(p, "/")+1:]
+	return tsExt.MatchString(strings.TrimSpace(base))
+}
+
+func tsFoldPath(p string) string { return strings.ToLower(norm.NFC.String(p)) }
+
+// tsResolveFileRef is resolveFileReference: raw as a workspace-relative
+// path in tree (exact, else the one path it is a suffix of, else the same
+// ignoring case and normalisation), or an absolute path outside ws; ""
+// when it names no file.
+func tsResolveFileRef(raw string, tree []*api.ArtFileNode, ws string) string {
+	text := strings.TrimSpace(raw)
+	if text == "" || len([]rune(text)) > 512 || strings.Contains(text, "\n") {
+		return ""
+	}
+	if m := tsLineSuffix.FindStringIndex(text); m != nil {
+		text = text[:m[0]]
+	}
+	if text == "" {
+		return ""
+	}
+	cand := strings.TrimPrefix(strings.ReplaceAll(text, `\`, "/"), "./")
+	if tsAbsolute.MatchString(cand) {
+		w := strings.TrimRight(strings.ReplaceAll(ws, `\`, "/"), "/")
+		switch {
+		case w != "" && cand == w:
+			return ""
+		case w != "" && strings.HasPrefix(cand, w+"/"):
+			cand = cand[len(w)+1:]
+		case tsLooksLikeAbsoluteFilePath(cand):
+			return cand
+		default:
+			return ""
+		}
+	}
+	if cand == "" || len(tree) == 0 {
+		return ""
+	}
+	var list []string
+	var walk func([]*api.ArtFileNode)
+	walk = func(ns []*api.ArtFileNode) {
+		for _, n := range ns {
+			if n.Type == "file" {
+				list = append(list, strings.ReplaceAll(n.Path, `\`, "/"))
+			}
+			walk(n.Children)
+		}
+	}
+	walk(tree)
+	unique := func(fold bool) string {
+		suffix := "/" + cand
+		if fold {
+			suffix = "/" + tsFoldPath(cand)
+		}
+		match := ""
+		for _, p := range list {
+			q := p
+			if fold {
+				q = tsFoldPath(p)
+			}
+			if strings.HasSuffix(q, suffix) {
+				if match != "" {
+					return "" // ambiguous
+				}
+				match = p
+			}
+		}
+		return match
+	}
+	for _, p := range list {
+		if p == cand {
+			return p
+		}
+	}
+	if p := unique(false); p != "" {
+		return p
+	}
+	return unique(true)
+}
+
+// tsMdOptions makes inline code naming a file a link in the reply's
+// prose and its thinking (and so the Task result, which copies the
+// prose's), as AsyncCode does: shape alone, or a match in the workspace's
+// tree, makes it one; the click resolves it against the tree then.
+func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
+	codeLink := func(code string) (string, string) {
+		if dest := a.tsCodeAddress(code); dest != "" {
+			return dest, "" // ts_codelink.go
+		}
+		t := strings.TrimSpace(code)
+		if t == "" || tsCodeURL.MatchString(t) {
+			return "", ""
+		}
+		if !tsLooksLikeFilePath(t) {
+			st := a.artS()
+			if tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
+				return "", ""
+			}
+		}
+		return tsFileRefScheme + code, i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")
+	}
+	wrap := func(prev func(string, ui.Element)) func(string, ui.Element) {
+		return func(dest string, l ui.Element) {
+			if raw, ok := strings.CutPrefix(dest, tsFileRefScheme); ok {
+				a.tsFileRefElement(p, raw, l)
+				return
+			}
+			if prev != nil {
+				prev(dest, l)
+			}
+		}
+	}
+	s.prose.CodeLink, s.think.CodeLink = codeLink, codeLink
+	s.prose.LinkElement, s.think.LinkElement = wrap(s.prose.LinkElement), wrap(s.think.LinkElement)
+	a.tsCodeLinkOptions(p, &s.prose) // ts_codelink.go
+	a.tsCodeLinkOptions(p, &s.think)
+}
+
+// tsFileRefElement styles and wires a file reference's link: rounded,
+// hover bg-primary/10 with the link's underline, and the click.
+func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
+	if l.Hovered() {
+		l.Background(p.Primary.Alpha(.1))
+	}
+	if l.Clicked() {
+		a.tsOpenFileRef(raw)
+	}
+}
+
+// tsOpenFileRef is openFileReferenceLive: open what raw names in the
+// dock's Files tab; when the tree has no such file, read the tree again
+// (it lags a file written moments ago) before saying it is not in the
+// workspace.
+func (a *App) tsOpenFileRef(raw string) {
+	s := a.artS()
+	if s.wsID == "" {
+		return
+	}
+	if p := tsResolveFileRef(raw, s.files.tree, s.wsPath); p != "" {
+		a.tsOpenFile(s, p)
+		return
+	}
+	notFound := func() {
+		a.showError(i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw)))
+	}
+	c := a.client
+	if c == nil {
+		notFound()
+		return
+	}
+	id := s.wsID
+	go func() {
+		ctx, cancel := context.WithTimeout(artCtx(a), 10*time.Second)
+		defer cancel()
+		files, _, err := c.ArtFiles(ctx, id, true) // ga1: hidden folders too (an agent's .scratch/…)
+		a.update(func() {
+			if err == nil && s.wsID == id {
+				if s.wsHidden { // ga1: the tree the explorer shows only
+					a.artSetTree(s, files)
+				}
+				if p := tsResolveFileRef(raw, files, s.wsPath); p != "" {
+					a.tsOpenFile(s, p)
+					return
+				}
+			}
+			notFound()
+		})
+	}()
+}
+
+// tsOpenFile is the open action fileReference.ts is given: the dock open
+// on Files with the explorer folded away, the file's folders expanded in
+// the tree, the file in the preview.
+func (a *App) tsOpenFile(s *artState, p string) {
+	a.artOpen(artTabFiles)
+	st := &s.files
+	if st.expanded == nil {
+		st.expanded = map[string]bool{}
+	}
+	for _, d := range artParentDirs(p) {
+		st.expanded[d] = true
+	}
+	st.reveal = p
+	a.artSetExplorerCollapsed(s, true)
+	a.artSelectFile(s, p)
+}

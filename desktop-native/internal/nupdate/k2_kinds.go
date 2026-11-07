@@ -1,0 +1,332 @@
+package nupdate
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// Install kinds other than the zip swap of update.go, as electron-updater
+// has them:
+//
+//   - K2KindNSIS (NsisUpdater): an app that mygo's NSIS installer put in
+//     place (Uninstall.exe next to the executable) updates by running the
+//     next version's installer silently (/S) into its own folder, once the
+//     app has quit, so the installer keeps its registry entry, shortcuts
+//     and uninstaller current. The feed lists the installer as
+//     alma-<v>-win-<arch>.exe (z1_latest.go); a feed without one falls back to the
+//     zip swap, which works for a per-user folder too.
+//   - K2KindAppImage (AppImageUpdater): an app running from an AppImage
+//     ($APPIMAGE) downloads alma-<v>-linux-x86_64.AppImage next to
+//     it and, once the app has quit, moves it over the old file (or, when
+//     the old file's name carries its version, to the new version's name
+//     and removes the old one).
+//
+// Both download through Updater.download: sha512 and size against the
+// feed, and a differential download against a base (k2BasePath) when the
+// feed has a <file>.blockmap.
+const (
+	K2KindNSIS     = "nsis"
+	K2KindAppImage = "appimage"
+)
+
+// k2DetectKind sets c.K2Kind (and, for an AppImage, c.Target) from how the
+// running app was installed. ALMA_UPDATE_KIND=zip turns detection off.
+func k2DetectKind(c *Config) {
+	if strings.TrimSpace(os.Getenv("ALMA_UPDATE_KIND")) == "zip" {
+		return
+	}
+	switch c.GOOS {
+	case "linux":
+		img := strings.TrimSpace(os.Getenv("APPIMAGE"))
+		if img == "" {
+			x4DetectPackage(c) // x4_pkg.go: a .deb or .rpm install
+			return
+		}
+		if abs, err := filepath.Abs(img); err == nil {
+			img = abs
+		}
+		if st, err := os.Stat(img); err == nil && st.Mode().IsRegular() {
+			c.K2Kind, c.Target = K2KindAppImage, img
+		}
+	case "windows":
+		if st, err := os.Stat(filepath.Join(c.Target, "Uninstall.exe")); err == nil && st.Mode().IsRegular() {
+			c.K2Kind = K2KindNSIS
+		}
+	}
+}
+
+// k2ArtifactExt is the extension of the artifact this install updates from.
+func k2ArtifactExt(c *Config) string {
+	switch c.K2Kind {
+	case K2KindNSIS:
+		return "exe"
+	case K2KindAppImage:
+		return "AppImage"
+	case X4KindDeb, X4KindRPM:
+		return c.K2Kind
+	}
+	return "zip"
+}
+
+// k2PickFile is PickFile for c's install kind: the installer of an NSIS
+// install (else the zip), the AppImage of an AppImage (nothing else will
+// do: a zip cannot replace it).
+func k2PickFile(f *Feed, c *Config) (File, string, bool) {
+	if c.K2Kind != "" {
+		suffix := z1ArtifactSuffix(c.GOOS, c.GOARCH, k2ArtifactExt(c))
+		for _, file := range f.Files {
+			name := strings.ToLower(file.URL)
+			if i := strings.LastIndexByte(name, '/'); i >= 0 {
+				name = name[i+1:]
+			}
+			if file.SHA512 != "" && strings.HasSuffix(name, suffix) {
+				return file, c.K2Kind, true
+			}
+		}
+		if c.K2Kind == K2KindAppImage || x4IsPackage(c.K2Kind) {
+			return File{}, "", false
+		}
+	}
+	file, ok := PickFile(f, c.GOOS, c.GOARCH)
+	return file, "", ok
+}
+
+// k2BasePath is the base of a differential download of an installer kind:
+// the running AppImage itself (as AppImageUpdater diffs against it), or
+// the installer of the installed version kept in the cache dir. "" is the
+// zip base of c3BasePath.
+func (u *Updater) k2BasePath() string {
+	c := u.Config
+	if c == nil {
+		return ""
+	}
+	switch c.K2Kind {
+	case K2KindAppImage:
+		return c.Target
+	case K2KindNSIS:
+		if u.CacheDir != "" {
+			return filepath.Join(u.CacheDir, "installer.exe")
+		}
+	}
+	return ""
+}
+
+// k2Install downloads and checks an installer or AppImage update and
+// starts the helper that applies it once this process exits.
+func (up *Update) k2Install(ctx context.Context, progress func(done, total int64)) error {
+	if x4IsPackage(up.k2Kind) {
+		return up.x4Install(ctx, progress) // x4_pkg.go
+	}
+	u := up.u
+	c := u.Config
+	parent := filepath.Dir(c.Target)
+	cleanStale(parent, filepath.Base(c.Target))
+	work, err := os.MkdirTemp(parent, "."+filepath.Base(c.Target)+".update-")
+	if err != nil {
+		return fmt.Errorf("nupdate: %w", err)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(work)
+		}
+	}()
+	pid := u.Pid
+	if pid == 0 {
+		pid = os.Getpid()
+	}
+	var cmd *exec.Cmd
+	switch up.k2Kind {
+	case K2KindNSIS:
+		// Not "installer.exe": Windows' installer detection asks for
+		// elevation for a manifest-less exe named *install*/*setup*.
+		inst := filepath.Join(work, "alma-next.exe")
+		if err := u.download(ctx, up, inst, progress); err != nil {
+			return err
+		}
+		if err := k2CheckInstaller(c, inst); err != nil {
+			return err
+		}
+		u.k2KeepBase(inst)
+		script := filepath.Join(work, "install.ps1")
+		if err := os.WriteFile(script, []byte(k2NSISHelper), 0o644); err != nil {
+			return err
+		}
+		cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+			fmt.Sprint(pid), c.Target, inst, work, filepath.Join(c.Target, filepath.Base(c.Exe)))
+	case K2KindAppImage:
+		img := filepath.Join(work, "new.AppImage")
+		if err := u.download(ctx, up, img, progress); err != nil {
+			return err
+		}
+		if err := k2CheckAppImage(img); err != nil {
+			return err
+		}
+		if err := os.Chmod(img, 0o755); err != nil {
+			return err
+		}
+		script := filepath.Join(work, "swap.sh")
+		if err := os.WriteFile(script, []byte(k2AppImageHelper), 0o755); err != nil {
+			return err
+		}
+		cmd = exec.Command("/bin/sh", script, fmt.Sprint(pid), c.Target, img, work, K2AppImageDest(c.Target, c.Version, up.Version))
+	default:
+		return fmt.Errorf("nupdate: unknown install kind %q", up.k2Kind)
+	}
+	cmd.Dir = parent
+	if err := ge1Arm(c, work); err != nil {
+		return err
+	}
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("nupdate: helper: %w", err)
+	}
+	go cmd.Wait()
+	u.mu.Lock()
+	u.staged = work
+	u.mu.Unlock()
+	ok = true
+	return nil
+}
+
+// k2KeepBase copies the verified installer into the cache dir: the base of
+// the next differential download (the installer itself runs from the work
+// dir, which the helper removes).
+func (u *Updater) k2KeepBase(inst string) {
+	base := u.k2BasePath()
+	if base == "" || u.Config.K2Kind != K2KindNSIS {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil {
+		return
+	}
+	tmp := base + ".tmp"
+	os.Remove(tmp)
+	if err := os.Link(inst, tmp); err != nil {
+		if err := c3CopyFile(inst, tmp); err != nil {
+			os.Remove(tmp)
+			log.Printf("updater: keeping the installer as the differential base: %v", err)
+			return
+		}
+	}
+	if err := os.Rename(tmp, base); err != nil {
+		os.Remove(tmp)
+	}
+}
+
+// K2AppImageDest is where an AppImage update goes: the old file's path,
+// unless its name carries the running version, as Alma-1.2.0.AppImage
+// does, which then becomes the new version's name.
+func K2AppImageDest(target, current, next string) string {
+	base := filepath.Base(target)
+	if current != "" && strings.Contains(base, current) {
+		return filepath.Join(filepath.Dir(target), strings.Replace(base, current, next, 1))
+	}
+	return target
+}
+
+// k2CheckAppImage checks a downloaded AppImage is a type 2 AppImage: an
+// ELF executable with the AppImage magic "AI\x02" at offset 8.
+func k2CheckAppImage(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	head := make([]byte, 11)
+	if _, err := io.ReadFull(f, head); err != nil {
+		return fmt.Errorf("nupdate: the update is not an AppImage: %w", err)
+	}
+	if !bytes.Equal(head[:4], []byte("\x7fELF")) || !bytes.Equal(head[8:11], []byte("AI\x02")) {
+		return errors.New("nupdate: the update is not a type 2 AppImage")
+	}
+	return nil
+}
+
+// k2CheckInstaller checks a downloaded installer is a Windows executable
+// and, when the running app is Authenticode signed, that the installer is
+// validly signed by the same subject, as NsisUpdater checks publisherName.
+func k2CheckInstaller(c *Config, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	head := make([]byte, 2)
+	_, err = io.ReadFull(f, head)
+	f.Close()
+	if err != nil || string(head) != "MZ" {
+		return errors.New("nupdate: the update is not a Windows executable")
+	}
+	if c.GOOS != "windows" {
+		return nil
+	}
+	cur, curOK := k2Signer(c.Exe)
+	if !curOK {
+		return nil // an unsigned (development) build takes any installer
+	}
+	next, nextOK := k2Signer(path)
+	if !nextOK {
+		return errors.New("nupdate: the installer's signature is not valid")
+	}
+	if cur != next {
+		return fmt.Errorf("nupdate: the installer is signed by %q, this app by %q", next, cur)
+	}
+	return nil
+}
+
+// k2Signer is the subject of a file's valid Authenticode signature.
+var k2Signer = func(path string) (string, bool) {
+	ps := `$s = Get-AuthenticodeSignature -LiteralPath $env:K2_SIGNED_FILE; if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject } else { exit 3 }`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
+	cmd.Env = append(os.Environ(), "K2_SIGNED_FILE="+path)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	s := strings.TrimSpace(string(out))
+	return s, s != ""
+}
+
+// The NSIS helper: wait for the app to exit, run the installer silently
+// into the app's folder (/D= must come last and unquoted), relaunch the
+// app when asked to, and leave "failed" with the exit code otherwise.
+const k2NSISHelper = `param([int]$procId, [string]$target, [string]$installer, [string]$work, [string]$exe)
+try { Wait-Process -Id $procId -ErrorAction SilentlyContinue } catch {}
+if ((Test-Path (Join-Path $work 'on-quit-only')) -and -not (Test-Path (Join-Path $work 'quit')) -and -not (Test-Path (Join-Path $work 'relaunch'))) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
+$code = -1
+try {
+  $p = Start-Process -FilePath $installer -ArgumentList "/S /D=$target" -Wait -PassThru -ErrorAction Stop
+  $code = $p.ExitCode
+} catch { Set-Content (Join-Path $work 'failed') ("installer did not start: " + $_) }
+if ($code -ne 0) {
+  Set-Content (Join-Path $work 'failed') ("installer exit code " + $code)
+  if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
+  Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+  exit 1
+}
+if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+`
+
+// The AppImage helper: wait for the app to exit, move the new AppImage to
+// its place (the old one is still mounted by nothing then), remove an old
+// file of another name, relaunch outside the old AppImage's environment.
+const k2AppImageHelper = `#!/bin/sh
+pid="$1"; target="$2"; new="$3"; work="$4"; dest="$5"
+while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
+if ! mv -f "$new" "$dest"; then echo "move failed" >"$work/failed"; exit 1; fi
+if [ "$dest" != "$target" ]; then rm -f "$target"; fi
+if [ -f "$work/relaunch" ]; then
+  env -u APPIMAGE -u APPDIR -u ARGV0 -u OWD /bin/sh -c 'exec "$0"' "$dest" >/dev/null 2>&1 & # a path with "=" is no assignment
+fi
+rm -rf "$work"
+`

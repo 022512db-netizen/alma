@@ -1,0 +1,351 @@
+package app
+
+// HerdrDialogs: rename a tab or workspace, confirm closing one, open a new
+// workspace. Adding and managing computers are in hdm_dialogs.go.
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdsAsk opens the rename or close dialog for pd.
+func (a *App) hdsAsk(pd *hdsPending) {
+	s := &a.hds
+	s.pending = pd
+	s.renameErr, s.renameBusy, s.renameSelected = "", false, false
+	switch pd.kind {
+	case "renameTab":
+		// origin prefills the raw label: an unnamed tab opens empty.
+		s.renameText = pd.tab.Label
+	case "renameWorkspace":
+		s.renameText = pd.ws.Label
+	}
+}
+
+// hdsOpenNewWorkspace opens the new-workspace dialog on the selected
+// computer's store.
+func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
+	s := &a.hds
+	if sel.Store == nil {
+		return
+	}
+	s.newWs, s.newWsStore = true, sel.Store
+	s.newWsFolder, s.newWsName, s.newWsAgent = "", "", "claude"
+	s.newWsBusy, s.newWsErr = false, ""
+}
+
+func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	s := &a.hds
+	if s.pending != nil {
+		s.pendingShown = s.pending
+	}
+	pd := s.pendingShown
+	renaming := s.pending != nil && strings.HasPrefix(s.pending.kind, "rename")
+	closing := s.pending != nil && strings.HasPrefix(s.pending.kind, "close")
+	// The one last asked about stays shown while it leaves.
+	if pd != nil && strings.HasPrefix(pd.kind, "rename") {
+		a.hdsRenameDialog(c, p, sel, *pd, renaming)
+	}
+	if pd != nil && strings.HasPrefix(pd.kind, "close") {
+		a.hdsCloseDialog(c, p, sel, *pd, closing)
+	}
+	a.hdsNewWorkspaceDialog(c, p, sel)
+	a.hdmDialogs(c, p, sel)
+}
+
+// hdsRenameDialog is RenameDialog: max-w-[400px], one field, Enter renames.
+func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
+	s := &a.hds
+	title := i18n.T("herdr.rename.tabTitle", "Rename tab")
+	if pd.kind == "renameWorkspace" {
+		title = i18n.T("herdr.rename.workspaceTitle", "Rename workspace")
+	}
+	cancel := func() {
+		if !s.renameBusy {
+			s.pending = nil
+		}
+	}
+	submit := func() {
+		st := sel.Store
+		if st == nil || s.renameBusy {
+			return
+		}
+		s.renameBusy, s.renameErr = true, ""
+		label := strings.TrimSpace(s.renameText)
+		go func() {
+			var err error
+			if pd.kind == "renameWorkspace" {
+				err = st.RenameWorkspace(a.ctx, pd.ws, label)
+			} else {
+				err = st.RenameTab(a.ctx, pd.tab, label)
+			}
+			a.update(func() {
+				s.renameBusy = false
+				if err != nil {
+					s.renameErr = err.Error()
+					return
+				}
+				s.pending = nil
+			})
+		}()
+	}
+	msgDialog(c, p, "hds-rename", &s.renamePres, open, cancel, 400, func() {
+		g4DlgHeader(c, p, title, "")
+		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+			in := g3Input(c.Key("rename-in"), p, &s.renameText, i18n.T("herdr.rename.placeholder", "Name"))
+			if s.renamePres.entering {
+				in.Focus()
+				if !s.renameSelected {
+					// HerdrDialogs' onFocus select(): typing replaces the name.
+					s.renameSelected = true
+					in.SetTextSelection(0, len([]rune(s.renameText)))
+				}
+			}
+			if in.Submitted() {
+				submit()
+			}
+			if s.renameErr != "" {
+				g4Xs(c, s.renameErr, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				cancel()
+			}
+			if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.rename.rename", "Rename"), disabled: s.renameBusy}).Clicked() {
+				submit()
+			}
+		})
+	})
+}
+
+// hdsCloseDialog is CloseConfirm. Closing what the main area shows goes
+// back to /agents.
+func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
+	s := &a.hds
+	name := herdr.TabDisplayName(pd.tab)
+	desc := i18n.T("herdr.close.tabDescription", "The agent in this tab quits. Its session stays on the computer.")
+	action := i18n.T("herdr.close.tabAction", "Close tab")
+	if pd.kind == "closeWorkspace" {
+		name = pd.ws.Label
+		desc = i18n.T("herdr.close.workspaceDescription", "Every tab in this workspace closes, and their agents quit.")
+		action = i18n.T("herdr.close.workspaceAction", "Close workspace")
+	}
+	cancel := func() { s.pending = nil }
+	g3AlertDialog(c, p, "hds-close", &s.closePres, open, cancel, i18n.T("herdr.close.title", "Close {{name}}?", "name", name), desc, func() {
+		if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() && open {
+			cancel()
+		}
+		if g3AlertButton(c.Key("ok"), p, true, action).Clicked() && open {
+			s.pending = nil
+			st := sel.Store
+			if st == nil {
+				return
+			}
+			shown := s.shownPane
+			go func() {
+				var err error
+				if pd.kind == "closeWorkspace" {
+					err = st.CloseWorkspace(a.ctx, pd.ws)
+				} else {
+					err = st.CloseTab(a.ctx, pd.tab)
+				}
+				if err != nil {
+					a.hdsFail("herdr.close.failed", "Couldn't close it: {{error}}", err)
+					return
+				}
+				a.update(func() {
+					if shown == "" || shown != a.hds.shownPane {
+						return
+					}
+					pane := sel.State.Snapshot.FindPane(shown)
+					if pane != nil && (pane.TabID == pd.tab.ID || pane.WorkspaceID == pd.ws.ID && pd.kind == "closeWorkspace") {
+						a.navigate("/agents")
+					}
+				})
+			}()
+		}
+	})
+}
+
+// hdsRecentFolders is the folders panes are open in, the busiest first.
+func hdsRecentFolders(snap herdr.Snapshot) []string {
+	counts := map[string]int{}
+	for _, pn := range snap.Panes {
+		if pn.Cwd != "" {
+			counts[pn.Cwd]++
+		}
+	}
+	out := make([]string, 0, len(counts))
+	for k := range counts {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if counts[out[i]] != counts[out[j]] {
+			return counts[out[i]] > counts[out[j]]
+		}
+		return out[i] < out[j]
+	})
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	return out
+}
+
+// hdsNewWorkspaceDialog is NewWorkspaceDialog: max-w-[480px]; a folder, a
+// name, what to start in it.
+func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	s := &a.hds
+	st := s.newWsStore
+	if st == nil {
+		return
+	}
+	cancel := func() {
+		if !s.newWsBusy {
+			s.newWs = false
+		}
+	}
+	host := ""
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
+	create := func() {
+		if s.newWsBusy {
+			return
+		}
+		s.newWsBusy, s.newWsErr = true, ""
+		label, folder, agent := strings.TrimSpace(s.newWsName), strings.TrimSpace(s.newWsFolder), s.newWsAgent
+		go func() {
+			pane, err := st.NewWorkspace(a.ctx, label, folder, agent)
+			a.update(func() {
+				s.newWsBusy = false
+				if err != nil {
+					s.newWsErr = err.Error()
+					return
+				}
+				s.newWs = false
+				if agent != "" && pane != "" {
+					a.hdsOpenPane(host, pane)
+				}
+			})
+		}()
+	}
+	label := func(t string) {
+		g4Text(c, t, textXs, 13, 500, p.Foreground)
+	}
+	msgDialog(c, p, "hds-newws", &s.newWsPres, s.newWs, cancel, 480, func() {
+		g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.title", "New workspace"), "")
+		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+			ui.Column(c).Gap(4.875).Children(func() {
+				label(i18n.T("herdr.newWorkspace.folder", "Folder"))
+				a.d1HdsFolderRow(c, p, sel.Host == nil || !sel.Host.Remote, func() { // d1_hds_browse.go: Input + Browse (f660c43b)
+					in := g3Input(c.Key("folder"), p, &s.newWsFolder, "~/projects/app")
+					in.Font(theme.FontMono).FontSize(textXs).Grow(1).MinWidth(0)
+					if s.newWsPres.entering {
+						in.Focus()
+					}
+					if in.Submitted() {
+						create()
+					}
+				})
+				g4Text(c, i18n.T("herdr.newWorkspace.folderHint", "A folder on that computer. Leave it empty for the home folder."), 11, 15, 0, p.MutedForeground)
+			})
+			if recent := hdsRecentFolders(st.State().Snapshot); len(recent) > 0 {
+				ui.Column(c).Gap(3.25).Children(func() {
+					g4Text(c, strings.ToUpper(i18n.T("herdr.newWorkspace.recent", "Recent")), 10.5, 14, 600, p.MutedForeground.Alpha(0.7)).LetterSpacing(1.05)
+					ui.Scroll(c.Key("recent")).MaxHeight(104).Children(func() {
+						for _, cwd := range recent {
+							cwd := cwd
+							b := ui.ButtonBase(c.Key("cwd:"+cwd)).FillWidth().Height(22.75).Gap(6.5).Radius(radiusMd).Padding(0, 6.5).AlignItems(ui.Center).Label(cwd)
+							if b.Hovered() {
+								b.Background(p.Muted.Alpha(0.5))
+							}
+							b.Children(func() {
+								// 480 dialog − 2×19.5 padding − 2×6.5 row padding − check icon + gap.
+								ui.Text(c, hdsHeadEllipsis(c, herdr.ShortCwd(cwd), textXs, 480-39-13-18)).Grow(1).Shrink(1).MinWidth(0).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
+									TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+								if s.newWsFolder == cwd {
+									ui.Icon(c, hdsICheck).Size(11.375, 11.375).TextColor(p.Primary)
+								}
+							})
+							if b.Clicked() {
+								s.newWsFolder = cwd
+							}
+						}
+					})
+				})
+			}
+			ui.Column(c).Gap(4.875).Children(func() {
+				ui.Row(c).Gap(3.25).Children(func() {
+					label(i18n.T("herdr.newWorkspace.name", "Name"))
+					g4Text(c, "· "+i18n.T("herdr.add.optional", "optional"), textXs, 13, 0, p.MutedForeground)
+				})
+				ph := strings.TrimRight(strings.TrimSpace(s.newWsFolder), "/")
+				if i := strings.LastIndex(ph, "/"); i >= 0 {
+					ph = ph[i+1:]
+				}
+				if ph == "" {
+					ph = i18n.T("herdr.newWorkspace.name", "Name")
+				}
+				if in := g3Input(c.Key("name"), p, &s.newWsName, ph); in.Submitted() {
+					create()
+				}
+			})
+			ui.Column(c).Gap(4.875).Children(func() {
+				label(i18n.T("herdr.newWorkspace.start", "Start"))
+				ui.Row(c).Gap(4.875).Wrap().Children(func() {
+					kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newWorkspace.nothing", "Nothing")}}, herdr.AgentKinds...)
+					for _, k := range kinds {
+						k := k
+						on := s.newWsAgent == k.Kind
+						b := ui.ButtonBase(c.Key("start:"+string(k.Kind))).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(k.Title)
+						fg := p.MutedForeground
+						switch {
+						case on:
+							b.Border(1, p.Primary.Alpha(0.6)).Background(p.Primary.Alpha(0.1))
+							fg = p.Foreground
+						default:
+							b.Border(1, p.Border)
+							if b.Hovered() {
+								fg = p.Foreground
+							}
+						}
+						b.Transition(colorFade(hoverDuration))
+						fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+						b.Children(func() {
+							ui.Text(c, k.Title).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+						})
+						if b.Clicked() {
+							s.newWsAgent = k.Kind
+						}
+					}
+				})
+			})
+			if s.newWsErr != "" {
+				g4Xs(c, s.newWsErr, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel"), disabled: s.newWsBusy}).Clicked() {
+				cancel()
+			}
+			if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.newWorkspace.create", "Create"), disabled: s.newWsBusy, spin: s.newWsBusy, icon: hdsILoader2Opt(s.newWsBusy), iconSize: 11.375}).Clicked() {
+				create()
+			}
+		})
+	})
+}
+
+// hdsILoader2Opt is the Create button's spinner while it works.
+func hdsILoader2Opt(on bool) *ui.SVG {
+	if on {
+		return hdsILoader2
+	}
+	return nil
+}

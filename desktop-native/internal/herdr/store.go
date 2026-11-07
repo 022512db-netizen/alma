@@ -1,0 +1,850 @@
+package herdr
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// LocalHostID is this computer's herdr.
+const LocalHostID = "local"
+
+// Backend is where a herdr host's API lives: the local server's /api/herdr
+// routes, or a remembered computer's at /api/herdr-remote/<token>/<host> on
+// the same server (backend.ts).
+type Backend struct {
+	// HostID is LocalHostID or the remembered host's id.
+	HostID string
+	// Base is http://127.0.0.1:port, plus the remote prefix for a remote host.
+	Base string
+	HTTP *http.Client
+}
+
+// BackendFor is backendFor: the local base, or the remote prefix on it.
+func BackendFor(hostID, base, token string) *Backend {
+	base = strings.TrimRight(base, "/")
+	if hostID != LocalHostID {
+		base = base + "/api/herdr-remote/" + token + "/" + hostID
+	}
+	return &Backend{HostID: hostID, Base: base, HTTP: &http.Client{Timeout: 60 * time.Second}}
+}
+
+// URL is the full URL of path.
+func (b *Backend) URL(path string) string { return b.Base + path }
+
+// WSURL is the websocket URL of path.
+func (b *Backend) WSURL(path string) string {
+	if strings.HasPrefix(b.Base, "http") {
+		return "ws" + strings.TrimPrefix(b.Base, "http") + path
+	}
+	return b.Base + path
+}
+
+// Response is an answer: its status and its body as JSON (nil when it is
+// none: an older Alma answers unknown routes with its web app).
+type Response struct {
+	Status int
+	OK     bool
+	JSON   any
+	Raw    []byte
+}
+
+// Request sends body (nil for none) with the given headers.
+func (b *Backend) Request(ctx context.Context, method, path string, body io.Reader, header map[string]string) (Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, b.URL(path), body)
+	if err != nil {
+		return Response{}, err
+	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	hc := b.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		return Response{}, err
+	}
+	r := Response{Status: res.StatusCode, OK: res.StatusCode >= 200 && res.StatusCode <= 299, Raw: raw}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &r.JSON)
+	}
+	return r, nil
+}
+
+// JSONRequest sends v as JSON.
+func (b *Backend) JSONRequest(ctx context.Context, method, path string, v any) (Response, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return Response{}, err
+	}
+	return b.Request(ctx, method, path, bytes.NewReader(data), map[string]string{"content-type": "application/json"})
+}
+
+// Get is a GET of path.
+func (b *Backend) Get(ctx context.Context, path string) (Response, error) {
+	return b.Request(ctx, http.MethodGet, path, nil, nil)
+}
+
+// Post posts v as JSON.
+func (b *Backend) Post(ctx context.Context, path string, v any) (Response, error) {
+	return b.JSONRequest(ctx, http.MethodPost, path, v)
+}
+
+// Put puts v as JSON.
+func (b *Backend) Put(ctx context.Context, path string, v any) (Response, error) {
+	return b.JSONRequest(ctx, http.MethodPut, path, v)
+}
+
+// AgentError is herdr's or the host's error, in its words.
+type AgentError struct{ Message string }
+
+func (e *AgentError) Error() string { return e.Message }
+
+func errMsg(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// LacksMethod is herdr's answer to a method it doesn't know, or an older
+// host's to one it doesn't let clients call.
+func LacksMethod(err error) bool {
+	m := errMsg(err)
+	return strings.Contains(m, "unknown variant") || strings.Contains(m, "not available from the phone")
+}
+
+// PromptNotReady is the answer to a prompt for an agent herdr never saw ready.
+func PromptNotReady(err error) bool {
+	return strings.Contains(errMsg(err), "is not an active named agent")
+}
+
+// ShellNotReady is the answer to agent.start in a shell not at its prompt yet.
+func ShellNotReady(err error) bool {
+	return strings.Contains(errMsg(err), "not an available shell")
+}
+
+// Availability is whether the host's Alma has herdr support.
+type Availability int
+
+// The availabilities: unknown until the host answers.
+const (
+	AvailUnknown Availability = iota
+	AvailYes
+	AvailNo
+)
+
+// RestartPhase is where an agent restart is.
+type RestartPhase string
+
+// The restart phases.
+const (
+	RestartQuitting  RestartPhase = "quitting"
+	RestartReopening RestartPhase = "reopening"
+	RestartReady     RestartPhase = "ready"
+	RestartDone      RestartPhase = "done"
+	RestartFailed    RestartPhase = "failed"
+)
+
+// Restart is one agent restart (AgentRestart).
+type Restart struct {
+	Phase RestartPhase
+	// Message is the failure's, when Phase is RestartFailed.
+	Message    string
+	AgentName  string
+	ThenPrompt string
+	Started    time.Time
+	Finished   time.Time
+	// Lost: the request was cut off, so the snapshot says when it's done.
+	Lost        bool
+	AfterItemID string
+	Anchored    bool
+}
+
+// Running is quitting or reopening.
+func (r Restart) Running() bool { return r.Phase == RestartQuitting || r.Phase == RestartReopening }
+
+// State is one host's agents (AgentsState). A State and everything in it is
+// never mutated once published: read it freely from any goroutine.
+type State struct {
+	Available Availability
+	// HerdrOnline is whether herdr runs on the host.
+	HerdrOnline bool
+	// OfflineReason is why herdr is offline, as the host's Alma says.
+	OfflineReason string
+	Snapshot      Snapshot
+	// Seq changes whenever Snapshot does (the TS compares identities).
+	Seq uint64
+	// Connected: the socket is open and has said something.
+	Connected bool
+	// Live: the snapshot came from the host, not from before a reconnect.
+	Live bool
+	// Muted and MutedTabs are nil when the host's Alma can't mute.
+	Muted     map[string]bool
+	MutedTabs map[string]bool
+	Restarts  map[string]Restart
+}
+
+const (
+	startAttempts = 60
+	startRetry    = 500 * time.Millisecond
+)
+
+// Store is the coding agents on one herdr host: state over /ws/herdr,
+// actions over /api/herdr/rpc (agentsStore.ts).
+type Store struct {
+	Backend *Backend
+
+	mu     sync.Mutex
+	st     State
+	subs   map[int]func()
+	nsub   int
+	cancel context.CancelFunc
+	conn   *websocket.Conn
+}
+
+// NewStore returns a stopped store for b.
+func NewStore(b *Backend) *Store {
+	return &Store{Backend: b, st: State{HerdrOnline: true, Restarts: map[string]Restart{}}, subs: map[int]func(){}}
+}
+
+// State is the current state.
+func (s *Store) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st
+}
+
+// Subscribe calls fn after every change, on whatever goroutine made it.
+func (s *Store) Subscribe(fn func()) (unsubscribe func()) {
+	s.mu.Lock()
+	id := s.nsub
+	s.nsub++
+	s.subs[id] = fn
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		delete(s.subs, id)
+		s.mu.Unlock()
+	}
+}
+
+// update applies f to the state under the lock, then tells the listeners.
+func (s *Store) update(f func(st *State)) {
+	s.mu.Lock()
+	f(&s.st)
+	fns := make([]func(), 0, len(s.subs))
+	for _, fn := range s.subs {
+		fns = append(fns, fn)
+	}
+	s.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// Start runs the store until Stop; a running store stays as it is.
+func (s *Store) Start() {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.mu.Unlock()
+	go s.run(ctx)
+}
+
+// Stop ends the loop and closes the socket.
+func (s *Store) Stop() {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	c := s.conn
+	s.conn = nil
+	s.mu.Unlock()
+	if c != nil {
+		c.CloseNow()
+	}
+}
+
+// Kick: after the tunnel changed roads or the window woke, a dead socket
+// redials now.
+func (s *Store) Kick() {
+	if s.State().Available == AvailNo {
+		s.update(func(st *State) { st.Available = AvailUnknown })
+		s.Stop()
+		s.Start()
+		return
+	}
+	s.mu.Lock()
+	c := s.conn
+	s.mu.Unlock()
+	if c != nil {
+		c.CloseNow()
+	}
+}
+
+// Restart starts over on a link that was just started over; what is on
+// screen stays until the new snapshot.
+func (s *Store) Restart() {
+	if s.State().Available == AvailNo {
+		s.update(func(st *State) { st.Available = AvailUnknown })
+	}
+	s.Stop()
+	s.Start()
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+func (s *Store) run(ctx context.Context) {
+	// An older Alma answers unknown routes with its web app, not JSON.
+	for s.State().Available == AvailUnknown && ctx.Err() == nil {
+		r, err := s.Backend.Get(ctx, "/api/herdr/info")
+		if err != nil {
+			sleepCtx(ctx, 3*time.Second)
+			continue
+		}
+		_, isBool := jobj(r.JSON)["online"].(bool)
+		ok := r.OK && isBool
+		s.update(func(st *State) {
+			if ok {
+				st.Available = AvailYes
+			} else {
+				st.Available = AvailNo
+			}
+		})
+	}
+	if s.State().Available != AvailYes || ctx.Err() != nil {
+		return
+	}
+	go s.loadMutes(ctx)
+	delay := time.Second
+	// A socket that just closed redials once straight away before the page
+	// says it lost the host: a tunnel moving between the relay and the LAN
+	// closes every socket on purpose and is back within a second.
+	redialNow := false
+	for ctx.Err() == nil {
+		heard := s.listen(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if heard {
+			delay = time.Second
+			redialNow = true
+			sleepCtx(ctx, 200*time.Millisecond)
+			continue
+		}
+		if redialNow {
+			redialNow = false
+			sleepCtx(ctx, 300*time.Millisecond)
+			continue
+		}
+		s.update(func(st *State) { st.Connected = false })
+		sleepCtx(ctx, delay)
+		delay = min(delay*2, 8*time.Second)
+	}
+}
+
+// listen is one socket's life; true when it delivered anything.
+func (s *Store) listen(ctx context.Context) bool {
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	c, _, err := websocket.Dial(dctx, s.Backend.WSURL("/ws/herdr?client=desktop"), nil)
+	cancel()
+	if err != nil {
+		return false
+	}
+	c.SetReadLimit(64 << 20)
+	s.mu.Lock()
+	s.conn = c
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.conn == c {
+			s.conn = nil
+		}
+		s.mu.Unlock()
+		c.CloseNow()
+	}()
+	heard := false
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return heard
+		}
+		var j map[string]any
+		if json.Unmarshal(data, &j) != nil {
+			continue
+		}
+		heard = true
+		s.apply(j)
+	}
+}
+
+func (s *Store) apply(j map[string]any) {
+	switch j["type"] {
+	case "snapshot":
+		snap := ParseSnapshot(j["snapshot"])
+		s.update(func(st *State) {
+			st.Connected = true
+			st.Snapshot = snap
+			st.Seq++
+			st.Live = true
+		})
+		s.followRestarts()
+	case "herdr":
+		online := j["online"] != false
+		reason := ""
+		if r, ok := j["reason"].(string); ok && !online {
+			reason = r
+		}
+		s.update(func(st *State) {
+			st.Connected = true
+			st.HerdrOnline = online
+			st.OfflineReason = reason
+			if !online {
+				st.Snapshot = Snapshot{}
+				st.Seq++
+				st.Live = true
+			}
+		})
+	default:
+		// Status changes reach the user through the snapshot.
+		if !s.State().Connected {
+			s.update(func(st *State) { st.Connected = true })
+		}
+	}
+}
+
+// ---- actions ----
+
+// RPC calls a herdr method; the result is the decoded "result".
+func (s *Store) RPC(ctx context.Context, method string, params map[string]any) (any, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	r, err := s.Backend.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	j := jobj(r.JSON)
+	if e, ok := j["error"]; ok && e != nil {
+		msg, _ := jobj(e)["message"].(string)
+		if msg == "" {
+			msg = "herdr error"
+		}
+		return nil, &AgentError{msg}
+	}
+	if !r.OK {
+		return nil, &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+	}
+	return j["result"], nil
+}
+
+// Prompt sends text to the pane's agent; one herdr never saw ready gets it
+// pasted and Enter pressed, as the phone does.
+func (s *Store) Prompt(ctx context.Context, p Pane, text string) (any, error) {
+	res, err := s.RPC(ctx, "agent.prompt", map[string]any{"target": p.ID, "text": text})
+	if err == nil || !PromptNotReady(err) {
+		return res, err
+	}
+	if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": p.ID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {
+		return nil, err
+	}
+	sleepCtx(ctx, 150*time.Millisecond)
+	return s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": p.ID, "keys": []string{"enter"}})
+}
+
+// SendKeys presses keys in the pane.
+func (s *Store) SendKeys(ctx context.Context, p Pane, keys []string) (any, error) {
+	return s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": p.ID, "keys": keys})
+}
+
+// SendText types text in the pane.
+func (s *Store) SendText(ctx context.Context, p Pane, text string) (any, error) {
+	return s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": p.ID, "text": text})
+}
+
+// Screen is the text the pane shows now; ansi keeps colors.
+func (s *Store) Screen(ctx context.Context, p Pane, ansi bool) (string, error) {
+	format := "text"
+	if ansi {
+		format = "ansi"
+	}
+	res, err := s.RPC(ctx, "pane.read", map[string]any{"pane_id": p.ID, "source": "visible", "format": format})
+	if err != nil {
+		return "", err
+	}
+	t, _ := jobj(jobj(res)["read"])["text"].(string)
+	return t, nil
+}
+
+// ---- restart ----
+
+func (s *Store) patchRestart(id string, f func(r *Restart), remove bool) {
+	s.update(func(st *State) {
+		r, ok := st.Restarts[id]
+		if !ok {
+			return
+		}
+		m := make(map[string]Restart, len(st.Restarts))
+		for k, v := range st.Restarts {
+			m[k] = v
+		}
+		if remove {
+			delete(m, id)
+		} else {
+			f(&r)
+			m[id] = r
+		}
+		st.Restarts = m
+	})
+}
+
+// RestartAgent quits the pane's agent and opens its session again, then
+// sends thenPrompt. The host does it in one request.
+func (s *Store) RestartAgent(p Pane, thenPrompt string) {
+	st := s.State()
+	if !PaneCanRestart(p) || st.Restarts[p.ID].Running() {
+		return
+	}
+	id, name := p.ID, PaneAgentName(p)
+	s.update(func(st *State) {
+		m := make(map[string]Restart, len(st.Restarts)+1)
+		for k, v := range st.Restarts {
+			m[k] = v
+		}
+		m[id] = Restart{Phase: RestartQuitting, AgentName: name, ThenPrompt: thenPrompt, Started: time.Now()}
+		st.Restarts = m
+	})
+	go func() {
+		body := map[string]string{"pane_id": id}
+		if thenPrompt != "" {
+			body["then_prompt"] = thenPrompt
+		}
+		r, err := s.Backend.Post(context.Background(), "/api/herdr/restart-agent", body)
+		if err != nil {
+			// The host carries on without us: follow it in the snapshot.
+			s.patchRestart(id, func(r *Restart) { r.Lost = true }, false)
+			s.followRestarts()
+			time.Sleep(90 * time.Second)
+			if s.State().Restarts[id].Running() {
+				s.failRestart(id, "Lost touch with the computer while "+name+" restarted. Check the screen.")
+			}
+			return
+		}
+		e := jobj(jobj(r.JSON)["error"])
+		switch {
+		case r.Status == 404:
+			s.failRestart(id, "Update Alma on that computer to restart "+name+" from here.")
+		case e != nil:
+			code, _ := e["code"].(string)
+			msg, _ := e["message"].(string)
+			s.failRestart(id, RestartErrorMessage(code, msg, name))
+		case !r.OK:
+			s.failRestart(id, fmt.Sprintf("The computer answered with HTTP %d.", r.Status))
+		default:
+			s.finishRestart(id)
+		}
+	}()
+}
+
+// DismissRestart forgets a finished restart.
+func (s *Store) DismissRestart(paneID string) {
+	if r, ok := s.State().Restarts[paneID]; ok && !r.Running() {
+		s.patchRestart(paneID, nil, true)
+	}
+}
+
+// AnchorRestart places the "Restarted" line after afterItemID, once.
+func (s *Store) AnchorRestart(paneID, afterItemID string) {
+	if r, ok := s.State().Restarts[paneID]; ok && !r.Anchored {
+		s.patchRestart(paneID, func(r *Restart) { r.AfterItemID, r.Anchored = afterItemID, true }, false)
+	}
+}
+
+func (s *Store) followRestarts() {
+	st := s.State()
+	for id, r := range st.Restarts {
+		if !r.Running() {
+			continue
+		}
+		p := st.Snapshot.FindPane(id)
+		if p == nil {
+			continue
+		}
+		if p.Agent == "" && r.Phase == RestartQuitting {
+			s.patchRestart(id, func(r *Restart) { r.Phase = RestartReopening }, false)
+		} else if p.Agent != "" && r.Phase == RestartReopening && r.Lost {
+			s.finishRestart(id)
+		}
+	}
+}
+
+func (s *Store) finishRestart(id string) {
+	if !s.State().Restarts[id].Running() {
+		return
+	}
+	s.patchRestart(id, func(r *Restart) { r.Phase, r.Finished = RestartReady, time.Now() }, false)
+	time.AfterFunc(1500*time.Millisecond, func() {
+		if s.State().Restarts[id].Phase == RestartReady {
+			s.patchRestart(id, func(r *Restart) { r.Phase = RestartDone }, false)
+		}
+	})
+}
+
+func (s *Store) failRestart(id, msg string) {
+	s.patchRestart(id, func(r *Restart) { r.Phase, r.Message = RestartFailed, msg }, false)
+}
+
+// ---- tabs and workspaces ----
+
+// NewAgentTab opens a tab in ws and starts agent in it; returns its pane
+// once the snapshot shows it ("" when herdr named none).
+func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind) (string, error) {
+	params := map[string]any{"workspace_id": ws.ID, "focus": false}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	res, err := s.RPC(ctx, "tab.create", params)
+	if err != nil {
+		return "", err
+	}
+	paneID := FirstString("pane_id", res)
+	if paneID == "" {
+		return "", nil
+	}
+	go s.startAgent(agent, paneID)
+	s.waitForPane(ctx, paneID)
+	return paneID, nil
+}
+
+// NewWorkspace opens a workspace in cwd and, when agent is set, starts it
+// in its first pane.
+func (s *Store) NewWorkspace(ctx context.Context, label, cwd string, agent AgentKind) (string, error) {
+	params := map[string]any{"focus": false}
+	if label != "" {
+		params["label"] = label
+	}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	res, err := s.RPC(ctx, "workspace.create", params)
+	if err != nil {
+		return "", err
+	}
+	paneID := FirstString("pane_id", res)
+	if paneID == "" {
+		return "", nil
+	}
+	if agent != "" {
+		go s.startAgent(agent, paneID)
+	}
+	s.waitForPane(ctx, paneID)
+	return paneID, nil
+}
+
+func (s *Store) waitForPane(ctx context.Context, paneID string) {
+	for i := 0; i < 40 && s.State().Snapshot.FindPane(paneID) == nil && ctx.Err() == nil; i++ {
+		sleepCtx(ctx, 100*time.Millisecond)
+	}
+}
+
+func randHex8() string {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// startAgent asks herdr to start agent once the shell is at its prompt;
+// a herdr without agent.start, or a shell that never settles, gets the
+// command typed.
+func (s *Store) startAgent(agent AgentKind, paneID string) {
+	ctx := context.Background()
+	name := string(agent) + "-" + randHex8()
+	for attempt := 0; ; attempt++ {
+		_, err := s.RPC(ctx, "agent.start", map[string]any{"name": name, "kind": string(agent), "pane_id": paneID})
+		if err == nil {
+			return
+		}
+		if ShellNotReady(err) && attempt < startAttempts-1 {
+			time.Sleep(startRetry)
+			continue
+		}
+		if !LacksMethod(err) && !ShellNotReady(err) {
+			log.Printf("[herdr] agent.start %s in %s failed: %v", agent, paneID, err)
+			return
+		}
+		break
+	}
+	_, _ = s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": string(agent)})
+	_, _ = s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+}
+
+// RenameTab renames a tab.
+func (s *Store) RenameTab(ctx context.Context, t Tab, label string) error {
+	_, err := s.RPC(ctx, "tab.rename", map[string]any{"tab_id": t.ID, "label": label})
+	return err
+}
+
+// RenameWorkspace renames a workspace.
+func (s *Store) RenameWorkspace(ctx context.Context, ws Workspace, label string) error {
+	_, err := s.RPC(ctx, "workspace.rename", map[string]any{"workspace_id": ws.ID, "label": label})
+	return err
+}
+
+// CloseTab closes a tab.
+func (s *Store) CloseTab(ctx context.Context, t Tab) error {
+	_, err := s.RPC(ctx, "tab.close", map[string]any{"tab_id": t.ID})
+	return err
+}
+
+// CloseWorkspace closes a workspace.
+func (s *Store) CloseWorkspace(ctx context.Context, ws Workspace) error {
+	_, err := s.RPC(ctx, "workspace.close", map[string]any{"workspace_id": ws.ID})
+	return err
+}
+
+// MoveTab moves a tab to offset among its workspace's tabs. It shows at
+// once; the next snapshot undoes a failed move.
+func (s *Store) MoveTab(ctx context.Context, t Tab, offset int) error {
+	s.update(func(st *State) {
+		snap := st.Snapshot
+		snap.Tabs = Moving(t.ID, offset, snap.Tabs, func(x Tab) string { return x.ID }, func(x Tab) bool { return x.WorkspaceID == t.WorkspaceID })
+		st.Snapshot = snap
+		st.Seq++
+	})
+	_, err := s.RPC(ctx, "tab.move", map[string]any{"tab_id": t.ID, "insert_index": offset})
+	return err
+}
+
+// MoveWorkspace moves a workspace to offset.
+func (s *Store) MoveWorkspace(ctx context.Context, ws Workspace, offset int) error {
+	s.update(func(st *State) {
+		snap := st.Snapshot
+		snap.Workspaces = Moving(ws.ID, offset, snap.Workspaces, func(x Workspace) string { return x.ID }, func(Workspace) bool { return true })
+		st.Snapshot = snap
+		st.Seq++
+	})
+	_, err := s.RPC(ctx, "workspace.move", map[string]any{"workspace_id": ws.ID, "insert_index": offset})
+	return err
+}
+
+// ---- mutes (they silence the phone's pushes and the desktop's alerts) ----
+
+func (s *Store) loadMutes(ctx context.Context) {
+	r, err := s.Backend.Get(ctx, "/api/herdr/mutes")
+	if err == nil && r.OK {
+		s.takeMutes(r.JSON)
+	}
+}
+
+func strSet(v any) map[string]bool {
+	l, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	m := make(map[string]bool, len(l))
+	for _, x := range l {
+		if s, ok := x.(string); ok {
+			m[s] = true
+		}
+	}
+	return m
+}
+
+func (s *Store) takeMutes(v any) bool {
+	j := jobj(v)
+	ws := strSet(j["workspaces"])
+	if ws == nil {
+		return false
+	}
+	tabs := strSet(j["tabs"])
+	s.update(func(st *State) { st.Muted, st.MutedTabs = ws, tabs })
+	return true
+}
+
+// SetWorkspaceMuted mutes or unmutes a workspace.
+func (s *Store) SetWorkspaceMuted(ctx context.Context, ws Workspace, on bool) error {
+	return s.setMuted(ctx, map[string]any{"workspace": ws.ID, "muted": on})
+}
+
+// SetTabMuted mutes or unmutes a tab.
+func (s *Store) SetTabMuted(ctx context.Context, t Tab, on bool) error {
+	return s.setMuted(ctx, map[string]any{"tab": t.ID, "muted": on})
+}
+
+func (s *Store) setMuted(ctx context.Context, body map[string]any) error {
+	r, err := s.Backend.Put(ctx, "/api/herdr/mutes", body)
+	if err != nil {
+		return err
+	}
+	if !r.OK || !s.takeMutes(r.JSON) {
+		return &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+	}
+	return nil
+}
+
+// ---- files ----
+
+// Upload puts an image, or any file under name, on the host; returns its
+// path there.
+func (s *Store) Upload(ctx context.Context, data []byte, mimeType, name string) (string, error) {
+	q := ""
+	ct := mimeType
+	if name != "" {
+		q = "?name=" + url.QueryEscape(name)
+		// A named file is bytes to the host, whatever it is.
+		ct = "application/octet-stream"
+	}
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	r, err := s.Backend.Request(ctx, http.MethodPost, "/api/herdr/upload"+q, bytes.NewReader(data), map[string]string{"content-type": ct})
+	if err != nil {
+		return "", err
+	}
+	j := jobj(r.JSON)
+	if p, ok := j["path"].(string); ok && r.OK {
+		return p, nil
+	}
+	if r.Status == 415 && name != "" {
+		return "", &AgentError{"Update Alma on that computer to send files."}
+	}
+	if e, ok := j["error"].(string); ok {
+		return "", &AgentError{e}
+	}
+	return "", &AgentError{fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+}
+
+// PanesOf is the tab's panes in the current snapshot.
+func (s *Store) PanesOf(t Tab) []Pane { return s.State().Snapshot.PanesOf(t.ID) }

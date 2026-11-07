@@ -1,0 +1,369 @@
+package herdr
+
+// The relay's end-to-end encryption (src/lib/relayE2E/crypto.ts,
+// session.ts, frames.ts): one authenticated, forward-secret channel over a
+// relay-bridged (or LAN-direct) WebSocket, so the relay only ever forwards
+// ciphertext.
+//
+//	initiator (this desktop)                responder (the host)
+//	── hi {epk_i, n_i, bin} ────────────────▶
+//	◀──────────────── hi {epk_r, n_r, cr, bin}
+//	verify cr (wrong code / MITM → abort)
+//	── ok {ci} ──────────────────────────────▶
+//	═══════════════ AEAD data frames ═══════════════
+//
+// The connect code salts every HKDF, so a relay without it cannot derive
+// matching keys and the confirm tags fail.
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/coder/websocket"
+)
+
+const rmtProtocol = "alma-relay-e2e/v1"
+
+// RemotePairingReplaced is the `err` a host sends for a code it replaced.
+const RemotePairingReplaced = "pairing-replaced"
+
+// RemotePairingReplacedError is what the initiator fails with once that
+// `err` checks out; the tunnel stops redialling on it.
+const RemotePairingReplacedError = "This computer's pairing code was changed. Pair again."
+
+const rmtAuthFailed = "Handshake authentication failed (wrong code or man-in-the-middle)"
+
+func rmtB64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+func rmtUnB64(s string) ([]byte, error) {
+	return base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
+}
+
+// RemoteRoutingToken is deriveRoutingToken: the relay URL's path segment,
+// derived one-way from the code.
+func RemoteRoutingToken(code string) string {
+	b, _ := hkdf.Key(sha256.New, []byte(code), []byte(rmtProtocol+"/routing"), "", 16)
+	return rmtB64(b)
+}
+
+// rmtReplacedProof is pairingReplacedProof: only a holder of the code can
+// tell an initiator to stop dialling, bound to its fresh nonce.
+func rmtReplacedProof(code string, initiatorNonce []byte) []byte {
+	m := hmac.New(sha256.New, []byte(code))
+	m.Write([]byte("alma-pairing-replaced"))
+	m.Write(initiatorNonce)
+	return m.Sum(nil)
+}
+
+type rmtKeys struct {
+	c2s, s2c, cr, ci []byte
+}
+
+// rmtDeriveKeys is deriveSessionKeys.
+func rmtDeriveKeys(priv *ecdh.PrivateKey, peer []byte, code string, epkI, epkR, nI, nR []byte) (rmtKeys, error) {
+	pub, err := ecdh.P256().NewPublicKey(peer)
+	if err != nil {
+		return rmtKeys{}, err
+	}
+	shared, err := priv.ECDH(pub)
+	if err != nil {
+		return rmtKeys{}, err
+	}
+	h := sha256.New()
+	h.Write([]byte(rmtProtocol))
+	h.Write(epkI)
+	h.Write(epkR)
+	h.Write(nI)
+	h.Write(nR)
+	transcript := string(h.Sum(nil))
+	salt := []byte(code)
+	var k rmtKeys
+	for _, p := range []struct {
+		dst  *[]byte
+		info string
+	}{{&k.c2s, "c2s|"}, {&k.s2c, "s2c|"}, {&k.cr, "confirm-r|"}, {&k.ci, "confirm-i|"}} {
+		if *p.dst, err = hkdf.Key(sha256.New, shared, salt, p.info+transcript, 32); err != nil {
+			return rmtKeys{}, err
+		}
+	}
+	return k, nil
+}
+
+func rmtGCM(key []byte) cipher.AEAD {
+	blk, _ := aes.NewCipher(key)
+	g, _ := cipher.NewGCM(blk)
+	return g
+}
+
+// rmtFrame is an inner frame; `b` is always []byte here.
+type rmtFrame = map[string]any
+
+// rmtSession is the established channel: AeadStream each way.
+type rmtSession struct {
+	binary bool
+	seal   cipher.AEAD
+	open   cipher.AEAD
+	mu     sync.Mutex
+	ctr    uint64
+}
+
+func (s *rmtSession) sealFrame(f rmtFrame) []byte {
+	pt := rmtEncodeFrame(f, s.binary)
+	s.mu.Lock()
+	n := s.ctr
+	s.ctr++
+	s.mu.Unlock()
+	nonce := make([]byte, 12, 12+len(pt)+16)
+	binary.BigEndian.PutUint64(nonce[4:], n)
+	return s.seal.Seal(nonce, nonce, pt, nil)
+}
+
+func (s *rmtSession) openFrame(data []byte) (rmtFrame, error) {
+	if len(data) < 12 {
+		return nil, errors.New("E2E frame too short")
+	}
+	pt, err := s.open.Open(nil, data[:12], data[12:], nil)
+	if err != nil {
+		return nil, errors.New("E2E frame failed to decrypt")
+	}
+	return rmtDecodeFrame(pt)
+}
+
+// rmtEncodeFrame is encodeInnerFrame: binary (0x00 | u32 headLen | header
+// | payload) for bytes and wmsg text when the peer offered it, else JSON
+// with `b` in base64url.
+func rmtEncodeFrame(f rmtFrame, bin bool) []byte {
+	b, hasB := f["b"].([]byte)
+	if bin {
+		field, payload := "", []byte(nil)
+		if hasB {
+			field, payload = "b", b
+		} else if s, ok := f["s"].(string); ok && f["t"] == "wmsg" {
+			field, payload = "s", []byte(s)
+		}
+		if field != "" {
+			head := make(rmtFrame, len(f)+1)
+			for k, v := range f {
+				if k != field {
+					head[k] = v
+				}
+			}
+			head["$"] = field
+			hj, _ := json.Marshal(head)
+			out := make([]byte, 5+len(hj)+len(payload))
+			binary.BigEndian.PutUint32(out[1:5], uint32(len(hj)))
+			copy(out[5:], hj)
+			copy(out[5+len(hj):], payload)
+			return out
+		}
+	}
+	if hasB {
+		g := make(rmtFrame, len(f))
+		for k, v := range f {
+			g[k] = v
+		}
+		g["b"] = rmtB64(b)
+		f = g
+	}
+	j, _ := json.Marshal(f)
+	return j
+}
+
+// rmtDecodeFrame is decodeInnerFrame; it accepts both forms.
+func rmtDecodeFrame(pt []byte) (rmtFrame, error) {
+	if len(pt) > 0 && pt[0] == 0 {
+		if len(pt) < 5 {
+			return nil, errors.New("E2E frame header truncated")
+		}
+		n := int(binary.BigEndian.Uint32(pt[1:5]))
+		if n < 0 || 5+n > len(pt) {
+			return nil, errors.New("E2E frame header truncated")
+		}
+		var f rmtFrame
+		if err := json.Unmarshal(pt[5:5+n], &f); err != nil {
+			return nil, err
+		}
+		field := f["$"]
+		delete(f, "$")
+		payload := pt[5+n:]
+		if field == "s" {
+			f["s"] = string(payload)
+		} else {
+			f["b"] = payload
+		}
+		return f, nil
+	}
+	var f rmtFrame
+	if err := json.Unmarshal(pt, &f); err != nil {
+		return nil, err
+	}
+	if s, ok := f["b"].(string); ok {
+		b, err := rmtUnB64(s)
+		if err != nil {
+			return nil, err
+		}
+		f["b"] = b
+	}
+	return f, nil
+}
+
+// rmtConn is the socket a session runs over (*websocket.Conn).
+type rmtConn interface {
+	Read(ctx context.Context) (websocket.MessageType, []byte, error)
+	Write(ctx context.Context, typ websocket.MessageType, p []byte) error
+}
+
+type rmtHello struct {
+	T       string `json:"t"`
+	EPK     string `json:"epk,omitempty"`
+	N       string `json:"n,omitempty"`
+	CR      string `json:"cr,omitempty"`
+	CI      string `json:"ci,omitempty"`
+	Bin     int    `json:"bin,omitempty"`
+	Message string `json:"message,omitempty"`
+	Proof   string `json:"proof,omitempty"`
+}
+
+func rmtWriteJSON(ctx context.Context, c rmtConn, v any) error {
+	b, _ := json.Marshal(v)
+	return c.Write(ctx, websocket.MessageText, b)
+}
+
+// rmtReadHello reads the next handshake text frame (binary data before
+// ready is stray and skipped, as the session does).
+func rmtReadHello(ctx context.Context, c rmtConn) (rmtHello, error) {
+	for {
+		typ, data, err := c.Read(ctx)
+		if err != nil {
+			return rmtHello{}, err
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var h rmtHello
+		if err := json.Unmarshal(data, &h); err != nil {
+			return rmtHello{}, err
+		}
+		return h, nil
+	}
+}
+
+// rmtInitiate runs the initiator's handshake (E2ESession, role
+// initiator, binary frames offered).
+func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, error) {
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	epk := priv.PublicKey().Bytes()
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nonce), Bin: 1}); err != nil {
+		return nil, err
+	}
+	for {
+		h, err := rmtReadHello(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		switch h.T {
+		case "hi":
+			peer, err1 := rmtUnB64(h.EPK)
+			nR, err2 := rmtUnB64(h.N)
+			cr, err3 := rmtUnB64(h.CR)
+			if err := errors.Join(err1, err2, err3); err != nil {
+				return nil, err
+			}
+			k, err := rmtDeriveKeys(priv, peer, code, epk, peer, nonce, nR)
+			if err != nil {
+				return nil, err
+			}
+			if subtle.ConstantTimeCompare(cr, k.cr) != 1 {
+				_ = rmtWriteJSON(ctx, c, rmtHello{T: "err", Message: "auth-failed"})
+				return nil, errors.New(rmtAuthFailed)
+			}
+			if err := rmtWriteJSON(ctx, c, rmtHello{T: "ok", CI: rmtB64(k.ci)}); err != nil {
+				return nil, err
+			}
+			// The initiator sends with c2s and receives with s2c.
+			return &rmtSession{binary: h.Bin == 1, seal: rmtGCM(k.c2s), open: rmtGCM(k.s2c)}, nil
+		case "err":
+			if h.Message == RemotePairingReplaced && h.Proof != "" {
+				if p, err := rmtUnB64(h.Proof); err == nil && hmac.Equal(p, rmtReplacedProof(code, nonce)) {
+					return nil, errors.New(RemotePairingReplacedError)
+				}
+			}
+			msg := h.Message
+			if msg == "" {
+				msg = "unknown"
+			}
+			return nil, fmt.Errorf("Peer rejected handshake: %s", msg)
+		}
+	}
+}
+
+// rmtRespond is the responder's handshake (the host's side). The app
+// never answers; the tests' fake host does.
+func rmtRespond(ctx context.Context, c rmtConn, code string, retired bool) (*rmtSession, error) {
+	hi, err := rmtReadHello(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if hi.T != "hi" {
+		return nil, errors.New("expected hi")
+	}
+	nI, err := rmtUnB64(hi.N)
+	if err != nil {
+		return nil, err
+	}
+	if retired {
+		_ = rmtWriteJSON(ctx, c, rmtHello{T: "err", Message: RemotePairingReplaced, Proof: rmtB64(rmtReplacedProof(code, nI))})
+		return nil, errors.New(RemotePairingReplaced)
+	}
+	peer, err := rmtUnB64(hi.EPK)
+	if err != nil {
+		return nil, err
+	}
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	epk := priv.PublicKey().Bytes()
+	nR := make([]byte, 16)
+	_, _ = rand.Read(nR)
+	k, err := rmtDeriveKeys(priv, peer, code, peer, epk, nI, nR)
+	if err != nil {
+		return nil, err
+	}
+	bin := 0
+	if hi.Bin == 1 {
+		bin = 1
+	}
+	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nR), CR: rmtB64(k.cr), Bin: bin}); err != nil {
+		return nil, err
+	}
+	ok, err := rmtReadHello(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	ci, _ := rmtUnB64(ok.CI)
+	if ok.T != "ok" || !bytes.Equal(ci, k.ci) {
+		return nil, errors.New(rmtAuthFailed)
+	}
+	return &rmtSession{binary: bin == 1, seal: rmtGCM(k.s2c), open: rmtGCM(k.c2s)}, nil
+}

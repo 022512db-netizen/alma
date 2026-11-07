@@ -1,0 +1,586 @@
+package app
+
+// The dock itself (ArtifactSidebar.tsx's "Main sidebar"): the width/opacity
+// transition, the left-edge resize handle, the tab bar (compact mode, the
+// "…" fold menu, pin and close) and the content area.
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type (
+	artWidthKey   struct{}
+	artOpacityKey struct{}
+	artGripKey    struct{}
+)
+
+type artTab struct {
+	id    string
+	key   string
+	label string
+	icon  *ui.SVG
+}
+
+var artAllTabs = []artTab{
+	{artTabFiles, "artifactsUi.tabFiles", "Files", artIFolderTree},
+	{artTabDiff, "artifactsUi.tabChanges", "Changes", artIFileDiff},
+	{artTabCommit, "artifactsUi.tabCommit", "Commit", artIGitCommitHorizontal},
+	{artTabTerminal, "artifactsUi.tabTerminal", "Terminal", artITerminal},
+	{artTabPreview, "artifactsUi.tabBrowser", "Browser", artIGlobe},
+	{artTabTools, "artifactsUi.tabTools", "Tools", artIWrench},
+	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
+}
+
+// artTabs is the tab list: mentions only while the composer has something
+// attached.
+func (s *artState) tabs() []artTab {
+	if s.mentionsVisible {
+		return artAllTabs
+	}
+	return artAllTabs[:len(artAllTabs)-1]
+}
+
+func (t artTab) title() string { return i18n.T(t.key, t.label) }
+
+// artSidebarOccupied is sidebarOccupied: the main sidebar card plus its
+// 10px overhang, 0 while collapsed.
+func (a *App) artSidebarOccupied() float32 {
+	if !a.sidebarShown {
+		return 0
+	}
+	return a.sidebarWidth + 10
+}
+
+// artManualMax is dockManualMaxWidth (the legacy artifact panel's width is
+// artPanelW, 0 while it is closed).
+func (a *App) artManualMax(winW float32) float32 {
+	panel := a.artPanelW()
+	reserve := float32(artCollapsedReserve)
+	if a.sidebarShown {
+		reserve = a.artSidebarOccupied()
+	}
+	max := winW - (reserve + artMinChatColumn) - panel
+	floor := winW - panel
+	if floor < 0 {
+		floor = 0
+	}
+	if floor > artMinWidth {
+		floor = artMinWidth
+	}
+	if max < floor {
+		return floor
+	}
+	return max
+}
+
+// artEffectiveWidth is resolveDockWidth outside focus mode.
+func (a *App) artEffectiveWidth(winW float32) float32 {
+	if w, ok := a.bpFocusDockWidth(winW); ok { // bp_focus.go: focus mode
+		return w
+	}
+	s := a.artS()
+	w := s.width
+	if m := a.artManualMax(winW); w > m {
+		w = m
+	}
+	return w
+}
+
+// artSyncWidth takes settings.ui.artifactPanelWidth once settings arrive.
+func (a *App) artSyncWidth() {
+	s := a.artS()
+	if s.widthFromSet || a.settingsTree == nil {
+		return
+	}
+	s.widthFromSet = true
+	if u, ok := a.settingsTree["ui"].(map[string]any); ok {
+		if w, ok := u["artifactPanelWidth"].(float64); ok && w >= artMinWidth {
+			s.width = float32(w)
+		}
+	}
+}
+
+// artSaveWidth persists the width (setWidth's settings write).
+func (a *App) artSaveWidth(w float32) {
+	s := a.artS()
+	s.width = w
+	if a.settingsTree != nil {
+		if u, ok := a.settingsTree["ui"].(map[string]any); ok {
+			u["artifactPanelWidth"] = float64(w)
+		}
+	}
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": map[string]any{"artifactPanelWidth": w}}); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+}
+
+// artDock builds the dock, the Row's last child after the main pane.
+func (a *App) artDock(c *ui.Context, p *theme.Palette) {
+	s := a.artS()
+	a.artSyncWidth()
+	a.artThreadSwitch()
+	a.artPoll()
+	a.c1ArtFrame(c) // c1_art_session.go
+	now := c.Now()
+	if s.contentFlip {
+		s.contentFlip = false
+		d := artAnimDuration
+		if s.open {
+			d = artContentDelay
+		}
+		s.contentAt = now.Add(d)
+	}
+	if !s.contentAt.IsZero() {
+		if now.Before(s.contentAt) {
+			c.After(s.contentAt.Sub(now))
+		} else {
+			s.contentVisible = s.open
+			s.contentAt = time.Time{}
+		}
+	}
+	open := s.open && a.current != ""
+	winW, _ := c.Size()
+	effW := a.artEffectiveWidth(winW)
+	minW := float32(0)
+	target := float32(0)
+	if open {
+		target = effW
+		minW = effW
+		if minW > artMinWidth {
+			minW = artMinWidth
+		}
+	}
+	box := ui.Column(c.Key("art-dock"))
+	var w float32
+	switch {
+	case s.resizing && s.snapping:
+		w = box.AnimateWith(artWidthKey{}, target, 200*time.Millisecond, twEaseOut)
+	case s.resizing:
+		w = box.Jump(artWidthKey{}, target)
+	default:
+		w = box.AnimateWith(artWidthKey{}, target, artAnimDuration, twEaseOut)
+	}
+	if w < minW {
+		w = minW
+	}
+	op := float32(0)
+	if open {
+		op = 1
+	}
+	op = box.AnimateWith(artOpacityKey{}, op, artAnimDuration, twEaseOut)
+	s.renderedW = w
+	if w < 0.5 && !open {
+		// Closed and settled: nothing to draw, but the terminal and its
+		// sockets stay alive in their state.
+		return
+	}
+	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Muted.Alpha(0.3)).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+	if op < 1 {
+		box.Opacity(op)
+	}
+	box.Children(func() {
+		if s.contentVisible {
+			ui.Column(c).Fill().Clip().Children(func() {
+				a.artTabBar(c, p, s, winW, effW)
+				if !a.artReady() {
+					a.artPreparing(c, p)
+					return
+				}
+				a.artContent(c, p, s)
+			})
+		}
+		a.artResizeHandle(c, p, s, winW, open)
+	})
+}
+
+// artPreparing is the "Preparing workspace…" placeholder.
+func (a *App) artPreparing(c *ui.Context, p *theme.Palette) {
+	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(9.75).Children(func() {
+		ic := ui.Icon(c.Key("art-prep-spin"), artILoader2).Size(16.25, 16.25).TextColor(p.MutedForeground)
+		ic.TransformOrigin(0.5, 0.5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+		ui.Text(c, i18n.T("artifactsUi.preparingWorkspace", "Preparing workspace...")).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	})
+}
+
+// artContent is the active tab's body. The terminal and the browser slot
+// stay built while hidden, as the TSX keeps them mounted.
+func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
+	ui.Column(c).Grow(1).FillWidth().Shrink(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
+		switch s.tab {
+		case artTabFiles:
+			a.artFilesTab(c, p, s)
+		case artTabDiff:
+			a.artChangesTab(c, p, s)
+		case artTabCommit:
+			a.artCommitTab(c, p, s)
+		case artTabTools:
+			a.artToolsTab(c, p, s)
+		case artTabMentions:
+			a.artMentionsTab(c, p, s)
+		}
+		ui.Column(c.Key("art-term-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabTerminal).Children(func() {
+			a.artTerminalTab(c, p, s, s.tab == artTabTerminal)
+		})
+		ui.Column(c.Key("art-brw-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabPreview).Children(func() {
+			a.artBrowserTab(c, p, s, s.tab == artTabPreview)
+		})
+	})
+}
+
+// sbDividerHint is origin's layout.dividerHint, the resize strips' title.
+func sbDividerHint() string {
+	return i18n.T("layout.dividerHint", "Double-click to restore the default width")
+}
+
+// artResizeHandle is the w-1 col-resize strip at the dock's left edge,
+// with its GripVertical chip.
+func (a *App) artResizeHandle(c *ui.Context, p *theme.Palette, s *artState, winW float32, open bool) {
+	h := ui.Box(c.Key("art-resize")).Absolute().Left(0).Top(0).Bottom(0).Width(3.25).
+		Cursor(ui.CursorResizeColumn)
+	if open && !s.resizing {
+		szTitleTip(c, p, h, sbDividerHint())
+	}
+	if !open {
+		h.IgnoreInput(true)
+	}
+	switch {
+	case s.resizing:
+		h.Background(p.Primary.Alpha(0.3))
+	case h.Hovered():
+		h.Background(p.Primary.Alpha(0.2))
+	}
+	if h.DoubleClicked() {
+		s.resizing, s.snapping = false, false
+		a.artSaveWidth(artDefaultWidth)
+	}
+	if dx, _, ok := h.Dragged(); ok && open {
+		if !s.resizing {
+			s.resizing = true
+			s.resizeStartW = a.artEffectiveWidth(winW)
+			s.resizeStartX = 0
+			s.resizeMax = a.artManualMax(winW)
+		}
+		s.resizeStartX += dx
+		avail := s.resizeMax
+		minW := float32(artMinWidth)
+		if avail < minW {
+			minW = avail
+		}
+		nw := s.resizeStartW - s.resizeStartX
+		if nw > avail {
+			nw = avail
+		}
+		if nw < minW {
+			nw = minW
+		}
+		startedAtMax := s.resizeStartW >= avail-10
+		s.snapping = !startedAtMax && nw >= 0.8*avail
+		if s.snapping {
+			nw = avail
+		}
+		s.width = nw
+	}
+	if _, _, ended := h.DragEnded(); ended && s.resizing {
+		s.resizing, s.snapping = false, false
+		a.artSaveWidth(s.width)
+	}
+	h.Children(func() {
+		chip := ui.Box(c.Key("art-grip")).Absolute().Left(-6.5).TopPercent(50).Margin(-6.5, 0, 0, 0).
+			Padding(1.625).Radius(radiusXs).Background(p.Muted)
+		o := float32(0)
+		if chip.Hovered() {
+			o = 1
+		}
+		if o = fadeValue(chip, artGripKey{}, o, hoverDuration); o < 1 {
+			chip.Opacity(o)
+		}
+		chip.Children(func() {
+			ui.Icon(c, artIGripVertical).Size(9.75, 9.75).TextColor(p.MutedForeground)
+		})
+	})
+}
+
+// ---- tab bar ----
+
+const (
+	artTabGap     = 1.625 // gap-0.5
+	artCompactTab = 26    // px-2 + size-4
+	artBadgeW     = 13    // min-w-4
+)
+
+// artTabWidths measures the labelled (full) and icon-only (compact) tab
+// widths, cached by what changes them.
+func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []float32) {
+	tabs := s.tabs()
+	key := c.Locale() + "|" + artBadge(s.uncommitted()) + "|" + artBadge(len(s.fileWrites)) + "|" + itoa(len(tabs))
+	if key == s.tabMeasureKey {
+		return s.tabFullW, s.tabCompactW
+	}
+	s.tabMeasureKey = key
+	s.tabCompactW = s.tabCompactW[:0]
+	full = 0
+	for i, t := range tabs {
+		badge := float32(0)
+		if n := artTabCount(s, t.id); n > 0 {
+			bw, _ := c.MeasureText(0, ui.Span{Text: artBadge(n), Size: 10, Weight: 500})
+			bw += 6.5 // px-1
+			if bw < artBadgeW {
+				bw = artBadgeW
+			}
+			badge = 4.875 + bw
+		}
+		lw, _ := c.MeasureText(0, ui.Span{Text: t.title(), Size: textXs, Weight: 500})
+		full += 8.125 + 11.375 + 4.875 + lw + badge + 8.125
+		if i > 0 {
+			full += artTabGap
+		}
+		s.tabCompactW = append(s.tabCompactW, artCompactTab+badge)
+	}
+	s.tabFullW = full
+	return full, s.tabCompactW
+}
+
+// artTabCount is a tab's badge count: uncommitted files on Commit, AI file
+// writes on Changes.
+func artTabCount(s *artState, id string) int {
+	switch id {
+	case artTabCommit:
+		return s.uncommitted()
+	case artTabDiff:
+		return len(s.fileWrites)
+	}
+	return 0
+}
+
+func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW float32) {
+	padL := float32(12)
+	if !a.sidebarShown {
+		if v := 175 - (winW - effW); v > padL {
+			padL = v
+		}
+	}
+	// The strip's room: the dock less the padding, the border and the
+	// pin and close buttons.
+	right := float32(22.75)
+	if a.current != "" {
+		right += 22.75
+	}
+	avail := effW - 1 - padL - 9.75 - right
+	full, cw := a.artTabWidths(c, s)
+	if s.compact {
+		s.compact = avail < full+24
+	} else {
+		s.compact = avail < full
+	}
+	tabs := s.tabs()
+	visible, folded := tabs, []artTab(nil)
+	if s.compact {
+		fit := len(tabs)
+		all := float32(0)
+		for i, w := range cw {
+			if i > 0 {
+				all += artTabGap
+			}
+			all += w
+		}
+		if all > avail {
+			budget := avail - artCompactTab - artTabGap
+			used := float32(0)
+			fit = 0
+			for _, w := range cw {
+				next := used + w
+				if fit > 0 {
+					next += artTabGap
+				}
+				if next > budget {
+					break
+				}
+				used, fit = next, fit+1
+			}
+		}
+		if fit < len(tabs) {
+			visible = append(s.tabVisBuf[:0], tabs[:fit]...)
+			folded = append(s.tabFoldBuf[:0], tabs[fit:]...)
+			s.tabVisBuf, s.tabFoldBuf = visible, folded
+			for i, t := range folded {
+				if t.id == s.tab && len(visible) > 0 {
+					visible[len(visible)-1], folded[i] = folded[i], visible[len(visible)-1]
+					break
+				}
+			}
+		}
+	}
+	if len(folded) == 0 {
+		s.tabMenuOpen = false
+	}
+	ui.Row(c.Key("art-tabbar")).FillWidth().Height(39).Shrink(0).AlignItems(ui.Center).
+		Padding(0, 9.75, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip().Children(func() {
+				for _, t := range visible {
+					a.artTabButton(c, p, s, t)
+				}
+				if len(folded) > 0 {
+					a.artMoreTabs(c, p, s, folded)
+				}
+			})
+		})
+		a.srcResourcesDockSlot(c, p) // src_resources.go: [data-dock-header-slot]
+		if a.current != "" {
+			pinned := artThreadPinned(a.current)
+			g := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
+			icon, label := artIPin, i18n.T("artifactsUi.dockPin", "Keep open for this chat")
+			if pinned {
+				g.fg, g.hoverBg = p.Foreground, p.Muted
+				icon, label = artIPinOff, i18n.T("artifactsUi.dockUnpin", "Stop keeping open for this chat")
+			}
+			b := g.build(c.Key("art-dock-pin"), p, icon, label)
+			if pinned && !b.Hovered() {
+				b.Background(p.Muted.Alpha(0.5))
+			}
+			if b.Clicked() {
+				artSetThreadPinned(a.current, !pinned)
+			}
+		}
+		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
+		if close.build(c.Key("art-dock-close"), p, artIX, i18n.T("common.close", "Close")).Clicked() {
+			a.artSetOpen(false)
+		}
+	})
+}
+
+// artTabBody is renderTabBody: icon, label (full mode) and count badge.
+func (a *App) artTabBody(c *ui.Context, p *theme.Palette, s *artState, t artTab, compact bool, fg ui.Color) {
+	isz := float32(11.375)
+	if compact {
+		isz = 13
+	}
+	ui.Icon(c, t.icon).Size(isz, isz).TextColor(fg)
+	if !compact {
+		ui.Text(c, t.title()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
+	}
+	if n := artTabCount(s, t.id); n > 0 {
+		bg, tf := p.Primary, p.PrimaryForeground
+		if t.id == artTabDiff {
+			bg, tf = p.MutedForeground.Alpha(0.8), p.Background
+		}
+		ui.Row(c).MinWidth(artBadgeW).Height(13).Padding(0, 3.25).Radius(6.5).Background(bg).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, artBadge(n)).FontSize(10).LineHeight(1).FontWeight(500).TextColor(tf).NoWrap()
+		})
+	}
+}
+
+func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) {
+	active := s.tab == t.id
+	px := float32(8.125)
+	if s.compact {
+		px = 6.5
+	}
+	b := ui.ButtonBase(c.Key("art-tab-"+t.id)).Height(22.75).Padding(0, px).Gap(4.875).Radius(radiusMd).
+		AlignItems(ui.Center).Shrink(0).Label(t.title())
+	if s.compact {
+		b.Tooltip(t.title())
+	}
+	fg := p.MutedForeground
+	switch {
+	case active:
+		fg = p.Foreground
+		b.Background(p.Muted)
+	case b.Hovered():
+		fg = p.Foreground
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() { a.artTabBody(c, p, s, t, s.compact, fg) })
+	if b.Clicked() {
+		a.artSetTab(t.id)
+	}
+}
+
+// artMoreTabs is the "…" button and the popover of the folded tabs.
+func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded []artTab) {
+	foldedActive := false
+	for _, t := range folded {
+		if t.id == s.tab {
+			foldedActive = true
+		}
+	}
+	b := ui.ButtonBase(c.Key("art-tab-more")).Height(22.75).Padding(0, 6.5).Radius(radiusMd).
+		AlignItems(ui.Center).Shrink(0).Label(i18n.T("artifactsUi.moreTabs", "More tabs"))
+	fg := p.MutedForeground
+	switch {
+	case foldedActive:
+		fg = p.Foreground
+		b.Background(p.Muted)
+	case b.Hovered():
+		fg = p.Foreground
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() { ui.Icon(c, artIEllipsis).Size(13, 13).TextColor(fg) })
+	if b.Clicked() {
+		s.tabMenuOpen = !s.tabMenuOpen
+	}
+	open := s.tabMenuOpen
+	shown := s.tabMenuPres.shown(open)
+	if !shown {
+		return
+	}
+	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
+		// align="end" sideOffset=6, Radix's popover animation.
+		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
+		s.tabMenuPres.radix(panel, open, 0, -slide, 1, 0)
+		panel.MinWidth(117).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+		panel.Children(func() {
+			for _, t := range folded {
+				active := s.tab == t.id
+				row := ui.ButtonBase(c.Key("art-fold-"+t.id)).FillWidth().Padding(4.875, 6.5).Gap(6.5).
+					Radius(radiusMd).AlignItems(ui.Center).Label(t.title())
+				rfg := p.MutedForeground
+				switch {
+				case active:
+					rfg = p.Foreground
+					row.Background(p.Muted)
+				case row.Hovered():
+					rfg = p.Foreground
+					row.Background(p.Muted.Alpha(0.5))
+				}
+				row.Transition(colorFade(hoverDuration))
+				rfg = fadeColor(row, fgKey{}, rfg, hoverDuration)
+				row.Children(func() { a.artTabBody(c, p, s, t, false, rfg) })
+				if row.Clicked() && open {
+					a.artSetTab(t.id)
+					s.tabMenuOpen = false
+				}
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			s.tabMenuOpen = false
+		}
+	})
+}
+
+// artOpenFile opens the dock on Files with path selected (the palette's
+// and the chat's file links).
+func (a *App) artOpenFile(path string) {
+	a.artOpen(artTabFiles)
+	a.artS().files.pending = a.c1ArtFilePath(strings.TrimPrefix(path, "./"))
+}

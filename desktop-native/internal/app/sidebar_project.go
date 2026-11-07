@@ -1,0 +1,1178 @@
+package app
+
+import (
+	"encoding/json"
+	"math"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Project mode is ProjectSidebar: threads grouped by their root project,
+// a pinned section of three slots over it.
+
+const (
+	sbUncat        = "__uncategorized__"
+	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT
+	sbProjStrip    = 29.75
+	sbProjCountW   = 39.25 // the trailing slot: the two hover buttons
+	sbProjChevDur  = 250 * time.Millisecond
+	sbPinChevDur   = 200 * time.Millisecond
+	sbProjTitleFs  = 11.375
+	sbProjSubFs    = 10
+	sbProjSubLh    = 14.29
+	sbProjHeaderFs = 12.5
+)
+
+var (
+	sbIChevronUp  = lucide(`<path d="m18 15-6-6-6 6"/>`)
+	sbIPuzzle     = lucide(`<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>`)
+	sbVioletLight = ui.Hex("#8b5cf6") // violet-500
+	sbVioletDark  = ui.Hex("#a78bfa") // violet-400
+	// sbIMerged is MergedThreadBadge's glyph (a 16-unit box).
+	sbIMerged = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="3.5" r="1.6"/><circle cx="8" cy="12.5" r="1.6"/><path d="M8 5.1V10.9"/><path d="M12.5 5.1C12.5 7.5 10 8 8 8" stroke-linecap="round"/><circle cx="12.5" cy="3.5" r="1.6"/></svg>`))
+)
+
+type sbProjKind uint8
+
+const (
+	sbPKHeader sbProjKind = iota
+	sbPKRow
+	sbPKFold
+	sbPKEmpty
+)
+
+// sbProjItem is one row of the flattened, virtualized list.
+type sbProjItem struct {
+	key    any
+	kind   sbProjKind
+	g      int    // the group
+	ti     int    // sbPKRow: the index into a.threads
+	hidden int    // sbPKFold: how many the fold hides
+	sub    string // sbPKRow: "Last activity: …"
+	tip    string // sbPKRow: the subtitle's title, the conversation times
+	merged bool   // sbPKRow: a merged worktree's thread
+	idx    int    // sbPKRow: its place in the group, for the stagger
+}
+
+type sbProjItemKey struct {
+	kind sbProjKind
+	id   string
+}
+
+// sbProjGroup is one project: its root workspace and its threads, newest
+// first.
+type sbProjGroup struct {
+	id       string // the workspace id, or sbUncat
+	ws       *api.Workspace
+	name     string
+	glyph    string
+	emoji    bool
+	remote   bool
+	proposal bool
+	threads  []int
+}
+
+// sbProjState holds what the project list builds and draws from.
+type sbProjState struct {
+	groups      []sbProjGroup
+	rev         int // collapse / reveal toggles
+	projects    int
+	total       int
+	pinH        float32
+	pinMenu     *sbMenuState
+	pinMenuLast sbMenuState
+	pinMenuPres presence
+	pluginN     int
+	pluginAsked bool
+}
+
+func sbParseTime(s string) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
+		return t
+	}
+	if ms, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return time.UnixMilli(ms)
+	}
+	return time.Time{}
+}
+
+// sbFormatDistance is date-fns formatDistance(date, now) without a
+// suffix, in the renderer's locale (enUS, zhCN or ja, as
+// ProjectSidebar's formatRelativeTime picks).
+func sbFormatDistance(from, now time.Time) string {
+	return sbmoFormatDistance(from, now) // sidebar_sbmo.go: date-fns 4 to the letter
+}
+
+// sbDistLocale is date-fns 4's formatDistanceLocale for the tokens
+// formatDistance uses: {one, other}, N standing for {{count}}.
+var sbDistLocale = map[string]map[string][2]string{
+	"en": {
+		"lessThanXMinutes": {"less than a minute", "less than N minutes"},
+		"xMinutes":         {"1 minute", "N minutes"},
+		"aboutXHours":      {"about 1 hour", "about N hours"},
+		"xDays":            {"1 day", "N days"},
+		"aboutXMonths":     {"about 1 month", "about N months"},
+		"xMonths":          {"1 month", "N months"},
+		"aboutXYears":      {"about 1 year", "about N years"},
+		"overXYears":       {"over 1 year", "over N years"},
+		"almostXYears":     {"almost 1 year", "almost N years"},
+	},
+	"zh": {
+		"lessThanXMinutes": {"不到 1 分钟", "不到 N 分钟"},
+		"xMinutes":         {"1 分钟", "N 分钟"},
+		"aboutXHours":      {"大约 1 小时", "大约 N 小时"},
+		"xDays":            {"1 天", "N 天"},
+		"aboutXMonths":     {"大约 1 个月", "大约 N 个月"},
+		"xMonths":          {"1 个月", "N 个月"},
+		"aboutXYears":      {"大约 1 年", "大约 N 年"},
+		"overXYears":       {"超过 1 年", "超过 N 年"},
+		"almostXYears":     {"将近 1 年", "将近 N 年"},
+	},
+	"ja": {
+		"lessThanXMinutes": {"1分未満", "N分未満"},
+		"xMinutes":         {"1分", "N分"},
+		"aboutXHours":      {"約1時間", "約N時間"},
+		"xDays":            {"1日", "N日"},
+		"aboutXMonths":     {"約1か月", "約Nか月"},
+		"xMonths":          {"1か月", "Nか月"},
+		"aboutXYears":      {"約1年", "約N年"},
+		"overXYears":       {"1年以上", "N年以上"},
+		"almostXYears":     {"1年近く", "N年近く"},
+	},
+}
+
+func sbDistTok(tok string, n int) string {
+	l, ok := sbDistLocale[i18n.Language()]
+	if !ok {
+		l = sbDistLocale["en"]
+	}
+	f := l[tok]
+	if n == 1 {
+		return f[0]
+	}
+	return strings.Replace(f[1], "N", strconv.Itoa(n), 1)
+}
+
+// sbWorkspace finds a workspace by id.
+func (a *App) sbWorkspace(id string) *api.Workspace {
+	for i := range a.sb.workspaces {
+		if a.sb.workspaces[i].ID == id {
+			return &a.sb.workspaces[i]
+		}
+	}
+	return nil
+}
+
+// sbWsThreadCount is how many listed threads a project's delete would
+// move to Uncategorized (its own and its worktrees').
+func (a *App) sbWsThreadCount(id string) int {
+	a.sbProjBuild()
+	for _, g := range a.sb.proj.groups {
+		if g.id == id {
+			return len(g.threads)
+		}
+	}
+	return 0
+}
+
+func sbWsName(ws *api.Workspace) string {
+	if ws.Name != "" {
+		return ws.Name
+	}
+	return filepath.Base(ws.Path)
+}
+
+// sbGlyph is the project tile's text: a picked emoji, else the name's
+// first letter.
+func sbGlyph(ws *api.Workspace, name string) (string, bool) {
+	if ws != nil && ws.Icon != nil && *ws.Icon != "" && !strings.Contains(*ws.Icon, ":") && !strings.Contains(*ws.Icon, "/") {
+		return *ws.Icon, true
+	}
+	r, _ := utf8.DecodeRuneInString(name)
+	if r == utf8.RuneError {
+		return "?", false
+	}
+	return string(unicode.ToUpper(r)), false
+}
+
+func sbHasProposal(ws *api.Workspace) bool {
+	if ws == nil || ws.ProjectCard == nil || *ws.ProjectCard == "" {
+		return false
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(*ws.ProjectCard), &m) != nil {
+		return false
+	}
+	v, ok := m["proposal"]
+	return ok && string(v) != "null" && string(v) != "false" && string(v) != `""`
+}
+
+type sbChronology struct {
+	Chronology struct {
+		LastUserMessageAt  string `json:"lastUserMessageAt"`
+		FirstUserMessageAt string `json:"firstUserMessageAt"`
+		Coverage           string `json:"coverage"`
+	} `json:"chronology"`
+}
+
+// sbProjBuild rebuilds the groups and the flattened items when the
+// threads, projects, settings, the open thread, a toggle or the minute
+// change.
+func (a *App) sbProjBuild() {
+	s := &a.sb
+	k := sbProjKey{vis: a.sbVisKeyNow(), ws: len(s.workspaces), current: a.current, settings: s.settingsVer, rev: s.proj.rev, minute: time.Now().Unix() / 60}
+	if k == s.projKey && s.projItems != nil {
+		return
+	}
+	s.projKey = k
+	now := time.Now()
+
+	byID := make(map[string]*api.Workspace, len(s.workspaces))
+	for i := range s.workspaces {
+		byID[s.workspaces[i].ID] = &s.workspaces[i]
+	}
+	root := func(id string) string {
+		for n := 0; n < 16; n++ {
+			ws := byID[id]
+			if ws == nil || ws.ParentWorkspaceID == nil || byID[*ws.ParentWorkspaceID] == nil {
+				return id
+			}
+			id = *ws.ParentWorkspaceID
+		}
+		return id
+	}
+	hidden := func(id string) bool {
+		for n := 0; n < 16 && id != ""; n++ {
+			ws := byID[id]
+			if ws == nil {
+				return false
+			}
+			if ws.ArchivedAt != nil {
+				return true
+			}
+			if ws.ParentWorkspaceID == nil {
+				return false
+			}
+			id = *ws.ParentWorkspaceID
+		}
+		return false
+	}
+
+	idx := map[string]int{}
+	groups := []sbProjGroup{}
+	group := func(id string, ws *api.Workspace) int {
+		if i, ok := idx[id]; ok {
+			return i
+		}
+		g := sbProjGroup{id: id, ws: ws}
+		if ws != nil {
+			g.name = sbWsName(ws)
+			g.remote = ws.RemoteHostID != nil
+			g.proposal = sbHasProposal(ws)
+		} else {
+			g.name = i18n.T("sidebar.project.uncategorized", "Uncategorized")
+		}
+		g.glyph, g.emoji = sbGlyph(ws, g.name)
+		idx[id] = len(groups)
+		groups = append(groups, g)
+		return len(groups) - 1
+	}
+	var uncat []int
+	src := a.sbProjSources()
+	updated := make([]int64, len(a.threads)+len(s.mo.ghosts))
+	for _, ti := range src {
+		t := a.sbThread(ti)
+		updated[ti] = sbParseTime(t.UpdatedAt).UnixMilli()
+		if t.WorkspaceID != nil && hidden(*t.WorkspaceID) {
+			continue
+		}
+		var ws *api.Workspace
+		if t.WorkspaceID != nil {
+			ws = byID[*t.WorkspaceID]
+		}
+		if ws == nil {
+			uncat = append(uncat, ti)
+			continue
+		}
+		rid := root(ws.ID)
+		rws := byID[rid]
+		if rws == nil {
+			rws = ws
+		}
+		gi := group(rid, rws)
+		groups[gi].threads = append(groups[gi].threads, ti)
+	}
+	for i := range s.workspaces {
+		ws := &s.workspaces[i]
+		if ws.IsTemporary || ws.IsWorktree || hidden(ws.ID) || root(ws.ID) != ws.ID {
+			continue
+		}
+		group(ws.ID, ws)
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
+	})
+	if len(uncat) > 0 {
+		g := sbProjGroup{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat}
+		g.glyph = "U" // getWorkspaceGlyph(null), in every language
+		groups = append(groups, g)
+	}
+	for gi := range groups {
+		th := groups[gi].threads
+		if groups[gi].ws != nil { // n1: starred threads lead their project
+			a.n1SortProjectThreads(th, updated)
+			continue
+		}
+		sort.SliceStable(th, func(i, j int) bool { return updated[th[i]] > updated[th[j]] })
+	}
+	if order := a.sbProjOrder(); len(order) > 0 {
+		rank := make(map[string]int, len(order))
+		for i, id := range order {
+			rank[id] = i
+		}
+		sort.SliceStable(groups, func(i, j int) bool {
+			ri, oki := rank[groups[i].id]
+			rj, okj := rank[groups[j].id]
+			switch {
+			case oki && okj:
+				return ri < rj
+			case oki:
+				return true
+			}
+			return false
+		})
+	}
+
+	merged := map[string]bool{}
+	for i := range s.workspaces {
+		ws := &s.workspaces[i]
+		if ws.IsWorktree && ws.PRState != nil && strings.EqualFold(*ws.PRState, "MERGED") {
+			merged[ws.ID] = true
+		}
+	}
+	lastConv := i18n.T("conversationTime.lastConversation", "Last conversation") + ": "
+	lastAct := i18n.T("conversationTime.lastActivity", "Last activity") + ": "
+	row := func(gi, ti, idx int) sbProjItem {
+		t := a.sbThread(ti)
+		it := sbProjItem{key: sbProjItemKey{sbPKRow, t.ID}, kind: sbPKRow, g: gi, ti: ti, idx: idx}
+		var ch sbChronology
+		if len(t.Metadata) > 0 {
+			_ = json.Unmarshal(t.Metadata, &ch)
+		}
+		// relativeTime && <span>: an empty distance drops the prefix too.
+		if at := ch.Chronology.LastUserMessageAt; at != "" {
+			if rel := sbFormatDistance(sbParseTime(at), now); rel != "" {
+				it.sub = lastConv + rel
+			}
+		} else if t.UpdatedAt != "" {
+			if rel := sbFormatDistance(sbParseTime(t.UpdatedAt), now); rel != "" {
+				it.sub = lastAct + rel
+			}
+		}
+		if it.sub != "" {
+			it.tip = sbTimeDetails(t, &ch)
+		}
+		it.merged = t.WorkspaceID != nil && merged[*t.WorkspaceID]
+		return it
+	}
+
+	items := s.projItems[:0]
+	s.proj.projects, s.proj.total = 0, 0
+	for gi := range groups {
+		g := &groups[gi]
+		if g.ws != nil {
+			s.proj.projects++
+		}
+		s.proj.total += len(g.threads)
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
+		if s.projCollapsed[g.id] {
+			continue
+		}
+		if len(g.threads) == 0 {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
+			continue
+		}
+		revealed := s.projRevealed[g.id]
+		folds := len(g.threads) > sbRecentLimit
+		if folds && !revealed {
+			for k, ti := range g.threads[:sbRecentLimit] {
+				items = append(items, row(gi, ti, k))
+			}
+			pins := false
+			for k, ti := range g.threads {
+				if k >= sbRecentLimit && a.sbThread(ti).ID == a.current {
+					items = append(items, row(gi, ti, k))
+					pins = true
+					break
+				}
+			}
+			n := len(g.threads) - sbRecentLimit
+			if pins {
+				n--
+			}
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: n})
+			continue
+		}
+		for k, ti := range g.threads {
+			items = append(items, row(gi, ti, k))
+		}
+		if folds {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
+		}
+	}
+	s.proj.groups = groups
+	s.projItems = items
+}
+
+// sbProjOrder is settings.ui.projectSidebarOrder.
+func (a *App) sbProjOrder() []string {
+	if o := a.w8ProjOrder(); o != nil { // w8_dnd.go: the live order while a header drags
+		return o
+	}
+	if a.settingsTree == nil {
+		return nil
+	}
+	u, _ := a.settingsTree["ui"].(map[string]any)
+	l, _ := u["projectSidebarOrder"].([]any)
+	out := make([]string, 0, len(l))
+	for _, v := range l {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sbNewThreadIn is handleNewThreadInWorkspace: create the thread inside
+// the project (the server seeds its run defaults) and open it.
+func (a *App) sbNewThreadIn(wsID string) {
+	s := &a.sb
+	gid := wsID
+	if gid == "" {
+		gid = sbUncat
+	}
+	if s.projCollapsed[gid] {
+		a.sbProjToggle(gid)
+	}
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		body := map[string]any{"title": api.NewThreadTitle}
+		if wsID != "" {
+			body["workspaceId"] = wsID
+		}
+		t, err := c.CreateThread(a.ctx, body)
+		a.update(func() {
+			if err != nil {
+				a.showError("Couldn't create chat: " + err.Error())
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.sbTouch()
+			ts := a.state(t.ID)
+			ts.data = &api.ThreadWithMessages{Thread: *t}
+			a.pushNav(t.ID)
+			a.current = t.ID
+			ts.entryFence = nowMs()
+			// focusThread once the row is in: its highlight sweeps.
+			a.sbFocusThread(t.ID)
+		})
+	}()
+}
+
+// sbAddProject is handleAddProject: pick a folder, create the project
+// named after it.
+func (a *App) sbAddProject() {
+	c := a.client
+	if c == nil || !mygo.App.IsReady() {
+		return
+	}
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
+		if err != nil || len(paths) == 0 || paths[0] == "" {
+			return
+		}
+		path := paths[0]
+		name := filepath.Base(strings.TrimRight(path, `/\`))
+		if name == "" || name == "." {
+			name = path
+		}
+		if _, err := c.CreateWorkspace(a.ctx, path, name); err != nil && !strings.Contains(err.Error(), "already exists") {
+			a.update(func() { a.showError(err.Error()) })
+			return
+		}
+		a.update(a.sbFetchWorkspaces)
+	}()
+}
+
+// sbProjectCard is the Project-mode card: the drag strip with its
+// divider, the pinned section, the Projects header, the grouped list and
+// the footer.
+func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
+	s := &a.sb
+	collapsed := !a.sidebarShown
+	a.sbProjBuild()
+	divider := p.Border.Alpha(0.25)
+	foot := p.Border.Alpha(0.2)
+	if p.Dark {
+		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
+	}
+	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
+		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
+		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
+	if op < 1 {
+		card.Opacity(op)
+	}
+	card.Children(func() {
+		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
+		if !collapsed {
+			a.hdsToggle(c, p, 9.25) // Alma/Herdr (hds_toggle.go); m3: pt-[calc(1.25rem-7px)] (ref group y 48.1)
+		}
+		if !collapsed {
+			ui.Column(c).Grow(1).Padding(6.5, 8.125, 8.125, 8.125).Children(func() {
+				if a.selectMode {
+					a.sbProjSelectBand(c, p)
+				} else {
+					a.sbPinnedSection(c, p)
+					a.sbProjHeader(c, p)
+				}
+				a.sbmoProjList(ui.List(c, &s.projList, len(s.projItems), func(i int) {
+					if i < len(s.projItems) {
+						a.sbProjItemView(c, p, &s.projItems[i])
+					}
+				}).Grow(1).TrackScroll(&s.mo.projScroll). // pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
+					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
+					// rows (the header's mb takes it back) and pads its content
+					// by 3.25 at both ends.
+					Padding(3.25, 0, w3TreeListPad(3.25), 0).Margin(0, 1.625, 3.25, 0))
+				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)
+				a.sbmoProjSticky(c, p) // the pinned project header
+				a.w3TreeStatus(c, p)   // w3_tree.go: the Explorer status bar
+			})
+			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
+			// button sits where Simple's and GTD's p-2 footers put it, so the
+			// open More menu stays still as its mode switch changes sidebars.
+			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+		} else {
+			ui.Box(c).Grow(1)
+		}
+		a.sbResizeHandle(c, p)
+	})
+}
+
+// sbSectionTitle is PINNED / PROJECTS: 10.5px semibold, uppercase,
+// tracking-widest, muted/70.
+func sbSectionTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return ui.Text(c, strings.ToUpper(s)).FontSize(10.5).FontWeight(600).LetterSpacing(1.05).LineHeight(1.43).
+		TextColor(p.MutedForeground.Alpha(0.7)).NoWrap()
+}
+
+func sbCountBadge(c *ui.Context, p *theme.Palette, s string, fg ui.Color) ui.Element {
+	return ui.Box(c).Radius(4).Background(z6rChip(p.Foreground.Alpha(0.05))).Padding(1, 4.875).Children(func() {
+		ui.Text(c, s).FontSize(10).FontWeight(500).LineHeight(1.43).FontFeatures("tnum").TextColor(fg).NoWrap()
+	})
+}
+
+// sbPinnedSection is the PINNED header (n/3) over the three slots; the
+// content glides open and shut on its measured height.
+func (a *App) sbPinnedSection(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	pinned := a.sbPinned()
+	n := 0
+	for _, t := range pinned {
+		if t != nil {
+			n++
+		}
+	}
+	ui.Column(c.Key("sbPinned")).Shrink(0).Margin(0, 0, 6.5, 0).Padding(0, 0, 6.5, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.2)).Children(func() {
+		hdr := ui.ButtonBase(c.Key("sbPinHdr")).Height(19.3).PaddingX(6.5).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("sidebar.pinned.title", "Pinned"))
+		hdr.Children(func() {
+			ch := ui.Icon(c.Key("sbPinChev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			rot := float32(90)
+			if s.pinnedClosed {
+				rot = 0
+			}
+			ch.Rotate(ch.AnimateWith(sbPinChevKey{}, rot, sbPinChevDur, twEaseOut))
+			sbSectionTitle(c, p, i18n.T("sidebar.pinned.title", "Pinned"))
+			ui.Spacer(c)
+			sbCountBadge(c, p, strconv.Itoa(n)+"/3", p.MutedForeground.Alpha(0.7))
+		})
+		if hdr.Clicked() {
+			s.pinnedClosed = !s.pinnedClosed
+		}
+		wrap := ui.Box(c.Key("sbPinWrap")).Clip().Shrink(0)
+		target := s.proj.pinH
+		if s.pinnedClosed {
+			target = 0
+		}
+		var h float32
+		if s.proj.pinH == 0 {
+			h = wrap.Jump(sbPinHKey{}, target)
+		} else {
+			h = wrap.AnimateWith(sbPinHKey{}, target, sbPinChevDur, twEaseOut)
+		}
+		if s.proj.pinH > 0 {
+			wrap.Height(h)
+		}
+		wrap.Children(func() {
+			inner := ui.Column(c.Key("sbPinInner")).Shrink(0).Padding(3.25, 0, 0, 0).Gap(3.25)
+			inner.Children(func() {
+				if n == 0 {
+					ui.MarkBlock(ui.Text(c, i18n.T("sidebar.pinned.empty", "Pin up to three threads from their menu.")).Padding(3.25, 6.5).
+						FontSize(10.5).LineHeight(1.375).TextColor(p.MutedForeground.Alpha(0.55)), false) // z6: a <p>, a capture candidate
+				}
+				for _, t := range pinned {
+					if t != nil {
+						a.sbPinnedRow(c, p, t)
+					}
+				}
+			})
+			if b := inner.LayoutBounds(); b.H > 0 {
+				s.proj.pinH = b.H
+			}
+		})
+	})
+}
+
+type (
+	sbPinChevKey struct{}
+	sbPinHKey    struct{}
+	sbChevKey    struct{}
+	sbHoverKey   struct{}
+)
+
+func (a *App) sbWsDisplayName(id *string) string {
+	if id != nil {
+		if ws := a.sbWorkspace(*id); ws != nil {
+			return sbWsName(ws)
+		}
+	}
+	return i18n.T("sidebar.project.uncategorized", "Uncategorized")
+}
+
+// sbPinnedRow is a pinned thread: the title over its project's name.
+func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	id := t.ID
+	active := a.current == id
+	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
+	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
+	hovered := row.Hovered()
+	switch {
+	case active:
+		row.Background(p.Muted.Alpha(0.6))
+	case hovered:
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Transition(colorFade(rowDuration))
+	fg := p.SidebarForeground.Alpha(0.8)
+	if active {
+		fg = p.Foreground
+	}
+	row.Children(func() {
+		ui.Column(c).Grow(1).Children(func() {
+			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
+				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
+		})
+		if a.generating[id] {
+			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+		}
+	})
+	if row.Clicked() && !active {
+		a.navigate(id)
+	}
+	if row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sb.proj.pinMenu = &sbMenuState{threadID: id, x: b.X + x, y: b.Y + y}
+	}
+}
+
+// sbPinMenu is a pinned row's menu: Unpin.
+func (a *App) sbPinMenu(c *ui.Context, p *theme.Palette) {
+	ps := &a.sb.proj
+	open := ps.pinMenu != nil
+	if open {
+		ps.pinMenuLast = *ps.pinMenu
+	}
+	if !ps.pinMenuPres.shown(open) {
+		return
+	}
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("sb-pin-menu")), p, 156)
+		x, y, dx := mrCtxPosC(c, ps.pinMenuLast.x, ps.pinMenuLast.y, 156, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
+		panel.Absolute().Left(x).Top(y)
+		ps.pinMenuPres.radix(panel, open, dx, 0, .5, .5)
+		panel.Children(func() {
+			if sbMenuItem(c, p, "unpin", sbIPinFill, p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin"), p.Foreground, nil).Margin(0).Clicked() && open {
+				a.sbSetPin(ps.pinMenuLast.threadID, 0)
+				ps.pinMenu = nil
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			ps.pinMenu = nil
+		}
+	})
+}
+
+// sbProjHeader is PROJECTS with the hover Add Project button, and the
+// project / thread counts.
+func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	hdr := ui.Row(c.Key("sbProjHdr")).Height(26).Shrink(0).Margin(0, 0, 3.25, 0).PaddingX(6.5).AlignItems(ui.Center)
+	hov := hdr.Hovered()
+	hdr.Children(func() {
+		ui.Row(c).Gap(3.25).PaddingStart(14.25).AlignItems(ui.Center).Children(func() {
+			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
+			label := i18n.T("workspace.selectDirectory", "Add Project")
+			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+			if b.Hovered() {
+				b.Background(p.Foreground.Alpha(0.06))
+			}
+			o := float32(0)
+			if hov {
+				o = 1
+			}
+			b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
+			b.Children(func() {
+				ui.Icon(c, sbIFolderPlus).Size(11, 11).TextColor(p.Foreground)
+			})
+			if b.Clicked() {
+				a.sbAddProject()
+			}
+		})
+		ui.Spacer(c)
+		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Hidden(w3On()).Children(func() { // z6: win98.css hides .project-top-counts
+			sbCountBadge(c, p, strconv.Itoa(s.proj.projects), p.MutedForeground)
+			ui.Text(c, "/").FontSize(10).LineHeight(1.43).TextColor(p.MutedForeground)
+			sbCountBadge(c, p, strconv.Itoa(s.proj.total), p.MutedForeground)
+		})
+	})
+}
+
+// sbProjSelectBand is the selection toolbar: N selected, Delete, X.
+func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
+	n := 0
+	for _, v := range a.selected {
+		if v {
+			n++
+		}
+	}
+	ui.Row(c.Key("sbSelBand")).Shrink(0).Margin(0, 0, 3.25, 0).Padding(4.875, 9.75).Radius(8.125).Border(1, p.Border.Alpha(0.35)).Background(p.Muted.Alpha(0.3)).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		del := ui.ButtonBase(c.Key("sbSelDel")).Height(19.5).PaddingX(6.5).MarginStart(6.5).Radius(radiusMd).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
+		if del.Hovered() && n > 0 {
+			del.Background(p.Destructive.Alpha(0.1))
+		}
+		del.Children(func() {
+			ui.Icon(c, luTrash2).Size(12, 12).TextColor(p.Destructive).MarginEnd(3.25)
+			ui.Text(c, i18n.T("sidebar.contextMenu.delete", "Delete")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+		})
+		if del.Clicked() && n > 0 {
+			a.sb.batch = true
+		}
+		ui.Spacer(c)
+		x := ghostIcon{w: 19.5, radius: radiusMd, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
+		if x.Clicked() {
+			a.selectMode, a.selected = false, map[string]bool{}
+		}
+	})
+}
+
+func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
+	s := &a.sb
+	if it.g >= len(s.proj.groups) {
+		return
+	}
+	g := &s.proj.groups[it.g]
+	switch it.kind {
+	case sbPKHeader:
+		a.sbGroupHeader(c, p, g)
+	case sbPKRow:
+		t := a.sbThread(it.ti)
+		if t == nil {
+			return
+		}
+		// pb-1 under a row the virtualizer measures by offsetHeight: the
+		// rows sit at whole-pixel pitches (47 for two lines, 62 for three).
+		h := a.sbExtraOf(t.ID).projRowH(it.sub != "")
+		box := ui.Box(c.Key(it.key)).Padding(0, 0, float32(math.Round(float64(h+3.25)))-h, w3TreePad(18))
+		a.sbProjMotion(c, box, it, g.id)
+		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), float32(math.Round(float64(h+3.25))))
+		box.Children(func() {
+			switch g := a.sbGhostAt(it.ti); {
+			case a.selectMode:
+				a.sbProjSelectRow(c, p, t)
+			case g != nil:
+				a.sbGhostRow(c, g, func() { a.sbProjRow(c, p, it, t) })
+			default:
+				a.sbProjRow(c, p, it, t)
+			}
+		})
+		w3TreeRail(c, box, it.idx == len(g.threads)-1) // w3_tree.go
+	case sbPKFold:
+		box := ui.Box(c.Key(it.key)).Height(24).Shrink(0).Padding(0, 0, 0, 18)
+		a.sbProjMotion(c, box, it, g.id)
+		box.Children(func() {
+			revealed := it.hidden < 0
+			label := i18n.T("sidebar.project.showRecent", "Show recent only")
+			icon := sbIChevronUp
+			if !revealed {
+				label = i18n.T("sidebar.project.showAll", "Show all · {{count}} more", "count", it.hidden)
+				icon = sbIChevronDown
+			}
+			b := ui.ButtonBase(c.Key("fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, 8.125).Gap(4.875).AlignItems(ui.Center).Label(label)
+			fg := p.MutedForeground.Alpha(0.65)
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			b.Transition(colorFade(hoverDuration))
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Opacity(0.7).Shrink(0)
+				ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(11).LineHeight(1.43).TextColor(fg)
+			})
+			if b.Clicked() {
+				s.projRevealed[g.id] = !s.projRevealed[g.id]
+				s.proj.rev++
+			}
+		})
+	case sbPKEmpty:
+		box := ui.Box(c.Key(it.key)).Height(24).Shrink(0).Padding(0, 0, 0, 18)
+		a.sbProjMotion(c, box, it, g.id)
+		box.Children(func() {
+			ui.Text(c, i18n.T("sidebar.project.noThreads", "No threads yet")).Padding(3.25, 8.125).MinHeight(21.9).
+				FontSize(11).LineHeight(1.43).Italic().TextColor(p.MutedForeground.Alpha(0.65))
+		})
+	}
+}
+
+// sbGroupHeader is a project's header: chevron, tile, name, the count
+// that turns into the card and new-thread buttons on hover.
+func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
+	s := &a.sb
+	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
+	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(3, 3.25), 0)).Children(func() {
+		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(26, 23.5)).Radius(8.125).PaddingX(6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
+		switch {
+		case !closed:
+			h.Border(1, p.Border.Alpha(0.2)).Background(p.Foreground.Alpha(0.03))
+		case hov:
+			h.Border(1, p.Border.Alpha(0.2)).Background(p.Foreground.Alpha(0.025))
+		default:
+			h.Border(1, ui.Color{})
+		}
+		a.sbmoStickyStyle(h, p)
+		a.w8ProjHeaderDrag(h, g) // w8_dnd.go: project reorder
+		h.Transition(colorFade(200 * time.Millisecond))
+		w3TreeHeader(h) // w3_tree.go
+		newClicked, cardClicked := false, false
+		h.Children(func() {
+			ui.Row(c).Grow(1).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+				rot := float32(90)
+				if closed {
+					rot = 0
+				}
+				ch.Rotate(ch.AnimateWith(sbChevKey{}, rot, sbProjChevDur, twEaseOut))
+				tile := ui.Box(c).Size(18, 18).Radius(6).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
+				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
+				tfg := p.MutedForeground.Alpha(0.8)
+				if g.ws != nil {
+					tile.Background(p.Foreground.Alpha(0.04)).Border(1, p.Foreground.Alpha(0.08))
+				} else {
+					tile.Background(p.Primary.Alpha(0.08)).Border(1, p.Primary.Alpha(0.15))
+					tfg = p.Primary.Alpha(0.7)
+				}
+				tile.Children(func() {
+					if g.emoji {
+						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
+					} else {
+						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
+					}
+				})
+				ui.Text(c, g.name).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
+					FontWeight(500).LetterSpacing(0.125).TextColor(p.Foreground.Alpha(0.85))
+				if g.remote {
+					ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+				}
+				if closed {
+					unread, working := false, false
+					for _, ti := range g.threads {
+						id := a.sbThread(ti).ID
+						unread = unread || a.unread[id]
+						working = working || a.generating[id]
+					}
+					if unread {
+						ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).Shrink(0)
+					}
+					if working {
+						p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+					}
+				}
+				if g.proposal {
+					dot := sbAmber.Alpha(0.85)
+					if p.Dark {
+						dot = ui.Hex("#fbbf24").Alpha(0.85)
+					}
+					pb := ui.ButtonBase(c.Key("prop")).Size(9.75, 18).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("projectCard.proposalWaiting", "A proposal is waiting")).Shrink(0)
+					pb.Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(dot) })
+					cardClicked = cardClicked || pb.Clicked()
+				}
+			})
+			slot := ui.Row(c).Width(sbProjCountW).Height(18).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
+			ho := float32(0)
+			if hov || a.w8PlusLive(c, g) { // w8_dnd.go: the "+" stays while it drags
+				ho = 1
+			}
+			ho = fadeValue(slot, sbHoverKey{}, ho, 200*time.Millisecond)
+			slot.Children(func() {
+				if ho < 1 {
+					ui.Row(c).Opacity(1 - ho).Children(func() {
+						sbCountBadge(c, p, strconv.Itoa(len(g.threads)), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875).Background(z6rChip(p.Foreground.Alpha(0.045)))
+					})
+				}
+				if ho > 0 {
+					ui.Row(c).Absolute().Right(0).Top(0).Bottom(0).Gap(3.25).AlignItems(ui.Center).Opacity(ho).Children(func() {
+						btn := func(key string, icon *ui.SVG, label string) bool {
+							b := ui.ButtonBase(c.Key(key)).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+							fg := p.MutedForeground.Alpha(0.7)
+							if b.Hovered() {
+								fg = p.Foreground
+							}
+							b.Children(func() {
+								ic := ui.Icon(c, icon).Size(12, 12).TextColor(fg)
+								a.w8PlusChip(c, p, b, ic, key, g) // w8_dnd.go: newThreadDragProps
+							})
+							a.w8PlusStay(c, b, key, icon, fg) // w8_dnd.go
+							return b.Clicked()
+						}
+						if g.ws != nil {
+							lbl := i18n.T("projectCard.open", "Project card")
+							if g.proposal {
+								lbl = i18n.T("projectCard.proposalWaiting", "A proposal is waiting")
+							}
+							cardClicked = btn("card", sbIIdCard, lbl) || cardClicked
+						}
+						newClicked = btn("new", sbIPlus, i18n.T("chat.newChatDragHint", "New chat (drag onto a chat to split)"))
+					})
+				}
+			})
+		})
+		switch {
+		case newClicked:
+			id := ""
+			if g.ws != nil {
+				id = g.ws.ID
+			}
+			a.sbNewThreadIn(id)
+		case cardClicked:
+			if g.ws != nil {
+				a.pjOpenProjectCard(g.ws.ID)
+			}
+		case h.Clicked():
+			a.sbProjToggle(g.id)
+		}
+		if h.RightClicked() && g.ws != nil {
+			b := h.Bounds()
+			x, y, _ := h.PointerPosition()
+			s.wsMenu = &sbWsMenuState{wsID: g.ws.ID, x: b.X + x, y: b.Y + y}
+		}
+	})
+}
+
+// sbProjRow is a project's thread: the title line over "Last activity",
+// the delete button, unread dot or working indicator at the end.
+func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.Thread) {
+	id := t.ID
+	title := sbTitle(t)
+	renaming := a.renaming == id
+	active := a.current == id
+	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
+	row := ui.ButtonBase(c.Key("row")).MinHeight(43.9).Radius(8.125).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Label(title)
+	a.sbFleeting(c, row, id)
+	if !renaming {
+		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
+	}
+	hovered := row.Hovered()
+	switch {
+	case active:
+		row.Background(p.Muted.Alpha(0.6))
+	case hovered || menuOpen:
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Transition(colorFade(200 * time.Millisecond))
+	fg := p.SidebarForeground.Alpha(0.8)
+	if active {
+		fg = p.Foreground
+	}
+	fg = w3SideRow(c, row, active, fg) // w3_retro.go
+	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
+	delClicked := false
+	x := a.sbExtraOf(id)
+	row.Children(func() {
+		ui.Column(c).Grow(1).PaddingEnd(9.75).Children(func() {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+				if t.IsFavorited {
+					ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(sbAmber.Alpha(0.5)).Shrink(0) // the Button's [&_svg]:size-4
+				}
+				if renaming {
+					a.sbRenameInput(c, p, id, title, fg)
+				} else {
+					a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(lhSm).
+						FontWeight(500).LetterSpacing(0.0625).TextColor(fg), fg, gwcBar)
+				}
+				if it.merged {
+					col := sbVioletLight.Alpha(0.6)
+					if p.Dark {
+						col = sbVioletDark.Alpha(0.55)
+					}
+					ui.Icon(c, sbIMerged).Size(14, 14).TextColor(col).Shrink(0).Tooltip(i18n.T("github.pr.merged", "Merged"))
+				}
+			})
+			if it.sub != "" { // fa1_diffstats.go: the line ends in DiffStatsBadge
+				a.fa1ProjSubLine(c, p, id, it.sub, func() ui.Element {
+					return ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+						FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(z6rActiveWeight(active)).LetterSpacing(0.1).TextColor(p.MutedForeground.Alpha(0.55)).
+						Tooltip(it.tip)
+				})
+			}
+			a.sbPartnerLine(c, p, id, x, 13)
+			sbWaitingLines(c, p, x, 1, 0.1)
+		})
+		show := hovered || menuOpen || a.armedDelete == id
+		split := !a.generating[id] && a.sbInSplit(id)
+		switch {
+		case renaming:
+		case split:
+			if a.unread[id] && !hovered {
+				ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7))
+				})
+			}
+			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 13)
+		case show:
+			ui.Row(c).Absolute().Right(4.875).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				delClicked = a.deleteButton(c, p, id)
+			})
+		case a.generating[id]:
+			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
+			})
+		case a.unread[id]:
+			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7))
+			})
+		}
+	})
+	if delClicked || renaming {
+		return
+	}
+	if row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sbOpenMenu(id, b.X+x, b.Y+y)
+	}
+	if row.Clicked() && !active {
+		a.navigate(id)
+	}
+	if row.DoubleClicked() {
+		a.renaming, a.renameText = id, title
+	}
+}
+
+// sbProjSelectRow is a selection-mode row: checkbox, star, title.
+func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	id := t.ID
+	on := a.selected[id]
+	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, 8.125).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
+	switch {
+	case on:
+		row.Border(1, p.Border.Alpha(0.35)).Background(p.Foreground.Alpha(0.05))
+	case row.Hovered():
+		row.Border(1, p.Border.Alpha(0.3)).Background(p.Foreground.Alpha(0.03))
+	}
+	row.Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		box := ui.Box(c).Size(13, 13).Radius(4).Border(1, p.Foreground.Alpha(0.5)).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
+		if on {
+			box.Background(p.Primary).Border(1, p.Primary).Children(func() {
+				ui.Icon(c, sbICheck).Size(11, 11).TextColor(p.PrimaryForeground)
+			})
+		}
+		if t.IsFavorited {
+			ui.Icon(c, sbIStarFill).Size(11, 11).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
+		}
+		x := a.sbExtraOf(id)
+		if !x.any() {
+			a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+			return
+		}
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+			a.sbPartnerLine(c, p, id, x, 10)
+			sbWaitingLines(c, p, x, 1, 0)
+		})
+	})
+	if row.Clicked() {
+		a.selected[id] = !on
+	}
+}
+
+// sbFetchPluginUpdates reads the known plugin updates for the badge.
+func (a *App) sbFetchPluginUpdates() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		n, err := c.SBKnownPluginUpdates(a.ctx)
+		if err != nil {
+			return
+		}
+		a.update(func() { a.sb.proj.pluginN = n })
+	}()
+}
+
+// sbPluginBadge is PluginUpdatesBadge: "Plugin updates (N)" opening
+// Settings → Plugins.
+func (a *App) sbPluginBadge(c *ui.Context, p *theme.Palette) {
+	n := a.sb.proj.pluginN
+	if n == 0 {
+		return
+	}
+	label := i18n.T("settings.plugins.updatesBadge", "Plugin updates ({{count}})", "count", n)
+	b := ui.ButtonBase(c.Key("sbPluginBadge")).Padding(3.25, 6.5).Radius(radiusMd).Gap(4.875).AlignItems(ui.Center).Shrink(0).
+		Label(label).Tooltip(i18n.T("settings.plugins.updatesAvailable", "{{count}} plugin update(s) available", "count", n))
+	bg := p.Primary.Alpha(0.15)
+	if b.Hovered() {
+		bg = p.Primary.Alpha(0.25)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		ui.Icon(c, sbIPuzzle).Size(12, 12).TextColor(p.Primary).Shrink(0)
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).NoWrap()
+	})
+	if b.Clicked() {
+		a.openSettingsTab("plugins", "")
+	}
+}

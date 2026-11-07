@@ -1,0 +1,95 @@
+// Alma desktop, native: the Alma desktop app drawn by MyGo on the GPU,
+// talking to the Alma backend (alma-server / the Electron main process) over
+// its HTTP and WebSocket API.
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"runtime"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/app"
+	"github.com/yetone/alma/desktop-native/internal/sidecar"
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--self-test" {
+		os.Exit(selfTest(os.Args[2:])) // selftest.go
+	}
+	if app.Z1AppImageExitAfterInstall() {
+		return // z1_electron_migrate.go: electron-updater only installed this AppImage
+	}
+	if !mygo.App.RequestSingleInstanceLock() {
+		return // the first instance takes our arguments (OnSecondInstance)
+	}
+	app.Fa6Logs()            // fa6_logs.go: userData/logs/native.log, main-crash.log
+	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
+	app.Z1MigrateElectron()  // z1_electron_migrate.go
+	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
+	a := app.New()
+	var server *sidecar.Server
+	launchSettings := app.Gd1Prefetch() // gd1_launch.go: the remembered launch target, read before any window
+
+	mygo.App.WhenReady(func() {
+		opts := mygo.WindowOptions{
+			Title:                "Alma",
+			Width:                1200,
+			Height:               800,
+			MinWidth:             800, // origin main.ts createWindow
+			MinHeight:            600,
+			StateKey:             "main",
+			TitleBarStyle:        mygo.TitleBarHidden,
+			TrafficLightPosition: &mygo.Point{X: 19, Y: 21},
+			HideWindowButtons:    runtime.GOOS != "darwin", // frame:false: the view draws the controls (gwmine_controls.go)
+			BackgroundColor:      "light-dark(#ffffff, #282c34)",
+			CornerRadius:         app.VbWindowCornerRadius(), // Layout.tsx rounded-[26px] on macOS
+			Content:              ui.View(a.View),
+		}
+		a.Gd1ClientOnly(launchSettings()) // gd1_launch.go: no backend, no ports, no local database writes
+		opensLocal := a.Gd1OpensLocal()
+		first := opts
+		first.Hidden = !opensLocal // a remembered host opens instead (or asks first)
+		win := mygo.NewWindow(first)
+		a.C3SetMainWindowFactory(func() *mygo.Window { // tray Show Alma recreates a destroyed window
+			o := opts
+			o.Content = ui.View(a.View)
+			return mygo.NewWindow(o)
+		})
+		a.Attach(win)
+		if a.Gd1Boot(opensLocal) {
+			return // gd1_launch.go: client-only: no backend, no tray, no ports
+		}
+		a.SetupSystem()
+		app.Z1AfterReady() // z1_electron_migrate.go: Electron's login item
+		app.Gb1Start(a)    // gb1_posthog.go: PostHog analytics (no build key: off)
+		// The alma command (internal/sidecar/fa6_cli.go).
+		go sidecar.Fa6InstallCLI()
+		go func() {
+			s, err := sidecar.StartWith(context.Background(), sidecar.Options{Attach: true, Output: app.Fa6LogOutput()})
+			if err != nil {
+				log.Printf("backend: %v", err)
+				win.Update(func() { a.SetBackendError(err) })
+				a.Gd1ShowLocal()
+				return
+			}
+			server = s
+			a.Connect(s.BaseURL)
+			a.Gd1Launch()
+		}()
+	})
+	mygo.App.OnQuit(func() {
+		app.Gb1Flush() // gb1_posthog.go: send what is queued, ≤2s
+		a.Close()
+		if server != nil && server.Owned {
+			server.Stop()
+		}
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Println(err)
+		os.Exit(1)
+	}
+}

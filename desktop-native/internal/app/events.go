@@ -1,0 +1,591 @@
+package app
+
+import (
+	"encoding/json"
+	"log"
+	"strconv"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
+)
+
+// handleEvent applies one /ws/threads frame. Runs on the UI thread.
+func (a *App) handleEvent(ev api.Event) {
+	n4Ctx.main = true
+	defer func() { n4Ctx.main = false }()
+	a.cvOnEvent(ev)
+	a.cvCrewOnEvent(ev)
+	a.pjOnEvent(ev)
+	a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
+	a.msgToolOnEvent(ev)
+	a.c2OnEvent(ev) // c2_refs.go: date page live refresh
+	a.d6OnEvent(ev) // d6_settings.go: personal_state_changed
+	a.w6OnEvent(ev) // w6_imagegen.go: imageGeneratingThreadId
+	a.w4OnEvent(ev) // w4_tts.go: auto-read replies, remote_host_status
+	a.y2OnEvent(ev) // y2_origin.go: generating_snapshot compacting, typing-indicator state
+	switch ev.Type {
+	case "thread_focus":
+		a.sbFocusThread(ev.ThreadID()) // sidebar_motion.go: reveal + highlight the row
+	case "generating_snapshot":
+		var d struct {
+			IDs []string `json:"ids"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		a.generating = map[string]bool{}
+		for _, id := range d.IDs {
+			a.generating[id] = true
+		}
+
+	case "thread_generating":
+		var d struct {
+			ID             string `json:"id"`
+			IsGenerating   bool   `json:"isGenerating"`
+			Reason         string `json:"reason"`
+			Model          string `json:"model"`
+			EphemeralModel bool   `json:"ephemeralModel"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		was := a.generating[d.ID]
+		if d.IsGenerating {
+			a.generating[d.ID] = true
+			if ts := a.states[d.ID]; ts != nil {
+				ts.lastError = ""
+				if ts.data != nil && d.Model != "" && !d.EphemeralModel {
+					next := *ts.data // metadata only: the message array is untouched
+					next.Model = d.Model
+					ts.data = &next
+				}
+			}
+		} else {
+			delete(a.generating, d.ID)
+			// A real turn transition (postmortem/012): never on a reset sync.
+			if was && d.Reason != "reset" {
+				a.onTurnFinished(d.ID)
+			}
+		}
+
+	case "generation_completed", "generation_stopped":
+		id := ev.ThreadID()
+		if ev.Type == "generation_completed" {
+			a.w8OnCompleted(ev) // w8_shell.go: UnreadThreadsContext
+			// gb1_analytics.go: the analytics event
+			a.gb1GenCompleted(ev)
+		}
+		if ts := a.states[id]; ts != nil {
+			for mid, acc := range ts.accs {
+				delete(ts.accs, mid)
+				// Only rows still on the path: an accumulator for a message a
+				// slot replacement dropped (the regenerated-away version) must
+				// not live-write it back over its replacement.
+				if ts.data == nil || indexOf(ts.data.Messages, mid) < 0 {
+					continue
+				}
+				acc.Finalize()
+				a.writeLive(ts, acc.Msg)
+			}
+		}
+
+	case "generation_error", "error":
+		var d struct {
+			ThreadID string `json:"threadId"`
+			Error    any    `json:"error"`
+			Message  string `json:"message"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if ts := a.states[d.ThreadID]; ts != nil {
+			msg := d.Message
+			if s, ok := d.Error.(string); ok && s != "" {
+				msg = s
+			} else if m, ok := d.Error.(map[string]any); ok {
+				if s, ok := m["message"].(string); ok {
+					msg = s
+				}
+			}
+			if msg == "" {
+				msg = "Generation failed"
+			}
+			msg = a1GenErrorText(ev.Data, msg) // a1_main.go
+			ts.lastError = msg
+		}
+
+	case "message_added", "message_updated":
+		var m api.Message
+		if err := json.Unmarshal(ev.Data, &m); err != nil {
+			log.Printf("%s: %v", ev.Type, err)
+			return
+		}
+		a.onMessage(m, ev.Type == "message_added")
+
+	case "message_delta":
+		var d struct {
+			MessageID string      `json:"messageId"`
+			ThreadID  string      `json:"threadId"`
+			Deltas    []api.Delta `json:"deltas"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
+			log.Printf("message_delta: %v", err)
+			return
+		}
+		a.onDeltas(d.ThreadID, d.MessageID, d.Deltas)
+
+	case "message_deleted":
+		var d struct {
+			ID       string `json:"id"`
+			ThreadID string `json:"threadId"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if ts := a.states[d.ThreadID]; ts != nil && !a.mpSmoking(d.ID) { // mp_messages.go drops it after its smoke
+			a.removeMessages(ts, []string{d.ID}, "message_deleted")
+		}
+
+	case "message_rollback":
+		var d struct {
+			ThreadID          string   `json:"threadId"`
+			Mode              string   `json:"mode"`
+			DeletedMessageIDs []string `json:"deletedMessageIds"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if ts := a.states[d.ThreadID]; ts != nil && d.Mode == "files-and-messages" {
+			a.removeMessages(ts, d.DeletedMessageIDs, "message_rollback")
+		}
+
+	case "thread_created":
+		var t api.Thread
+		if json.Unmarshal(ev.Data, &t) == nil && t.ID != "" {
+			a.mergeThreadMeta(t)
+		}
+
+	case "thread_updated":
+		var t api.Thread
+		if json.Unmarshal(ev.Data, &t) != nil || t.ID == "" {
+			return
+		}
+		a.mergeThreadMeta(t)
+		// Structural changes (version switch, edit): authoritative refetch,
+		// requestedAt stamped inside fetchThread before the request.
+		if _, live := a.states[t.ID]; live {
+			a.fetchThread(t.ID)
+		}
+
+	case "thread_deleted":
+		a.removeThread(ev.ThreadID())
+		delete(a.unread, ev.ThreadID()) // w8: markRead
+
+	case "title_generating": // m1_title.go: the title thinks
+		var d struct {
+			ID                string `json:"id"`
+			IsGeneratingTitle bool   `json:"isGeneratingTitle"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.ID != "" {
+			m1TitleGenerating(d.ID, d.IsGeneratingTitle)
+		}
+
+	case "title_generated":
+		var d struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if t := a.threadByID(d.ID); t != nil {
+			m1TitleGenerated(d.ID, sbTitle(t), d.Title) // m1_title.go: thinking → delete → type
+			t.Title = d.Title
+		}
+		if ts := a.states[d.ID]; ts != nil && ts.data != nil {
+			next := *ts.data
+			next.Title = d.Title
+			ts.data = &next
+		}
+
+	case "context_usage_update":
+		var d struct {
+			ThreadID string `json:"threadId"`
+			api.ContextUsage
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" {
+			u := d.ContextUsage
+			a.ctxUsage[d.ThreadID] = &u
+		}
+
+	case "terminal_created", "terminal_closed":
+		a.artTermEvent(ev)
+	}
+}
+
+// onMessage folds a full message row in (message_added / message_updated).
+func (a *App) onMessage(m api.Message, added bool) {
+	if m.ParentToolCallID != nil {
+		return // subagent rows render inside their task block
+	}
+	ts := a.states[m.ThreadID]
+	if ts == nil {
+		return // not a live thread; its next entry fetch will have it
+	}
+	if ts.ledger.IsTombstoned(m.ID) {
+		return
+	}
+	acc := ts.accs[m.ID]
+	if acc == nil {
+		acc = api.NewAccumulator(m)
+		ts.accs[m.ID] = acc
+		if early := ts.early[m.ID]; len(early) > 0 {
+			acc.Apply(early)
+			delete(ts.early, m.ID)
+		}
+	} else {
+		acc.MergeSnapshot(m)
+	}
+	if !added {
+		// message_updated for a row that is not in the list is ignored by
+		// the renderer too (findMessageIndex === -1).
+		if ts.data == nil || indexOf(ts.data.Messages, m.ID) < 0 {
+			return
+		}
+	}
+	a.writeLive(ts, acc.Msg)
+}
+
+func (a *App) onDeltas(threadID, messageID string, ds []api.Delta) {
+	ts := a.states[threadID]
+	if ts == nil || ts.ledger.IsTombstoned(messageID) {
+		return
+	}
+	acc := ts.accs[messageID]
+	if acc == nil {
+		if ts.data != nil {
+			if i := indexOf(ts.data.Messages, messageID); i >= 0 {
+				acc = api.NewAccumulator(ts.data.Messages[i])
+				ts.accs[messageID] = acc
+			}
+		}
+		if acc == nil {
+			ts.early[messageID] = append(ts.early[messageID], ds...)
+			return
+		}
+	}
+	if acc.Apply(ds) {
+		a.writeLive(ts, acc.Msg)
+		a.polSynthOnDeltas(threadID, messageID, ds)
+	}
+}
+
+// writeLive merges a live message through the ledger (rule 3).
+func (a *App) writeLive(ts *threadState, m api.Message) {
+	ts.ledger.MarkLiveWrite(m.ID)
+	base := ts.data
+	if base == nil {
+		base = &api.ThreadWithMessages{Thread: api.Thread{ID: ts.id}}
+	}
+	next := ts.ledger.Merge(base, m.Clone())
+	a.setMessages(ts, next, "live")
+	// A slot replacement drops the old version (and its tail) from the
+	// path; their accumulators go with them.
+	for id := range ts.accs {
+		if ts.ledger.IsPathDropped(id) && indexOf(ts.data.Messages, id) < 0 {
+			delete(ts.accs, id)
+		}
+	}
+}
+
+// removeMessages tombstones ids and then drops them: removal with proof.
+func (a *App) removeMessages(ts *threadState, ids []string, reason string) {
+	gone := map[string]bool{}
+	for _, id := range ids {
+		ts.ledger.AddTombstone(id)
+		delete(ts.accs, id)
+		gone[id] = true
+	}
+	if ts.data == nil {
+		return
+	}
+	next := *ts.data
+	next.Messages = make([]api.Message, 0, len(ts.data.Messages))
+	for _, m := range ts.data.Messages {
+		if !gone[m.ID] {
+			next.Messages = append(next.Messages, m)
+		}
+	}
+	a.setMessages(ts, &next, reason)
+}
+
+func (a *App) onTurnFinished(threadID string) {
+	a.cmpTurnFinished(threadID)
+	// The unread mark is generation_completed's (w8OnCompleted).
+	if ts := a.states[threadID]; ts != nil {
+		for id := range ts.accs {
+			delete(ts.accs, id)
+		}
+	}
+}
+
+func indexOf(ms []api.Message, id string) int {
+	for i := range ms {
+		if ms[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// ---- outgoing ----
+
+// send submits text in the current thread (creating one from home).
+func (a *App) send(text string) {
+	if a.client == nil || a.socket == nil {
+		a.showToast("Not connected to the Alma server yet")
+		return
+	}
+	if a.msgResendEdit(text) {
+		return
+	}
+	if a.current == "" {
+		a.createAndSend(text)
+		return
+	}
+	a.sendTo(a.current, text)
+}
+
+func (a *App) createAndSend(text string) {
+	c := a.client
+	model := a.pickModel()
+	incognito := a.incognito
+	go func() {
+		body := map[string]any{"title": api.NewThreadTitle}
+		if incognito {
+			body["isIncognito"] = true
+		}
+		if model != "" {
+			body["model"] = model
+		}
+		t, err := c.CreateThread(a.ctx, body)
+		a.update(func() {
+			if err != nil {
+				a.showError("Couldn't create chat: " + err.Error())
+				return
+			}
+			a.mergeThreadMeta(*t)
+			ts := a.state(t.ID)
+			ts.data = &api.ThreadWithMessages{Thread: *t}
+			a.pushNav(t.ID)
+			a.current = t.ID
+			a.incognito = false
+			ts.entryFence = nowMs()
+			a.sendTo(t.ID, text)
+		})
+	}()
+}
+
+func (a *App) pickModel() string {
+	if a.current != "" {
+		if ts := a.states[a.current]; ts != nil && ts.data != nil && ts.data.Model != "" {
+			return ts.data.Model
+		}
+		if t := a.threadByID(a.current); t != nil && t.Model != "" {
+			return t.Model
+		}
+	}
+	if a.draftModel != "" {
+		return a.draftModel
+	}
+	if a.defaultModel != "" {
+		return a.defaultModel
+	}
+	if len(a.models) > 0 {
+		return a.models[0].Key()
+	}
+	return ""
+}
+
+func (a *App) sendTo(threadID, text string) {
+	ts := a.state(threadID)
+	suffix := strconv.FormatInt(nowMs(), 10)
+	oid := ledger.OptimisticID(suffix)
+	depth := 0
+	if ts.data != nil {
+		depth = len(ts.data.Messages)
+	}
+	parts := []api.Part{{Type: "text", Text: text}}
+	opt := api.Message{
+		ID: oid, ThreadID: threadID,
+		Message:   api.UIMessage{ID: oid, Role: "user", Parts: parts},
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		Metadata:  api.Meta{Depth: &depth, OptimisticID: oid},
+	}
+	a.writeLive(ts, opt)
+	ts.lastError = ""
+
+	generating := a.generating[threadID]
+	typ := "generate_response"
+	if generating {
+		typ = "steer_generation"
+	}
+	payload := map[string]any{
+		"threadId":            threadID,
+		"tools":               []string{"__auto__"},
+		"enabledMCPServerIds": []string{},
+		"model":               a.pickModel(),
+		"userMessage":         map[string]any{"role": "user", "parts": parts},
+		"userMessageMetadata": map[string]any{"sentAtTimeZone": ianaZone(), "optimisticId": oid},
+		"fromQuickChat":       false,
+	}
+	if ts.data != nil && ts.data.ReasoningEffort != "" {
+		payload["reasoningEffort"] = ts.data.ReasoningEffort
+	}
+	sock := a.socket
+	if sock == nil {
+		return
+	}
+	go func() {
+		err := sock.Send(a.ctx, typ, payload)
+		if err != nil {
+			a.update(func() { a.showToast("Couldn't send: " + err.Error()) })
+			return
+		}
+		a.confirmOptimistic(threadID, oid, typ, payload, 0)
+	}()
+}
+
+// confirmOptimistic waits for the server echo; after 15s it refetches and
+// resends at most twice (as ChatLayout's optimistic watchdog).
+func (a *App) confirmOptimistic(threadID, oid, typ string, payload map[string]any, attempt int) {
+	time.AfterFunc(15*time.Second, func() {
+		a.update(func() {
+			ts := a.states[threadID]
+			if ts == nil || ts.data == nil || indexOf(ts.data.Messages, oid) < 0 {
+				return // echoed (placeholder replaced) or thread gone
+			}
+			a.fetchThread(threadID)
+			if attempt >= 2 || a.generating[threadID] {
+				return
+			}
+			sock := a.socket
+			go func() {
+				if sock.Send(a.ctx, typ, payload) == nil {
+					a.confirmOptimistic(threadID, oid, typ, payload, attempt+1)
+				}
+			}()
+		})
+	})
+}
+
+func (a *App) stop(threadID string) {
+	if a.socket == nil {
+		return
+	}
+	sock := a.socket
+	go func() { _ = sock.Send(a.ctx, "stop_generation", map[string]any{"threadId": threadID}) }()
+}
+
+func (a *App) regenerate(threadID, assistantID string) {
+	if a.socket == nil {
+		return
+	}
+	if true { // w4_regen.go: composer selections + stop-then-retry
+		a.w4Regenerate(threadID, assistantID)
+		return
+	}
+	payload := map[string]any{
+		"threadId":            threadID,
+		"tools":               []string{"__auto__"},
+		"enabledMCPServerIds": []string{},
+		"model":               a.pickModel(),
+		"userMessage":         nil,
+		"retryOfMessageId":    assistantID,
+		"fromQuickChat":       false,
+	}
+	sock := a.socket
+	go func() {
+		if err := sock.Send(a.ctx, "generate_response", payload); err != nil {
+			a.update(func() { a.showToast("Couldn't regenerate: " + err.Error()) })
+		}
+	}()
+}
+
+func (a *App) switchVersion(threadID, messageID, dir string) {
+	c := a.client
+	go func() {
+		_, err := c.SwitchVersion(a.ctx, messageID, dir)
+		a.update(func() {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			a.fetchThread(threadID) // the server excluded the old branch
+		})
+	}()
+}
+
+func (a *App) deleteMessage(threadID, messageID string) {
+	c := a.client
+	if ts := a.states[threadID]; ts != nil {
+		a.mpDeleteMessage(ts, messageID) // mp_messages.go: tombstone now, smoke, drop after 750ms
+	}
+	go func() {
+		if err := c.DeleteMessage(a.ctx, messageID); err != nil {
+			a.update(func() { a.showError(err.Error()); a.fetchThread(threadID) })
+		}
+	}()
+}
+
+func (a *App) newChat() {
+	a.navigate("")
+}
+
+func (a *App) renameThread(id, title string) {
+	if t := a.threadByID(id); t != nil {
+		t.Title = title
+	}
+	c := a.client
+	go func() {
+		if _, err := c.UpdateThread(a.ctx, id, map[string]any{"title": title}); err != nil {
+			a.update(func() {
+				delete(a.goneThreads, id) // still there: let the refetch restore it
+				a.showError(err.Error())
+				a.fetchThreads()
+			})
+		}
+	}()
+}
+
+func (a *App) setFavorite(id string, fav bool) {
+	if t := a.threadByID(id); t != nil {
+		t.IsFavorited = fav
+	}
+	c := a.client
+	go func() {
+		if _, err := c.UpdateThread(a.ctx, id, map[string]any{"isFavorited": fav, "skipUpdatedAt": true}); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+}
+
+func (a *App) deleteThread(id string) {
+	a.removeThread(id)
+	c := a.client
+	go func() {
+		if err := c.DeleteThread(a.ctx, id); err != nil {
+			a.update(func() { a.showError(err.Error()); a.fetchThreads() })
+		}
+	}()
+}
+
+func (a *App) setThreadModel(id, model string) {
+	if id == "" {
+		a.draftModel = model
+		return
+	}
+	if ts := a.states[id]; ts != nil && ts.data != nil {
+		next := *ts.data
+		next.Model = model
+		ts.data = &next
+	}
+	if t := a.threadByID(id); t != nil {
+		t.Model = model
+	}
+	c := a.client
+	go func() {
+		if _, err := c.UpdateThread(a.ctx, id, map[string]any{"model": model}); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+}

@@ -1,0 +1,612 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+func (a *App) main(c *ui.Context, p *theme.Palette) {
+	if a.bpFocusActive() { // bp_focus.go: the dock has the area, the composer floats
+		return
+	}
+	a.cgRevealFade(c, ui.Column(c).Grow(1).FillHeight(), cgRevContent).Children(func() { // cg_reveal.go
+		a.topBar(c, p)
+		if a.backendErr != "" {
+			ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, "The Alma server didn't start").FontWeight(600).FontSize(textBody)
+				ui.Text(c, a.backendErr).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(560)
+			})
+			return
+		}
+		if a.current == "" {
+			if a.cvPage(c, p) {
+				return
+			}
+			a.home(c, p)
+			return
+		}
+		a.cv.page = ""
+		a.cvSplitHost(c, p, func(ts *threadState) { // chatview_split.go
+			a.chat(c, p, ts)
+			a.cgRevealFade(c, ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75), cgRevInput).Children(func() { // cg_reveal.go; p1: pb-3 is 9.75 (was 9.8)
+				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
+				a.cvIndAbove(c, p, ts)       // chatview_indicators.go
+				a.msgAboveComposer(c, p, ts)
+				a.composer(c, p, false)
+			})
+		})
+	})
+}
+
+// topBar is the main pane's title strip (TitleBar): the scrolled shadow,
+// the strip buttons when the sidebar is hidden, HistoryNav, and the
+// centered title / ThreadMetaSummary (chatview_title.go).
+func (a *App) topBar(c *ui.Context, p *theme.Palette) {
+	start := a.sbTopBarStart()
+	p = w3BandP(p) // w3_retro.go: on the title band
+	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(12.1, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
+		a.cvTitleShadow(c, p)
+		if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
+			a.goBack()
+		}
+		if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
+			a.goForward()
+		}
+		a.cvTitleCenter(c, p)
+		a.cvCrewPill(c, p) // chatview_crew.go: AgentCrewPanel
+		// src_resources.go: ThreadResourcesButton
+		a.srcResourcesButton(c, p)
+	})
+}
+
+// home is the new-chat hero: avatar, serif heading, subtitle, composer.
+func (a *App) home(c *ui.Context, p *theme.Palette) {
+	a.w8HomeDrop(ui.Column(c)).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Padding(w3Num(0.9, 0.9+fa7RetroGap), 0, 9.1, 0).Children(func() { // fa7: +8 under the 31px retro band; m3: hero centre at Electron's (heading y 388.7)
+		a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Alma")) // mp_messages.go: hero-fade
+		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroTitle", "Where shall we begin?")).Font(theme.FontSerif).FontSize(29.25).FontWeight(600).
+			LineHeight(32.5/29.25).LetterSpacing(-0.73).TextColor(p.Foreground).Margin(19.5, 0, 0, 0))
+		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroSubtitle", "An idea, a half-thought, a paste — Alma takes it from there.")).
+			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(9.7, 0, 0, 0))
+		a.mpHeroFade(c, ui.Column(c).Width(494).Margin(26, 0, 0, 0)).Children(func() {
+			a.composer(c, p, true)
+		})
+		a.a1HomeSuggestions(c, p) // a1_main.go
+		a.cvHomeCTA(c, p)         // chatview_home.go: no-provider CTA
+		if a.client == nil {
+			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
+				ui.Text(c, "Starting the Alma server…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			})
+		}
+	})
+}
+
+func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
+	if ts.data == nil {
+		ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
+			if ts.err != "" {
+				ui.Text(c, ts.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
+				if ui.Button(c, "Retry").Clicked() {
+					a.fetchThread(ts.id)
+				}
+			} else {
+				ui.Spinner(c).FontSize(textBody)
+			}
+		})
+		return
+	}
+	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
+	generating := a.generating[ts.id]
+	a.fa7RetroListGap(c, ts) // fa7_retro.go
+	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
+	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
+	pane.Children(func() {
+		a.chatList(c, p, ts, msgs, generating)
+		if a.qwQcOverlays(c, p, ts) { // Quick Chat: its own floater only (qw_qc_compact.go)
+			return
+		}
+		a.cvScrollButton(c, p, ts)
+		a.cvTimelineView(c, p, ts, pane)
+		if !a.cvTeamPaneBuilding() { // chatview_team_pane.go: the Team private pane never splits
+			a.cvSplitDropTarget(c, p, ts, pane) // chatview_split.go
+		}
+		a.cvDebugPanel(c, p, ts) // chatview_debug.go
+	})
+}
+
+// chatList is the virtualized message list.
+func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool) {
+	jumpRow := a.czJumpRow(ts) // a smooth scroll to a message (cz_jump.go)
+	var list ui.Element
+	// n1: 93e4024b a pending steer is not the live tail
+	tail := n1LiveTailIndex(msgs, generating)
+	list = ui.List(c, &ts.list, len(msgs), func(i int) {
+		last := i == tail
+		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
+		if i == jumpRow {
+			a.czJumpSeen(ts, list, row)
+		}
+		hovered := row.Hovered()
+		a.mpRowSmoke(c, row, msgs[i].ID) // mp_messages.go
+		a.x1TxRow(row, msgs[i].ID)       // x1_translate.go: data-message-id
+		// n3a_reply.go: reply menu, jump flash
+		a.n3aRow(c, p, ts, row, msgs, i, last && generating)
+		row.Children(func() {
+			a.msgRow(c, p, ts, msgs, i, last && generating, hovered)
+		})
+		if i == len(msgs)-1 { // w6_imagegen.go: List lays out only its rows
+			a.w6ListFooter(c, p, ts, msgs, generating)
+		}
+	})
+	// Chat.tsx's top breath (pt-3 pb-2 above the list, 47+8.25 = 39+16.25;
+	// p1: was 8.3, which put every row 0.05 low and, with the LayoutUnit
+	// floor of an 18.2px line above, the mermaid box past a device-px
+	// rounding edge: one device px low)
+	// sits outside the scroller: rows scroll under the title strip's edge
+	// clipped at the spacer, not into it. Quick Chat keeps its padding.
+	lt, lr, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
+	if !a.qwQuickChat() {
+		list.FillWidth().Grow(1).Margin(lt, 0, 0, 0)
+		lt = 0
+	} else {
+		list.Fill()
+	}
+	// t2_listpad.go: the open dock drops the rail's clearance
+	lr = a.t2ListPadR(list, ts, lr)
+	a.czJumpList(c, ts, list, lt) // cz_jump.go
+	a.z5ActWheel(list)            // z5_actwheel.go: any wheel ends a segment's anchor
+	// w6_cardjump.go: a crew jump lands on its Task card
+	a.w6CardJumpList(c, ts, list, lt)
+	list.Padding(lt, lr, lb, ll).Justify(ui.Start)
+}
+
+func (a *App) message(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, streaming, hovered bool) {
+	if m.Role() == "user" {
+		ui.Column(c).AlignItems(ui.End).Children(func() {
+			for _, pt := range m.Message.Parts {
+				if pt.Type == "file" {
+					ui.Row(c).Gap(6.5).Padding(6.5, 9.75).Margin(0, 0, 4, 0).Radius(radiusXl).Border(1, p.Border).Background(p.Card).Children(func() {
+						ui.Icon(c, luPaperclip).Size(iconSize, iconSize).TextColor(p.MutedForeground)
+						name := pt.Filename
+						if name == "" {
+							name = pt.MediaType
+						}
+						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm)
+					})
+				}
+			}
+			if txt := messageText(m); txt != "" {
+				ui.Text(c, txt).Selectable().FontSize(textBody).LineHeight(czDenLH()).
+					Padding(9.7, 13).Radius(24, 4, 24, 24).
+					Background(p.ChatUserBg).TextColor(p.ChatUserFg).MaxWidthPercent(80)
+			}
+			row := ui.Row(c).Height(iconBtn).Margin(9.75, 0, 0, 0).Gap(3.25).AlignItems(ui.Center)
+			toolbarFade(row, hovered || a.msgMenu == m.ID)
+			row.Children(func() {
+				a.versionNav(c, p, ts, m)
+				if (ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
+					c.WriteClipboard(messageText(m))
+				}
+			})
+		})
+		return
+	}
+	ui.Column(c).Padding(12.1, 13, 0, 15).Children(func() {
+		for i := range m.Message.Parts {
+			pt := &m.Message.Parts[i]
+			lastPart := i == len(m.Message.Parts)-1
+			switch {
+			case pt.Type == "text":
+				if strings.TrimSpace(pt.Text) == "" {
+					continue
+				}
+				ui.Column(c).Margin(0, 0, 9.75, 0).Children(func() {
+					if streaming && lastPart && pt.State != "done" {
+						markdown.Stream(c, pt.Text, &a.md)
+					} else {
+						markdown.View(c, pt.Text, &a.md)
+					}
+				})
+			case pt.Type == "reasoning":
+				a.reasoning(c, p, m.ID, i, pt, streaming && lastPart)
+			case pt.IsTool():
+				a.toolBlock(c, p, pt)
+			}
+		}
+		if !streaming {
+			a.assistantActions(c, p, ts, m, hovered)
+		}
+	})
+}
+
+type toolbarKey struct{}
+
+// toolbarFade is the message footer's [transition:opacity_150ms]: it
+// fades in on hover, and out (the visibility held 150ms) after, along
+// CSS's ease; the menu it opened keeps it shown.
+func toolbarFade(row ui.Element, shown bool) {
+	if o := row.AnimateWith(toolbarKey{}, boolf(shown), hoverDuration, cssEase); o < 1 {
+		row.Opacity(o)
+	}
+}
+
+func boolf(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (a *App) reasoning(c *ui.Context, p *theme.Palette, msgID string, idx int, pt *api.Part, live bool) {
+	key := fmt.Sprintf("%s#r%d", msgID, idx)
+	open, set := a.openTools[key]
+	if !set {
+		open = live // auto-collapse once the reasoning is done
+	}
+	label := i18n.T("reasoning.thought", "Thought")
+	if live {
+		label = i18n.T("reasoning.thinking", "Thinking...")
+	}
+	ui.Column(c).Gap(4).Margin(0, 0, 9.75, 0).Children(func() {
+		h := ui.ButtonBase(c).Gap(4.9).AlignItems(ui.Center).Label(label)
+		if h.Clicked() {
+			a.openTools[key] = !open
+		}
+		h.Children(func() {
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			ic := luChevronRight
+			if open {
+				ic = luChevronDown
+			}
+			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+		})
+		if open && strings.TrimSpace(pt.Text) != "" {
+			ui.Column(c).PaddingStart(9.75).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Children(func() {
+				ui.Text(c, pt.Text).Selectable().FontSize(textSm).LineHeight(1.6).TextColor(p.MutedForeground)
+			})
+		}
+	})
+}
+
+func (a *App) toolBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
+	key := "tool:" + pt.ToolCallID
+	open := a.openTools[key]
+	status := map[string]string{
+		"input-streaming":  "Pending",
+		"input-available":  "Running",
+		"output-available": "Done",
+		"output-error":     "Error",
+		"output-denied":    "Denied",
+	}[pt.State]
+	ui.Column(c).Margin(0, 0, 9.75, 0).Radius(radiusXl).Border(1, p.CodeBlockEdge).Background(p.Card).Clip().Children(func() {
+		h := ui.ButtonBase(c).Height(29.3).PaddingX(9.75).Gap(6.5).AlignItems(ui.Center).Label(pt.Tool())
+		if h.Hovered() {
+			h.Background(p.Muted.Alpha(0.5))
+		}
+		if h.Clicked() {
+			a.openTools[key] = !open
+		}
+		h.Children(func() {
+			ui.Icon(c, luWrench).Size(iconSize, iconSize).TextColor(p.MutedForeground)
+			ui.Text(c, pt.Tool()).FontSize(textSm).LineHeight(lhSm).FontWeight(500).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			if pt.State == "input-streaming" || pt.State == "input-available" {
+				ui.Spinner(c).FontSize(textXs).LineHeight(lhXs)
+			}
+			col := p.MutedForeground
+			if pt.State == "output-error" {
+				col = p.Destructive
+			}
+			ui.Text(c, status).FontSize(textXs).LineHeight(lhXs).TextColor(col)
+			ic := luChevronRight
+			if open {
+				ic = luChevronDown
+			}
+			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+		})
+		if open {
+			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.CodeBlockEdge).Children(func() {
+				a.toolBlockBody(c, p, pt)
+			})
+		}
+	})
+}
+
+// toolBlockBody is ToolContent outside the segment rail
+// (ChatMessageCard's non-headless branch): Bash as BashToolContent,
+// Edit/Write under a Changes/Content heading, ACP diffs under File
+// Changes, anything else Arguments then Result.
+func (a *App) toolBlockBody(c *ui.Context, p *theme.Palette, pt *api.Part) {
+	pt = y1StripPart(pt) // y1_origin.go: model-only markers
+	name := msgToolName(pt)
+	switch {
+	case name == "Bash":
+		in := msgInput(pt)
+		if cmd := msgStr(in["command"]); cmd != "" {
+			ui.Column(c).Padding(13, 13, 6.5, 13).Gap(6.5).Children(func() {
+				a.msgSectionTitle(c, p, "toolBlock.command", "Command")
+				a.msgCodeBox(c, p, "cmd:"+pt.ToolCallID, cmd, "bash")
+			})
+		}
+		ui.Column(c).Padding(0, 13, 13, 13).Children(func() { a.msgBashBare(c, p, pt) })
+	case name == "Edit" || name == "Write":
+		if a.w6EditBlock(c, p, pt, name) { // w6_diff.go
+			a.msgResult(c, p, pt)
+			return
+		}
+		key, fb := "toolBlock.changes", "Changes"
+		if name == "Write" {
+			key, fb = "toolBlock.content", "Content"
+		}
+		ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+			a.msgSectionTitle(c, p, key, fb)
+			if fp := msgStr(msgInput(pt)["file_path"]); fp != "" {
+				ui.Text(c, fp).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			}
+			a.msgDiffBare(c, p, pt, name)
+		})
+		a.msgResult(c, p, pt)
+	default:
+		if diffs := toolACPDiffs(pt.Output); len(diffs) > 0 {
+			ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+				a.msgSectionTitle(c, p, "toolBlock.fileChanges", "File Changes")
+				for i, d := range diffs {
+					ui.Column(c.Key(fmt.Sprint("acpdiff", i))).Gap(3.25).Children(func() {
+						ui.Text(c, d.Path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						a.w6ACPDiff(c, p, pt.ToolCallID, i, d.Path, d.OldText, d.NewText) // w6_diff.go
+					})
+				}
+			})
+			return
+		}
+		a.msgArguments(c, p, pt)
+		a.msgResult(c, p, pt)
+	}
+}
+
+type toolACPDiff struct {
+	Path    string `json:"path"`
+	OldText string `json:"oldText"`
+	NewText string `json:"newText"`
+}
+
+// toolACPDiffs is tool.tsx's diffContents: an ACP tool output's
+// {type:"diff", path, oldText, newText} entries: an array of them, or one.
+func toolACPDiffs(out json.RawMessage) []toolACPDiff {
+	if len(out) == 0 {
+		return nil
+	}
+	type item struct {
+		Type string `json:"type"`
+		toolACPDiff
+	}
+	var list []item
+	if json.Unmarshal(out, &list) != nil {
+		var one item
+		if json.Unmarshal(out, &one) != nil {
+			return nil
+		}
+		list = []item{one}
+	}
+	var r []toolACPDiff
+	for _, it := range list {
+		if it.Type == "diff" && it.NewText != "" {
+			r = append(r, it.toolACPDiff)
+		}
+	}
+	return r
+}
+
+// assistantActions is the hover footer: copy, read aloud, regenerate,
+// more, version switcher, then the time.
+func (a *App) assistantActions(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, hovered bool) {
+	// variant="ghost" as is: hover:bg-muted/50.
+	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+	row := ui.Row(c).Height(iconBtn).Margin(16.25, 0, 6.5, -6.5).Gap(3.25).AlignItems(ui.Center)
+	toolbarFade(row, hovered || a.msgMenu == m.ID)
+	row.Children(func() {
+		// Copy turns into a green check at scale-110 for 1.5s, the
+		// button's transition-all duration-200 easing it in and out.
+		copied := a.copiedMsg == m.ID && c.Now().Before(a.copiedUntil)
+		if copied {
+			c.After(a.copiedUntil.Sub(c.Now()))
+		}
+		cb, icon := btn, luCopy
+		cb.dur = 200 * time.Millisecond
+		if copied {
+			cb.fg, cb.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
+			if p.Dark {
+				cb.fg = ui.Hex("#4ade80")
+			}
+		}
+		if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
+			c.WriteClipboard(messageText(m))
+			a.copiedMsg, a.copiedUntil = m.ID, c.Now().Add(1500*time.Millisecond)
+		}
+		btn.build(c, p, luVolume2, "Read aloud")
+		rb := btn
+		rb.disabled = a.pickModel() == ""
+		if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
+			a.regenerate(ts.id, m.ID)
+		}
+		more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+		if more.Clicked() {
+			a.msgMenu = m.ID
+		}
+		a.messageMenu(c, p, ts, m, more)
+		a.versionNav(c, p, ts, m)
+		at := m.CreatedAt
+		if at == "" {
+			at = m.Timestamp
+		}
+		if s := clockTime(at); s != "" {
+			ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MarginStart(3.25), true) // z6: a <span>, no capture candidate
+		}
+	})
+}
+
+func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message) {
+	vc, vi := m.Metadata.VersionCount, m.Metadata.VersionIndex
+	if vc == nil || *vc <= 1 || vi == nil {
+		return
+	}
+	btn := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground}
+	ui.Row(c).AlignItems(ui.Center).Children(func() {
+		b := btn
+		b.disabled = *vi <= 0
+		if b.build(c, p, luChevronLeft, i18n.T("chat.messageMenu.previousVersion", "Previous version")).Clicked() && *vi > 0 {
+			a.switchVersion(ts.id, m.ID, "prev")
+		}
+		ui.Text(c, fmt.Sprintf("%d/%d", *vi+1, *vc)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		b = btn
+		b.disabled = *vi >= *vc-1
+		if b.build(c, p, luChevronRight, i18n.T("chat.messageMenu.nextVersion", "Next version")).Clicked() && *vi < *vc-1 {
+			a.switchVersion(ts.id, m.ID, "next")
+		}
+	})
+}
+
+// ---- markdown ----
+
+// applyMarkdownTheme styles assistant Markdown as the Electron renderer:
+// 13px at 1.6, Ioskeley Mono code, shiki one-light / one-dark-pro.
+func (a *App) applyMarkdownTheme(p *theme.Palette) {
+	if a.w2MdSchemeStale(p) {
+		a.md.Theme = nil
+	}
+	if a.mdDark == p.Dark && a.md.Theme != nil {
+		return
+	}
+	a.mdDark = p.Dark
+	th := p.UI()
+	ct := editor.DefaultTheme(th)
+	tok := func(k editor.TokenKind, hex string, italic bool) {
+		ct.Tokens[k] = editor.TokenStyle{Color: ui.Hex(hex), Italic: italic}
+	}
+	if p.Dark {
+		ct.Text = ui.Hex("#abb2bf")
+		tok(editor.TokenText, "#abb2bf", false)
+		tok(editor.TokenKeyword, "#c678dd", false)
+		tok(editor.TokenType, "#e5c07b", false)
+		tok(editor.TokenFunction, "#61afef", false)
+		tok(editor.TokenVariable, "#e06c75", false)
+		tok(editor.TokenProperty, "#61afef", false)
+		tok(editor.TokenConstant, "#d19a66", false)
+		tok(editor.TokenNumber, "#d19a66", false)
+		tok(editor.TokenString, "#98c379", false)
+		tok(editor.TokenEscape, "#56b6c2", false)
+		tok(editor.TokenRegexp, "#56b6c2", false)
+		tok(editor.TokenComment, "#7f848e", true)
+		tok(editor.TokenOperator, "#56b6c2", false)
+		tok(editor.TokenPunctuation, "#abb2bf", false)
+		tok(editor.TokenTag, "#e06c75", false)
+		tok(editor.TokenAttribute, "#d19a66", false)
+		tok(editor.TokenMeta, "#61afef", false)
+	} else {
+		ct.Text = ui.Hex("#383a42")
+		tok(editor.TokenText, "#383a42", false)
+		tok(editor.TokenKeyword, "#a626a4", false)
+		tok(editor.TokenType, "#c18401", false)
+		tok(editor.TokenFunction, "#4078f2", false)
+		tok(editor.TokenVariable, "#e45649", false)
+		tok(editor.TokenProperty, "#4078f2", false)
+		tok(editor.TokenConstant, "#986801", false)
+		tok(editor.TokenNumber, "#986801", false)
+		tok(editor.TokenString, "#50a14f", false)
+		tok(editor.TokenEscape, "#0184bc", false)
+		tok(editor.TokenRegexp, "#0184bc", false)
+		tok(editor.TokenComment, "#a0a1a7", true)
+		tok(editor.TokenOperator, "#383a42", false)
+		tok(editor.TokenPunctuation, "#383a42", false)
+		tok(editor.TokenTag, "#e45649", false)
+		tok(editor.TokenAttribute, "#986801", false)
+		tok(editor.TokenMeta, "#4078f2", false)
+	}
+	a.w2MdSchemeTokens(p, ct)
+	a.md.Theme = &markdown.Theme{
+		FontSize:       textBody,
+		CodeFont:       theme.FontMono,
+		LineHeight:     1.6,
+		CodeLineHeight: 1.5,
+		Text:           p.Foreground,
+		Muted:          p.MutedForeground,
+		Link:           p.Primary,
+		Strong:         p.Foreground,
+		StrongWeight:   600,
+		CodeSize:       textSm / textBody,
+		BlockSpacing:   0.75,
+		ItemSpacing:    0.25,
+		ListIndent:     1.7,
+		// .alma-prose + Streamdown: list-inside markers in the text color,
+		// ol/ul padding-left 0.5rem, li padding-block 0.125rem, nested
+		// lists margin-left 1.5rem and margin-block 0.25rem.
+		InsideMarkers:       true,
+		Marker:              p.Foreground,
+		ListPadding:         0.5,
+		ListItemPadding:     0.125,
+		NestedListIndent:    1.5,
+		NestedListSpacing:   0.25,
+		CodeBlockBackground: p.CodeBlockBg,
+		CodeBlockBorder:     p.CodeBlockEdge,
+		CodeBlockRadius:     radiusXl,
+		CodeBlockPadding:    1, // p-4
+		CodeColors:          ct,
+	}
+	a.md.CodeBlock = a.codeBlock
+	a.md.Theme.RuleSpacing = fb1ProseRule // fb1_markdown.go
+}
+
+// codeBlock is the Electron CodeBlock: a 28px header (language, copy)
+// over a divider, then the highlighted code.
+func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
+	if a.w5CodeBlock(c, b) { // w5_codeblock.go
+		return
+	}
+	p := paletteLight
+	if a.mdDark {
+		p = paletteDark
+	}
+	p = a.w2CodeBlockPal(p) // w2_mdtheme.go: the themed palette
+	ui.Column(c).Background(p.CodeBlockBg).Border(1, p.CodeBlockEdge).Radius(radiusXl).Clip().Children(func() {
+		ui.Row(c).Height(27).PaddingStart(6.5).PaddingEnd(3.25).Gap(4.875).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.CodeBlockEdge).Children(func() {
+			if b.Language != "" {
+				if ic := langIcon(b.Language); ic != nil {
+					ui.Image(c, ic).Size(12, 12)
+				}
+				ui.Text(c, b.Language).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+			}
+			ui.Spacer(c)
+			key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
+			copied := !a.copiedAt[key].IsZero() && c.Now().Sub(a.copiedAt[key]) < 2*time.Second
+			icon := luCopy
+			if copied {
+				icon = luCheck
+			}
+			btn := ghostIcon{w: 19.5, radius: radiusXs, icon: 11.4, fg: p.MutedForeground}.build(c, p, icon, "Copy code")
+			if btn.Clicked() && !b.Open {
+				c.WriteClipboard(b.Code())
+				a.copiedAt[key] = c.Now()
+				c.After(2 * time.Second)
+			}
+		})
+		// pre p-4: Body pads em(0.25) on top, so add the rest.
+		// z6: the <pre> (a capture candidate) holds that padding too.
+		pre := ui.Column(c).Padding(13-3.25, 0, 0, 0)
+		ui.MarkBlock(pre, false)
+		pre.Children(func() {
+			// p1: the pre is text-sm (rem), not the theme's code-span size
+			// (.alma-prose's 0.9em, 11.7px) the Body takes.
+			b.Body(c).FontSize(textSm)
+		})
+	})
+}

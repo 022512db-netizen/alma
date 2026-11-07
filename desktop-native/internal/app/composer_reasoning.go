@@ -1,0 +1,259 @@
+package app
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// cmpHover is a Radix HoverCard's open state: it opens openDelay after
+// the pointer enters the trigger and closes closeDelay after it left both
+// the trigger and the card.
+type cmpHover struct {
+	open bool
+	want bool
+	gen  int
+	pres presence
+	h    float32 // the card's measured height, for the side it opens on
+	top  bool    // side="top": over the anchor unless there is no room there
+}
+
+// track feeds the frame's hover; timers wake the loop through a.update.
+func (h *cmpHover) track(a *App, in bool, openDelay, closeDelay time.Duration) {
+	if in == h.want {
+		return
+	}
+	h.want = in
+	h.gen++
+	if in == h.open {
+		return
+	}
+	g := h.gen
+	d := closeDelay
+	if in {
+		d = openDelay
+	}
+	time.AfterFunc(d, func() {
+		a.update(func() {
+			if h.gen == g {
+				h.open = in
+			}
+		})
+	})
+}
+
+// cmpCard shows a HoverCardContent (or PopoverContent) under anchor, or
+// over it where there is no room below: rounded-md border shadow-md
+// bg-popover, sideOffset off, with the Radix enter/exit.
+func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmpHover, w, off float32, body func(panel ui.Element)) ui.Element {
+	open := h.open
+	shown := h.pres.shown(open)
+	if !shown {
+		return ui.Element{}
+	}
+	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+		if h.top {
+			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, off, 0)
+		} else {
+			panel.Margin(off, 0, 0, 0)
+		}
+		menuPanel(panel, p, w).Padding(0).Clip().Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1))
+		_, wh := c.Size()
+		ab := anchor.Bounds()
+		if hh := panel.Bounds().H; hh > 0 {
+			h.h = hh
+		}
+		est := h.h
+		if est == 0 {
+			est = 300
+		}
+		above := ab.Y+ab.H+off+est > wh
+		if h.top {
+			above = ab.Y-off-est >= 0
+		}
+		if above {
+			h.pres.radix(panel, open, 0, slide, 0, 1)
+		} else {
+			h.pres.radix(panel, open, 0, -slide, 0, 0)
+		}
+		body(panel)
+	})
+	if open && !shown {
+		h.open, h.want = false, false
+		h.gen++
+	}
+	return panel
+}
+
+// cmpAction is PromptInputAction's .composer-action: 26 high, at least
+// 26 wide, 4.875 inline padding, rounded-md, muted until hovered, ghost
+// hover bg-muted/50, opacity 50% disabled.
+// m3: Gap 4.875 — gap-1.5 beats .composer-action's 0.3125rem (ref: icon→label 4.9).
+func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.Element {
+	b := ui.ButtonBase(c).Height(26).MinWidth(26).PaddingX(4.875).Gap(4.875).Radius(radiusMd).
+		Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
+	if b.Hovered() && !disabled {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	return b
+}
+
+var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra"}
+var cmpEffortShort = map[string]string{"off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra"}
+
+type cmpEffortFg struct{}
+
+// cmpReasoning is ReasoningEffortAction: the lightbulb with the level's
+// short label (and a filled zap when Fast is on), and its hover card.
+func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.CmpModel, disabled bool) {
+	effort := a.cmpEffort(key, m)
+	showFast := a.cmpSupportsFast(m)
+	fastOn := showFast && a.cmpFast(key, m)
+	active := effort != "off"
+	fg := p.MutedForeground
+	if active || fastOn {
+		fg = p.Foreground.Alpha(0.85)
+	}
+	label := i18n.T("reasoning.button", "Reasoning")
+	b := cmpAction(c, p, label, disabled)
+	if b.Hovered() && !disabled {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, cmpEffortFg{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(fg)
+		if active {
+			ui.Text(c, cmpEffortShort[effort]).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+		}
+		if fastOn {
+			ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Label(i18n.T("reasoning.fast", "Fast"))
+		}
+	})
+	h := &a.cmp.effortP
+	in := (b.Hovered() && !disabled) || (h.open && a.cmp.effortIn)
+	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
+	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {
+		panel.Children(func() {
+			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
+				ui.Text(c, i18n.T("reasoning.description", "Adjust the reasoning effort for models that support extended thinking.")).
+					FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+			})
+			opts := append([]string{"off"}, cmpAllowedEfforts(m)...)
+			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
+				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
+					for _, o := range opts {
+						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled)
+					}
+				})
+			})
+			if showFast {
+				ui.Column(c).Padding(6.5, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+					ui.Row(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).AlignItems(ui.Start).Children(func() {
+						lb := ui.ButtonBase(c).Grow(1).Shrink(1).Label(i18n.T("reasoning.fast", "Fast")).Disabled(disabled).Children(func() {
+							ui.Column(c).Children(func() {
+								ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+									if fastOn {
+										ui.Icon(c, cmpZapFill).Size(13, 13).TextColor(p.Foreground)
+									} else {
+										ui.Icon(c, cmpZap).Size(13, 13).TextColor(p.MutedForeground)
+									}
+									ui.Text(c, i18n.T("reasoning.fast", "Fast")).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
+								})
+								ui.Text(c, i18n.T("reasoning.fastDesc", "About 1.5× faster, uses plan limits faster. Subagents follow it.")).
+									FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
+							})
+						})
+						toggled := lb.Clicked()
+						ui.Box(c).Margin(1.625, 0, 0, 0).Children(func() {
+							if cmpSwitch(c, p, "reasoning-fast", fastOn, disabled) {
+								toggled = true
+							}
+						})
+						if toggled && !disabled {
+							a.cmpSetFast(key, !fastOn)
+						}
+					})
+				})
+			}
+		})
+	})
+	a.cmp.effortIn = panel.Hovered()
+}
+
+func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool) {
+	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
+		Label(cmpEffortLabel[o]).Disabled(disabled)
+	if row.Hovered() {
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Transition(colorFade(hoverDuration)).Children(func() {
+		cmpCheckBox(c, p, sel)
+		ui.Column(c).Grow(1).Shrink(1).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				if o == "off" {
+					ui.Icon(c, cmpBan).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				} else {
+					op := float32(1)
+					switch o {
+					case "low":
+						op = 0.4
+					case "medium":
+						op = 0.7
+					}
+					ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(p.Foreground.Alpha(op)).Shrink(0)
+				}
+				ui.Text(c, cmpEffortLabel[o]).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
+			})
+			ui.Text(c, i18n.T("reasoning.effortDesc."+o, "")).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
+		})
+	})
+	if row.Clicked() && !disabled && !sel {
+		a.cmpSetEffort(key, o)
+	}
+}
+
+// cmpCheckBox is the Radix Checkbox box (size-4, rounded 4px).
+func cmpCheckBox(c *ui.Context, p *theme.Palette, on bool) {
+	box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	if on {
+		box.Background(p.Primary).Border(1, p.Primary)
+	} else {
+		box.Border(1, p.Foreground.Alpha(0.5))
+		if p.Dark {
+			box.Background(p.Input.Alpha(0.3))
+		}
+	}
+	box.Children(func() {
+		if on {
+			ui.Icon(c, siCheck).Size(11.375, 11.375).TextColor(p.PrimaryForeground)
+		}
+	})
+}
+
+// cmpSwitch is the h-5 w-9 Switch with a size-4 thumb.
+func cmpSwitch(c *ui.Context, p *theme.Palette, label string, on, disabled bool) bool {
+	b := ui.ButtonBase(c).Size(29.25, 16.25).Radius(8.125).Padding(1).Justify(ui.Start).AlignItems(ui.Center).Label(label).Shrink(0).Disabled(disabled)
+	bg := p.Input
+	if on {
+		bg = p.Primary
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	x := float32(0)
+	if on {
+		x = 13
+	}
+	x = fadeValue(b, switchThumbKey{}, x, hoverDuration)
+	b.Children(func() {
+		ui.Box(c).Size(13, 13).Radius(6.5).Background(p.Background).
+			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
+			Translate(x, 0)
+	})
+	return b.Clicked() && !disabled
+}

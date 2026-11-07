@@ -1,0 +1,71 @@
+package app
+
+import (
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// ConversationTimeline's toPreview: flatten a turn's text into one clean
+// flow for the hover card, dropping the markdown scaffolding (fences,
+// inline-code backticks, link syntax, heading/quote/list markers,
+// emphasis). Runs only when the turns are rebuilt, never per frame.
+
+const rgTlPreviewCap = 2000 // PREVIEW_INPUT_CAP
+
+var rgTlPreviewSteps = []struct {
+	re  *regexp.Regexp
+	rep string
+}{
+	{regexp.MustCompile("(?s)```.*?```"), " "},            // fenced code blocks
+	{regexp.MustCompile("`([^`]+)`"), "$1"},               // inline code
+	{regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`), "$1"}, // links / images
+	{regexp.MustCompile(`(?m)^#{1,6}\s+`), ""},            // headings
+	{regexp.MustCompile(`(?m)^\s*>\s?`), ""},              // blockquotes
+	{regexp.MustCompile(`(?m)^\s*[-*+]\s+`), ""},          // bullet lists
+	{regexp.MustCompile(`(?m)^\s*\d+\.\s+`), ""},          // numbered lists
+	{regexp.MustCompile(`[*_~]{1,3}`), ""},                // emphasis markers
+	{regexp.MustCompile("```+\\w*"), " "},                 // fence left open by the cap
+}
+
+// rgTlPreview is toPreview, then capped at max bytes on a rune boundary
+// (the card clamps to 2–3 lines anyway).
+func rgTlPreview(s string, max int) string {
+	if len(s) > rgTlPreviewCap {
+		s = rgTlCut(s, rgTlPreviewCap)
+	}
+	for _, st := range rgTlPreviewSteps {
+		s = st.re.ReplaceAllString(s, st.rep)
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > max {
+		s = rgTlCut(s, max)
+	}
+	return s
+}
+
+func rgTlCut(s string, n int) string {
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// rgTlCardText is the card's title and body: a turn without a prompt
+// shows its reply as the title, and an empty one reads "Message".
+func rgTlCardText(t *cvTurn) {
+	body := rgTlPreview(t.body, cvTlPreview)
+	if strings.TrimSpace(t.title) == "" {
+		t.title, t.body = body, ""
+	} else {
+		t.title, t.body = rgTlPreview(t.title, cvTlPreview), body
+	}
+	if t.title == "" {
+		t.title = "Message"
+	}
+}
+
+// rgTlInputLead: Chat.tsx ends the rail's band at paneHeight - inputHeight
+// - 12, and its input container starts 16 DIP above the native list pane's
+// bottom (measured: Electron's track centre sits 8 DIP higher at 1280x800).
+const rgTlInputLead = 16

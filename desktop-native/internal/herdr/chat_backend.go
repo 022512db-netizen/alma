@@ -1,0 +1,297 @@
+package herdr
+
+// The HTTP side of one herdr host as the chat pane uses it: the parts of
+// origin src/lib/herdr/backend.ts and agentsStore.ts (rpc, prompt, keys,
+// screen, upload, restart) a conversation needs, plus the chat-only routes
+// (commands, subagent). H1's store.go owns the host's own backend; this is a
+// thin view over it (ChatBackendOf) with the chat's request shape.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ChatBackend reaches one host: Base is http://127.0.0.1:port for this
+// computer, or that plus /api/herdr-remote/<token>/<host> for another.
+type ChatBackend struct {
+	HostID string
+	Base   string
+	HTTP   *http.Client
+}
+
+// ChatBackendOf is the chat's view of the host store's backend: the same
+// host, base and HTTP client, so each host has one backend.
+func ChatBackendOf(b *Backend) *ChatBackend {
+	if b == nil {
+		return nil
+	}
+	hc := b.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 60 * time.Second}
+	}
+	return &ChatBackend{HostID: b.HostID, Base: b.Base, HTTP: hc}
+}
+
+// NewChatBackend returns a backend for base.
+func NewChatBackend(hostID, base string) *ChatBackend {
+	return &ChatBackend{HostID: hostID, Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}}
+}
+
+// URL is the full URL of path.
+func (b *ChatBackend) URL(path string) string { return b.Base + path }
+
+// WSURL is the websocket URL of path.
+func (b *ChatBackend) WSURL(path string) string {
+	if strings.HasPrefix(b.Base, "http") {
+		return "ws" + strings.TrimPrefix(b.Base, "http") + path
+	}
+	return b.Base + path
+}
+
+// ChatResponse is HerdrResponse: the status and the parsed JSON (nil when
+// the body wasn't JSON).
+type ChatResponse struct {
+	Status int
+	OK     bool
+	JSON   any
+}
+
+// Request sends one request. body is JSON-encoded unless it is []byte or an
+// io.Reader, which go as they are with contentType.
+func (b *ChatBackend) Request(ctx context.Context, method, path string, body any, contentType string) (ChatResponse, error) {
+	var rd io.Reader
+	switch x := body.(type) {
+	case nil:
+	case []byte:
+		rd = bytes.NewReader(x)
+	case io.Reader:
+		rd = x
+	default:
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return ChatResponse{}, err
+		}
+		rd = bytes.NewReader(buf)
+		contentType = "application/json"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, b.URL(path), rd)
+	if err != nil {
+		return ChatResponse{}, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	res, err := b.HTTP.Do(req)
+	if err != nil {
+		return ChatResponse{}, err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	out := ChatResponse{Status: res.StatusCode, OK: res.StatusCode >= 200 && res.StatusCode < 300}
+	if len(data) > 0 {
+		if j, err := ChatDecodeJSON(data); err == nil {
+			out.JSON = j
+		}
+	}
+	return out, nil
+}
+
+// Get is a GET.
+func (b *ChatBackend) Get(ctx context.Context, path string) (ChatResponse, error) {
+	return b.Request(ctx, "GET", path, nil, "")
+}
+
+// Post is a JSON POST.
+func (b *ChatBackend) Post(ctx context.Context, path string, body any) (ChatResponse, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return b.Request(ctx, "POST", path, body, "")
+}
+
+// ChatAgentError is the TS ChatAgentError: a message for the user.
+type ChatAgentError struct{ Msg string }
+
+func (e *ChatAgentError) Error() string { return e.Msg }
+
+func chatJmap(v any) map[string]any { m, _ := v.(map[string]any); return m }
+
+// RPC is AgentsStore.rpc.
+func (b *ChatBackend) RPC(ctx context.Context, method string, params map[string]any) (any, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	r, err := b.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
+		msg, _ := e["message"].(string)
+		if msg == "" {
+			msg = "herdr error"
+		}
+		return nil, &ChatAgentError{msg}
+	}
+	if !r.OK {
+		return nil, &ChatAgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+	}
+	return chatJmap(r.JSON)["result"], nil
+}
+
+// Prompt is AgentsStore.prompt, with the pi fallback.
+func (b *ChatBackend) Prompt(ctx context.Context, paneID, text string) error {
+	_, err := b.RPC(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text})
+	var ae *ChatAgentError
+	if err == nil || !errors.As(err, &ae) || !strings.Contains(ae.Msg, "is not an active named agent") {
+		return err
+	}
+	if _, err := b.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {
+		return err
+	}
+	time.Sleep(150 * time.Millisecond)
+	_, err = b.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+	return err
+}
+
+// SendKeys is AgentsStore.sendKeys.
+func (b *ChatBackend) SendKeys(ctx context.Context, paneID string, keys ...string) error {
+	_, err := b.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": keys})
+	return err
+}
+
+// SendText is AgentsStore.sendText.
+func (b *ChatBackend) SendText(ctx context.Context, paneID, text string) error {
+	_, err := b.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": text})
+	return err
+}
+
+// Screen is AgentsStore.screen: the visible text, with colors when ansi.
+func (b *ChatBackend) Screen(ctx context.Context, paneID string, ansi bool) (string, error) {
+	f := "text"
+	if ansi {
+		f = "ansi"
+	}
+	res, err := b.RPC(ctx, "pane.read", map[string]any{"pane_id": paneID, "source": "visible", "format": f})
+	if err != nil {
+		return "", err
+	}
+	s, _ := chatJmap(chatJmap(res)["read"])["text"].(string)
+	return s, nil
+}
+
+// Upload is AgentsStore.upload: puts an image, or any named file, on the
+// host and returns its path there. A named file goes as octet-stream (a
+// .json sent as application/json would be parsed by the host's JSON parser).
+func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name string) (string, error) {
+	q := ""
+	ct := mimeType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	if name != "" {
+		q = "?name=" + chatEncodeURI(name)
+		ct = "application/octet-stream"
+	}
+	r, err := b.Request(ctx, "POST", "/api/herdr/upload"+q, data, ct)
+	if err != nil {
+		return "", err
+	}
+	if p, ok := chatJmap(r.JSON)["path"].(string); r.OK && ok {
+		return p, nil
+	}
+	if r.Status == 415 && name != "" {
+		return "", &ChatAgentError{"Update Alma on that computer to send files."}
+	}
+	if s, ok := chatJmap(r.JSON)["error"].(string); ok {
+		return "", &ChatAgentError{s}
+	}
+	return "", &ChatAgentError{fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+}
+
+// RestartAgent is the request half of AgentsStore.restartAgent: one
+// request that quits the agent, opens its session again and sends
+// thenPrompt. It returns the user-facing error, if any; lost is true when
+// the request itself was cut off (the host carries on).
+func (b *ChatBackend) RestartAgent(ctx context.Context, paneID, thenPrompt, name string) (msg string, lost bool) {
+	body := map[string]any{"pane_id": paneID}
+	if thenPrompt != "" {
+		body["then_prompt"] = thenPrompt
+	}
+	r, err := b.Post(ctx, "/api/herdr/restart-agent", body)
+	if err != nil {
+		return "", true
+	}
+	if r.Status == 404 {
+		return "Update Alma on that computer to restart " + name + " from here.", false
+	}
+	if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
+		code, _ := e["code"].(string)
+		detail, _ := e["message"].(string)
+		return ChatRestartErrorMessage(code, detail, name), false
+	}
+	if !r.OK {
+		return fmt.Sprintf("The computer answered with HTTP %d.", r.Status), false
+	}
+	return "", false
+}
+
+// Commands is GET /api/herdr/commands: the agent's own slash commands and
+// skills (Composer's SWR fetch).
+func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []SlashCommand {
+	r, err := b.Get(ctx, "/api/herdr/commands?pane="+chatEncodeURI(paneID)+"&agent="+chatEncodeURI(agent))
+	if err != nil || !r.OK {
+		return nil
+	}
+	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
+}
+
+// SubagentResult is what GET /api/herdr/subagent says.
+type SubagentResult struct {
+	// Phase: ready | missing | outdated | failed.
+	Phase    string
+	Message  string
+	Type     string
+	Finished bool
+	Items    []ChatItem
+	// Done: stop asking (finished, or it will never be there).
+	Done bool
+	// Status: the HTTP status of a failed answer.
+	Status int
+}
+
+// Subagent is one poll of GET /api/herdr/subagent?pane=&tool=&limit=400
+// (SubagentDialog's loop body).
+func (b *ChatBackend) Subagent(ctx context.Context, paneID, toolID string) SubagentResult {
+	r, err := b.Get(ctx, "/api/herdr/subagent?pane="+chatEncodeURI(paneID)+"&tool="+chatEncodeURI(toolID)+"&limit=400")
+	if err != nil {
+		return SubagentResult{Phase: "failed", Message: err.Error()}
+	}
+	j := chatJmap(r.JSON)
+	if code, _ := chatJmap(j["error"])["code"].(string); code != "" {
+		if code == "subagent_not_found" {
+			return SubagentResult{Phase: "missing", Done: true}
+		}
+		return SubagentResult{Phase: "failed", Message: code}
+	}
+	page := ParseChatPage(j["page"])
+	if page == nil {
+		if r.Status == 404 {
+			return SubagentResult{Phase: "outdated", Done: true}
+		}
+		// The UI words it (herdr.errors.http) from the status.
+		return SubagentResult{Phase: "failed", Status: r.Status}
+	}
+	a := chatJmap(j["agent"])
+	out := SubagentResult{Phase: "ready", Items: page.Items}
+	out.Type, _ = a["type"].(string)
+	out.Finished = a["finished"] == true
+	out.Done = out.Finished
+	return out
+}

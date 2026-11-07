@@ -1,0 +1,168 @@
+package api
+
+// OAuth sign-in routes for the native app (server-patches/oauth-signin.patch):
+// MCP remote authorization driven over HTTP, Copilot account storage and
+// Claude subscription token storage. Electron reaches the same services over
+// its preload (window.mcpOAuth, window.copilot, window.claudeSubscription).
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+)
+
+// BrOaMissing reports whether err is the 404 an older server (without the
+// oauth-signin routes) answers.
+func BrOaMissing(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusNotFound
+}
+
+// BrOaMCPStatus is MCPOAuthStatus.
+type BrOaMCPStatus struct {
+	IsAuthorized bool    `json:"isAuthorized"`
+	NeedsReauth  bool    `json:"needsReauth"`
+	ExpiresAt    float64 `json:"expiresAt,omitempty"`
+	Scope        string  `json:"scope,omitempty"`
+	Error        string  `json:"error,omitempty"`
+}
+
+// BrOaMCPFlow is a server-side MCP OAuth flow: status is idle, pending,
+// redirect (AuthURL set) or done (Success / Error set).
+type BrOaMCPFlow struct {
+	Status  string `json:"status"`
+	AuthURL string `json:"authUrl,omitempty"`
+	Success bool   `json:"success,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func brOaMCPPath(id, tail string) string {
+	return "/api/mcp-servers/" + url.PathEscape(id) + "/oauth" + tail
+}
+
+// BrOaMCPStatus is window.mcpOAuth.getStatus.
+func (c *Client) BrOaMCPStatus(ctx context.Context, id string) (BrOaMCPStatus, error) {
+	var s BrOaMCPStatus
+	err := c.do(ctx, http.MethodGet, brOaMCPPath(id, "/status"), nil, &s)
+	return s, err
+}
+
+// BrOaMCPStart starts the authorization of server id (a server id, or
+// "pending:<url>" while adding one). The server answers once it knows the
+// authorization URL, or once the flow ended without needing one.
+func (c *Client) BrOaMCPStart(ctx context.Context, id, serverURL string) (BrOaMCPFlow, error) {
+	var f BrOaMCPFlow
+	err := c.do(ctx, http.MethodPost, brOaMCPPath(id, "/start"), map[string]any{"serverUrl": serverURL}, &f)
+	return f, err
+}
+
+// BrOaMCPFlowState polls the flow BrOaMCPStart began.
+func (c *Client) BrOaMCPFlowState(ctx context.Context, id string) (BrOaMCPFlow, error) {
+	var f BrOaMCPFlow
+	err := c.do(ctx, http.MethodGet, brOaMCPPath(id, "/flow"), nil, &f)
+	return f, err
+}
+
+// BrOaMCPCancel abandons a pending authorization.
+func (c *Client) BrOaMCPCancel(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, brOaMCPPath(id, "/cancel"), map[string]any{}, nil)
+}
+
+// BrOaMCPRevoke is window.mcpOAuth.revoke.
+func (c *Client) BrOaMCPRevoke(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, brOaMCPPath(id, ""), nil, nil)
+}
+
+// BrOaCopilotAccount is CopilotAccountInfo.
+type BrOaCopilotAccount struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Avatar   string `json:"avatar"`
+}
+
+// BrOaCopilotAccounts is copilot.isAuthenticated + listAccounts.
+func (c *Client) BrOaCopilotAccounts(ctx context.Context) (bool, []BrOaCopilotAccount, error) {
+	var out struct {
+		Authenticated bool                 `json:"authenticated"`
+		Accounts      []BrOaCopilotAccount `json:"accounts"`
+	}
+	err := c.do(ctx, http.MethodGet, "/api/copilot/accounts", nil, &out)
+	return out.Authenticated, out.Accounts, err
+}
+
+// BrOaCopilotSave stores a device-flow access token for the GitHub user
+// the app fetched (copilot.saveCopilotToken).
+func (c *Client) BrOaCopilotSave(ctx context.Context, accessToken, username, avatar string) (BrOaCopilotAccount, error) {
+	var a BrOaCopilotAccount
+	err := c.do(ctx, http.MethodPost, "/api/copilot/accounts",
+		map[string]any{"accessToken": accessToken, "username": username, "avatar": avatar}, &a)
+	return a, err
+}
+
+// BrOaCopilotRemove is copilot.removeAccount.
+func (c *Client) BrOaCopilotRemove(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/api/copilot/accounts/"+url.PathEscape(id), nil, nil)
+}
+
+// BrOaClaudeTokens is ClaudeOAuthTokens.
+type BrOaClaudeTokens struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+	ExpiresAt    int64  `json:"expires_at"`
+	TokenType    string `json:"token_type"`
+	Scope        string `json:"scope,omitempty"`
+	AccountUUID  string `json:"account_uuid,omitempty"`
+}
+
+// BrOaClaudeStatus is claudeSubscription.isAuthenticated + isTokenValid
+// (with the refresh the settings page tries on an expired token).
+func (c *Client) BrOaClaudeStatus(ctx context.Context) (authenticated, valid bool, err error) {
+	var out struct {
+		Authenticated bool `json:"authenticated"`
+		TokenValid    bool `json:"tokenValid"`
+	}
+	err = c.do(ctx, http.MethodGet, "/api/claude-subscription/status", nil, &out)
+	return out.Authenticated, out.TokenValid, err
+}
+
+// BrOaClaudeSave stores the tokens of a completed PKCE exchange.
+func (c *Client) BrOaClaudeSave(ctx context.Context, t BrOaClaudeTokens) error {
+	return c.do(ctx, http.MethodPost, "/api/claude-subscription/tokens", t, nil)
+}
+
+// BrOaClaudeLogout is claudeSubscription.logout.
+func (c *Client) BrOaClaudeLogout(ctx context.Context) error {
+	return c.do(ctx, http.MethodDelete, "/api/claude-subscription/tokens", nil, nil)
+}
+
+// BrOaClaudeQuotaWindow is ClaudeQuotaWindow.
+type BrOaClaudeQuotaWindow struct {
+	Utilization float64 `json:"utilization"`
+	ResetsAt    string  `json:"resetsAt"`
+}
+
+// BrOaClaudeQuota is ClaudeUsageQuota's windows.
+type BrOaClaudeQuota struct {
+	FiveHour       *BrOaClaudeQuotaWindow `json:"fiveHour,omitempty"`
+	SevenDay       *BrOaClaudeQuotaWindow `json:"sevenDay,omitempty"`
+	SevenDayOpus   *BrOaClaudeQuotaWindow `json:"sevenDayOpus,omitempty"`
+	SevenDaySonnet *BrOaClaudeQuotaWindow `json:"sevenDaySonnet,omitempty"`
+}
+
+// BrOaClaudeProfile is claudeSubscription.getUserProfile's email.
+func (c *Client) BrOaClaudeProfile(ctx context.Context) (string, error) {
+	var out struct {
+		Email string `json:"email"`
+	}
+	err := c.do(ctx, http.MethodGet, "/api/claude-subscription/profile", nil, &out)
+	return out.Email, err
+}
+
+// BrOaClaudeQuotaGet is claudeSubscription.getQuota.
+func (c *Client) BrOaClaudeQuotaGet(ctx context.Context) (BrOaClaudeQuota, error) {
+	var q BrOaClaudeQuota
+	err := c.do(ctx, http.MethodGet, "/api/claude-subscription/quota", nil, &q)
+	return q, err
+}

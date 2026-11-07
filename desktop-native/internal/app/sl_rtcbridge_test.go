@@ -1,0 +1,371 @@
+package app
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/pion/webrtc/v4"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+type slFakeRTC struct {
+	mu      sync.Mutex
+	opts    herdr.Z4RTCOptions
+	ice     any
+	relay   bool
+	h       herdr.Z4RTCHandlers
+	answers []string
+	cands   []any
+	frames  []image.Image
+	natives []herdr.Z4NativeFrame
+	audio   [][]byte
+	closed  bool
+}
+
+func (f *slFakeRTC) Answer(sdp string) {
+	f.mu.Lock()
+	f.answers = append(f.answers, sdp)
+	f.mu.Unlock()
+}
+func (f *slFakeRTC) AddICE(c any) { f.mu.Lock(); f.cands = append(f.cands, c); f.mu.Unlock() }
+func (f *slFakeRTC) Frame(img image.Image) {
+	f.mu.Lock()
+	f.frames = append(f.frames, img)
+	f.mu.Unlock()
+}
+func (f *slFakeRTC) FrameNative(n herdr.Z4NativeFrame) {
+	f.mu.Lock()
+	f.natives = append(f.natives, n)
+	f.mu.Unlock()
+}
+func (f *slFakeRTC) SendAudio(p []byte, _ time.Duration) {
+	f.mu.Lock()
+	f.audio = append(f.audio, p)
+	f.mu.Unlock()
+}
+func (f *slFakeRTC) Close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+
+type slFakeCap struct {
+	o       herdr.SlCaptureOptions
+	w, h    int
+	audio   bool
+	stopped bool
+}
+
+func (c *slFakeCap) Size() (int, int) { return c.w, c.h }
+func (c *slFakeCap) Audio() bool      { return c.audio }
+func (c *slFakeCap) Stop()            { c.stopped = true }
+
+type slFakeOpus struct {
+	frames int
+	closed bool
+}
+
+func (o *slFakeOpus) Encode(pcm []float32) ([][]byte, error) {
+	o.frames += len(pcm) / 2
+	var out [][]byte
+	for o.frames >= herdr.SlOpusFrame {
+		o.frames -= herdr.SlOpusFrame
+		out = append(out, []byte{0xfc})
+	}
+	return out, nil
+}
+func (o *slFakeOpus) Close() { o.closed = true }
+
+type slFakeFrame struct{}
+
+func (slFakeFrame) Size() (int, int) { return 2, 2 }
+func (slFakeFrame) Retain()          {}
+func (slFakeFrame) Release()         {}
+
+type slHarness struct {
+	b      *slBridge
+	mu     sync.Mutex
+	out    []map[string]any
+	rtcs   []*slFakeRTC
+	caps   []*slFakeCap
+	opus   []*slFakeOpus
+	capFn  func(o herdr.SlCaptureOptions) (herdr.SlCapture, error)
+	rtcErr error
+}
+
+func newSlHarness() *slHarness {
+	t := &slHarness{}
+	t.b = newSlBridge(func(m map[string]any) {
+		b, _ := json.Marshal(m)
+		var cp map[string]any
+		_ = json.Unmarshal(b, &cp)
+		t.mu.Lock()
+		t.out = append(t.out, cp)
+		t.mu.Unlock()
+	})
+	t.b.newRTC = func(ice any, relay bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error) {
+		if t.rtcErr != nil {
+			return nil, t.rtcErr
+		}
+		f := &slFakeRTC{opts: o, ice: ice, relay: relay, h: h}
+		t.rtcs = append(t.rtcs, f)
+		// The sender offers as it is made.
+		h.Offer("v=0 offer")
+		return f, nil
+	}
+	t.b.capture = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		if t.capFn != nil {
+			return t.capFn(o)
+		}
+		c := &slFakeCap{o: o, w: 2560, h: 1662, audio: o.Audio}
+		t.caps = append(t.caps, c)
+		return c, nil
+	}
+	t.b.newOpus = func() (herdr.SlOpus, error) {
+		o := &slFakeOpus{}
+		t.opus = append(t.opus, o)
+		return o, nil
+	}
+	return t
+}
+
+func (t *slHarness) in(m map[string]any) {
+	b, _ := json.Marshal(m)
+	t.b.in(b)
+}
+
+func (t *slHarness) sent() []map[string]any {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]map[string]any(nil), t.out...)
+}
+
+func (t *slHarness) types() string {
+	var ts []string
+	for _, m := range t.sent() {
+		ts = append(ts, m["t"].(string))
+	}
+	return strings.Join(ts, ",")
+}
+
+func slCreateMsg(id string, source map[string]any, audio bool) map[string]any {
+	m := map[string]any{
+		"t": "create", "id": id, "iceServers": []any{map[string]any{"urls": "stun:x"}}, "relayOnly": false,
+		"width": 1024, "height": 768, "audio": audio,
+		"maxBitrate": 12_000_000, "startBitrate": 4_000_000, "minBitrate": 1_000_000,
+	}
+	if source != nil {
+		m["source"] = source
+	}
+	return m
+}
+
+// TestSlBridgeDisplaySession: screen-live's display session captures the
+// display directly with sound, says so in source before the offer, and
+// relays the session's traffic both ways until close ends it all.
+func TestSlBridgeDisplaySession(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:69734208:0", "maxWidth": 2560, "maxHeight": 2560}, true))
+	if got := h.types(); got != "source,offer" {
+		t.Fatalf("sent %s", got)
+	}
+	src := h.sent()[0]
+	if src["kind"] != "display" || src["width"] != float64(2560) || src["height"] != float64(1662) || src["audio"] != true || src["id"] != "s1" {
+		t.Fatalf("source %v", src)
+	}
+	if len(h.caps) != 1 {
+		t.Fatal("no capture")
+	}
+	c := h.caps[0]
+	if c.o.DisplayID != 69734208 || c.o.WindowID != 0 || c.o.MaxW != 2560 || c.o.MaxH != 2560 || c.o.FPS != 30 || !c.o.Audio {
+		t.Fatalf("capture options %+v", c.o)
+	}
+	r := h.rtcs[0]
+	if r.opts != (herdr.Z4RTCOptions{MaxBitrate: 12_000_000, StartBitrate: 4_000_000, MinBitrate: 1_000_000, MaxW: 2560, MaxH: 1662, Audio: true}) {
+		t.Fatalf("rtc options %+v", r.opts)
+	}
+	if l, _ := r.ice.([]any); len(l) != 1 {
+		t.Fatalf("ice servers %v", r.ice)
+	}
+	// Pictures and sound go to the sender.
+	c.o.Video(slFakeFrame{})
+	c.o.PCM(make([]float32, 2*herdr.SlOpusFrame*3))
+	if len(r.natives) != 1 || len(r.audio) != 3 {
+		t.Fatalf("%d frames, %d packets", len(r.natives), len(r.audio))
+	}
+	// main -> bridge.
+	h.in(map[string]any{"t": "answer", "id": "s1", "sdp": "v=0 answer"})
+	h.in(map[string]any{"t": "ice", "id": "s1", "candidate": map[string]any{"candidate": "candidate:1"}})
+	h.in(map[string]any{"t": "answer", "id": "other", "sdp": "nope"})
+	if len(r.answers) != 1 || r.answers[0] != "v=0 answer" || len(r.cands) != 1 {
+		t.Fatalf("answers %v cands %v", r.answers, r.cands)
+	}
+	// bridge -> main.
+	r.h.ICE(webrtc.ICECandidateInit{Candidate: "candidate:2"})
+	r.h.State("connected")
+	r.h.Input(`{"type":"tap"}`)
+	r.h.Stats(herdr.Z4RTCLive{Width: 2560, Height: 1662, FPS: 30, Codec: "H264", Encoder: "VideoToolbox"})
+	r.h.Log("hello")
+	out := h.sent()
+	if got := h.types(); got != "source,offer,ice,state,input,stats,log" {
+		t.Fatalf("sent %s", got)
+	}
+	if out[1]["sdp"] != "v=0 offer" || out[2]["candidate"].(map[string]any)["candidate"] != "candidate:2" ||
+		out[3]["state"] != "connected" || out[4]["msg"] != `{"type":"tap"}` || out[6]["message"] != "hello" {
+		t.Fatalf("relayed %v", out)
+	}
+	live := out[5]["live"].(map[string]any)
+	if live["width"] != float64(2560) || live["fps"] != float64(30) || live["encoder"] != "VideoToolbox" || out[5]["id"] != "s1" {
+		t.Fatalf("stats %v", out[5])
+	}
+	h.in(map[string]any{"t": "close", "id": "s1"})
+	if !c.stopped || !r.closed || !h.opus[0].closed {
+		t.Fatalf("close: capture stopped %v, rtc closed %v, opus closed %v", c.stopped, r.closed, h.opus[0].closed)
+	}
+	// Late traffic for it goes nowhere.
+	h.in(map[string]any{"t": "answer", "id": "s1", "sdp": "late"})
+	if len(r.answers) != 1 {
+		t.Fatal("answer after close")
+	}
+}
+
+// TestSlBridgeSilentWhenNotAsked: no sound unless the phone asked.
+func TestSlBridgeSilentWhenNotAsked(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	if h.caps[0].o.Audio || h.rtcs[0].opts.Audio || h.sent()[0]["audio"] != false || len(h.opus) != 0 {
+		t.Fatalf("audio on: %+v", h.caps[0].o)
+	}
+	// The page's default box.
+	if h.caps[0].o.MaxW != 1920 || h.caps[0].o.MaxH != 1920 {
+		t.Fatalf("box %dx%d", h.caps[0].o.MaxW, h.caps[0].o.MaxH)
+	}
+}
+
+// TestSlBridgeCaptureRefused: a refused capture (no Screen Recording)
+// becomes a canvas session, as the page's does, so screen-live keeps its
+// JPEG pump.
+func TestSlBridgeCaptureRefused(t *testing.T) {
+	h := newSlHarness()
+	h.capFn = func(herdr.SlCaptureOptions) (herdr.SlCapture, error) { return nil, errors.New("TCC denied") }
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, true))
+	if got := h.types(); got != "log,source,offer" {
+		t.Fatalf("sent %s", got)
+	}
+	src := h.sent()[1]
+	if src["kind"] != "canvas" || src["audio"] != false || src["width"] != float64(1024) || h.rtcs[0].opts.Audio || !h.opus[0].closed {
+		t.Fatalf("source %v, rtc %+v", src, h.rtcs[0].opts)
+	}
+	if !strings.Contains(h.sent()[0]["message"].(string), "TCC denied") {
+		t.Fatalf("log %v", h.sent()[0])
+	}
+}
+
+// TestSlBridgeCanvasFrames: the iab-live / fallback canvas session paints
+// the server's JPEG frames.
+func TestSlBridgeCanvasFrames(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("c1", nil, false))
+	if len(h.caps) != 0 || h.sent()[0]["kind"] != "canvas" {
+		t.Fatalf("sent %v", h.sent())
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	for i := range img.Pix {
+		img.Pix[i] = 200
+	}
+	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.in(map[string]any{"t": "frame", "id": "c1", "data": base64.StdEncoding.EncodeToString(buf.Bytes()), "width": 64, "height": 48})
+	h.in(map[string]any{"t": "frame", "id": "c1", "data": "!!!"})
+	r := h.rtcs[0]
+	if len(r.frames) != 1 || r.frames[0].Bounds().Dx() != 64 || r.frames[0].Bounds().Dy() != 48 {
+		t.Fatalf("frames %v", r.frames)
+	}
+}
+
+// TestSlBridgeSocketGone: the socket going ends every session, and a
+// sender that cannot be made fails its session.
+func TestSlBridgeSocketGone(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("a", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	h.in(slCreateMsg("b", nil, false))
+	h.b.in(nil)
+	if !h.rtcs[0].closed || !h.rtcs[1].closed || !h.caps[0].stopped {
+		t.Fatal("sessions left running")
+	}
+	h.rtcErr = errors.New("no encoder")
+	h.in(slCreateMsg("c", nil, false))
+	out := h.sent()
+	last := out[len(out)-1]
+	if last["t"] != "state" || last["state"] != "failed" || last["id"] != "c" {
+		t.Fatalf("last %v", last)
+	}
+	h.b.mu.Lock()
+	n := len(h.b.sess)
+	h.b.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d sessions kept", n)
+	}
+}
+
+func TestSlSourcesHandler(t *testing.T) {
+	list := func(screens, windows bool) ([]herdr.SlSource, error) {
+		var out []herdr.SlSource
+		if screens {
+			out = append(out, herdr.SlSource{ID: "screen:1:0", Name: "Entire Screen", DisplayID: "1"})
+		}
+		if windows {
+			out = append(out, herdr.SlSource{ID: "window:7:0", Name: "Notes"})
+		}
+		return out, nil
+	}
+	get := func(granted bool, types string) []herdr.SlSource {
+		w := httptest.NewRecorder()
+		slSourcesHandler(func() bool { return granted }, list)(w, httptest.NewRequest("GET", "/sources?types="+types, nil))
+		var body struct {
+			Sources []herdr.SlSource `json:"sources"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Sources == nil {
+			t.Fatalf("body %q", w.Body.String())
+		}
+		return body.Sources
+	}
+	if s := get(true, "screen"); len(s) != 1 || s[0].DisplayID != "1" {
+		t.Fatalf("screen %v", s)
+	}
+	if s := get(true, "screen,window"); len(s) != 2 {
+		t.Fatalf("both %v", s)
+	}
+	if s := get(false, "screen"); len(s) != 0 {
+		t.Fatalf("without the grant %v", s)
+	}
+	if s := get(true, ""); len(s) != 0 {
+		t.Fatalf("no types %v", s)
+	}
+}
+
+func TestSlDisplaysJSON(t *testing.T) {
+	out := slDisplaysJSON([]mygo.Display{
+		{ID: 69734208, Label: "Built-in", Bounds: mygo.Rectangle{Width: 1512, Height: 982}, WorkArea: mygo.Rectangle{Y: 33, Width: 1512, Height: 949}, ScaleFactor: 2, Internal: true, Primary: true},
+		{ID: 5, Bounds: mygo.Rectangle{}},
+	})
+	if len(out) != 1 {
+		t.Fatalf("%v", out)
+	}
+	b, _ := json.Marshal(out[0])
+	want := `{"bounds":{"height":982,"width":1512,"x":0,"y":0},"id":69734208,"internal":true,"label":"Built-in","primary":true,"rotation":0,"scaleFactor":2,"workArea":{"height":949,"width":1512,"x":0,"y":33}}`
+	if string(b) != want {
+		t.Fatalf("%s", b)
+	}
+}

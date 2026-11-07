@@ -1,0 +1,279 @@
+package herdr
+
+// rtcLink is the WebRTC half of origin's ScreenLive and SimulatorLive:
+// rtc_start when the screen is live (three attempts), answering the
+// host's rtc_offer, trading rtc_ice, a 5 s watchdog for video that never
+// plays, rtc_stop and a retry after 6 s × attempts when it fails, and
+// input over the data channel while it is open. Without a decoder it
+// never starts, and the socket's stills show, as origin's renderer
+// without RTCPeerConnection.
+
+import (
+	"encoding/json"
+	"image"
+	"sync"
+	"time"
+)
+
+var (
+	rtcAttempts   = 3
+	rtcWatchdog   = 5 * time.Second
+	rtcRetryUnit  = 6 * time.Second
+	rtcSupportedF = RTCVideoSupported
+)
+
+type rtcLink struct {
+	sock *liveSocket
+	// sim: a simulator asks for a still when video stops (its stills
+	// stopped while video played).
+	sim bool
+	// live tells whether the screen is live now (a retry waits for it).
+	live    func() bool
+	changed func()
+	// frame is told of each new frame while video shows.
+	frame func()
+
+	mu       sync.Mutex
+	peer     *rtcPeer
+	frames   *rtcFrames
+	video    bool
+	attempts int
+	watchdog *time.Timer
+	timers   map[*time.Timer]struct{}
+	closed   bool
+}
+
+func newRTCLink(sock *liveSocket, sim bool, live func() bool, changed, frame func()) *rtcLink {
+	return &rtcLink{sock: sock, sim: sim, live: live, changed: changed, frame: frame, timers: map[*time.Timer]struct{}{}}
+}
+
+// Video tells whether video shows rather than stills.
+func (k *rtcLink) Video() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.video
+}
+
+// Frame is the newest video frame and its number (nil without video);
+// the one returned stays as it is until the next call.
+func (k *rtcLink) Frame() (*image.RGBA, uint64) {
+	k.mu.Lock()
+	f, video := k.frames, k.video
+	k.mu.Unlock()
+	if f == nil || !video {
+		return nil, 0
+	}
+	return f.take()
+}
+
+// started: the screen went live; ask for video when there is none.
+func (k *rtcLink) started() {
+	k.mu.Lock()
+	ok := !k.closed && k.peer == nil && k.attempts < rtcAttempts && rtcSupportedF()
+	if ok {
+		k.attempts++
+	}
+	k.mu.Unlock()
+	if ok {
+		k.sock.send(map[string]any{"type": "rtc_start"})
+	}
+}
+
+// receive handles the rtc_* messages; false for others.
+func (k *rtcLink) receive(msg map[string]any) bool {
+	switch msg["type"] {
+	case "rtc_offer":
+		if sdp, ok := msg["sdp"].(string); ok {
+			k.answer(sdp, msg["iceServers"])
+		}
+	case "rtc_ice":
+		k.mu.Lock()
+		p := k.peer
+		k.mu.Unlock()
+		if p != nil && msg["candidate"] != nil {
+			p.addICE(msg["candidate"])
+		}
+	case "rtc":
+		if s, _ := msg["state"].(string); s == "failed" || s == "closed" || s == "unavailable" {
+			k.lostAny(s != "unavailable")
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (k *rtcLink) answer(sdp string, servers any) {
+	k.stop(false)
+	k.mu.Lock()
+	if k.closed {
+		k.mu.Unlock()
+		return
+	}
+	frames := newRTCFrames()
+	var p *rtcPeer
+	ready := make(chan struct{})
+	first := func() {
+		<-ready
+		k.playing(p)
+	}
+	lost := func() {
+		<-ready
+		k.lost(p, true)
+	}
+	k.mu.Unlock()
+	shown := func() {
+		if k.Video() && k.frame != nil {
+			k.frame()
+		}
+	}
+	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown)
+	k.mu.Lock()
+	if err != nil {
+		close(ready)
+		closed := k.closed
+		k.mu.Unlock()
+		if closed {
+			return
+		}
+		// rtcLost(true) on the failed answer's peer.
+		k.sock.send(map[string]any{"type": "rtc_stop"})
+		if k.sim {
+			k.sock.send(map[string]any{"type": "frame"})
+		}
+		k.retry()
+		return
+	}
+	if k.closed || k.peer != nil {
+		k.mu.Unlock()
+		close(ready)
+		p.close()
+		return
+	}
+	k.peer, k.frames = p, frames
+	// Video that never arrives is no better than none: keep the stills.
+	k.watchdog = time.AfterFunc(rtcWatchdog, func() { k.lost(p, false) })
+	k.mu.Unlock()
+	close(ready)
+}
+
+// playing is videoPlaying: the first frame decoded.
+func (k *rtcLink) playing(p *rtcPeer) {
+	k.mu.Lock()
+	if k.peer != p || k.video {
+		k.mu.Unlock()
+		return
+	}
+	if k.watchdog != nil {
+		k.watchdog.Stop()
+		k.watchdog = nil
+	}
+	k.video = true
+	k.mu.Unlock()
+	k.changed()
+}
+
+func (k *rtcLink) lostAny(retry bool) {
+	k.mu.Lock()
+	p := k.peer
+	k.mu.Unlock()
+	if p != nil {
+		k.lost(p, retry)
+	}
+}
+
+// lost is rtcLost: stop, ask for a still, and maybe try again.
+func (k *rtcLink) lost(p *rtcPeer, retry bool) {
+	k.mu.Lock()
+	if k.peer != p || p == nil {
+		k.mu.Unlock()
+		return
+	}
+	k.mu.Unlock()
+	k.stop(true)
+	if k.sim {
+		k.sock.send(map[string]any{"type": "frame"})
+	}
+	if retry {
+		k.retry()
+	}
+}
+
+func (k *rtcLink) retry() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.closed || k.attempts >= rtcAttempts {
+		return
+	}
+	var t *time.Timer
+	t = time.AfterFunc(rtcRetryUnit*time.Duration(k.attempts), func() {
+		k.mu.Lock()
+		delete(k.timers, t)
+		ok := !k.closed && k.peer == nil && k.attempts < rtcAttempts
+		k.mu.Unlock()
+		if !ok || !k.live() {
+			return
+		}
+		k.mu.Lock()
+		k.attempts++
+		k.mu.Unlock()
+		k.sock.send(map[string]any{"type": "rtc_start"})
+	})
+	k.timers[t] = struct{}{}
+}
+
+// stop is stopRTC.
+func (k *rtcLink) stop(tell bool) {
+	k.mu.Lock()
+	if k.watchdog != nil {
+		k.watchdog.Stop()
+		k.watchdog = nil
+	}
+	p := k.peer
+	k.peer = nil
+	had := k.video
+	k.video = false
+	k.mu.Unlock()
+	if p == nil {
+		return
+	}
+	p.close()
+	if tell {
+		k.sock.send(map[string]any{"type": "rtc_stop"})
+	}
+	if had {
+		k.changed()
+	}
+}
+
+// dropped: the socket closed; the next one starts over.
+func (k *rtcLink) dropped() {
+	k.stop(false)
+	k.mu.Lock()
+	k.attempts = 0
+	k.mu.Unlock()
+}
+
+// input sends msg over the data channel when it is open, else the socket.
+func (k *rtcLink) input(msg map[string]any) {
+	k.mu.Lock()
+	p := k.peer
+	k.mu.Unlock()
+	if p != nil {
+		if b, err := json.Marshal(msg); err == nil && p.input(b) {
+			return
+		}
+	}
+	k.sock.send(msg)
+}
+
+func (k *rtcLink) close() {
+	k.mu.Lock()
+	k.closed = true
+	for t := range k.timers {
+		t.Stop()
+	}
+	k.timers = map[*time.Timer]struct{}{}
+	k.mu.Unlock()
+	k.stop(true)
+}

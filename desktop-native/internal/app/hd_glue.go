@@ -1,0 +1,235 @@
+package app
+
+// The herdr pieces joined: H1's selection (hdsSelected) feeds H2's chat pane
+// (hdcSel) and H3's screen views (hdtPane); H2's restarts go through H1's
+// store; the remote-screen route renders H3's RemoteScreen.
+
+import (
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdcSel is what the chat pane needs of the selection: the pane, the other
+// panes of its tab (the sibling numbers), the host's backend, and whether
+// the host is another computer.
+type hdcSel struct {
+	HostID   string
+	HostName string
+	Remote   bool
+	Backend  *herdr.ChatBackend
+	Pane     herdr.ChatPane
+	Siblings []herdr.ChatPane
+	// Store is the host's store, nil for a fixture without one; restarts go
+	// through it. Raw is the pane as the store has it.
+	Store *herdr.Store
+	Raw   herdr.Pane
+}
+
+// hdcTestSelect, set only by e2e tests, stands in for the sidebar's
+// selection with a fixture.
+var hdcTestSelect func(a *App) *hdcSel
+
+// hdGlue is one App's adapters, kept so their pointers stay put across
+// frames (the chat and the screen key their state on them).
+type hdGlue struct {
+	sel      *hdcSel
+	selKey   string
+	selSeq   uint64
+	selStore *herdr.Store
+	selRaw   herdr.Pane
+	selHost  herdr.Host
+
+	chat     map[*herdr.Backend]*herdr.ChatBackend
+	backends map[*herdr.ChatBackend]*herdr.Backend
+	panes    map[string]*hdtPane
+	lastPane map[string]string // per host: the pane shown last
+
+	restart   hdcRestart
+	restartOK bool
+
+	// The pane read last (hdc_seen.go), and whether it was built this frame.
+	seenHost, seenPane string
+	seenBuilt          bool
+}
+
+var (
+	hdGlueMu sync.Mutex
+	hdGlues  = map[*App]*hdGlue{}
+)
+
+func (a *App) hdg() *hdGlue {
+	hdGlueMu.Lock()
+	defer hdGlueMu.Unlock()
+	g := hdGlues[a]
+	if g == nil {
+		g = &hdGlue{chat: map[*herdr.Backend]*herdr.ChatBackend{}, backends: map[*herdr.ChatBackend]*herdr.Backend{},
+			panes: map[string]*hdtPane{}, lastPane: map[string]string{}}
+		hdGlues[a] = g
+	}
+	return g
+}
+
+// hdcSelection is the pane the main area shows, as the chat sees it; nil
+// when none.
+func (a *App) hdcSelection() *hdcSel {
+	if hdcTestSelect != nil {
+		return hdcTestSelect(a)
+	}
+	s := a.hdsSelected()
+	if s.Store == nil || s.Pane == nil || s.Host == nil {
+		return nil
+	}
+	g := a.hdg()
+	key := s.Host.ID + "\x00" + s.Pane.ID
+	if g.sel != nil && g.selKey == key && g.selSeq == s.State.Seq && g.selStore == s.Store && g.selRaw == *s.Pane &&
+		g.selHost.Label == s.Host.Label && g.selHost.Remote == s.Host.Remote {
+		return g.sel
+	}
+	cb := g.chat[s.Store.Backend]
+	if cb == nil {
+		cb = herdr.ChatBackendOf(s.Store.Backend)
+		g.chat[s.Store.Backend] = cb
+		g.backends[cb] = s.Store.Backend
+	}
+	snap := s.State.Snapshot
+	sel := &hdcSel{
+		HostID:   s.Host.ID,
+		HostName: hdsHostName(s.Host),
+		Remote:   s.Host.Remote,
+		Backend:  cb,
+		Pane:     herdr.ChatPaneOf(snap, *s.Pane),
+		Store:    s.Store,
+		Raw:      *s.Pane,
+	}
+	for _, sib := range snap.PanesOf(s.Pane.TabID) {
+		sel.Siblings = append(sel.Siblings, herdr.ChatPaneOf(snap, sib))
+	}
+	g.sel, g.selKey, g.selSeq, g.selStore, g.selRaw, g.selHost = sel, key, s.State.Seq, s.Store, *s.Pane, *s.Host
+	g.lastPane[s.Host.ID] = s.Pane.ID
+	return sel
+}
+
+// hdtPaneOf is the selection as the screen views see it; the same pointer
+// for the same host and pane.
+func (a *App) hdtPaneOf(sel *hdcSel) *hdtPane {
+	g := a.hdg()
+	key := sel.HostID + "\x00" + sel.Pane.ID
+	tp := g.panes[key]
+	if tp == nil {
+		tp = &hdtPane{}
+		g.panes[key] = tp
+	}
+	var b *herdr.Backend
+	if sel.Store != nil {
+		b = sel.Store.Backend
+	} else if sel.Backend != nil {
+		// A fixture without a store: the screen reaches the same base.
+		b = g.backends[sel.Backend]
+		if b == nil {
+			b = &herdr.Backend{HostID: sel.Backend.HostID, Base: sel.Backend.Base, HTTP: sel.Backend.HTTP}
+			g.backends[sel.Backend] = b
+		}
+	}
+	tp.HostID, tp.HostName, tp.ID, tp.Remote, tp.Backend = sel.HostID, sel.HostName, sel.Pane.ID, sel.Remote, b
+	tp.Agent, tp.AgentStatus = sel.Pane.Agent, sel.Pane.AgentStatus
+	tp.Scrollback = nil
+	if sel.Store != nil && sel.Raw.Scrollback >= 0 {
+		n := sel.Raw.Scrollback
+		tp.Scrollback = &n
+	}
+	return tp
+}
+
+// hdtOpenRemoteScreen is the header's Monitor link: the computer's screen.
+func (a *App) hdtOpenRemoteScreen(sel *hdcSel) {
+	a.navigate(herdr.ScreenRoute(sel.HostID))
+}
+
+// hdsRemoteScreen is the /agents/<host>/screen page of a remote computer
+// (RemoteScreen); back returns to where it was opened from.
+func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	g := a.hdg()
+	key := sel.Host.ID + "\x00screen"
+	tp := g.panes[key]
+	if tp == nil {
+		tp = &hdtPane{}
+		g.panes[key] = tp
+	}
+	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), true, sel.Store.Backend
+	hostID := sel.Host.ID
+	a.hdtRemoteScreen(c.Key("hds-remote-"+hostID), p, tp, func() {
+		if a.canGoBack() {
+			a.goBack()
+			return
+		}
+		if id := g.lastPane[hostID]; id != "" {
+			a.hdsReplace(herdr.PaneRoute(hostID, id))
+			return
+		}
+		a.hdsReplace("/agents")
+	})
+}
+
+// ---- restarts: H1's store keeps them (Store.RestartAgent, State.Restarts) ----
+
+// hdcRestart is a pane's restart; a nil one is none.
+type hdcRestart struct{ herdr.Restart }
+
+// Running is quitting or reopening; false for none.
+func (r *hdcRestart) Running() bool { return r != nil && r.Restart.Running() }
+
+const (
+	hdcRestartQuitting  = herdr.RestartQuitting
+	hdcRestartReopening = herdr.RestartReopening
+	hdcRestartReady     = herdr.RestartReady
+	hdcRestartDone      = herdr.RestartDone
+	hdcRestartFailed    = herdr.RestartFailed
+)
+
+// hdcRestartOf is the pane's restart, or nil.
+func (a *App) hdcRestartOf(sel *hdcSel) *hdcRestart {
+	if sel.Store == nil {
+		return nil
+	}
+	r, ok := sel.Store.State().Restarts[sel.Pane.ID]
+	if !ok {
+		return nil
+	}
+	g := a.hdg()
+	if !g.restartOK || g.restart.Restart != r {
+		g.restart, g.restartOK = hdcRestart{r}, true
+	}
+	return &g.restart
+}
+
+// hdcRestartAgent quits the agent and opens the same session again, then
+// sends thenPrompt.
+func (a *App) hdcRestartAgent(sel *hdcSel, thenPrompt string) {
+	if sel.Store != nil {
+		sel.Store.RestartAgent(sel.Raw, thenPrompt)
+	}
+}
+
+func (a *App) hdcDismissRestart(sel *hdcSel) {
+	if sel.Store != nil {
+		sel.Store.DismissRestart(sel.Pane.ID)
+	}
+}
+
+func (a *App) hdcAnchorRestart(sel *hdcSel, afterItemID string) {
+	if sel.Store != nil {
+		sel.Store.AnchorRestart(sel.Pane.ID, afterItemID)
+	}
+}
+
+// hdcIsRunningSubagent is isRunningSubagent.
+func hdcIsRunningSubagent(it *herdr.ChatItem) bool {
+	return it.Kind == herdr.KindTool && it.Tool != nil && !it.Tool.Done && (it.Tool.Name == "Agent" || it.Tool.Name == "Task")
+}
+
+func hdcLower(s string) string { return strings.ToLower(s) }

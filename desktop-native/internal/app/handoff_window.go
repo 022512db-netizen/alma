@@ -1,0 +1,319 @@
+package app
+
+// openRemoteHandoffWindow (electron/remoteHandoffWindow.ts): the
+// connected renderer (out/renderer/connected.html) in its own window, on
+// an ephemeral session, as an untrusted page. It gets no Go bindings, opens
+// no windows, navigates nowhere and never reaches this computer's loopback
+// services; closing it drops its cookies, storage and cache (the host's
+// work goes on). The renderer's own E2E bridge tunnels its fetches and
+// WebSockets to the host over the relay.
+//
+// Electron also intercepts the partition's native http(s) loads (<img>,
+// <audio>, PDF iframes, download links) of the E2E sentinel and of
+// host-produced loopback /api/ URLs, and serves them through a main-process
+// RelayE2EClient. mygo cannot handle http(s), so hoPreload does it in the
+// page: such URLs are fetched through the bridge (window.fetch) and swapped
+// for blob: URLs, and loopback loads that would reach this machine are
+// blocked by content rules.
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo"
+)
+
+const (
+	hoScheme = "alma-handoff"
+	hoTitle  = "Alma — Project handoff"
+)
+
+var (
+	hoProtoMu  sync.Mutex
+	hoProtoDir string // the renderer directory the scheme serves
+	hoProtoErr error
+	hoProtoSet bool
+)
+
+// hoRendererDir finds the Electron renderer build holding connected.html:
+// ALMA_CONNECTED_DIR; the packaged app's Resources/renderer (or
+// Resources/app/out/renderer); out/renderer of a checkout above the
+// working directory.
+func hoRendererDir() (string, error) {
+	ok := func(d string) bool {
+		st, err := os.Stat(filepath.Join(d, "connected.html"))
+		return err == nil && !st.IsDir()
+	}
+	if v := strings.TrimSpace(os.Getenv("ALMA_CONNECTED_DIR")); v != "" && ok(v) {
+		return v, nil
+	}
+	exe, _ := os.Executable()
+	dir := filepath.Dir(exe)
+	for _, d := range []string{
+		filepath.Join(dir, "..", "Resources", "renderer"),
+		filepath.Join(dir, "..", "Resources", "app", "out", "renderer"),
+		filepath.Join(dir, "renderer"),
+		filepath.Join(dir, "resources", "renderer"),
+	} {
+		if ok(d) {
+			return d, nil
+		}
+	}
+	wd, _ := os.Getwd()
+	for d := wd; ; d = filepath.Dir(d) {
+		if r := filepath.Join(d, "out", "renderer"); ok(r) {
+			return r, nil
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return "", errors.New("The project handoff page (connected.html) is missing from this build of Alma.")
+}
+
+// hoServe serves the renderer directory read-only, and nothing else.
+func hoServe(w http.ResponseWriter, r *http.Request) {
+	hoProtoMu.Lock()
+	dir := hoProtoDir
+	hoProtoMu.Unlock()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	p := path.Clean("/" + r.URL.Path)
+	if p == "/" {
+		p = "/connected.html"
+	}
+	f := filepath.Join(dir, filepath.FromSlash(p))
+	if dir == "" || !strings.HasPrefix(f, filepath.Clean(dir)+string(filepath.Separator)) {
+		http.NotFound(w, r)
+		return
+	}
+	if st, err := os.Stat(f); err != nil || st.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, f)
+}
+
+// hoEnsureScheme registers alma-handoff:// once, before the first handoff
+// window is created.
+func hoEnsureScheme() error {
+	dir, err := hoRendererDir()
+	if err != nil {
+		return err
+	}
+	hoProtoMu.Lock()
+	defer hoProtoMu.Unlock()
+	hoProtoDir = dir
+	if !hoProtoSet {
+		hoProtoErr = mygo.Protocol.HandleFunc(hoScheme, hoServe)
+		hoProtoSet = true
+	}
+	return hoProtoErr
+}
+
+// hoRules blocks the page's loads of this computer's loopback services
+// (Electron answers them 403), except a loopback relay the link names.
+func hoRules(p hoPairing) string {
+	var rules []string
+	for _, scheme := range []string{"https?", "wss?"} {
+		for _, host := range []string{`localhost`, `127\\.0\\.0\\.1`, `\\[::1\\]`} {
+			rules = append(rules, fmt.Sprintf(`{"trigger":{"url-filter":"^%s://%s[:/]"},"action":{"type":"block"}}`, scheme, host))
+		}
+	}
+	if strings.HasPrefix(p.relayOrigin, "http://") {
+		rest := strings.TrimPrefix(p.relayOrigin, "http://")
+		hostPort, _, _ := strings.Cut(rest, "/")
+		esc := strings.NewReplacer(`.`, `\\.`, `[`, `\\[`, `]`, `\\]`).Replace(hostPort)
+		for _, scheme := range []string{"http", "ws"} {
+			rules = append(rules, fmt.Sprintf(`{"trigger":{"url-filter":"^%s://%s/"},"action":{"type":"ignore-previous-rules"}}`, scheme, esc))
+		}
+	}
+	return "[" + strings.Join(rules, ",") + "]"
+}
+
+// hoOpen is openRemoteHandoffWindow: it reports nil once the page loaded
+// (after which a remembered link may be saved), or why it did not. done
+// runs on the UI loop.
+func (a *App) hoOpen(link string, done func(err error)) {
+	fail := func(err error) { a.update(func() { done(err) }) }
+	p, ok := hoParsePairing(link)
+	if !ok {
+		fail(errors.New("Use an end-to-end encrypted Alma pairing link from your own host (Remote Access settings)."))
+		return
+	}
+	if a.win == nil {
+		fail(errors.New("Alma's main window is not ready."))
+		return
+	}
+	go func() {
+		if err := hoEnsureScheme(); err != nil {
+			fail(err)
+			return
+		}
+		sum := strings.NewReplacer("-", "", "_", "").Replace(p.code)
+		rules, err := mygo.CompileContentRules("alma-handoff-"+sum[:12], hoRules(p))
+		if err != nil {
+			fail(err)
+			return
+		}
+		a.win.Update(func() { a.hoCreate(p, rules, done) })
+	}()
+}
+
+// hoCreate makes the window on the main thread.
+func (a *App) hoCreate(p hoPairing, rules *mygo.ContentRules, done func(err error)) {
+	page := hoScheme + "://localhost/connected.html"
+	sess := mygo.NewEphemeralSession()
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:           hoTitle,
+		Width:           1280,
+		Height:          860,
+		MinWidth:        800,
+		MinHeight:       600,
+		AutoHideMenuBar: true,
+		Hidden:          true,
+		Page: mygo.PageOptions{
+			PreloadScript: hoPreload + c3HoPreload, // c3_handoff.go: CSS url(), srcset, detached media
+			Session:       sess,
+			Untrusted:     true,
+			ContentRules:  []*mygo.ContentRules{rules},
+		},
+	})
+	a.gd1HostWindowCreated(p.code, w) // gd1_launch.go: a remembered host's title, tracking
+	var once sync.Once
+	finish := func(err error) { once.Do(func() { a.update(func() { done(err) }) }) }
+	pg := w.Page()
+	pg.SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
+	pg.OnWillNavigate(func(e *mygo.NavigateEvent) {
+		// will-navigate is always prevented; a fragment change of the page
+		// itself is not a navigation there.
+		u, _, _ := strings.Cut(e.URL, "#")
+		if u != page {
+			e.PreventDefault()
+		}
+	})
+	pg.OnWillDownload(func(e *mygo.DownloadEvent) {
+		// Electron's default: ask where to save on this computer.
+		dst, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w, DefaultPath: e.Path, CreateDirectories: true})
+		if err != nil || dst == "" {
+			e.PreventDefault()
+			return
+		}
+		e.Path = dst
+	})
+	w.OnReadyToShow(func() { w.Show() })
+	pg.OnDidFinishLoad(func() {
+		w.Show()
+		finish(nil)
+	})
+	pg.OnDidFailLoad(func(err *mygo.LoadError) {
+		w.Close()
+		finish(err)
+	})
+	w.OnClosed(func() {
+		finish(errors.New("The project handoff window was closed before it loaded."))
+		go func() { _ = sess.ClearData(mygo.SiteDataAll) }()
+	})
+	if err := pg.LoadURL(page + "#" + hoHash(p)); err != nil {
+		w.Close()
+		finish(err)
+	}
+}
+
+// hoPreload runs before connected.html's scripts. It keeps the native
+// fetch for the E2E bridge to capture, then makes every later
+// window.fetch route host-produced loopback /api/ URLs through the tunnel,
+// and turns media and download links of the tunnel into blob: URLs.
+const hoPreload = `(() => {
+  const SENT = 'https://alma-e2e.local';
+  const LOOP = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/api\//i;
+  const nativeFetch = window.fetch;
+  let current = nativeFetch;
+  const wrapped = new WeakMap();
+  const tunnelURL = s => { const u = new URL(s); return SENT + u.pathname + u.search; };
+  const rewrite = input => {
+    try {
+      if (typeof input === 'string' && LOOP.test(input)) return tunnelURL(input);
+      if (input instanceof URL && LOOP.test(input.href)) return tunnelURL(input.href);
+      if (input instanceof Request && LOOP.test(input.url)) return new Request(tunnelURL(input.url), input);
+    } catch (_) {}
+    return input;
+  };
+  Object.defineProperty(window, 'fetch', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      if (current === nativeFetch) return nativeFetch;
+      let w = wrapped.get(current);
+      if (!w) {
+        const f = current;
+        w = function (input, init) { return f.call(this, rewrite(input), init); };
+        wrapped.set(f, w);
+      }
+      return w;
+    },
+    set(v) { current = v; },
+  });
+  const isTunnel = s => typeof s === 'string' && (s.startsWith(SENT + '/') || LOOP.test(s));
+  const blobs = new Map();
+  const toBlob = s => {
+    let p = blobs.get(s);
+    if (!p) {
+      p = window.fetch(s).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(b => URL.createObjectURL(b));
+      blobs.set(s, p);
+      p.catch(() => blobs.delete(s));
+    }
+    return p;
+  };
+  const ATTRS = ['src', 'poster', 'data', 'href'];
+  const fix = el => {
+    if (!(el instanceof Element)) return;
+    for (const a of ATTRS) {
+      if (a === 'href' && el.localName !== 'link' && el.localName !== 'image') continue;
+      const v = el.getAttribute(a);
+      if (!isTunnel(v)) continue;
+      toBlob(v).then(u => { if (el.getAttribute(a) === v) el.setAttribute(a, u); }, () => {});
+    }
+  };
+  const scan = n => {
+    if (!(n instanceof Element)) return;
+    fix(n);
+    n.querySelectorAll('[src],[poster],object[data],link[href],image[href]').forEach(fix);
+  };
+  const start = () => {
+    new MutationObserver(records => {
+      for (const r of records) {
+        if (r.type === 'attributes') fix(r.target);
+        else r.addedNodes.forEach(scan);
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ATTRS });
+    scan(document.documentElement);
+  };
+  if (document.documentElement) start();
+  else document.addEventListener('readystatechange', start, { once: true });
+  // <a download> of a tunnel URL: download its bytes to this computer.
+  document.addEventListener('click', e => {
+    const a = e.target instanceof Element ? e.target.closest('a[href][download]') : null;
+    if (!a || !isTunnel(a.getAttribute('href'))) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    const name = a.getAttribute('download') || decodeURIComponent(new URL(href).pathname.split('/').pop() || 'download');
+    toBlob(href).then(u => {
+      const t = document.createElement('a');
+      t.href = u;
+      t.download = name;
+      document.body.appendChild(t);
+      t.click();
+      t.remove();
+    }, () => {});
+  }, true);
+})();`

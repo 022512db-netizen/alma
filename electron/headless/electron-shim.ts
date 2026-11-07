@@ -10,7 +10,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { setNativeKeepAwake } from '../window-capture-native-host';
+import { listNativeCaptureSources, setNativeKeepAwake } from '../window-capture-native-host';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -316,7 +316,12 @@ export const globalShortcut = {
 };
 
 export const systemPreferences = {
-    getMediaAccessStatus(_mediaType: string): string { return 'granted'; },
+    // Screen Recording as the native app holds it (its power feed), granted
+    // without the app, as before.
+    getMediaAccessStatus(mediaType: string): string {
+        if (mediaType === 'screen' && nativeScreenAccess !== null) return nativeScreenAccess ? 'granted' : 'denied';
+        return 'granted';
+    },
     askForMediaAccess: async (_mediaType: string): Promise<boolean> => true,
     getColor(_color: string): string { return '#000000'; },
     getAccentColor(): string { return '0000ff'; },
@@ -336,11 +341,64 @@ export const Tray = class {
     destroy() {}
 };
 
+// The displays as the native app sees them (its power feed); without the
+// app, one made-up 1920x1080 display, as before.
+interface ShimRect { x: number; y: number; width: number; height: number }
+interface ShimDisplay {
+    id: number;
+    label: string;
+    bounds: ShimRect;
+    workArea: ShimRect;
+    size: { width: number; height: number };
+    workAreaSize: { width: number; height: number };
+    scaleFactor: number;
+    rotation: number;
+    internal: boolean;
+}
+let nativeDisplays: Array<ShimDisplay & { primary: boolean }> | null = null;
+let nativeScreenAccess: boolean | null = null;
+
+function shimRect(v: unknown): ShimRect | null {
+    if (!v || typeof v !== 'object') return null;
+    const r = v as Record<string, unknown>;
+    const n = (k: string) => (typeof r[k] === 'number' && Number.isFinite(r[k]) ? (r[k] as number) : NaN);
+    const out = { x: n('x'), y: n('y'), width: n('width'), height: n('height') };
+    return Object.values(out).some(Number.isNaN) ? null : out;
+}
+
+function shimDisplays(v: unknown): Array<ShimDisplay & { primary: boolean }> | null {
+    if (!Array.isArray(v)) return null;
+    const out: Array<ShimDisplay & { primary: boolean }> = [];
+    for (const d of v) {
+        if (!d || typeof d !== 'object' || typeof d.id !== 'number') return null;
+        const bounds = shimRect(d.bounds);
+        if (!bounds) return null;
+        const workArea = shimRect(d.workArea) ?? bounds;
+        out.push({
+            id: d.id,
+            label: typeof d.label === 'string' ? d.label : '',
+            bounds,
+            workArea,
+            size: { width: bounds.width, height: bounds.height },
+            workAreaSize: { width: workArea.width, height: workArea.height },
+            scaleFactor: typeof d.scaleFactor === 'number' && d.scaleFactor > 0 ? d.scaleFactor : 1,
+            rotation: typeof d.rotation === 'number' ? d.rotation : 0,
+            internal: d.internal === true,
+            primary: d.primary === true,
+        });
+    }
+    return out.length > 0 ? out : null;
+}
+
+const strip = ({ primary: _primary, ...d }: ShimDisplay & { primary: boolean }): ShimDisplay => d;
+
 export const screen = {
-    getPrimaryDisplay() {
+    getPrimaryDisplay(): any {
+        if (nativeDisplays) return strip(nativeDisplays.find(d => d.primary) ?? nativeDisplays[0]);
         return { workAreaSize: { width: 1920, height: 1080 }, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
     },
-    getAllDisplays() {
+    getAllDisplays(): any[] {
+        if (nativeDisplays) return nativeDisplays.map(strip);
         return [screen.getPrimaryDisplay()];
     },
 };
@@ -380,8 +438,14 @@ export const powerMonitor = {
     /** Whether the native app's main window has focus (headless only). */
     nativeFocused(): boolean { return nativeFocused; },
     /** The native app's feed (headless only); returns an error message or null. */
-    nativeUpdate(update: { idleSeconds?: unknown; focused?: unknown; event?: unknown }): string | null {
-        const { idleSeconds, focused, event } = update || {};
+    nativeUpdate(update: { idleSeconds?: unknown; focused?: unknown; event?: unknown; displays?: unknown; screenAccess?: unknown }): string | null {
+        const { idleSeconds, focused, event, displays, screenAccess } = update || {};
+        if (displays !== undefined) {
+            const list = shimDisplays(displays);
+            if (!list) return 'displays must be a non-empty list of {id, bounds}';
+            nativeDisplays = list;
+        }
+        if (screenAccess !== undefined) nativeScreenAccess = screenAccess === true;
         if (idleSeconds !== undefined) {
             if (typeof idleSeconds !== 'number' || !Number.isFinite(idleSeconds) || idleSeconds < 0) return 'idleSeconds must be a number >= 0';
             nativeIdle = { seconds: idleSeconds, at: Date.now() };
@@ -451,8 +515,17 @@ export const nativeTheme = {
     removeListener(_event: string, _listener: Listener) { return this; },
 };
 
+// Screens and windows the native app can capture (its capture host's
+// /sources, ids as Electron's: screen:<display>:0, window:<id>:0); the
+// native app's WebRTC bridge captures them. None without the app, and
+// none for a caller that wants thumbnails (the app makes none).
 export const desktopCapturer = {
-    async getSources(_opts: any): Promise<any[]> { return []; },
+    async getSources(opts: any): Promise<any[]> {
+        const thumb = opts?.thumbnailSize;
+        if (!thumb || thumb.width > 0 || thumb.height > 0) return [];
+        const types = Array.isArray(opts?.types) ? opts.types.filter((t: unknown): t is string => typeof t === 'string') : ['screen', 'window'];
+        return listNativeCaptureSources(types);
+    },
 };
 
 export const webContents = {

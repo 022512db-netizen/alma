@@ -1,0 +1,62 @@
+[
+ [
+  "classic",
+  "graph TD\n    A[Start] --> B{Is it?}\n    B -->|Yes| C[OK]\n    C --> D[Rethink]\n    D --> B\n    B -->|No| E[End]"
+ ],
+ [
+  "fan",
+  "flowchart TD\n    A[Client] --> B[Gateway]\n    B --> C[Auth]\n    B --> D[Orders]\n    B --> E[Billing]\n    C --> F[(Database)]\n    D --> F\n    E --> F"
+ ],
+ [
+  "long",
+  "flowchart LR\n    A[Parse] --> B[Plan] --> C[Build] --> D[Ship]\n    A --> D\n    B --> E[Review]"
+ ],
+ [
+  "tree",
+  "flowchart TD\n    A[Root] --> B[Left]\n    A --> C[Right]\n    B --> D[One]\n    B --> E[Two]\n    B --> F[Three]\n    C --> G[Four]"
+ ],
+ [
+  "skip",
+  "flowchart TD\n    A[Start] --> B[Load]\n    A --> C[Cache]\n    B --> D[Done]\n    C --> D\n    A --> D"
+ ],
+ [
+  "shapes",
+  "flowchart TD\n    A((Begin)) --> B{Choose}\n    B --> C([Stadium])\n    B --> D[(Store)]\n    C --> E{{Hex}}\n    D --> E"
+ ],
+ [
+  "labels",
+  "flowchart LR\n    A[Input] -->|parse| B[AST]\n    B -->|type check| C{Valid?}\n    C -->|yes| D[Emit]\n    C -.->|no| E[Report error]\n    D ==> F[Done]"
+ ],
+ [
+  "hyper",
+  "flowchart TD\n    A[Alpha] --> C[Gamma]\n    A --> D[Delta]\n    B[Beta] --> C\n    B --> D\n    B --> E[Epsilon]\n    A --> E"
+ ],
+ [
+  "sub",
+  "flowchart TB\n    subgraph front [Frontend]\n        A[UI] --> B[Store]\n    end\n    subgraph back [Backend]\n        C[API] --> D[(DB)]\n    end\n    B --> C\n    D --> E[Cache]"
+ ],
+ [
+  "state",
+  "stateDiagram-v2\n    [*] --> Idle\n    Idle --> Loading: fetch\n    Loading --> Ready: ok\n    Loading --> Failed: error\n    Failed --> Idle: retry\n    Ready --> [*]"
+ ],
+ [
+  "comp",
+  "stateDiagram-v2\n    [*] --> Idle\n    Idle --> Active: start\n    state Active {\n        [*] --> Loading\n        Loading --> Ready: ok\n        Ready --> Loading: refresh\n    }\n    Active --> Done: finish\n    note right of Idle: waits for input\n    note left of Done\n        all work saved\n    end note\n    Done --> [*]"
+ ],
+ [
+  "class",
+  "classDiagram\n    class Animal {\n        +String name\n        +int age\n        +speak() void\n    }\n    class Dog {\n        +fetch() void\n    }\n    class Cat\n    Animal <|-- Dog\n    Animal <|-- Cat\n    Dog --> Bone : chews"
+ ],
+ [
+  "er",
+  "erDiagram\n    CUSTOMER ||--o{ ORDER : places\n    ORDER ||--|{ LINE_ITEM : contains\n    PRODUCT ||--o{ LINE_ITEM : \"ordered in\"\n    CUSTOMER {\n        string name\n        string email PK\n    }\n    ORDER {\n        int id PK\n        date created\n    }"
+ ],
+ [
+  "xy",
+  "xychart-beta\n    title \"Monthly sales\"\n    x-axis [jan, feb, mar, apr, may, jun]\n    y-axis \"Revenue\" 0 --> 100\n    bar [52, 60, 75, 68, 82, 90]\n    line [40, 55, 62, 70, 74, 88]"
+ ],
+ [
+  "seq",
+  "sequenceDiagram\n    participant U as User\n    participant A as Alma\n    U->>A: Ask a question\n    A-->>U: Stream the answer\n    Note over U,A: one turn\n    loop Every tool call\n        A->>A: Run the tool\n    end"
+ ]
+]

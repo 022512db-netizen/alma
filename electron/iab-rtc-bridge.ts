@@ -25,6 +25,12 @@
  *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?}
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
  *                    {t:'state', id, state} | {t:'input', id, msg} | {t:'log', id?, message} | {t:'stats', id, message}
+ *
+ * The native desktop app (desktop-native) runs this server headless, with no
+ * BrowserWindow to host a bridge page; it is the bridge itself instead. Its
+ * host socket (/ws/iab-host) carries the same wire wrapped as
+ * {type:'rtc_bridge', m:<bridge message>} both ways; once it has said `ready`
+ * every new session goes to it. Electron never attaches one.
  */
 
 import { BrowserWindow } from 'electron';
@@ -458,7 +464,10 @@ class IabRtcBridgeHost {
     private openWaiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
     private openTimer: NodeJS.Timeout | null = null;
     private idleTimer: NodeJS.Timeout | null = null;
-    private sessions = new Map<string, { handlers: RtcSessionHandlers; closed: boolean }>();
+    private sessions = new Map<string, { handlers: RtcSessionHandlers; closed: boolean; native: boolean }>();
+    // The native app's host socket, once it has said it can bridge.
+    private native: WebSocket | null = null;
+    private nativeCodecs: string[] = [];
 
     /** The API port the bridge page dials back to; set once the server listens. */
     configure(port: number): void {
@@ -477,7 +486,41 @@ class IabRtcBridgeHost {
 
     /** Video codecs the bridge reported (empty until a bridge has come up). */
     get videoCodecs(): string[] {
-        return this.codecs;
+        return this.nativeReady ? this.nativeCodecs : this.codecs;
+    }
+
+    private get nativeReady(): boolean {
+        return !!this.native && this.native.readyState === this.native.OPEN;
+    }
+
+    /**
+     * The native desktop app's host socket (/ws/iab-host): it bridges
+     * sessions itself once it sends {type:'rtc_bridge', m:{t:'ready'}}.
+     */
+    attachNativeHost(ws: WebSocket): void {
+        ws.on('message', raw => {
+            let msg: { type?: unknown; m?: unknown };
+            try {
+                msg = JSON.parse(String(raw));
+            } catch {
+                return;
+            }
+            if (!msg || msg.type !== 'rtc_bridge' || !msg.m || typeof msg.m !== 'object') return;
+            const m = msg.m as Record<string, unknown>;
+            if (m.t === 'ready') {
+                if (this.native && this.native !== ws) this.failSessions('native bridge replaced', s => s.native);
+                this.native = ws;
+                this.nativeCodecs = Array.isArray(m.codecs) ? m.codecs.filter((c): c is string => typeof c === 'string') : [];
+                return;
+            }
+            if (this.native !== ws) return;
+            this.onBridgeObject(m);
+        });
+        ws.on('close', () => {
+            if (this.native !== ws) return;
+            this.native = null;
+            this.failSessions('native bridge closed', s => s.native);
+        });
     }
 
     /** The bridge page's loopback socket arrived on the API server. */
@@ -519,14 +562,17 @@ class IabRtcBridgeHost {
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
-        await this.ensureBridge();
+        const native = this.nativeReady;
+        if (!native) await this.ensureBridge();
         const id = randomBytes(8).toString('hex');
-        this.sessions.set(id, { handlers: opts.handlers, closed: false });
-        if (this.idleTimer) {
+        this.sessions.set(id, { handlers: opts.handlers, closed: false, native });
+        if (this.idleTimer && !native) {
             clearTimeout(this.idleTimer);
             this.idleTimer = null;
         }
-        this.post({
+        const nativeWs = native ? this.native : null;
+        const post = (msg: Record<string, unknown>) => (nativeWs ? this.postNative(nativeWs, msg) : this.post(msg));
+        post({
             t: 'create',
             id,
             iceServers: opts.iceServers,
@@ -543,12 +589,13 @@ class IabRtcBridgeHost {
             id,
             sendFrame: (frame: IabFrame) => {
                 const s = this.sessions.get(id);
-                if (!s || s.closed || !this.ws) return;
-                if (this.ws.bufferedAmount > MAX_BRIDGE_BUFFERED_BYTES) return;
-                this.post({ t: 'frame', id, data: frame.data, width: frame.width, height: frame.height });
+                const sock = nativeWs ?? this.ws;
+                if (!s || s.closed || !sock) return;
+                if (sock.bufferedAmount > MAX_BRIDGE_BUFFERED_BYTES) return;
+                post({ t: 'frame', id, data: frame.data, width: frame.width, height: frame.height });
             },
-            answer: (sdp: string) => this.post({ t: 'answer', id, sdp }),
-            addIce: (candidate: unknown) => this.post({ t: 'ice', id, candidate }),
+            answer: (sdp: string) => post({ t: 'answer', id, sdp }),
+            addIce: (candidate: unknown) => post({ t: 'ice', id, candidate }),
             close: () => this.closeSession(id),
         };
     }
@@ -558,6 +605,10 @@ class IabRtcBridgeHost {
         if (!s) return;
         s.closed = true;
         this.sessions.delete(id);
+        if (s.native) {
+            if (this.native) this.postNative(this.native, { t: 'close', id });
+            return;
+        }
         this.post({ t: 'close', id });
         if (this.sessions.size === 0 && !this.idleTimer) {
             this.idleTimer = setTimeout(() => {
@@ -571,6 +622,15 @@ class IabRtcBridgeHost {
         if (!this.ws || this.ws.readyState !== this.ws.OPEN) return;
         try {
             this.ws.send(JSON.stringify(msg));
+        } catch {
+            // closing
+        }
+    }
+
+    private postNative(ws: WebSocket, m: Record<string, unknown>): void {
+        if (ws.readyState !== ws.OPEN) return;
+        try {
+            ws.send(JSON.stringify({ type: 'rtc_bridge', m }));
         } catch {
             // closing
         }
@@ -594,6 +654,11 @@ class IabRtcBridgeHost {
             for (const w of waiters) w.resolve();
             return;
         }
+        this.onBridgeObject(m);
+    }
+
+    /** A bridge -> main message about one session (either bridge). */
+    private onBridgeObject(m: Record<string, unknown>): void {
         if (m.t === 'log') {
             console.warn(`[iab-rtc] bridge${typeof m.id === 'string' ? ` ${m.id}` : ''}: ${String(m.message)}`);
             return;
@@ -646,7 +711,15 @@ class IabRtcBridgeHost {
     }
 
     private failAll(reason: string): void {
+        this.failSessions(reason, s => !s.native);
+        if (this.sessions.size === 0 || ![...this.sessions.values()].some(s => !s.native)) this.teardown();
+        const waiters = this.openWaiters.splice(0);
+        for (const w of waiters) w.reject(new Error(`WebRTC bridge unavailable: ${reason}`));
+    }
+
+    private failSessions(_reason: string, which: (s: { native: boolean }) => boolean): void {
         for (const [id, s] of this.sessions) {
+            if (!which(s)) continue;
             s.closed = true;
             this.sessions.delete(id);
             try {
@@ -655,9 +728,6 @@ class IabRtcBridgeHost {
                 // viewer gone
             }
         }
-        if (this.sessions.size === 0) this.teardown();
-        const waiters = this.openWaiters.splice(0);
-        for (const w of waiters) w.reject(new Error(`WebRTC bridge unavailable: ${reason}`));
     }
 
     private ensureBridge(): Promise<void> {
@@ -733,7 +803,7 @@ class IabRtcBridgeHost {
                 // already gone
             }
         }
-        if (this.sessions.size > 0) this.failAll('bridge torn down');
+        if ([...this.sessions.values()].some(s => !s.native)) this.failAll('bridge torn down');
     }
 }
 

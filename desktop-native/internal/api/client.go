@@ -1,0 +1,306 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Client talks to the Alma REST API (electron/server.ts). There is no auth;
+// the server binds 127.0.0.1 only.
+type Client struct {
+	Base string
+	HTTP *http.Client
+}
+
+// NewClient returns a client for base, e.g. http://127.0.0.1:23001.
+func NewClient(base string) *Client {
+	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}}
+}
+
+// Error is a non-2xx response ({"error": "..."}).
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("alma api %d: %s", e.Status, e.Message) }
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	if c == nil {
+		return fmt.Errorf("alma api: not connected (%s %s)", method, path)
+	}
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error == "" {
+			e.Error = strings.TrimSpace(string(data))
+		}
+		return &Error{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// Threads lists sidebar threads (server order: favorites, pins, updatedAt).
+// fields=list, as chatApiClient.getThreads asks: the metadata leaves out the
+// per-message bookkeeping (activePath, savedTails), which Thread fetches.
+func (c *Client) Threads(ctx context.Context, showExternal bool) ([]Thread, error) {
+	p := "/api/threads?fields=list"
+	if showExternal {
+		p += "&showExternal=true"
+	}
+	var out []Thread
+	err := c.do(ctx, http.MethodGet, p, nil, &out)
+	r3SortThreads(out)
+	return out, err
+}
+
+// Thread fetches a thread with its active-path messages.
+func (c *Client) Thread(ctx context.Context, id string) (*ThreadWithMessages, error) {
+	var out ThreadWithMessages
+	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// NewThreadTitle makes the server generate a title after the first turn.
+const NewThreadTitle = "New Chat"
+
+// CreateThread creates a thread. body: title (required), model, workspaceId, …
+func (c *Client) CreateThread(ctx context.Context, body map[string]any) (*Thread, error) {
+	if _, ok := body["title"]; !ok {
+		body["title"] = NewThreadTitle
+	}
+	var out Thread
+	err := c.do(ctx, http.MethodPost, "/api/threads", body, &out)
+	if err == nil && Gb1OnThreadCreated != nil {
+		Gb1OnThreadCreated(c, body, &out)
+	}
+	return &out, err
+}
+
+// UpdateThread patches thread fields (title, model, reasoningEffort, isFavorited, skipUpdatedAt…).
+func (c *Client) UpdateThread(ctx context.Context, id string, patch map[string]any) (*Thread, error) {
+	var out Thread
+	return &out, c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(id), patch, &out)
+}
+
+// SetSidebarPin pins a thread into slot 1–3, or unpins it (nil).
+func (c *Client) SetSidebarPin(ctx context.Context, id string, slot *int) error {
+	return c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(id)+"/sidebar-pin", map[string]any{"slot": slot}, nil)
+}
+
+// DeleteThread deletes a thread (stops its generation).
+func (c *Client) DeleteThread(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/api/threads/"+url.PathEscape(id), nil, nil)
+}
+
+// DeleteMessage deletes one message.
+func (c *Client) DeleteMessage(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/api/messages/"+url.PathEscape(id), nil, nil)
+}
+
+// BranchThread copies a thread up to targetMessageID into a new thread.
+func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID string) (*ThreadWithMessages, error) {
+	var out ThreadWithMessages
+	body := map[string]any{"targetMessageId": targetMessageID}
+	if err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(sourceID)+"/branch", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SwitchVersion moves the active path to the prev/next sibling version.
+func (c *Client) SwitchVersion(ctx context.Context, messageID, direction string) ([]string, error) {
+	var out struct {
+		ActivePath []string `json:"activePath"`
+	}
+	err := c.do(ctx, http.MethodPost, "/api/messages/"+url.PathEscape(messageID)+"/switch-version", map[string]any{"direction": direction}, &out)
+	return out.ActivePath, err
+}
+
+// Model is one entry of GET /api/models.
+type Model struct {
+	ProviderID   string `json:"providerId"`
+	ProviderName string `json:"providerName"`
+	ProviderType string `json:"providerType"`
+	ProviderIcon string `json:"providerIcon"` // w7: a custom provider's brand icon
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Capabilities struct {
+		Reasoning       bool     `json:"reasoning"`
+		Vision          bool     `json:"vision"`
+		FunctionCalling bool     `json:"functionCalling"`
+		ReasoningLevels []string `json:"reasoningLevels,omitempty"`
+		ContextWindow   int      `json:"contextWindow,omitempty"`
+	} `json:"capabilities"`
+}
+
+// Key is the "providerId:modelId" form used everywhere.
+func (m Model) Key() string { return m.ProviderID + ":" + m.ID }
+
+// Models lists every enabled model across providers.
+func (c *Client) Models(ctx context.Context) ([]Model, error) {
+	var out struct {
+		Data []Model `json:"data"`
+	}
+	return out.Data, c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+}
+
+// Settings returns the settings object as raw sections.
+func (c *Client) Settings(ctx context.Context) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	return out, c.do(ctx, http.MethodGet, "/api/settings", nil, &out)
+}
+
+// UpdateSettings deep-merges a partial settings object.
+func (c *Client) UpdateSettings(ctx context.Context, patch map[string]any) error {
+	return c.do(ctx, http.MethodPut, "/api/settings", patch, nil)
+}
+
+// WSURL is the WebSocket URL for a path such as /ws/threads.
+func (c *Client) WSURL(path string) string {
+	u := c.Base
+	switch {
+	case strings.HasPrefix(u, "https://"):
+		u = "wss://" + u[len("https://"):]
+	case strings.HasPrefix(u, "http://"):
+		u = "ws://" + u[len("http://"):]
+	}
+	return u + path
+}
+
+// DisplayName is the model's name, falling back to its id.
+func (m Model) DisplayName() string {
+	if m.Name != "" {
+		return m.Name
+	}
+	return m.ID
+}
+
+// ContextUsage is GET /api/threads/:id/context-usage: how full the
+// model's context window is, as the composer's gauge shows it.
+type ContextUsage struct {
+	UsagePercent  float64 `json:"usagePercent"`
+	TotalTokens   int     `json:"totalTokens"`
+	ContextWindow int     `json:"contextWindow"`
+}
+
+// ContextUsage fetches a thread's context usage against model.
+func (c *Client) ContextUsage(ctx context.Context, threadID, model string) (*ContextUsage, error) {
+	var out ContextUsage
+	p := "/api/threads/" + url.PathEscape(threadID) + "/context-usage?model=" + url.QueryEscape(model)
+	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ToolModel is GET /api/tool-model: the model used for titles and memory,
+// "" when none is configured or auto-detected.
+func (c *Client) ToolModel(ctx context.Context) (string, error) {
+	var out struct {
+		Model json.RawMessage `json:"model"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/tool-model", nil, &out); err != nil {
+		return "", err
+	}
+	var model string
+	if len(out.Model) == 0 || json.Unmarshal(out.Model, &model) != nil {
+		return "", nil // null: none configured or detected
+	}
+	return model, nil
+}
+
+// ToolModelTest is POST /api/tool-model/test's answer.
+type ToolModelTest struct {
+	Success       bool     `json:"success"`
+	SelectedTools []string `json:"selectedTools,omitempty"`
+	Error         string   `json:"error,omitempty"`
+	Metrics       struct {
+		TotalTimeMs float64 `json:"totalTimeMs"`
+	} `json:"metrics"`
+	Pricing *struct {
+		Input  *float64 `json:"input,omitempty"`
+		Output *float64 `json:"output,omitempty"`
+	} `json:"pricing,omitempty"`
+}
+
+// TestToolModel is POST /api/tool-model/test: one tool-selection round
+// trip through model, timed and priced.
+func (c *Client) TestToolModel(ctx context.Context, model string) (*ToolModelTest, error) {
+	var out ToolModelTest
+	if err := c.do(ctx, http.MethodPost, "/api/tool-model/test", map[string]any{"model": model}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Provider is one GET /api/providers entry, as far as Settings reads it.
+type Provider struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+}
+
+// Providers is GET /api/providers.
+func (c *Client) Providers(ctx context.Context) ([]Provider, error) {
+	var out []Provider
+	return out, c.do(ctx, http.MethodGet, "/api/providers", nil, &out)
+}
+
+// ThreadSearchResult is a thread GET /api/search/threads matched: the
+// thread, how many of its messages matched, and those messages.
+type ThreadSearchResult struct {
+	Thread
+	MatchCount int       `json:"matchCount"`
+	Messages   []Message `json:"messages"`
+}
+
+// SearchThreads is chatApiClient.searchThreads: the threads whose
+// messages or title hold q, best first.
+func (c *Client) SearchThreads(ctx context.Context, q string) ([]ThreadSearchResult, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return nil, nil
+	}
+	var out []ThreadSearchResult
+	return out, c.do(ctx, http.MethodGet, "/api/search/threads?q="+url.QueryEscape(q), nil, &out)
+}

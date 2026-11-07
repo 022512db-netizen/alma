@@ -1,0 +1,50 @@
+{
+  "snapshot": {
+    "version": "0.5.0",
+    "workspaces": [{"workspace_id": "w1", "label": "alma", "tab_count": 2}],
+    "tabs": [
+      {"tab_id": "t1", "workspace_id": "w1", "number": 1, "label": "claude", "agent_status": "working"},
+      {"tab_id": "t2", "workspace_id": "w1", "number": 2, "label": "review", "agent_status": "idle"}
+    ],
+    "panes": [
+      {"pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "cwd": "/Users/me/alma", "agent": "claude", "terminal_title_stripped": "claude", "agent_status": "working", "agent_session": {"agent": "claude", "kind": "id", "value": "s1"}},
+      {"pane_id": "p2", "workspace_id": "w1", "tab_id": "t2", "cwd": "/Users/me/alma", "agent": "claude", "terminal_title_stripped": "claude", "agent_status": "idle", "agent_session": {"agent": "claude", "kind": "id", "value": "s2"}}
+    ]
+  },
+  "chats": {
+    "p1": {
+      "page": {"start": 0, "end": 9, "items": [
+        {"id": "u1", "kind": "user", "text": "Why does the sidebar flicker when a thread finishes streaming? Please find the cause and fix it.", "time": "2026-11-02T10:00:00Z"},
+        {"id": "th1", "kind": "thinking", "text": "The flicker likely comes from a state reset broadcast. Let me look at the WebSocket handler first.", "time": "2026-11-02T10:00:02Z"},
+        {"id": "t1", "kind": "tool", "time": "2026-11-02T10:00:03Z", "tool": {"id": "t1", "name": "Bash", "summary": "rg -n \"thread_generating\" src", "input": {"command": "rg -n \"thread_generating\" src"}, "result": "src/pages/Chat.tsx:412:  if (msg.type === 'thread_generating') {\nsrc/lib/threadStateLedger.ts:88:  // thread_generating:false", "done": true}},
+        {"id": "t2", "kind": "tool", "time": "2026-11-02T10:00:05Z", "tool": {"id": "t2", "name": "Read", "summary": "src/pages/Chat.tsx", "input": {"file_path": "/Users/me/alma/src/pages/Chat.tsx"}, "result": "     1\timport React from 'react';", "done": true}},
+        {"id": "a1", "kind": "assistant", "text": "Found it. The **reset broadcast** reuses `thread_generating:false`, so the sidebar treats it as a finished turn and re-sorts.\n\n- Gate the side effect on `reason !== 'reset'`\n- Keep the ledger merge-only\n\nSee [the postmortem](https://github.com/yetone/alma/blob/main/postmortem/012.md) for the background.", "time": "2026-11-02T10:00:09Z"},
+        {"id": "t3", "kind": "tool", "time": "2026-11-02T10:00:11Z", "tool": {"id": "t3", "name": "Edit", "summary": "src/pages/Chat.tsx", "input": {"file_path": "/Users/me/alma/src/pages/Chat.tsx", "old_string": "if (!generating) onTurnDone()", "new_string": "if (!generating && reason !== 'reset') onTurnDone()"}, "result": "The file has been updated.", "done": true}},
+        {"id": "t4", "kind": "tool", "time": "2026-11-02T10:00:14Z", "tool": {"id": "t4", "name": "Agent", "summary": "Check other listeners", "input": {"description": "Check other listeners", "subagent_type": "Explore", "prompt": "Find other thread_generating listeners"}, "done": false}},
+        {"id": "t5", "kind": "tool", "time": "2026-11-02T10:00:15Z", "tool": {"id": "t5", "name": "Agent", "summary": "Run the ledger tests", "input": {"description": "Run the ledger tests", "subagent_type": "general-purpose", "prompt": "Run threadStateLedger tests"}, "done": false}}
+      ]},
+      "queued": [],
+      "settings": {"model": "claude-opus-5-5", "effort": "high", "cwd": "/Users/me/alma", "gitBranch": "main", "permissionMode": "acceptEdits", "contextTokens": 48213},
+      "home": "/Users/me"
+    },
+    "p2": {
+      "page": {"start": 0, "end": 2, "items": [
+        {"id": "u1", "kind": "user", "text": "Add a test for the reset broadcast.", "time": "2026-11-02T09:00:00Z"},
+        {"id": "a1", "kind": "assistant", "text": "Added `isTurnTransition` coverage in `Chat.test.tsx`. All 14 tests pass.", "time": "2026-11-02T09:01:00Z"}
+      ]},
+      "queued": [],
+      "settings": {"model": "claude-opus-5-5", "effort": "medium", "cwd": "/Users/me/alma", "gitBranch": "main", "contextTokens": 12034},
+      "home": "/Users/me"
+    }
+  },
+  "screens": {
+    "p1": "\u001b[38;5;174m✻\u001b[0m Pondering… (12s · esc to interrupt)\n\n❯ ",
+    "p2": "\n❯ \u001b[2mRun the tests\u001b[0m"
+  },
+  "commands": [
+    {"name": "compact", "description": "Clear conversation history but keep a summary in context", "source": "builtin"},
+    {"name": "clear", "description": "Clear conversation history and free up context", "source": "builtin"},
+    {"name": "commit", "description": "Create a git commit", "source": "user"},
+    {"name": "cost", "description": "Show the total cost and duration of the current session", "source": "builtin"}
+  ]
+}

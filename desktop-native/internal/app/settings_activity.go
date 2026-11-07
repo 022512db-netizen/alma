@@ -1,0 +1,837 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ActivityRecorderSettings.tsx: the recorder's switch and live status,
+// macOS permissions, the capture / OCR / privacy / storage knobs (written
+// into settings.activityRecorder and pushed live to the recorder), recent
+// sessions, and the Clear-all danger zone with its AlertDialog.
+
+func init() { settingsPages["activity"] = (*App).settingsActivity }
+
+const (
+	activityStatusEvery   = 5 * time.Second  // useSWR refreshInterval 5000
+	activitySessionsEvery = 10 * time.Second // useSWR refreshInterval 10_000
+	activitySessionsLimit = 8
+)
+
+type activityState struct {
+	status   *api.ActivityStatus
+	statusAt time.Time
+	statusIn bool
+
+	perms   *api.ActivityPermissions
+	permsIn bool
+
+	sessions   []api.ActivitySession
+	sessionsAt time.Time
+	sessionsIn bool
+
+	toggling  bool
+	toggleErr string
+
+	confirm  bool
+	clearing bool
+	dlg      presence
+
+	nums        map[string]*g3NumDraft
+	langs, apps string
+	langsFocus  bool
+	appsFocus   bool
+}
+
+// activityDefaults is defaultActivitySettings(), JSON-shaped.
+func activityDefaults() map[string]any {
+	return map[string]any{
+		"enabled":                  true,
+		"snapshotDebounceMs":       float64(4000),
+		"heartbeatIntervalMs":      float64(120_000),
+		"idleThresholdMs":          float64(30_000),
+		"typingPauseMs":            float64(1200),
+		"visualCheckIntervalMs":    float64(12_000),
+		"histogramChangeThreshold": 0.05,
+		"pixelDiffThreshold":       0.02,
+		"pixelTolerance":           float64(30),
+		"enableOcr":                true,
+		"ocrLanguages":             []any{"en-US", "zh-Hans", "zh-Hant", "ja"},
+		"enableInputMonitor":       true,
+		"sensitiveApps":            []any{"com.apple.keychainaccess", "com.1password.1password", "org.bitwarden.desktop", "com.lastpass.LastPass"},
+		"maxStorageBytes":          float64(10 * 1024 * 1024 * 1024),
+		"captureFormat":            "jpg",
+		"jpegQuality":              float64(55),
+		"ocrEveryN":                float64(3),
+	}
+}
+
+// activityCfg is settings.activityRecorder, or nil before it exists.
+func (a *App) activityCfg() map[string]any {
+	m, _ := a.sw.get("activityRecorder").(map[string]any)
+	return m
+}
+
+func activityNum(cfg map[string]any, k string, def float64) float64 {
+	if v, ok := cfg[k].(float64); ok {
+		return v
+	}
+	if v, ok := cfg[k].(int); ok {
+		return float64(v)
+	}
+	return def
+}
+
+func activityBool(cfg map[string]any, k string, def bool) bool {
+	if v, ok := cfg[k].(bool); ok {
+		return v
+	}
+	return def
+}
+
+func activityList(cfg map[string]any, k string) []string {
+	var out []string
+	switch l := cfg[k].(type) {
+	case []any:
+		for _, v := range l {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = append(out, l...)
+	}
+	return out
+}
+
+// activityUpdate is updateActivity: merge into settings and push the
+// partial config to the running recorder.
+func (a *App) activityUpdate(partial map[string]any) {
+	merged := map[string]any{}
+	cfg := a.activityCfg()
+	if cfg == nil {
+		cfg = activityDefaults()
+	}
+	for k, v := range cfg {
+		merged[k] = v
+	}
+	for k, v := range partial {
+		merged[k] = v
+	}
+	a.sw.set("activityRecorder", merged)
+	if client := a.client; client != nil {
+		go func() {
+			if err := client.ActivityRecorderUpdateConfig(a.ctx, partial); err != nil {
+				log.Printf("[ActivityRecorderSettings] updateConfig failed: %v", err)
+			}
+		}()
+	}
+}
+
+func (a *App) activityFetchStatus(st *activityState, done func()) {
+	if a.client == nil || st.statusIn {
+		return
+	}
+	st.statusIn = true
+	client := a.client
+	go func() {
+		s, err := client.ActivityRecorderStatus(a.ctx)
+		a.update(func() {
+			st.statusIn = false
+			st.statusAt = time.Now()
+			if err == nil {
+				st.status = s
+			}
+			if done != nil {
+				done()
+			}
+		})
+	}()
+}
+
+func (a *App) activityFetchPerms(st *activityState) {
+	if a.client == nil || st.permsIn {
+		return
+	}
+	st.permsIn = true
+	client := a.client
+	go func() {
+		pm, err := client.ActivityRecorderPermissions(a.ctx)
+		a.update(func() {
+			st.permsIn = false
+			if err == nil {
+				st.perms = pm
+			}
+		})
+	}()
+}
+
+func (a *App) activityFetchSessions(st *activityState) {
+	if a.client == nil || st.sessionsIn {
+		return
+	}
+	st.sessionsIn = true
+	client := a.client
+	go func() {
+		list, err := client.ActivityRecorderSessions(a.ctx, activitySessionsLimit)
+		a.update(func() {
+			st.sessionsIn = false
+			st.sessionsAt = time.Now()
+			if err == nil {
+				st.sessions = list
+			}
+		})
+	}()
+}
+
+// activityErrText is `[status] detail` as the renderer's client throws it.
+func activityErrText(err error) string {
+	var e *api.Error
+	if errors.As(err, &e) {
+		return fmt.Sprintf("[%d] %s", e.Status, e.Message)
+	}
+	return err.Error()
+}
+
+// activityToggle is handleToggle.
+func (a *App) activityToggle(st *activityState, next bool) {
+	st.toggling = true
+	st.toggleErr = ""
+	a.activityUpdate(map[string]any{"enabled": next})
+	client := a.client
+	if client == nil {
+		st.toggling = false
+		return
+	}
+	go func() {
+		var err error
+		if next {
+			err = client.ActivityRecorderStart(a.ctx)
+		} else {
+			err = client.ActivityRecorderStop(a.ctx)
+		}
+		var s *api.ActivityStatus
+		var pm *api.ActivityPermissions
+		if err == nil {
+			s, _ = client.ActivityRecorderStatus(a.ctx)
+			pm, _ = client.ActivityRecorderPermissions(a.ctx)
+		}
+		a.update(func() {
+			st.toggling = false
+			if err != nil {
+				st.toggleErr = activityErrText(err)
+				return
+			}
+			if s != nil {
+				st.status, st.statusAt = s, time.Now()
+			}
+			if pm != nil {
+				st.perms = pm
+			}
+		})
+	}()
+}
+
+// activityClearAll is handleClearAll: delete every session one by one.
+func (a *App) activityClearAll(st *activityState) {
+	client := a.client
+	if client == nil || st.clearing {
+		return
+	}
+	st.clearing = true
+	go func() {
+		if list, err := client.ActivityRecorderSessions(a.ctx, 10_000); err == nil {
+			for _, s := range list {
+				_ = client.ActivityRecorderDeleteSession(a.ctx, s.ID) // continue past failures
+			}
+		}
+		s, _ := client.ActivityRecorderStatus(a.ctx)
+		sessions, serr := client.ActivityRecorderSessions(a.ctx, activitySessionsLimit)
+		a.update(func() {
+			if s != nil {
+				st.status, st.statusAt = s, time.Now()
+			}
+			if serr == nil {
+				st.sessions = sessions
+			}
+			st.clearing = false
+			st.confirm = false
+		})
+	}()
+}
+
+// ---- formatting ----
+
+func activityBytes(b float64) string {
+	switch {
+	case b < 1024:
+		return g3FormatNum(b) + " B"
+	case b < 1024*1024:
+		return fmt.Sprintf("%.1f KB", b/1024)
+	case b < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", b/(1024*1024))
+	}
+	return fmt.Sprintf("%.2f GB", b/(1024*1024*1024))
+}
+
+func activityDurationMin(ms float64) string {
+	mins := int(math.Round(ms / 60_000))
+	if mins < 60 {
+		return fmt.Sprintf("%dm", mins)
+	}
+	return fmt.Sprintf("%dh %dm", mins/60, mins%60)
+}
+
+func activityRelative(ts float64, now time.Time) string {
+	diff := float64(now.UnixMilli()) - ts
+	n := func(d float64) int { return int(math.Round(diff / d)) }
+	switch {
+	case diff < 60_000:
+		return i18n.T("settings.activityRecorder.justNow", "just now")
+	case diff < 3600_000:
+		return i18n.T("settings.activityRecorder.minutesAgo", "{{n}}m ago", "n", n(60_000))
+	case diff < 86400_000:
+		return i18n.T("settings.activityRecorder.hoursAgo", "{{n}}h ago", "n", n(3_600_000))
+	}
+	return i18n.T("settings.activityRecorder.daysAgo", "{{n}}d ago", "n", n(86_400_000))
+}
+
+var activityNewline = regexp.MustCompile(`\r?\n`)
+
+func activitySplit(s string, sep *regexp.Regexp) []any {
+	out := []any{}
+	for _, part := range sep.Split(s, -1) {
+		if t := strings.TrimSpace(part); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+var activityComma = regexp.MustCompile(`,`)
+
+// ---- page ----
+
+func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	s := &a.sw
+	st := pageState[activityState](s, "activity")
+	if st.nums == nil {
+		st.nums = map[string]*g3NumDraft{}
+	}
+	cfg := a.activityCfg()
+	if cfg == nil && s.local != nil {
+		// useEffect: ensure defaults exist so the UI has something to bind to.
+		s.set("activityRecorder", activityDefaults())
+		cfg = a.activityCfg()
+		c.After(time.Millisecond)
+	}
+	enabled := activityBool(cfg, "enabled", false)
+	now := c.Now()
+
+	page := ui.Column(c.Key("activity-page")).Gap(13)
+	if g3Mounted(page) {
+		// The SWR hooks revalidate on mount.
+		a.activityFetchStatus(st, nil)
+		a.activityFetchPerms(st)
+		if enabled {
+			a.activityFetchSessions(st)
+		}
+	} else {
+		if left := activityStatusEvery - now.Sub(st.statusAt); left <= 0 {
+			a.activityFetchStatus(st, nil)
+		} else {
+			c.After(left)
+		}
+		if enabled {
+			if left := activitySessionsEvery - now.Sub(st.sessionsAt); left <= 0 {
+				a.activityFetchSessions(st)
+			} else {
+				c.After(left)
+			}
+		}
+	}
+
+	status := st.status
+	running := status != nil && status.Running
+	totalBytes := float64(0)
+	if status != nil {
+		totalBytes = status.TotalBytes
+	}
+	maxBytes := activityNum(cfg, "maxStorageBytes", 10*1024*1024*1024)
+	pct := math.Min(100, math.Round(totalBytes/maxBytes*100))
+	locked := status != nil && status.ScreenLocked
+	fg, muted := p.Foreground, p.MutedForeground
+
+	page.Children(func() {
+		// Hero: the switch and live status.
+		sCard(c, p, func() {
+			ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Children(func() {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, siActivity17Activity).Size(18, 18).TextColor(fg).Shrink(0)
+						ui.Text(c, T("settings.activityRecorder.title", "Activity Recorder")).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(fg)
+						if running {
+							activityPill(c, p, true, T("settings.activityRecorder.recording", "recording"))
+						}
+						if locked {
+							activityPill(c, p, false, T("settings.activityRecorder.screenLocked", "screen locked"))
+						}
+					})
+					ui.Text(c, T("settings.activityRecorder.desc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(muted).Margin(3.25, 0, 0, 0)
+				})
+				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+					if st.toggling {
+						sp := ui.Box(c.Key("spin"))
+						sp.Children(func() {
+							ui.Icon(c, siActivityLoader2).Size(16, 16).TextColor(muted).Rotate(sp.Loop("spin", time.Second, ui.Linear) * 360)
+						})
+					}
+					sw := ui.Box(c.Key("enable"))
+					if st.toggling {
+						sw.Opacity(0.5).PassThrough()
+					}
+					sw.Children(func() {
+						if sSwitch(c, p, T("settings.activityRecorder.title", "Activity Recorder"), enabled) && !st.toggling {
+							a.activityToggle(st, !enabled)
+						}
+					})
+				})
+			})
+			if st.toggleErr != "" {
+				ui.Text(c, st.toggleErr).FontSize(textXs).LineHeight(lhXs).TextColor(activityRed(p)).Margin(6.5, 0, 0, 0)
+			}
+			if enabled {
+				ui.Row(c).Gap(9.75).Margin(13, 0, 0, 0).Children(func() {
+					sessions := 0
+					if status != nil && status.SessionCount != nil {
+						sessions = *status.SessionCount
+					}
+					cur := T("settings.activityRecorder.idle", "idle")
+					if status != nil && status.CurrentSessionID != nil && *status.CurrentSessionID != "" {
+						cur = T("settings.activityRecorder.active", "active")
+					}
+					front := "—"
+					if status != nil && status.Frontmost != nil && status.Frontmost.AppName != nil {
+						front = *status.Frontmost.AppName
+					}
+					activityStat(c, p, siActivityClock, T("settings.activityRecorder.statSessions", "Sessions"), fmt.Sprint(sessions))
+					activityStat(c, p, siActivityDatabase, T("settings.activityRecorder.statSnapshots", "Snapshots"), activityBytes(totalBytes))
+					activityStat(c, p, siActivityZap, T("settings.activityRecorder.statCurrentSession", "Current session"), cur)
+					activityStat(c, p, siActivityFocus, T("settings.activityRecorder.statFrontApp", "Front app"), front)
+				})
+				ui.Column(c).Margin(9.75, 0, 0, 0).Children(func() {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
+						ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(muted).Children(func() {
+							ui.Text(c, T("settings.activityRecorder.storageUsedLabel", "Storage used:")+" ")
+							ui.Text(c, activityBytes(totalBytes)).FontWeight(500).TextColor(fg)
+							ui.Text(c, " "+T("settings.activityRecorder.storageUsedOf", "of {{max}} ({{pct}}%)", "max", activityBytes(maxBytes), "pct", int(pct)))
+						})
+						ui.Text(c, T("settings.activityRecorder.autoDeleteHint", "")).FontSize(11).LineHeight(14.6667 / 11).TextColor(muted)
+					})
+					bar := ui.Box(c.Key("bar")).Height(6.5).Radius(3.25).Background(p.Muted).Clip()
+					w := fadeValue(bar, fgKey{}, float32(pct), hoverDuration)
+					bar.Children(func() {
+						if w > 0 {
+							ui.Box(c).Height(6.5).Radius(3.25).Background(ui.Hex("#2b7fff")).WidthPercent(w)
+						}
+					})
+				})
+			}
+		})
+
+		// Permissions (macOS).
+		if pm := st.perms; pm != nil && pm.Platform == "darwin" {
+			sCard(c, p, func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+					activityH4(c, fg, siActivity17ShieldCheck, T("settings.activityRecorder.macosPermissions", "macOS Permissions"))
+					if activityGhostIcon(c.Key("perm-refresh"), p, siActivityRefreshCw).Clicked() {
+						a.activityFetchPerms(st)
+					}
+				})
+				ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
+					detail := pm.ScreenRecording
+					if activityPermRow(c.Key("perm-screen"), p, T("settings.activityRecorder.screenRecording", "Screen Recording"), pm.ScreenRecording == "granted", detail) {
+						a.activityOpenPerm(st, "screen")
+					}
+					detail = T("settings.activityRecorder.notGranted", "not granted")
+					if pm.Accessibility {
+						detail = T("settings.activityRecorder.granted", "granted")
+					}
+					if activityPermRow(c.Key("perm-ax"), p, T("settings.activityRecorder.accessibilityLabel", "Accessibility (for global keyboard/mouse)"), pm.Accessibility, detail) {
+						a.activityOpenPerm(st, "accessibility")
+					}
+				})
+			})
+		}
+
+		// Capture.
+		sCard(c, p, func() {
+			activityH4(c, fg, siActivity17Zap, T("settings.activityRecorder.captureSection", "Capture"))
+			ui.Column(c).Gap(9.75).Margin(9.75, 0, 0, 0).Children(func() {
+				type field struct {
+					key, label, hint string
+					def, lo, hi      float64
+				}
+				fields := []field{
+					{"snapshotDebounceMs", T("settings.activityRecorder.snapshotDebounceLabel", ""), T("settings.activityRecorder.snapshotDebounceHint", ""), 4000, 3000, 30_000},
+					{"heartbeatIntervalMs", T("settings.activityRecorder.heartbeatIntervalLabel", ""), T("settings.activityRecorder.heartbeatIntervalHint", ""), 120_000, 60_000, 300_000},
+					{"idleThresholdMs", T("settings.activityRecorder.idleThresholdLabel", ""), T("settings.activityRecorder.idleThresholdHint", ""), 30_000, 10_000, 600_000},
+					{"typingPauseMs", T("settings.activityRecorder.typingPauseLabel", ""), T("settings.activityRecorder.typingPauseHint", ""), 1200, 800, 5_000},
+					{"visualCheckIntervalMs", T("settings.activityRecorder.visualPollLabel", ""), T("settings.activityRecorder.visualPollHint", ""), 12_000, 0, 30_000},
+					{"jpegQuality", T("settings.activityRecorder.jpegQualityLabel", ""), T("settings.activityRecorder.jpegQualityHint", ""), 55, 30, 95},
+				}
+				for i := 0; i < len(fields); i += 2 {
+					ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+						for _, f := range fields[i : i+2] {
+							ui.Column(c.Key(f.key)).Grow(1).Basis(0).MinWidth(0).Children(func() {
+								if n, ok := a.activityNumberField(c, p, st, f.key, f.label, f.hint, activityNum(cfg, f.key, f.def), f.lo, f.hi, !enabled); ok {
+									a.activityUpdate(map[string]any{f.key: n})
+								}
+							})
+						}
+					})
+				}
+			})
+		})
+
+		// OCR + input monitor.
+		sCard(c, p, func() {
+			activityH4(c, fg, siActivity17FileText, T("settings.activityRecorder.ocrInputSection", "OCR & Input"))
+			if v, ok := activitySwitchRow(c.Key("ocr"), p, T("settings.activityRecorder.runOcrLabel", ""), T("settings.activityRecorder.runOcrHint", ""), activityBool(cfg, "enableOcr", true), !enabled); ok {
+				a.activityUpdate(map[string]any{"enableOcr": v})
+			}
+			if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
+				a.activityUpdate(map[string]any{"enableInputMonitor": v})
+			}
+			grid := ui.Row(c.Key("ocr-grid")).Gap(9.75).AlignItems(ui.Start).Margin(13, 0, 0, 0)
+			col := (grid.LayoutBounds().W - 2*9.75) / 3
+			grid.Children(func() {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					activityFieldLabel(c, p, T("settings.activityRecorder.ocrLanguagesLabel", ""))
+					langs := strings.Join(activityList(cfg, "ocrLanguages"), ", ")
+					if !st.langsFocus {
+						st.langs = langs
+					}
+					in := g3ShellInput(c.Key("langs"), p, &st.langs, "en-US, zh-Hans, zh-Hant, ja").Disabled(!enabled)
+					st.langsFocus = in.Focused()
+					if in.Changed() {
+						a.activityUpdate(map[string]any{"ocrLanguages": activitySplit(st.langs, activityComma)})
+					}
+				})
+				every := ui.Column(c.Key("every")).Shrink(0)
+				if col > 0 {
+					every.Width(col)
+				} else {
+					every.Grow(0.5).Basis(0)
+				}
+				every.Children(func() {
+					if n, ok := a.activityNumberField(c, p, st, "ocrEveryN", T("settings.activityRecorder.ocrEveryNLabel", ""), T("settings.activityRecorder.ocrEveryNHint", ""), activityNum(cfg, "ocrEveryN", 3), 1, 20, !enabled); ok {
+						a.activityUpdate(map[string]any{"ocrEveryN": math.Max(1, math.Round(n))})
+					}
+				})
+			})
+		})
+
+		// Privacy: sensitive apps.
+		sCard(c, p, func() {
+			activityH4(c, fg, siActivity17ShieldAlert, T("settings.activityRecorder.sensitiveAppsSection", "Sensitive apps (never captured)"))
+			sDesc(c, p, T("settings.activityRecorder.sensitiveAppsHint", ""), 0).Margin(3.25, 0, 0, 0)
+			apps := strings.Join(activityList(cfg, "sensitiveApps"), "\n")
+			if !st.appsFocus {
+				st.apps = apps
+			}
+			ta := x2TaGrip(c.Key("apps"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
+			g3Field(ta, p, "com.apple.keychainaccess\ncom.1password.1password\norg.bitwarden.desktop").Radius(swCardRadius).
+				Font(theme.FontMono).Margin(6.5, 0, 0, 0).Disabled(!enabled)
+			st.appsFocus = ta.Focused()
+			if ta.Changed() {
+				a.activityUpdate(map[string]any{"sensitiveApps": activitySplit(st.apps, activityNewline)})
+			}
+		})
+
+		// Storage quota.
+		sCard(c, p, func() {
+			activityH4(c, fg, siActivity17Database, T("settings.activityRecorder.storageQuotaSection", "Storage quota"))
+			ui.Row(c).Gap(9.75).AlignItems(ui.Start).Margin(9.75, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("max")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					mb := math.Round(maxBytes / (1024 * 1024))
+					if n, ok := a.activityNumberField(c, p, st, "maxStorageMB", T("settings.activityRecorder.maxStorageLabel", ""), T("settings.activityRecorder.maxStorageHint", ""), mb, 100, 200_000, !enabled); ok {
+						a.activityUpdate(map[string]any{"maxStorageBytes": n * 1024 * 1024})
+					}
+				})
+				ui.Column(c.Key("dir")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					activityFieldLabel(c, p, T("settings.activityRecorder.outputDirectory", "Output directory"))
+					dir, _ := cfg["outputDir"].(string)
+					if dir == "" && status != nil {
+						dir = status.OutputDir
+					}
+					g3ShellInput(c.Key("dir-in"), p, &dir, "").ReadOnly(true).Font(theme.FontMono)
+				})
+			})
+			ui.Text(c, T("settings.activityRecorder.tieringHint", "")).FontSize(11).LineHeight(czDenLH()).TextColor(muted.Alpha(0.8)).Margin(6.5, 0, 0, 0)
+		})
+
+		// Recent sessions.
+		if enabled && len(st.sessions) > 0 {
+			sCard(c, p, func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+					activityH4(c, fg, siActivity17Clock, T("settings.activityRecorder.recentSessions", "Recent sessions"))
+					if activityGhostIcon(c.Key("sess-refresh"), p, siActivityRefreshCw).Clicked() {
+						a.activityFetchSessions(st)
+					}
+				})
+				ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
+					for _, ss := range st.sessions {
+						activitySessionRow(c.Key(ss.ID), p, ss, now)
+					}
+				})
+			})
+		}
+
+		// Danger zone.
+		danger := sCard(c, p, func() {
+			activityH4(c, p.Destructive, siActivity17Trash2, T("settings.activityRecorder.dangerZone", "Danger zone"))
+			sDesc(c, p, T("settings.activityRecorder.dangerZoneHint", ""), 0).Margin(3.25, 0, 0, 0)
+			disabled := st.clearing || status == nil || (status.SessionCount != nil && *status.SessionCount == 0)
+			b := ui.ButtonBase(c.Key("clear")).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+				Gap(4.875).Margin(9.75, 0, 0, 0).Label(T("settings.activityRecorder.clearAllData", "Clear all activity data")).Disabled(disabled)
+			polDenBtn(b, 26, false) // ui.density, size sm (cz)
+			g3OutlineLook(b, p, true, disabled)
+			col := g3OutlineFg(b, p, true, disabled)
+			b.Children(func() {
+				if st.clearing {
+					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(col).Rotate(b.Loop("spin", time.Second, ui.Linear) * 360)
+				} else {
+					ui.Icon(c, siActivityTrash2).Size(13, 13).TextColor(col)
+				}
+				ui.Text(c, T("settings.activityRecorder.clearAllData", "Clear all activity data")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
+					TextColor(col).Margin(0, 0, 0, 3.25)
+			})
+			if b.Clicked() && !disabled {
+				st.confirm = true
+			}
+		})
+		danger.Border(1, p.Destructive.Alpha(0.3))
+
+		if running {
+			sDesc(c, p, T("settings.activityRecorder.runningFooter", ""), 0)
+		}
+	})
+
+	count := 0
+	if status != nil && status.SessionCount != nil {
+		count = *status.SessionCount
+	}
+	g3AlertDialog(c, p, "activity-clear", &st.dlg, st.confirm, func() { st.confirm = false },
+		T("settings.activityRecorder.deleteAllTitle", "Delete all activity data?"),
+		T("settings.activityRecorder.deleteAllDesc", "", "count", count),
+		func() {
+			if g3AlertButton(c.Key("cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {
+				st.confirm = false
+			}
+			if g3AlertButton(c.Key("delete"), p, true, T("settings.activityRecorder.deleteEverything", "Delete everything")).Clicked() {
+				// AlertDialogAction closes the dialog as it fires.
+				st.confirm = false
+				a.activityClearAll(st)
+			}
+		})
+}
+
+func (a *App) activityOpenPerm(st *activityState, which string) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		_ = client.ActivityRecorderOpenPermission(a.ctx, which)
+		a.update(func() { a.activityFetchPerms(st) })
+	}()
+}
+
+// activityRed is text-red-600 dark:text-red-400.
+func activityRed(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#ff6467")
+	}
+	return ui.Hex("#e7000b")
+}
+
+type activityPulseKey struct{}
+
+// activityPill is the hero's "recording" (red, with a pulsing dot) or
+// "screen locked" (amber, with a lock) rounded-full badge.
+func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string) {
+	bg, fg := ui.Hex("#fb2c36").Alpha(0.1), activityRed(p)
+	if !recording {
+		bg, fg = ui.Hex("#fe9a00").Alpha(0.1), ui.Hex("#e17100")
+		if p.Dark {
+			fg = ui.Hex("#ffb900")
+		}
+	}
+	pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(999).Background(bg)
+	pill.Children(func() {
+		if recording {
+			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
+			t := pill.Loop(activityPulseKey{}, 2*time.Second, ui.Linear)
+			e := ui.CubicBezier(.4, 0, .6, 1)
+			var o float32 = 1
+			if t < .5 {
+				o = 1 - .5*e(t*2)
+			} else {
+				o = .5 + .5*e((t-.5)*2)
+			}
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#fb2c36")).Opacity(o)
+		} else {
+			ui.Icon(c, siActivityLock).Size(11, 11).TextColor(fg)
+		}
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+	})
+}
+
+// activityStat is Stat: a rounded-md border-border/60 p-2 box, its xs
+// muted icon and label over a text-sm font-medium value.
+func activityStat(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, value string) {
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
+		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		})
+		ui.Text(c, value).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Margin(1.625, 0, 0, 0)
+	})
+}
+
+// activityH4 is h4.flex.items-center.gap-2.text-sm.font-semibold with its
+// 16px, 1.7-stroke icon.
+func activityH4(c *ui.Context, fg ui.Color, icon *ui.SVG, label string) {
+	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icon).Size(16, 16).TextColor(fg).Shrink(0)
+		ui.Text(c, label).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(fg)
+	})
+}
+
+// activityFieldLabel is label.text-xs.font-medium.text-muted-foreground
+// over an Input's mt-1.
+func activityFieldLabel(c *ui.Context, p *theme.Palette, s string) {
+	ui.Text(c, s).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 9.75, 0)
+}
+
+// activityNumberField is the tab's NumberField: label, NumberInput and
+// an 11px muted/80 hint.
+func (a *App) activityNumberField(c *ui.Context, p *theme.Palette, st *activityState, key, label, hint string, value, lo, hi float64, disabled bool) (float64, bool) {
+	d := st.nums[key]
+	if d == nil {
+		d = &g3NumDraft{}
+		st.nums[key] = d
+	}
+	d.step = fa2ActivityStep[key] // fa2_numstep.go
+	activityFieldLabel(c, p, label)
+	n, ok := g3NumberInput(c.Key(key+"-in"), p, d, value, lo, hi, true, disabled)
+	if hint != "" {
+		ui.Text(c, hint).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.8)).Margin(1.625, 0, 0, 0)
+	}
+	return n, ok
+}
+
+// activitySwitchRow is a mt-3 flex justify-between row: a text-sm label
+// (in its 13px parent's 18.2px line) over an xs muted hint, and a Switch.
+func activitySwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on, disabled bool) (bool, bool) {
+	toggled := false
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Children(func() {
+		ui.Column(c).Children(func() {
+			ui.Text(c, label).FontSize(textSm).LineHeight(dnLH(13) / textSm).TextColor(p.Foreground)
+			ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		})
+		sw := ui.Box(c)
+		if disabled {
+			sw.Opacity(0.5).PassThrough()
+		}
+		sw.Children(func() {
+			toggled = sSwitch(c, p, label, on) && !disabled
+		})
+	})
+	return !on, toggled
+}
+
+// activityGhostIcon is Button size="sm" variant="ghost" holding a 14px
+// icon (has-[>svg]:px-2.5).
+func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element {
+	b := ui.ButtonBase(c).Height(26).Padding(0, 8.125).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	polDenBtn(b, 26, false) // ui.density, size sm (cz)
+	if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	return b.Children(func() { ui.Icon(c, icon).Size(14, 14).TextColor(p.Foreground) })
+}
+
+// activityPermRow is PermissionRow; it reports a click on its "Open
+// System Settings" button.
+func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool, detail string) bool {
+	clicked := false
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
+		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			if granted {
+				ui.Icon(c, siActivityShieldCheck).Size(15, 15).TextColor(ui.Hex("#00bc7d"))
+			} else {
+				ui.Icon(c, siActivityShieldAlert).Size(15, 15).TextColor(ui.Hex("#fe9a00"))
+			}
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+			ui.Text(c, "("+detail+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		})
+		if !granted {
+			open := i18n.T("settings.activityRecorder.openSystemSettings", "Open System Settings")
+			b := ui.ButtonBase(c.Key("open")).Height(26).Padding(0, 8.125).Radius(swCardRadius).Gap(4.875).AlignItems(ui.Center).Label(open)
+			polDenBtn(b, 26, false) // ui.density, size sm (cz)
+			if b.Hovered() {
+				b.Background(p.Muted.Alpha(0.5))
+			}
+			b.Transition(colorFade(hoverDuration)).Children(func() {
+				ui.Icon(c, siActivityExternalLink).Size(13, 13).TextColor(p.Foreground)
+				ui.Text(c, open).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).Margin(0, 0, 0, 3.25)
+			})
+			clicked = b.Clicked()
+		}
+	})
+	return clicked
+}
+
+// activitySessionRow is one recent session: title, meta line and the
+// analysis description (line-clamp-2).
+func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, now time.Time) {
+	T := i18n.T
+	ui.Column(c).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
+		title := ""
+		if s.AnalysisTitle != nil {
+			title = *s.AnalysisTitle
+		}
+		if title == "" {
+			title = strings.Join(s.AppNames, ", ")
+		}
+		if title == "" {
+			title = T("settings.activityRecorder.sessionFallback", "Session")
+		}
+		ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
+		dur := T("settings.activityRecorder.active", "active")
+		if s.DurationMs != nil && *s.DurationMs != 0 {
+			dur = activityDurationMin(*s.DurationMs)
+		}
+		meta := T("settings.activityRecorder.sessionMeta", "{{when}} · {{duration}} · {{snapshots}} snapshots · {{events}} events",
+			"when", activityRelative(s.StartedAt, now), "duration", dur, "snapshots", s.SnapshotCount, "events", s.EventCount)
+		ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Margin(1.625, 0, 0, 0)
+		if s.AnalysisDescription != nil && *s.AnalysisDescription != "" {
+			ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(1.625, 0, 0, 0)
+		}
+	})
+}

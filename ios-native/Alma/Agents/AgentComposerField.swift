@@ -26,6 +26,17 @@ struct AgentComposerField: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // What's typed here is often a command or a path (`cd some/dir`).
+        // The keyboard's help rewrites it: an inline prediction is taken on
+        // Space, so a path it learned gains a directory level; autocorrect,
+        // capitals and smart quotes break commands the same way.
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.spellCheckingType = .no
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.inlinePredictionType = .no
         view.onPasteImages = onPasteImages
         view.placeholder.text = placeholder
         view.text = text

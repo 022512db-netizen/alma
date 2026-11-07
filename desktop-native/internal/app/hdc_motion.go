@@ -1,0 +1,199 @@
+package app
+
+// The herdr pane's motion (origin herdr/motion.tsx and index.css): Reveal,
+// the shimmering label, Alma at her laptop, the subagent's face.
+
+import (
+	"embed"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+//go:embed hdc_assets/*.png
+var hdcAssetFS embed.FS
+
+var (
+	hdcImgMu sync.Mutex
+	hdcImgs  = map[string]ui.ImageSource{}
+)
+
+func hdcAsset(name string) ui.ImageSource {
+	hdcImgMu.Lock()
+	defer hdcImgMu.Unlock()
+	if src, ok := hdcImgs[name]; ok {
+		return src
+	}
+	data, err := hdcAssetFS.ReadFile("hdc_assets/" + name)
+	var src ui.ImageSource
+	if err == nil {
+		src, _ = ui.DecodeImage(data)
+	}
+	hdcImgs[name] = src
+	return src
+}
+
+var (
+	// hdcEaseOut is EASE_OUT, [0.23, 1, 0.32, 1].
+	hdcEaseOut = ui.CubicBezier(.23, 1, .32, 1)
+	hdcEnterD  = 220 * time.Millisecond
+	hdcLeaveD  = 140 * time.Millisecond
+	// hdcSpring is SPRING: 0.35s, no bounce, as framer resolves it
+	// (hds_spring.go), not as SwiftUI reads a duration.
+	hdcSpring = hdsFramerSpring(350*time.Millisecond, 0)
+	// hdcMorph is the subagent glass, MORPH: 0.46s with a touch of give.
+	hdcMorph = hdsFramerSpring(460*time.Millisecond, .16)
+)
+
+type hdcRevealSt struct {
+	h      float32
+	open   bool
+	moving bool
+}
+
+type (
+	hdcRevealKey  struct{}
+	hdcRevealHKey struct{}
+	hdcRevealOKey struct{}
+	hdcSpinKey    struct{}
+	hdcShimKey    struct{}
+	hdcBusyKey    struct{}
+	hdcBobKey     struct{}
+)
+
+// hdcReveal is Reveal: height 0 <-> auto on SPRING, opacity on ENTER /
+// LEAVE, the content kept built so its height is known.
+func hdcReveal(c *ui.Context, key string, open bool, fn func()) {
+	outer := ui.Column(c.Key(key)).Shrink(0).Clip()
+	st := ui.Local(outer, hdcRevealKey{}, func() hdcRevealSt { return hdcRevealSt{open: open} })
+	if st.open != open {
+		st.open, st.moving = open, true
+	}
+	if !open && !st.moving {
+		outer.Height(0).Opacity(0)
+		outer.Jump(hdcRevealHKey{}, 0)
+		outer.Jump(hdcRevealOKey{}, 0)
+		return
+	}
+	var inner ui.Element
+	outer.Children(func() {
+		inner = ui.Column(c).Shrink(0)
+		inner.Children(fn)
+	})
+	if h := inner.LayoutBounds().H; h > 0 {
+		st.h = h
+	}
+	if !st.moving {
+		outer.Jump(hdcRevealHKey{}, st.h)
+		outer.Jump(hdcRevealOKey{}, 1)
+		return
+	}
+	h := outer.Spring(hdcRevealHKey{}, st.h*boolf(open), hdcSpring)
+	var o float32
+	if open {
+		o = outer.AnimateWith(hdcRevealOKey{}, 1, hdcEnterD, hdcEaseOut)
+	} else {
+		o = outer.AnimateWith(hdcRevealOKey{}, 0, hdcLeaveD, hdcEaseOut)
+	}
+	outer.Height(max(0, h)).Opacity(o)
+	if outer.Settled(hdcRevealHKey{}) && outer.Settled(hdcRevealOKey{}) {
+		st.moving = false
+	}
+}
+
+// hdcSpin is Loader2 animate-spin.
+func hdcSpin(c *ui.Context, size float32, col ui.Color) ui.Element {
+	ic := ui.Icon(c, hdciLoaderCircle).Size(size, size).TextColor(col).Shrink(0)
+	ic.Rotate(ic.Loop(hdcSpinKey{}, time.Second, ui.Linear) * 360)
+	return ic
+}
+
+// d2ShimEpoch is the shimmer's shared phase.
+var d2ShimEpoch time.Time
+
+// hdcShimmer is .shimmer-text.shimmer-text-active: the text in foreground
+// at 45% with a band at 90% sweeping across every 2s. CSS clips
+// a gradient to the glyphs; here each rune takes the band's color where
+// it stands.
+func hdcShimmer(c *ui.Context, p *theme.Palette, key, s string, size float32) ui.Element {
+	host := ui.Row(c.Key(key)).MinWidth(0).Shrink(1)
+	spans := m1ShimmerSpans(c, p, []ui.Span{{Text: s}}) // m1_shimmer.go: a gradient over the span's box
+	host.Children(func() {
+		ui.RichText(c, spans...).FontSize(size).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+	})
+	return m1ShimmerOn(c, host)
+}
+
+// hdcBusy is AlmaBusy: the 8×4 sprite sheet stepping a frame every 1/8s
+// along a row and a row every second, at 24px.
+func hdcBusy(c *ui.Context) {
+	const sz = 19.5 // size-6
+	box := ui.Box(c.Key("hdc-busy")).Size(sz, sz).Shrink(0).Clip()
+	v := d1PausedLoop(c, box, hdcBusyKey{}, 4*time.Second, ui.Linear) // d1_ambient.go: paused behind another app
+	frame := int(v * 32)
+	col, row := frame%8, (frame/8)%4
+	box.Children(func() {
+		if src := hdcAsset("alma-busy.png"); src != nil {
+			ui.Image(c, src).Absolute().Left(-float32(col)*sz).Top(-float32(row)*sz).Size(8*sz, 4*sz).Fit(ui.FillBox)
+		}
+	})
+}
+
+// hdcBeats is BEATS: [face, hold seconds].
+var hdcBeats = [][2]float64{
+	{1, 1.6}, {2, .11}, {1, .9}, {3, 1.0}, {1, .35}, {4, 1.3},
+	{2, .11}, {1, .6}, {5, .85}, {8, .55}, {1, 1.2}, {2, .11},
+	{1, .7}, {9, .6}, {1, .9}, {6, .75},
+}
+
+func hdcBeatAt(t float64) int {
+	loop := 0.0
+	for _, b := range hdcBeats {
+		loop += b[1]
+	}
+	at := math.Mod(math.Mod(t, loop)+loop, loop)
+	for _, b := range hdcBeats {
+		if at < b[1] {
+			return int(b[0])
+		}
+		at -= b[1]
+	}
+	return 1
+}
+
+// hdcFace is SubagentFace: her expression cut by the beats, bobbing.
+func hdcFace(c *ui.Context, key string, size, phase float32) {
+	box := ui.Box(c.Key(key)).Size(size, size).Shrink(0).TransformOrigin(.5, 1).Perspective(size * 4)
+	rest := .9 + phase*.35
+	total := .32 + .34 + .7 + rest
+	at := func(s float32) time.Duration { return time.Duration(s * float32(time.Second)) }
+	ease := ui.EaseInOut
+	kf := func(vals ...float32) []ui.Keyframe {
+		times := []float32{0, .32, .66, 1.0, 1.36, total}
+		out := make([]ui.Keyframe, len(vals))
+		for i, v := range vals {
+			out[i] = ui.Keyframe{At: at(times[i]), Value: v, Ease: ease}
+		}
+		return out
+	}
+	rep := ui.KeyframeOptions{Repeat: ui.RepeatForever}
+	y := box.Keyframes(hdcBobKey{}, kf(0, .025*size, -.08*size, .01*size, 0, 0), rep)
+	sy := box.Keyframes("sy", kf(1, .965, 1.025, .995, 1, 1), rep)
+	sx := box.Keyframes("sx", kf(1, 1.035, .975, 1.005, 1, 1), rep)
+	rot := box.Keyframes("rot", kf(0, -1.5, -3.5, 2, 0, 0), rep)
+	ry := box.Keyframes("ry", kf(0, 4, 8, -3.5, 0, 0), rep)
+	box.Translate(0, y).Scale(sx, sy).Rotate(rot).RotateY(ry)
+	// The clock for the cuts: re-read every frame the bob already asks for.
+	face := hdcBeatAt(float64(time.Now().UnixNano())/1e9 + float64(phase)*4.3)
+	box.Children(func() {
+		name := "subagent-face-" + string(rune('0'+face)) + ".png"
+		if src := hdcAsset(name); src != nil {
+			hdcFaceShadow(c, name, size)
+			ui.Image(c, src).Size(size, size).Fit(ui.FillBox)
+		}
+	})
+}

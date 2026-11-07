@@ -1,0 +1,132 @@
+// Package i18n reads the Electron renderer's locale files (src/locales,
+// copied by scripts/sync-locales.sh) the way i18next does: nested keys,
+// {{name}} interpolation and the English fallback.
+package i18n
+
+import (
+	"embed"
+	"encoding/json"
+	"strings"
+	"sync"
+)
+
+//go:embed locales/*.json
+var files embed.FS
+
+var (
+	mu     sync.RWMutex
+	lang   = "en"
+	tag    = "en"
+	tables = map[string]map[string]string{}
+)
+
+func load(code string) map[string]string {
+	if t, ok := tables[code]; ok {
+		return t
+	}
+	t := map[string]string{}
+	if b, err := files.ReadFile("locales/" + code + ".json"); err == nil {
+		var tree map[string]any
+		if json.Unmarshal(b, &tree) == nil {
+			flatten("", tree, t)
+		}
+	}
+	tables[code] = t
+	return t
+}
+
+func flatten(prefix string, v any, out map[string]string) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, c := range x {
+			if prefix != "" {
+				k = prefix + "." + k
+			}
+			flatten(k, c, out)
+		}
+	case string:
+		out[prefix] = x
+	}
+}
+
+// Code maps a language setting ("zh-CN", "ja", "en-US") to a locale file.
+func Code(language string) string {
+	l := strings.ToLower(language)
+	switch {
+	case strings.HasPrefix(l, "zh"):
+		return "zh"
+	case strings.HasPrefix(l, "ja"):
+		return "ja"
+	}
+	return "en"
+}
+
+// SetLanguage picks the locale T reads.
+func SetLanguage(language string) {
+	mu.Lock()
+	lang = Code(language)
+	tag = strings.TrimSpace(language)
+	mu.Unlock()
+	if OnSet != nil { // i18next's caches: ['localStorage']
+		OnSet(tag)
+	}
+}
+
+// OnSet, when set, is called with each language SetLanguage takes.
+var OnSet func(language string)
+
+// Tag is the language setting as given ("zh-TW", "zh", "en-US"), for the
+// dates Intl formats by the full tag; T reads Language's file.
+func Tag() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return tag
+}
+
+// Language is the current locale code.
+func Language() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return lang
+}
+
+// T translates key, falling back to English and then to fallback (or the
+// key). args are name, value pairs for {{name}}.
+func T(key string, fallback string, args ...any) string {
+	mu.Lock()
+	cur := load(lang)
+	en := load("en")
+	mu.Unlock()
+	s, ok := cur[key]
+	if !ok {
+		s, ok = en[key]
+	}
+	if !ok {
+		s = fallback
+		if s == "" {
+			s = key
+		}
+	}
+	for i := 0; i+1 < len(args); i += 2 {
+		name, _ := args[i].(string)
+		var val string
+		switch v := args[i+1].(type) {
+		case string:
+			val = v
+		default:
+			b, _ := json.Marshal(v)
+			val = string(b)
+		}
+		s = strings.ReplaceAll(s, "{{"+name+"}}", val)
+		s = strings.ReplaceAll(s, "{{ "+name+" }}", val)
+	}
+	return s
+}
+
+// Has reports whether key exists in English.
+func Has(key string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	_, ok := load("en")[key]
+	return ok
+}

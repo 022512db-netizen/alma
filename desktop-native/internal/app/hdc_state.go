@@ -1,0 +1,220 @@
+package app
+
+// The herdr chat pane's state: one ChatStore for the selected pane (the
+// origin's useChat), and per pane what its React components keep in
+// useState and useRef. Background work (useEffect + async loops) runs as
+// hdcEffect goroutines, restarted when their dependencies change.
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+type hdcState struct {
+	key   string
+	store *herdr.ChatStore
+	panes map[string]*hdcPaneSt
+	// drafts: the composer's text and attachments, per host:pane.
+	drafts map[string]*hdcDraft
+}
+
+var (
+	hdcStatesMu sync.Mutex
+	hdcStates   = map[*App]*hdcState{}
+)
+
+func (a *App) hdcSt() *hdcState {
+	hdcStatesMu.Lock()
+	defer hdcStatesMu.Unlock()
+	s := hdcStates[a]
+	if s == nil {
+		s = &hdcState{panes: map[string]*hdcPaneSt{}, drafts: map[string]*hdcDraft{}}
+		hdcStates[a] = s
+	}
+	return s
+}
+
+// hdcEffect is a useEffect with an async body: run again, after the old
+// one is cancelled, whenever dep changes.
+type hdcEffect struct {
+	dep    string
+	cancel context.CancelFunc
+}
+
+type hdcPaneSt struct {
+	key string
+	sel *hdcSel
+
+	mode          string // "" (the default for the pane), "chat" or "screen"
+	menuOpen      bool
+	menuPres      presence
+	seen          string
+	modeFade      float32
+	shown         string // the mode on screen, which crossfades to the chosen one
+	screenFocused string // the pane whose screen took the focus on showing (ScreenView autoFocus)
+	fadeOut       bool
+
+	scroll    ui.ScrollState
+	following bool
+	atBottom  bool
+	// d2: pin to the end only when the content's size changes or following
+	// turns on, as origin's ResizeObserver does: pinning in every frame
+	// (the app setting the offset) stopped a mouse wheel's glide up.
+	d2PinMaxY float32
+	d2Pinned  bool
+	m2Sig     m2HdcSig // m2: the items' sig when last pinned (m2_hdc_pin.go)
+	toBottom  presence
+	firstID   string
+	gen       int
+	anchor    *[2]float32 // MaxY and Y when older history was asked for
+	oldHold   int         // groups of an older page measured out of sight this frame (hdc_layout.go)
+	oldStandH float32     // the height of the group standing in for one held (hdcOlderHold's cut)
+
+	known     map[string]bool
+	arrivedAt map[string]time.Time
+
+	echoes      []herdr.LocalCommandEcho
+	suggestion  string
+	statusLine  *herdr.StatusLine
+	elapsedFrom time.Time
+	sent        int
+	restartPh   string
+
+	// The queued stack as last shown, and whether the chat has shown one
+	// (hdcQueuedStack).
+	queuedKept hdcKept[[]herdr.QueuedMessage]
+	queuedSeen bool
+
+	subShown bool
+	subDlg   hdcSubDlg
+	open     map[string]bool // what is unfolded, by item id
+
+	bar      string
+	barShown string
+	barSince time.Time // when the working bar appeared
+	pillN    int
+	pillAt   time.Time
+	barGhost hdcBarGhostSt // the bar handed over, fading out
+
+	prompt hdcPromptSt
+	// focusComposer: PromptBanner's onChat; the composer takes focus.
+	focusComposer bool
+
+	// imgNow collects the chat's image URLs while a frame builds; imgList is
+	// the last frame's, the lightbox's pages.
+	imgNow, imgList []string
+
+	effects map[string]*hdcEffect
+}
+
+func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
+	key := sel.HostID + ":" + sel.Pane.ID
+	ps := s.panes[key]
+	if ps == nil {
+		ps = &hdcPaneSt{key: key, following: true, atBottom: true, known: map[string]bool{}, arrivedAt: map[string]time.Time{},
+			open: map[string]bool{}, effects: map[string]*hdcEffect{}, modeFade: 1}
+		s.panes[key] = ps
+	}
+	ps.sel = sel
+	return ps
+}
+
+// effect runs fn in the background when dep is new, cancelling the last run.
+func (ps *hdcPaneSt) effect(name, dep string, fn func(ctx context.Context)) {
+	e := ps.effects[name]
+	if e != nil && e.dep == dep {
+		return
+	}
+	if e != nil && e.cancel != nil {
+		e.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ps.effects[name] = &hdcEffect{dep: dep, cancel: cancel}
+	go fn(ctx)
+}
+
+// stopEffects cancels everything the pane runs, as an unmount does.
+func (ps *hdcPaneSt) stopEffects() {
+	for k, e := range ps.effects {
+		if e.cancel != nil {
+			e.cancel()
+		}
+		delete(ps.effects, k)
+	}
+}
+
+// hdcSync makes the store follow the selected pane, and stops the last one.
+func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
+	s := a.hdcSt()
+	key := sel.HostID + ":" + sel.Pane.ID
+	if s.key != key || s.store == nil || s.store.Backend != sel.Backend {
+		if s.store != nil {
+			s.store.Stop()
+		}
+		if old := s.panes[s.key]; old != nil {
+			old.stopEffects()
+		}
+		s.key = key
+		s.store = herdr.NewChatStore(sel.Backend, sel.Pane.ID)
+		s.store.OnChange = func() { a.update(func() {}) }
+		s.store.Start()
+		ps := s.pane(sel)
+		ps.mode, ps.shown, ps.menuOpen = "", "", false
+	}
+	return s, s.pane(sel)
+}
+
+// hdcLeave is the pane going away (nothing selected).
+func (a *App) hdcLeave() {
+	s := a.hdcSt()
+	if s.store != nil {
+		s.store.Stop()
+		s.store = nil
+	}
+	if old := s.panes[s.key]; old != nil {
+		old.stopEffects()
+	}
+	s.key = ""
+}
+
+func hdcSleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// hdcPlural is i18next's _one/_other.
+func hdcPlural(key, one, other string, n int) string {
+	if n == 1 {
+		return i18n.T(key+"_one", one, "count", strconv.Itoa(n))
+	}
+	return i18n.T(key+"_other", other, "count", strconv.Itoa(n))
+}
+
+// hdcStopwatch is stopwatch: 0:07, 1:42, 1:02:09.
+func hdcStopwatch(d time.Duration) string {
+	s := max(0, int(d/time.Second))
+	h, m, ss := s/3600, (s%3600)/60, s%60
+	pad := func(n int) string {
+		if n < 10 {
+			return "0" + strconv.Itoa(n)
+		}
+		return strconv.Itoa(n)
+	}
+	if h > 0 {
+		return strconv.Itoa(h) + ":" + pad(m) + ":" + pad(ss)
+	}
+	return strconv.Itoa(m) + ":" + pad(ss)
+}

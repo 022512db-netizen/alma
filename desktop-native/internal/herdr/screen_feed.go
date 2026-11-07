@@ -1,0 +1,251 @@
+package herdr
+
+// The pane's screen, pushed over /ws/herdr/screen. An Alma that doesn't
+// know the socket leaves it silent, so a watchdog gives up after 6s and the
+// feed polls instead, trying the socket again every 30s. A port of origin
+// ScreenView.tsx's useScreenFeed.
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// ScreenState is what the feed has: the trimmed ANSI text, the pane's size
+// in cells (0 until known) and the widest line in cells.
+type ScreenState struct {
+	Text       string
+	Cols, Rows int
+	Widest     int
+	// Cursor is where the terminal's cursor is, when the pane's herdr says (n3b).
+	Cursor *TerminalCursor
+	// Version counts changes, for caches.
+	Version uint64
+}
+
+// ScreenFeed follows one pane's screen until Close.
+type ScreenFeed struct {
+	b      *Backend
+	paneID string
+	// Working says whether the pane's agent is working (polls go faster).
+	working  func() bool
+	onChange func()
+
+	mu     sync.Mutex
+	st     ScreenState
+	cancel context.CancelFunc
+	wake   chan struct{} // n3b: Wake
+}
+
+// Timing knobs; tests shorten them.
+var (
+	ScreenWatchdog  = 6 * time.Second
+	ScreenPushRetry = 30 * time.Second
+	ScreenPollBusy  = 700 * time.Millisecond
+	ScreenPollIdle  = 1400 * time.Millisecond
+)
+
+// NewScreenFeed starts following paneID. onChange is called (from any
+// goroutine) when the state changed.
+func NewScreenFeed(b *Backend, paneID string, working func() bool, onChange func()) *ScreenFeed {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &ScreenFeed{b: b, paneID: paneID, working: working, onChange: onChange, cancel: cancel, wake: make(chan struct{}, 1)}
+	go f.run(ctx)
+	return f
+}
+
+// State is the current screen.
+func (f *ScreenFeed) State() ScreenState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.st
+}
+
+// Close stops the feed.
+func (f *ScreenFeed) Close() { f.cancel() }
+
+// apply takes what arrived; cols, rows < 0 and raw nil leave those alone.
+func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
+	f.mu.Lock()
+	changed := false
+	if raw != nil && n3bApplyCursor(&f.st, cursor) {
+		changed = true
+	}
+	if cols >= 0 && cols != f.st.Cols {
+		f.st.Cols, changed = cols, true
+	}
+	if rows >= 0 && rows != f.st.Rows {
+		f.st.Rows, changed = rows, true
+	}
+	if raw != nil {
+		text := TrimTrailingBlankLines(*raw)
+		if text != f.st.Text {
+			w := f.st.Widest // n3b: the widest seen since the pane opened
+			for _, l := range strings.Split(StripAnsi(text), "\n") {
+				w = max(w, TextWidth(l))
+			}
+			f.st.Text, f.st.Widest, changed = text, w, true
+		}
+	}
+	if changed {
+		f.st.Version++
+	}
+	f.mu.Unlock()
+	if changed && f.onChange != nil {
+		f.onChange()
+	}
+}
+
+func (f *ScreenFeed) poll(ctx context.Context, size bool) {
+	if size {
+		if c, r, ok := f.b.PaneSize(ctx, f.paneID); ok {
+			f.apply(nil, c, r)
+		}
+	}
+	if s, cur, ok, err := f.b.ReadScreen(ctx, f.paneID); err == nil && ok {
+		f.apply(&s, -1, -1, cur)
+	}
+}
+
+type followEnd int
+
+const (
+	followGone followEnd = iota
+	followDropped
+	followUnsupported
+)
+
+func (f *ScreenFeed) follow(ctx context.Context) followEnd {
+	ws, err := f.b.Dial(ctx, "/ws/herdr/screen?pane="+Escape(f.paneID))
+	if err != nil {
+		if ctx.Err() != nil {
+			return followGone
+		}
+		return followUnsupported
+	}
+	defer ws.CloseNow()
+	heard := false
+	var mu sync.Mutex
+	wd := time.AfterFunc(ScreenWatchdog, func() {
+		mu.Lock()
+		h := heard
+		mu.Unlock()
+		if !h {
+			ws.CloseNow()
+		}
+	})
+	defer wd.Stop()
+	seq := 0.0
+	for {
+		typ, data, err := ws.Read(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return followGone
+			}
+			mu.Lock()
+			h := heard
+			mu.Unlock()
+			if h {
+				return followDropped
+			}
+			return followUnsupported
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var j map[string]any
+		if json.Unmarshal(data, &j) != nil {
+			continue
+		}
+		switch j["type"] {
+		case "screen":
+			mu.Lock()
+			heard = true
+			mu.Unlock()
+			n, ok := j["seq"].(float64)
+			if !ok {
+				n = seq + 1
+			}
+			if n <= seq {
+				continue
+			}
+			seq = n
+			text := ""
+			if rd, ok := j["read"].(map[string]any); ok {
+				text, _ = rd["text"].(string)
+			}
+			cols, rows := -1, -1
+			if v, ok := j["cols"].(float64); ok {
+				cols = int(v)
+			}
+			if v, ok := j["rows"].(float64); ok {
+				rows = int(v)
+			}
+			f.apply(&text, cols, rows, n3bPushCursor(j))
+		case "closed":
+			return followGone
+		}
+	}
+}
+
+func (f *ScreenFeed) run(ctx context.Context) {
+	// Something on screen right away, whichever way the rest arrives.
+	f.poll(ctx, true)
+	var pushRetry time.Time
+	polls := 0
+	for ctx.Err() == nil {
+		if !time.Now().Before(pushRetry) {
+			how := f.follow(ctx)
+			if how == followGone || ctx.Err() != nil {
+				return
+			}
+			if how == followDropped {
+				sleepCtx(ctx, 500*time.Millisecond)
+				continue
+			}
+			pushRetry = time.Now().Add(ScreenPushRetry)
+		}
+		polls++
+		f.poll(ctx, polls%10 == 0)
+		d := ScreenPollIdle
+		if f.working != nil && f.working() {
+			d = ScreenPollBusy
+		}
+		n3bNap(ctx, d, f.wake)
+	}
+}
+
+// HistoryLines is the lines of history read when the user scrolls up past
+// the screen.
+const HistoryLines = 500
+
+// ReadHistory reads the pane's recent lines: in color first, as plain
+// text when that has no more than shown lines (an app's own history, pi's,
+// comes only as text). ok is false when there is no more than the screen.
+func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown int) (string, bool) {
+	more := func(s string) bool { return len(strings.Split(s, "\n")) > shown }
+	read := func(format string) (string, error) {
+		s, ok, err := b.ReadPane(ctx, paneID, "recent", format, HistoryLines)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", nil
+		}
+		return TrimTrailingBlankLines(s), nil
+	}
+	text, err := read("ansi")
+	if err != nil {
+		return "", false
+	}
+	if !more(text) {
+		if text, err = read("text"); err != nil {
+			return "", false
+		}
+	}
+	return text, more(text)
+}

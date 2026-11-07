@@ -1,0 +1,610 @@
+package app
+
+// TaskToolBlock and TaskOutputToolBlock (src/components/ai-elements/
+// task-tool.tsx): the subagent card with its working dot grid, the
+// interrupted task's "Resume as New Run" button, and the live task-status
+// poll that resolves a card whose snapshot was taken mid-run.
+
+import (
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	tkTaskPoll            = 2500 * time.Millisecond
+	tkStaleRunning        = "Task is still running..."
+	tkInterruptedText     = "Interrupted (app restarted)"
+	tkInterruptedTaskText = "Process terminated on app restart"
+)
+
+// NON_TERMINAL_TASK_STATUSES
+func tkNonTerminal(s string) bool { return s == "created" || s == "resumed" || s == "running" }
+
+var tkNotFoundRe = regexp.MustCompile(`(?i)not found`)
+
+type (
+	tkTaskRotKey  struct{}
+	tkTaskChevKey struct{}
+	tkTaskOpenKey struct{}
+	tkTaskBodyH   struct{}
+	tkDotKey      struct{}
+)
+
+// tkTaskStatus is getTaskStatusInfo: a TaskOutput result's status fields.
+type tkTaskStatus struct {
+	status, taskID, updatedAt string
+}
+
+func tkTaskStatusInfo(raw json.RawMessage) *tkTaskStatus {
+	var m map[string]any
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	st, _ := m["status"].(string)
+	if st == "" {
+		return nil
+	}
+	id, _ := m["task_id"].(string)
+	at, _ := m["updatedAt"].(string)
+	return &tkTaskStatus{st, id, at}
+}
+
+// tkTaskOutputBlock is TaskOutputToolBlock: the same card titled
+// "TaskOutput <id[:8]>", without a transcript or a resume.
+func (a *App) tkTaskOutputBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) {
+	desc := "TaskOutput"
+	if id := strings.TrimSpace(msgStr(msgInput(pt)["task_id"])); id != "" {
+		if len(id) > 8 {
+			id = id[:8]
+		}
+		desc += " " + id
+	}
+	a.tkTaskBlock(c, p, m, pt, desc)
+}
+
+// tkTaskBlock is TaskToolBlock. descOverride set is the TaskOutput card,
+// which has no transcript, no message streaming and no resume.
+func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part, descOverride string) {
+	isOutput := descOverride != ""
+	s := a.msgTools()
+	in := msgInput(pt)
+	out := msgTaskResult(pt.Output)
+	out.result = y1StripModelMarkers(out.result) // y1_origin.go
+	messageStreaming := false
+	if !isOutput && m != nil {
+		a.msgSubEnsure(m.ThreadID)
+		messageStreaming = a.msgIsLive(m)
+	}
+	desc := descOverride
+	if desc == "" {
+		if d, ok := in["description"].(string); ok {
+			desc = d
+		} else {
+			desc = i18n.T("activity.taskFallback", "Task")
+		}
+	}
+	agent := ""
+	if id, _ := in["agent_id"].(string); strings.TrimSpace(id) != "" {
+		agent = agFormatName(id)
+	}
+	var asyncLaunched bool
+	msgRawField(pt, "asyncAgentLaunched", &asyncLaunched)
+	asyncRunning := asyncLaunched && messageStreaming
+
+	// The transcript: subagent runs, else the ACP children in this message.
+	type run struct {
+		msg       api.Message
+		streaming bool
+	}
+	var runs []run
+	isStreaming, hasContent := false, false
+	latestTask := ""
+	if !isOutput && m != nil {
+		for _, r := range a.msgTaskRuns(pt.ToolCallID, out.taskID) {
+			if r.taskID != "" {
+				latestTask = r.taskID
+			}
+			parts := msgSubParts(r.acc.Msg.Message.Parts, r.streaming)
+			isStreaming = isStreaming || r.streaming
+			if len(parts) == 0 {
+				continue
+			}
+			runs = append(runs, run{api.Message{ID: "sub:" + r.key, ThreadID: m.ThreadID,
+				Message: api.UIMessage{ID: r.key, Role: "assistant", Parts: parts}}, r.streaming})
+		}
+		if kids := msgAcpChildren(m, pt.ToolCallID); len(runs) == 0 && len(kids) > 0 {
+			runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
+				Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(kids, messageStreaming)}}, messageStreaming})
+			isStreaming = isStreaming || messageStreaming
+		}
+		hasContent = len(runs) > 0
+	}
+
+	// Snapshot vs live status.
+	var outTaskID string
+	{
+		var om map[string]any
+		if json.Unmarshal(pt.Output, &om) == nil {
+			if id, _ := om["taskId"].(string); strings.TrimSpace(id) != "" {
+				outTaskID = strings.TrimSpace(id)
+			}
+		}
+	}
+	resumeTaskID := latestTask
+	if resumeTaskID == "" {
+		resumeTaskID = outTaskID
+	}
+	result, taskErr := out.result, ""
+	if e, ok := tkOutputError(pt.Output); ok {
+		taskErr = e
+	}
+	hideResult := result == msgTaskBgNote
+	info := tkTaskStatusInfo(pt.Output)
+	nonTerminal := info != nil && tkNonTerminal(info.status)
+	var live *tkLive
+	pollID := ""
+	if nonTerminal && info.taskID != "" {
+		live = a.tkLivePoll(info.taskID)
+		if !live.stopped {
+			pollID = info.taskID
+		}
+	}
+	liveTerminal := live != nil && live.task != nil && !tkNonTerminal(live.task.Status)
+	liveRunning := pollID != "" && !liveTerminal
+	displayResult, displayError := result, taskErr
+	if nonTerminal {
+		switch {
+		case liveTerminal:
+			displayResult, displayError = "", ""
+			if r := live.task.Result; r != nil {
+				displayResult, displayError = r.Result, r.Error
+			}
+		default:
+			if result == tkStaleRunning {
+				displayResult = ""
+			}
+			displayError = ""
+		}
+	}
+	emptyLabel := func() string {
+		var status, at string
+		if nonTerminal && live != nil && live.task != nil {
+			status, at = live.task.Status, live.task.UpdatedAt
+		} else if info != nil {
+			status, at = info.status, info.updatedAt
+		}
+		k, fb := "noOutput", "No output"
+		switch {
+		case status == "completed":
+			k, fb = "statusCompletedNoOutput", "Task completed with no text output"
+		case status == "failed":
+			k, fb = "statusFailedNoDetail", "Task failed with no error details"
+		case status == "not_found":
+			k, fb = "statusNotFound", "Task not found — it may have been cleaned up"
+		case status != "":
+			k, fb = "statusStillRunning", "Task is still running"
+		}
+		label := i18n.T("chat.taskResume."+k, fb)
+		if t, err := time.Parse(time.RFC3339Nano, at); at != "" && err == nil {
+			label += " · " + fxSysTimeSec(t.Local())
+		}
+		return label
+	}
+	canResume := !isOutput && resumeTaskID != "" &&
+		(pt.State == "output-error" && pt.ErrorText == tkInterruptedText || taskErr == tkInterruptedTaskText)
+
+	key := "task:" + pt.ToolCallID
+	if isOutput {
+		key = "taskout:" + pt.ToolCallID
+	}
+	open := isStreaming || asyncRunning || hasContent
+	if s.taskSet[key] {
+		open = s.open[key]
+	}
+	// User toggles glide; programmatic open/close while streaming is instant.
+	dur := 260 * time.Millisecond
+	if isStreaming || asyncRunning {
+		dur = 0
+	}
+
+	md := a.msgMarkdown(p)
+	_, wh := c.Size()
+	// my-3 under the reply's space-y-2: CSS collapses the margins, so a
+	// card after another part sits 9.75 below it, not gap + 2×9.75.
+	mt, mb := float32(9.75), float32(9.75)
+	if !isOutput {
+		mt, mb = 0, 9.75-6.5
+		if tkFirstPart(m, pt) {
+			mt = 9.75
+		}
+	}
+	// Reverse: the body is built first so the header, pinned over it to
+	// the top of the chat (sticky top-0 z-10), paints and hits above it.
+	card := ui.Column(c.Key(key)).Reverse().FillWidth().Margin(mt, 0, mb, 0).Radius(radiusXl).Border(1, p.Border).Clip()
+	a.w6TaskCardSeen(resumeTaskID, card) // w6_cardjump.go
+	if a.tsTaskSnap(key) {
+		dur = 0
+	}
+	card.Children(func() {
+		header := func() {
+			h := ui.ButtonBase(c).Sticky(0).FillWidth().Padding(9.75, 13).Gap(8.125).AlignItems(ui.Start).Background(p.Background).Label(desc).
+				Transition(colorFade(150 * time.Millisecond))
+			hov := h.Hovered()
+			if hov {
+				h.Background(p.Muted.Alpha(.4).Over(p.Background))
+			}
+			if open {
+				h.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+			}
+			if h.Clicked() {
+				s.taskSet[key] = true
+				s.open[key] = !open
+				if open {
+					a.tsTaskCollapsePinned(m, key, card, h)
+				}
+			}
+			h.Children(func() {
+				ui.Box(c).Size(19.5, 19.5).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+					ui.Icon(c, msgIcBot).Size(13, 13).TextColor(p.MutedForeground)
+				})
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Wrap().GapX(8.125).GapY(3.25).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).MinHeight(19.5).MinWidth(0).Shrink(1).Gap(4.875).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Shrink(1).MinWidth(0)
+						ch := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.6)).Shrink(0)
+						ch.TransformOrigin(.5, .5).Rotate(180 * ch.AnimateWith(tkTaskRotKey{}, boolf(open), 150*time.Millisecond, twDefault))
+						ch.Opacity(ch.AnimateWith(tkTaskChevKey{}, boolf(open || hov), 150*time.Millisecond, twDefault))
+					})
+					ui.Row(c).MinHeight(19.5).Gap(8.125).AlignItems(ui.Center).Children(func() {
+						meta := p.MutedForeground.Alpha(.7)
+						if agent != "" {
+							ui.Text(c, agent).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap()
+						}
+						tkTaskBadge(c, p, pt.State, isStreaming, asyncRunning || liveRunning)
+					})
+				})
+			})
+
+		}
+
+		// The body: height 0 ⇄ content over 260ms cubic-bezier(.22,1,.36,1).
+		defer header()
+		wrap := ui.Column(c.Key("body")).FillWidth().ClipY()
+		v := wrap.AnimateWith(tkTaskOpenKey{}, boolf(open), dur, msgCollapseEase)
+		if !open && v <= 0 {
+			wrap.Height(0)
+			return
+		}
+		bodyH := a.tkTaskH(key)
+		if v < 1 && *bodyH > 0 {
+			wrap.Height(*bodyH * v)
+		}
+		wrap.Children(func() {
+			inner := ui.Column(c.Key("in")).FillWidth().Shrink(0)
+			if b := inner.LayoutBounds(); b.H > 0 {
+				*bodyH = b.H
+			}
+			inner.Children(func() {
+				a.mzTaskScrollOf(a.z5TaskFloor(key, open && (isStreaming || asyncRunning), min(wh*0.6, 640), ui.Scroll(c.Key("sc")).FillWidth().MaxHeight(min(wh*0.6, 640))), key, isStreaming).Children(func() {
+					a.z5TaskFloorContent(key, ui.Column(c).Padding(13).Gap(6.5)).Children(func() {
+						norm := strings.TrimSpace(displayResult)
+						for ri := range runs {
+							r := &runs[ri]
+							lastRun := ri == len(runs)-1
+							body := func() { a.msgSubTranscript(c, p, &r.msg, r.streaming, lastRun, norm, md) }
+							if len(runs) == 1 {
+								ui.Column(c.Key(r.msg.ID)).Gap(6.5).Children(body)
+								continue
+							}
+							ui.Column(c.Key(r.msg.ID)).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.2)).
+								Padding(9.75).Gap(6.5).Children(func() {
+								ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, strings.ToUpper(i18n.T("chat.taskResume.runLabel", "Run {{index}}", "index", ri+1))).
+										FontSize(10).LineHeight(1.4).FontWeight(500).LetterSpacing(1.8).TextColor(p.SecondaryFg).
+										Background(p.Secondary).Padding(1.625, 6.5).Radius(radiusMd)
+									if r.streaming {
+										ui.Text(c, i18n.T("chat.taskResume.resuming", "Resuming…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+									}
+								})
+								body()
+							})
+						}
+						mt := float32(0)
+						if hasContent {
+							mt = 6.5 // mt-4 over space-y-2
+						}
+						section := func(label string, fn func()) {
+							ui.Column(c).Gap(4.875).Margin(mt, 0, 0, 0).Children(func() {
+								ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground.Alpha(.7))
+								fn()
+							})
+						}
+						if displayResult != "" && pt.State == "output-available" && displayError == "" && !hideResult {
+							section(i18n.T("taskTool.result", "Result"), func() { markdown.View(c, displayResult, a.mzResultMD(md)) })
+						}
+						if displayError != "" && pt.State == "output-available" {
+							section(i18n.T("taskTool.errorLabel", "Error"), func() { tkTaskErrorBox(c, p, displayError) })
+						}
+						if pt.State == "output-available" && displayResult == "" && displayError == "" && !hideResult &&
+							!hasContent && !isStreaming && !asyncRunning {
+							ui.Text(c, emptyLabel()).FontSize(textSm).LineHeight(lhSm).Italic().TextColor(p.MutedForeground.Alpha(.7))
+						}
+						if pt.State == "output-error" && pt.ErrorText != "" {
+							section(i18n.T("taskTool.errorLabel", "Error"), func() {
+								tkTaskErrorBox(c, p, pt.ErrorText)
+								if canResume {
+									a.tkResumeRow(c, p, resumeTaskID)
+								}
+							})
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
+// taskH is the card body's measured height, for the open/close glide.
+func (a *App) tkTaskH(key string) *float32 {
+	if a.tk.taskH == nil {
+		a.tk.taskH = map[string]*float32{}
+	}
+	h := a.tk.taskH[key]
+	if h == nil {
+		h = new(float32)
+		a.tk.taskH[key] = h
+	}
+	return h
+}
+
+// tkOutputError is getTaskError: output.error when it is a string.
+func tkOutputError(raw json.RawMessage) (string, bool) {
+	var m map[string]any
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &m) != nil {
+		return "", false
+	}
+	e, ok := m["error"].(string)
+	return e, ok && e != ""
+}
+
+// tkTaskErrorBox: max-h-60 rounded-md border-destructive/40
+// bg-destructive/10 p-3 text-sm text-destructive, pre-wrapped.
+func tkTaskErrorBox(c *ui.Context, p *theme.Palette, e string) {
+	ui.Scroll(c).FillWidth().MaxHeight(195).Radius(radiusMd).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Children(func() {
+		ui.Text(c, e).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Padding(9.75).Selectable()
+	})
+}
+
+// tkTaskBadge is getStatusBadge.
+func tkTaskBadge(c *ui.Context, p *theme.Palette, state string, streaming, running bool) {
+	meta := p.MutedForeground.Alpha(.7)
+	label := func(k, fb string, fg ui.Color) {
+		ui.Text(c, i18n.T(k, fb)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+	}
+	switch {
+	case streaming || running || state == "input-streaming" || state == "input-available":
+		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+			tkWorkingDots(c, meta)
+			switch {
+			case running && !streaming:
+				label("taskTool.running", "Running", meta)
+			case streaming:
+				label("taskTool.streaming", "Streaming", meta)
+			case state == "input-streaming":
+				label("taskTool.pending", "Pending", meta)
+			default:
+				label("taskTool.running", "Running", meta)
+			}
+		})
+	case state == "output-available" || state == "approval-responded":
+		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+			fg := ui.Hex("#00bc7d").Alpha(.7) // emerald-500/70
+			if p.Dark {
+				fg = ui.Hex("#00d492").Alpha(.6) // emerald-400/60
+			}
+			ui.Icon(c, msgIcCircleCheck).Size(11.375, 11.375).TextColor(fg).Shrink(0)
+			if state == "output-available" {
+				label("taskTool.completed", "Completed", meta)
+			} else {
+				label("taskTool.approvalResponded", "Approval Responded", meta)
+			}
+		})
+	case state == "output-error" || state == "output-denied":
+		fg := ui.Hex("#fb2c36").Alpha(.8) // red-500/80
+		if p.Dark {
+			fg = ui.Hex("#ff6467").Alpha(.7) // red-400/70
+		}
+		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, msgIcCircleX).Size(11.375, 11.375).TextColor(fg).Shrink(0)
+			if state == "output-error" {
+				label("taskTool.error", "Error", fg)
+			} else {
+				label("taskTool.denied", "Denied", fg)
+			}
+		})
+	case state == "approval-requested":
+		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+			ic := ui.Icon(c, tkClock).Size(11.375, 11.375).TextColor(meta).Shrink(0)
+			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
+			ic.Opacity(1 - .5*ic.Loop("pulse", 2*time.Second, tkPulseEase))
+			label("taskTool.approvalRequested", "Approval Requested", meta)
+		})
+	}
+}
+
+// tkWorkingDots is WorkingDotGrid: 2 columns × 4 rows of 2px dots, 1.5px
+// apart, each blinking off in turn (column-major, 0.25s apart) on a 2s
+// ease-in-out loop: .9 at 0%, .12 at 6%, .9 at 12.5% and after.
+func tkWorkingDots(c *ui.Context, fg ui.Color) {
+	g := ui.Column(c).Gap(1.5).Shrink(0)
+	t := d1PausedLoop(c, g, tkDotKey{}, 2*time.Second, ui.Linear) // d1_ambient.go: paused behind another app
+	g.Children(func() {
+		for row := 0; row < 4; row++ {
+			ui.Row(c).Gap(1.5).Children(func() {
+				for col := 0; col < 2; col++ {
+					ph := t - float32(col*4+row)*0.125
+					for ph < 0 {
+						ph++
+					}
+					ui.Box(c).Size(2, 2).Radius(.5).Background(fg.Alpha(tkDotOpacity(ph)))
+				}
+			})
+		}
+	})
+}
+
+var tkPulseEase = ui.Bounce(ui.CubicBezier(.4, 0, .6, 1))
+
+var tkDotEase = ui.CubicBezier(.42, 0, .58, 1)
+
+func tkDotOpacity(ph float32) float32 {
+	ease := tkDotEase
+	switch {
+	case ph < 0.06:
+		return .9 + (.12-.9)*ease(ph/0.06)
+	case ph < 0.125:
+		return .12 + (.9-.12)*ease((ph-0.06)/0.065)
+	}
+	return .9
+}
+
+// tkResumeRow is the "Resume as New Run" button and its hint.
+func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
+	busy := a.tk.resuming[taskID]
+	ui.Column(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+		label := i18n.T("chat.taskResume.resumeAsNewRun", "Resume as New Run")
+		if busy {
+			label = i18n.T("chat.taskResume.resuming", "Resuming…")
+		}
+		b := ui.ButtonBase(c.Key("tk-resume")).Height(26).Padding(0, 9.75).Radius(swCardRadius).AlignItems(ui.Center).Gap(0).
+			Label(label).Disabled(busy).Transition(colorFade(hoverDuration))
+		hovered := b.Hovered() && !busy
+		if p.Dark {
+			bg := p.Input.Alpha(0.3)
+			if hovered {
+				bg = p.Input.Alpha(0.5)
+			}
+			b.Background(bg).Border(1, p.Input)
+		} else {
+			b.Border(1, p.Border)
+			if hovered {
+				b.Background(p.Accent)
+			}
+		}
+		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Children(func() {
+			if busy {
+				ic := ui.Icon(c, msgIcLoaderCircle).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
+				ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			} else {
+				ui.Icon(c, tkRotateCcw).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
+			}
+			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+		})
+		if b.Clicked() && !busy {
+			a.tkResumeTask(taskID)
+		}
+		ui.Text(c, i18n.T("chat.taskResume.resumeHint", "Starts a fresh retry from this interruption point.")).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	})
+}
+
+// tkResumeTask is ChatMessageCard's handleResumeInterruptedTask.
+func (a *App) tkResumeTask(taskID string) {
+	if a.client == nil || a.tk.resuming[taskID] {
+		return
+	}
+	if a.tk.resuming == nil {
+		a.tk.resuming = map[string]bool{}
+	}
+	a.tk.resuming[taskID] = true
+	cl, ctx := a.client, a.ctx
+	go func() {
+		err := cl.TkResumeAgentTask(ctx, taskID)
+		a.update(func() {
+			delete(a.tk.resuming, taskID)
+			if err != nil {
+				a.showError(i18n.T("chat.taskResume.resumeFailed", "Failed to resume the interrupted task"))
+			}
+		})
+	}()
+}
+
+// tkLivePoll is the card's useSWR on getAgentTaskDetail: every 2.5s until
+// the task is terminal, a 404 resolving it as not_found and any other
+// error stopping the poll. It runs while the card draws.
+func (a *App) tkLivePoll(taskID string) *tkLive {
+	if a.tk.live == nil {
+		a.tk.live = map[string]*tkLive{}
+	}
+	l := a.tk.live[taskID]
+	if l == nil {
+		l = &tkLive{}
+		a.tk.live[taskID] = l
+	}
+	l.seen = time.Now()
+	if l.polling || l.stopped || a.client == nil || l.task != nil && !tkNonTerminal(l.task.Status) {
+		return l
+	}
+	l.polling = true
+	var tick func(first bool)
+	tick = func(first bool) {
+		cl, ctx := a.client, a.ctx
+		go func() {
+			if !first {
+				select {
+				case <-time.After(tkTaskPoll):
+				case <-ctx.Done():
+					return
+				}
+			}
+			t, err := cl.TkAgentTask(ctx, taskID)
+			var ae *api.Error
+			if err != nil && (errors.As(err, &ae) && ae.Status == 404 || tkNotFoundRe.MatchString(err.Error())) {
+				t, err = &api.TkTask{ID: taskID, Status: "not_found"}, nil
+			}
+			a.update(func() {
+				if err != nil {
+					l.stopped, l.polling = true, false
+					return
+				}
+				l.task = t
+				if !tkNonTerminal(t.Status) || time.Since(l.seen) > 5*time.Second {
+					l.polling = false // terminal, or the card is gone (unmounted)
+					return
+				}
+				tick(false)
+			})
+		}()
+	}
+	tick(true)
+	return l
+}
+
+// tkFirstPart reports whether pt is m's first drawn part (step-starts and
+// empty text draw nothing): only it keeps the card's top margin.
+func tkFirstPart(m *api.Message, pt *api.Part) bool {
+	if m == nil {
+		return true
+	}
+	for i := range m.Message.Parts {
+		q := &m.Message.Parts[i]
+		if q == pt {
+			return true
+		}
+		if q.Type == "step-start" || (q.Type == "text" && strings.TrimSpace(q.Text) == "") {
+			continue
+		}
+		return false
+	}
+	return true
+}

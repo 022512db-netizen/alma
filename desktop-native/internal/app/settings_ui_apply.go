@@ -1,0 +1,63 @@
+package app
+
+import (
+	"github.com/egoist/mygo/ui"
+)
+
+// The User Interface settings the main window follows, as the renderer
+// applies them to the document: ui.fontFamily as the window theme's
+// font (the body's font-family) and ui.fontSize as the zoom against the
+// 13px root (rem lengths scale with it).
+
+// uiSSetting reads ui.<key> from the saved settings.
+func (a *App) uiSSetting(key string) any {
+	m, _ := a.settingsTree["ui"].(map[string]any)
+	return m[key]
+}
+
+// uiSThemeCache keeps one copy of each base theme with the font set, so
+// the theme handed to SetTheme stays the same pointer frame to frame.
+type uiSThemeCache struct {
+	base *ui.Theme
+	font string
+	t    *ui.Theme
+}
+
+var uiSThemes [2]uiSThemeCache
+
+// uiSTheme returns t with ui.fontFamily as its font ("" keeps t's).
+func (a *App) uiSTheme(t *ui.Theme) *ui.Theme {
+	font, _ := a.uiSSetting("fontFamily").(string)
+	font = uiSFontName(font)
+	if font == "" || font == t.Font {
+		return t
+	}
+	i := 0
+	if t.Dark {
+		i = 1
+	}
+	e := &uiSThemes[i]
+	if e.t == nil || e.base != t || e.font != font {
+		cp := *t
+		cp.Font = font
+		*e = uiSThemeCache{base: t, font: font, t: &cp}
+	}
+	return e.t
+}
+
+// uiSApply zooms the main window by ui.fontSize over the 13px default
+// (UI_FONT_SIZE_MIN..MAX, 10 to 32) and the View menu's zoom.
+func (a *App) uiSApply(c *ui.Context) {
+	size := float64(uiSFontSizeDefault)
+	switch v := a.uiSSetting("fontSize").(type) {
+	case float64:
+		size = v
+	case int:
+		size = float64(v)
+	}
+	size = min(32, max(10, size))
+	z := float32(size / uiSFontSizeDefault * fa6ZoomLevel()) // fa6_zoom.go: View menu zoom
+	if c.Zoom() != z {
+		c.SetZoom(z)
+	}
+}

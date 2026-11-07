@@ -1,0 +1,767 @@
+package herdr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// rmtFake is a host's Alma behind the relay (and its LAN server): the
+// responder's handshake, then herdr's routes as a test needs them.
+type rmtFake struct {
+	code    string
+	retired bool
+	lan     string // GET /__alma_lan__ body; "" answers 404
+	srv     *httptest.Server
+
+	mu       sync.Mutex
+	paths    []string // the socket paths dialled
+	cancels  chan string
+	sessions int
+	conns    []*websocket.Conn
+	old      bool // answers /api/herdr/info like an Alma before herdr
+}
+
+// kill drops every tunnel to the host, as a restart or a dead network does.
+func (f *rmtFake) kill() {
+	f.mu.Lock()
+	cs := f.conns
+	f.conns = nil
+	f.mu.Unlock()
+	for _, c := range cs {
+		c.CloseNow()
+	}
+}
+
+func newRmtFake(t *testing.T, code string) *rmtFake {
+	f := &rmtFake{code: code, cancels: make(chan string, 8)}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *rmtFake) dialled() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.paths...)
+}
+
+func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(64 << 20)
+	f.mu.Lock()
+	f.paths = append(f.paths, r.URL.Path)
+	f.conns = append(f.conns, conn)
+	retired := f.retired
+	old := f.old
+	f.mu.Unlock()
+	ctx := context.Background()
+	sess, err := rmtRespond(ctx, conn, f.code, retired)
+	if err != nil {
+		conn.Close(websocket.StatusPolicyViolation, "handshake")
+		return
+	}
+	f.mu.Lock()
+	f.sessions++
+	f.mu.Unlock()
+	var wmu sync.Mutex
+	send := func(fr rmtFrame) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		_ = conn.Write(ctx, websocket.MessageBinary, sess.sealFrame(fr))
+	}
+	cancelled := map[string]chan struct{}{}
+	var cmu sync.Mutex
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		fr, err := sess.openFrame(data)
+		if err != nil {
+			return
+		}
+		id := rmtStr(fr["id"])
+		switch fr["t"] {
+		case "hreq":
+			path := rmtStr(fr["path"])
+			switch {
+			case path == "/__alma_lan__":
+				f.mu.Lock()
+				lan := f.lan
+				f.mu.Unlock()
+				if lan == "" {
+					send(rmtFrame{"t": "hres", "id": id, "status": 404, "headers": map[string]any{}})
+				} else {
+					send(rmtFrame{"t": "hres", "id": id, "status": 200, "headers": map[string]any{"content-type": "application/json"}})
+					send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(lan)})
+				}
+				send(rmtFrame{"t": "hend", "id": id})
+			case path == "/api/herdr/info" && old:
+				send(rmtFrame{"t": "hres", "id": id, "status": 200, "headers": map[string]any{}})
+				send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(`<!doctype html>`)})
+				send(rmtFrame{"t": "hend", "id": id})
+			case path == "/api/herdr/info":
+				send(rmtFrame{"t": "hres", "id": id, "status": 200, "headers": map[string]any{"content-type": "application/json", "x-host": "fake"}})
+				send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(`{"online":true,`)})
+				send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(`"host":"studio"}`)})
+				send(rmtFrame{"t": "hend", "id": id})
+			case strings.HasPrefix(path, "/api/herdr/echo"):
+				hj, _ := json.Marshal(fr["headers"])
+				body, _ := fr["b"].([]byte)
+				send(rmtFrame{"t": "hres", "id": id, "status": 201, "headers": map[string]any{"x-method": rmtStr(fr["method"]), "x-path": path, "x-headers": string(hj)}})
+				if len(body) > 0 {
+					send(rmtFrame{"t": "hchunk", "id": id, "b": body})
+				}
+				send(rmtFrame{"t": "hend", "id": id})
+			case path == "/api/herdr/stream":
+				stop := make(chan struct{})
+				cmu.Lock()
+				cancelled[id] = stop
+				cmu.Unlock()
+				send(rmtFrame{"t": "hres", "id": id, "status": 200, "headers": map[string]any{}})
+				go func() {
+					for i := 0; ; i++ {
+						select {
+						case <-stop:
+							return
+						case <-time.After(10 * time.Millisecond):
+						}
+						send(rmtFrame{"t": "hchunk", "id": id, "b": []byte("tick" + strconv.Itoa(i) + "\n")})
+					}
+				}()
+			case path == "/api/herdr/fail":
+				send(rmtFrame{"t": "herr", "id": id, "message": "upstream exploded"})
+			default:
+				send(rmtFrame{"t": "hres", "id": id, "status": 404, "headers": map[string]any{}})
+				send(rmtFrame{"t": "hend", "id": id})
+			}
+		case "hcancel":
+			cmu.Lock()
+			if ch := cancelled[id]; ch != nil {
+				close(ch)
+				delete(cancelled, id)
+			}
+			cmu.Unlock()
+			f.cancels <- id
+		case "wopen":
+			if strings.HasPrefix(rmtStr(fr["path"]), "/ws/refuse") {
+				send(rmtFrame{"t": "werr", "id": id, "message": "no such socket"})
+				continue
+			}
+			send(rmtFrame{"t": "wopened", "id": id})
+			send(rmtFrame{"t": "wmsg", "id": id, "s": "hello " + rmtStr(fr["path"])})
+		case "wmsg":
+			if s, ok := fr["s"].(string); ok {
+				if s == "bye" {
+					send(rmtFrame{"t": "wclose", "id": id, "code": 4001, "reason": "bye yourself"})
+					continue
+				}
+				send(rmtFrame{"t": "wmsg", "id": id, "s": "echo:" + s})
+			} else if b, ok := fr["b"].([]byte); ok {
+				send(rmtFrame{"t": "wmsg", "id": id, "b": append([]byte{0xff}, b...)})
+			}
+		}
+	}
+}
+
+var rmtShortOnce sync.Once
+
+// rmtShorten makes the tunnel's waits test-sized, once for the package:
+// restoring them would race with tunnels still winding down.
+func rmtShorten(t *testing.T) {
+	rmtShortOnce.Do(func() {
+		rmtLanHandshake, rmtRelayHandshake = 2*time.Second, 3*time.Second
+		rmtBusyWait, rmtSettleWait, rmtNetworkPoll = 20*time.Millisecond, 20*time.Millisecond, 50*time.Millisecond
+		rmtRelayRetry = []time.Duration{10 * time.Millisecond}
+	})
+}
+
+func rmtReadAll(t *testing.T, res *RemoteResponse) string {
+	t.Helper()
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestRemoteFrameCodec(t *testing.T) {
+	for _, bin := range []bool{false, true} {
+		for _, f := range []rmtFrame{
+			{"t": "hreq", "id": "h1", "method": "POST", "path": "/x", "b": []byte{0, 1, 2, 255}},
+			{"t": "wmsg", "id": "w1", "s": "héllo"},
+			{"t": "hend", "id": "h2"},
+		} {
+			g, err := rmtDecodeFrame(rmtEncodeFrame(f, bin))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g["t"] != f["t"] || g["id"] != f["id"] {
+				t.Fatalf("bin=%v: %v != %v", bin, g, f)
+			}
+			if b, ok := f["b"].([]byte); ok && !bytes.Equal(g["b"].([]byte), b) {
+				t.Fatalf("bin=%v: payload %v", bin, g["b"])
+			}
+			if s, ok := f["s"].(string); ok && g["s"] != s {
+				t.Fatalf("bin=%v: text %v", bin, g["s"])
+			}
+		}
+	}
+	// The binary form is only used for payloads.
+	if out := rmtEncodeFrame(rmtFrame{"t": "hend", "id": "h"}, true); out[0] == 0 {
+		t.Fatal("hend went binary")
+	}
+	if RemoteRoutingToken("abc") == RemoteRoutingToken("abd") || len(RemoteRoutingToken("abc")) != 22 {
+		t.Fatal("routing token")
+	}
+}
+
+func TestRemoteClientHandshakeAndFetch(t *testing.T) {
+	code := strings.Repeat("k", 43)
+	f := newRmtFake(t, code)
+	var states []string
+	var smu sync.Mutex
+	c := NewRemoteClient(RemoteClientOptions{ServerURL: f.srv.URL + "/", Code: code, OnState: func(s, _ string) {
+		smu.Lock()
+		states = append(states, s)
+		smu.Unlock()
+	}})
+	defer c.Close()
+	ctx := context.Background()
+	res, err := c.Fetch(ctx, "GET", "/api/herdr/info", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != 200 || res.Header["x-host"] != "fake" {
+		t.Fatalf("head %d %v", res.Status, res.Header)
+	}
+	if body := rmtReadAll(t, res); body != `{"online":true,"host":"studio"}` {
+		t.Fatalf("body %q", body)
+	}
+	if got := f.dialled(); len(got) != 1 || got[0] != "/c/"+RemoteRoutingToken(code)+"/__alma_e2e__" {
+		t.Fatalf("dialled %v", got)
+	}
+	// Bodies and headers go through; GET bodies never do.
+	res, err = c.Fetch(ctx, "post", "/api/herdr/echo?q=1", map[string]string{"X-Thing": "v"}, []byte("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != 201 || res.Header["x-method"] != "POST" || res.Header["x-path"] != "/api/herdr/echo?q=1" || !strings.Contains(res.Header["x-headers"], `"x-thing":"v"`) {
+		t.Fatalf("echo head %d %v", res.Status, res.Header)
+	}
+	if body := rmtReadAll(t, res); body != "payload" {
+		t.Fatalf("echo body %q", body)
+	}
+	if _, err := c.Fetch(ctx, "GET", "/api/herdr/fail", nil, nil); err == nil || err.Error() != "upstream exploded" {
+		t.Fatalf("herr: %v", err)
+	}
+	// A streamed body reads as it comes; closing it early cancels on the host.
+	res, err = c.Fetch(ctx, "GET", "/api/herdr/stream", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 6)
+	if _, err := io.ReadFull(res.Body, buf); err != nil || string(buf) != "tick0\n" {
+		t.Fatalf("stream %q %v", buf, err)
+	}
+	res.Body.Close()
+	select {
+	case <-f.cancels:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no hcancel after the body closed")
+	}
+	// A cancelled context cancels too.
+	cctx, cancel := context.WithCancel(ctx)
+	res, err = c.Fetch(cctx, "GET", "/api/herdr/stream", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case <-f.cancels:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no hcancel after the context ended")
+	}
+	_ = res
+	if c.InFlight() != 0 {
+		t.Fatalf("in flight %d", c.InFlight())
+	}
+	smu.Lock()
+	defer smu.Unlock()
+	if len(states) < 2 || states[0] != RemoteConnecting || states[1] != RemoteReady {
+		t.Fatalf("states %v", states)
+	}
+}
+
+func TestRemoteClientWrongCodeAndReplaced(t *testing.T) {
+	code := strings.Repeat("a", 43)
+	f := newRmtFake(t, strings.Repeat("b", 43))
+	c := NewRemoteClient(RemoteClientOptions{ServerURL: f.srv.URL, Code: code, ConnectTimeout: 3 * time.Second})
+	if err := c.Connect(context.Background()); err == nil {
+		t.Fatal("a wrong code connected")
+	}
+	if c.State() != RemoteError {
+		t.Fatalf("state %s", c.State())
+	}
+	f2 := newRmtFake(t, code)
+	f2.retired = true
+	c2 := NewRemoteClient(RemoteClientOptions{ServerURL: f2.srv.URL, Code: code, ConnectTimeout: 3 * time.Second})
+	if err := c2.Connect(context.Background()); err == nil || err.Error() != RemotePairingReplacedError {
+		t.Fatalf("replaced: %v", err)
+	}
+}
+
+func TestRemoteClientWebSocket(t *testing.T) {
+	code := strings.Repeat("w", 43)
+	f := newRmtFake(t, code)
+	c := NewRemoteClient(RemoteClientOptions{ServerURL: f.srv.URL, Code: code})
+	defer c.Close()
+	type msg struct {
+		text bool
+		data string
+	}
+	msgs := make(chan msg, 8)
+	closed := make(chan [2]any, 1)
+	opened := make(chan struct{}, 1)
+	s := c.OpenWebSocket("/ws/herdr", RemoteSocketHandlers{
+		OnOpen:    func() { opened <- struct{}{} },
+		OnMessage: func(text bool, d []byte) { msgs <- msg{text, string(d)} },
+		OnClose:   func(code int, reason string) { closed <- [2]any{code, reason} },
+	})
+	// Queued before it opens.
+	_ = s.Send(true, []byte("early"))
+	next := func() msg {
+		select {
+		case m := <-msgs:
+			return m
+		case <-time.After(3 * time.Second):
+			t.Fatal("no message")
+		}
+		return msg{}
+	}
+	if m := next(); m.data != "hello /ws/herdr" || !m.text {
+		t.Fatalf("first %v", m)
+	}
+	<-opened
+	if m := next(); m.data != "echo:early" {
+		t.Fatalf("queued %v", m)
+	}
+	_ = s.Send(false, []byte{1, 2})
+	if m := next(); m.text || m.data != string([]byte{0xff, 1, 2}) {
+		t.Fatalf("binary %v", m)
+	}
+	_ = s.Send(true, []byte("bye"))
+	select {
+	case cl := <-closed:
+		if cl[0].(int) != 4001 || cl[1].(string) != "bye yourself" {
+			t.Fatalf("close %v", cl)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("not closed")
+	}
+	if s.Send(true, []byte("late")) == nil {
+		t.Fatal("sent on a closed socket")
+	}
+	// A refused socket closes with the host's reason.
+	refused := make(chan [2]any, 1)
+	c.OpenWebSocket("/ws/refuse", RemoteSocketHandlers{OnClose: func(code int, reason string) { refused <- [2]any{code, reason} }})
+	select {
+	case cl := <-refused:
+		if cl[1].(string) != "no such socket" {
+			t.Fatalf("refused %v", cl)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("refused socket never closed")
+	}
+}
+
+func TestRemoteParseLan(t *testing.T) {
+	cases := map[string]bool{
+		`{"port":23001,"hosts":["192.168.1.2",""]}`: true,
+		`{"port":0,"hosts":["a"]}`:                  false,
+		`{"port":70000,"hosts":["a"]}`:              false,
+		`{"port":1.5,"hosts":["a"]}`:                false,
+		`{"port":80,"hosts":[]}`:                    false,
+		`{"port":80,"hosts":[1,2]}`:                 false,
+		`null`:                                      false,
+		``:                                          false,
+	}
+	for in, ok := range cases {
+		if got := RemoteParseLan([]byte(in)); (got != nil) != ok {
+			t.Errorf("%s: %v", in, got)
+		}
+	}
+	if got := RemoteParseLan([]byte(`{"port":23001,"hosts":["192.168.1.2",""]}`)); len(got.Hosts) != 1 {
+		t.Fatalf("hosts %v", got.Hosts)
+	}
+	if RemoteLanURL("fe80::1", 80) != "ws://[fe80::1]:80/__alma_e2e__" || RemoteLanURL("10.0.0.2", 9) != "ws://10.0.0.2:9/__alma_e2e__" {
+		t.Fatal("lan url")
+	}
+	if len(RemoteCandidateKey("x")) != 16 || RemoteCandidateKey("x") == RemoteCandidateKey("y") {
+		t.Fatal("candidate key")
+	}
+	if !rmtPrivateIPv4(net.ParseIP("172.20.1.1")) || rmtPrivateIPv4(net.ParseIP("172.32.0.1")) || rmtPrivateIPv4(net.ParseIP("8.8.8.8")) {
+		t.Fatal("private ipv4")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	if h := RemoteFirstReachable(RemoteLan{Port: port, Hosts: []string{"127.0.0.1"}}, time.Second); h != "127.0.0.1" {
+		t.Fatalf("reachable %q", h)
+	}
+}
+
+// rmtHostsFor is a RemoteHosts whose one remembered host (id) pairs with
+// the fake behind relay.
+func rmtHostsFor(t *testing.T, relay *rmtFake, id string, local bool, probe func(RemoteLan, time.Duration) string) *RemoteHosts {
+	dir := t.TempDir()
+	link := "test:" + relay.srv.URL + "|" + relay.code
+	m := NewRemoteHosts(RemoteHostsConfig{
+		Hosts: func() (bool, []RemoteHost, error) { return true, []RemoteHost{{ID: id, Label: "Studio"}}, nil },
+		Link: func(h string) (string, error) {
+			if h != id {
+				return "", errors.New("This saved host no longer exists.")
+			}
+			return link, nil
+		},
+		Pairing: func(l string) (string, string, bool) {
+			rest, ok := strings.CutPrefix(l, "test:")
+			if !ok {
+				return "", "", false
+			}
+			o, c, ok := strings.Cut(rest, "|")
+			return o, c, ok
+		},
+		DataDir: dir,
+		Network: func() RemoteNetwork { return RemoteNetwork{Local: local, Key: "lan-a"} },
+		Probe:   probe,
+	})
+	t.Cleanup(m.Close)
+	return m
+}
+
+func rmtWaitStatus(t *testing.T, m *RemoteHosts, id string, ok func(TunnelStatus) bool) TunnelStatus {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st, _ := m.Status(id)
+		if ok(st) {
+			return st
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status stayed %+v", st)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRemoteTunnelRoutes(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("r", 43)
+	relay := newRmtFake(t, code)
+	lanHost := newRmtFake(t, code)
+	lanPort := lanHost.srv.Listener.Addr().(*net.TCPAddr).Port
+	const id = "0123456789abcdef"
+
+	// Nothing known about the LAN: the relay, and the status says so.
+	m := rmtHostsFor(t, relay, id, true, func(RemoteLan, time.Duration) string { return "" })
+	var events []TunnelStatus
+	var emu sync.Mutex
+	m.OnStatus(func(h string, st TunnelStatus) {
+		emu.Lock()
+		events = append(events, st)
+		emu.Unlock()
+	})
+	if err := m.Connect(id); err != nil {
+		t.Fatal(err)
+	}
+	st := rmtWaitStatus(t, m, id, func(s TunnelStatus) bool { return s.State == TunnelReady })
+	if st.Route != "relay" {
+		t.Fatalf("route %+v", st)
+	}
+	emu.Lock()
+	if len(events) == 0 || events[0].State != TunnelConnecting {
+		t.Fatalf("events %+v", events)
+	}
+	emu.Unlock()
+
+	// The host says where its LAN server is; once it answers there, the
+	// tunnel moves off the relay (afterReady → tryDirect).
+	lan := `{"port":` + strconv.Itoa(lanPort) + `,"hosts":["127.0.0.1"]}`
+	for _, h := range []*rmtFake{relay, lanHost} {
+		h.mu.Lock()
+		h.lan = lan
+		h.mu.Unlock()
+	}
+	m2 := rmtHostsFor(t, relay, id, true, func(c RemoteLan, _ time.Duration) string {
+		if c.Port == lanPort {
+			return c.Hosts[0]
+		}
+		return ""
+	})
+	_ = m2.Connect(id)
+	st = rmtWaitStatus(t, m2, id, func(s TunnelStatus) bool { return s.State == TunnelReady && s.Route == "direct" })
+	if !st.Switching {
+		t.Fatalf("no route-switch window: %+v", st)
+	}
+	if got := lanHost.dialled(); len(got) == 0 || got[0] != "/__alma_e2e__" {
+		t.Fatalf("lan dialled %v", got)
+	}
+	// The candidates were saved for the next launch, keyed off the code.
+	b, err := os.ReadFile(filepath.Join(m2.cfg.DataDir, rmtLanFile))
+	if err != nil || !strings.Contains(string(b), RemoteCandidateKey(code)) {
+		t.Fatalf("lan file %s %v", b, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(m2.cfg.DataDir, rmtLanFile)); fi == nil || (fi.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/') {
+		t.Fatal("lan file mode")
+	}
+	res, err := m2.tunnels[id].Fetch(context.Background(), "GET", "/api/herdr/info", nil, nil)
+	if err != nil || rmtReadAll(t, res) == "" {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(m2.cfg.DataDir, "logs", rmtLogFile)); err != nil {
+		t.Fatalf("no log: %v", err)
+	}
+
+	// Remembered candidates are tried first on the next dial.
+	lanHost.mu.Lock()
+	lanHost.paths = nil
+	lanHost.mu.Unlock()
+	if err := m2.Reconnect(id); err != nil {
+		t.Fatal(err)
+	}
+	rmtWaitStatus(t, m2, id, func(s TunnelStatus) bool { return s.State == TunnelReady && s.Route == "direct" })
+
+	// Off a local network, the LAN is never tried.
+	m3 := rmtHostsFor(t, relay, id, false, func(RemoteLan, time.Duration) string {
+		t.Error("probed off the LAN")
+		return ""
+	})
+	m3.cfg.DataDir = m2.cfg.DataDir
+	_ = m3.Connect(id)
+	rmtWaitStatus(t, m3, id, func(s TunnelStatus) bool { return s.State == TunnelReady && s.Route == "relay" })
+}
+
+func TestRemoteTunnelReplacedAndClosed(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("z", 43)
+	relay := newRmtFake(t, code)
+	relay.retired = true
+	const id = "fedcba9876543210"
+	m := rmtHostsFor(t, relay, id, false, nil)
+	_ = m.Connect(id)
+	st := rmtWaitStatus(t, m, id, func(s TunnelStatus) bool { return s.State == TunnelError })
+	if !st.Repair || st.Error != RemotePairingReplacedError {
+		t.Fatalf("status %+v", st)
+	}
+	// A replaced pairing is never redialled.
+	n := len(relay.dialled())
+	if err := m.tunnels[id].Connect(); err == nil || len(relay.dialled()) != n {
+		t.Fatal("redialled a replaced pairing")
+	}
+
+	// The host going away drops the client; the next use dials again.
+	code2 := strings.Repeat("y", 43)
+	relay2 := newRmtFake(t, code2)
+	m2 := rmtHostsFor(t, relay2, id, false, nil)
+	_ = m2.Connect(id)
+	rmtWaitStatus(t, m2, id, func(s TunnelStatus) bool { return s.State == TunnelReady })
+	relay2.kill()
+	rmtWaitStatus(t, m2, id, func(s TunnelStatus) bool { return s.State == TunnelClosed || s.State == TunnelError })
+	res, err := m2.tunnels[id].Fetch(context.Background(), "GET", "/api/herdr/info", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rmtReadAll(t, res)
+	relay2.mu.Lock()
+	defer relay2.mu.Unlock()
+	if relay2.sessions < 2 {
+		t.Fatalf("sessions %d", relay2.sessions)
+	}
+}
+
+func TestRemoteProxyPaths(t *testing.T) {
+	m := NewRemoteHosts(RemoteHostsConfig{})
+	pre := RemotePrefix + m.token + "/0123456789abcdef"
+	allowed := []string{
+		"/api/herdr/info", "/api/herdr/panes?x=1", "/ws/herdr", "/ws/herdr/events", "/ws/screen",
+		"/api/simulators", "/api/simulators/0A1B2C3D-0000-1111-2222-333344445555/boot", "/api/simulators/android:Pixel_8/shutdown",
+		"/ws/simulator/0A1B2C3D-0000-1111-2222-333344445555", "/ws/simulator/android:emulator-5554",
+	}
+	for _, p := range allowed {
+		if h, rest, ok := m.ParsePath(pre + p); !ok || h != "0123456789abcdef" || rest != p {
+			t.Errorf("refused %s", p)
+		}
+	}
+	denied := []string{
+		"/api/herdr/", "/api/threads", "/ws/herdr/Events", "/ws/screen/x", "/api/simulators/x/boot", "/api/herdr/%2e%2e/threads",
+		"/api/herdr/a%5cb", "/ws/simulator/android:" + strings.Repeat("a", 129),
+	}
+	for _, p := range denied {
+		if _, _, ok := m.ParsePath(pre + p); ok {
+			t.Errorf("allowed %s", p)
+		}
+	}
+	if _, _, ok := m.ParsePath(RemotePrefix + "wrong-token/0123456789abcdef/api/herdr/info"); ok {
+		t.Error("wrong token")
+	}
+	if _, _, ok := m.ParsePath(pre[:len(pre)-1] + "/api/herdr/info"); ok {
+		t.Error("short host id")
+	}
+	for in, want := range map[int]int{1000: 1000, 1001: 1001, 1006: 4000, 1005: 4000, 1011: 1011, 1015: 4000, 3000: 3000, 4999: 4999, 5000: 4000} {
+		if got := rmtForwardable(in); got != want {
+			t.Errorf("code %d → %d", in, got)
+		}
+	}
+}
+
+func TestRemoteProxyEndToEnd(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("p", 43)
+	relay := newRmtFake(t, code)
+	const id = "00112233aabbccdd"
+	m := rmtHostsFor(t, relay, id, false, nil)
+	token, can, hosts, err := m.Info()
+	if err != nil || !can || len(hosts) != 1 || token == "" {
+		t.Fatalf("info %v %v %v", can, hosts, err)
+	}
+	base := m.Base()
+	if !strings.HasPrefix(base, "http://127.0.0.1:") || m.Base() != base {
+		t.Fatalf("base %s", base)
+	}
+	// The store reaches the host through the proxy the way BackendFor
+	// builds it.
+	b := BackendFor(id, base, token)
+	res, err := http.Get(b.Base + "/api/herdr/info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(body) != `{"online":true,"host":"studio"}` || res.Header.Get("X-Host") != "fake" {
+		t.Fatalf("proxied %d %s %v", res.StatusCode, body, res.Header)
+	}
+	// Cookies and Origin never reach the host.
+	req, _ := http.NewRequest("PUT", b.Base+"/api/herdr/echo", strings.NewReader("data"))
+	req.Header.Set("Cookie", "secret=1")
+	req.Header.Set("Origin", "http://evil")
+	req.Header.Set("X-Keep", "yes")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	hs := res.Header.Get("X-Headers")
+	if res.StatusCode != 201 || string(body) != "data" || strings.Contains(hs, "cookie") || strings.Contains(hs, "origin") || !strings.Contains(hs, `"x-keep":"yes"`) {
+		t.Fatalf("echo %d %s %s", res.StatusCode, body, hs)
+	}
+	for path, want := range map[string]string{
+		base + RemotePrefix + token + "/" + id + "/api/threads":          "not_found",
+		base + RemotePrefix + "nope/" + id + "/api/herdr/info":           "not_found",
+		base + RemotePrefix + token + "/ffffffffffffffff/api/herdr/info": "unknown_host",
+		base + RemotePrefix + token + "/" + id + "/api/herdr/fail":       "host_unreachable",
+	} {
+		res, err := http.Get(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if !strings.Contains(string(body), `"code":"`+want+`"`) {
+			t.Errorf("%s: %d %s", path, res.StatusCode, body)
+		}
+	}
+
+	// Sockets bridge both ways, and the host's close code comes through.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	wsBase := "ws" + strings.TrimPrefix(b.Base, "http")
+	conn, _, err := websocket.Dial(ctx, wsBase+"/ws/herdr", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.Read(ctx)
+	if err != nil || string(data) != "hello /ws/herdr" {
+		t.Fatalf("hello %q %v", data, err)
+	}
+	_ = conn.Write(ctx, websocket.MessageText, []byte("ping"))
+	if typ, data, err := conn.Read(ctx); err != nil || typ != websocket.MessageText || string(data) != "echo:ping" {
+		t.Fatalf("echo %q %v", data, err)
+	}
+	_ = conn.Write(ctx, websocket.MessageBinary, []byte{7})
+	if typ, data, err := conn.Read(ctx); err != nil || typ != websocket.MessageBinary || !bytes.Equal(data, []byte{0xff, 7}) {
+		t.Fatalf("binary %v %v", data, err)
+	}
+	_ = conn.Write(ctx, websocket.MessageText, []byte("bye"))
+	_, _, err = conn.Read(ctx)
+	if websocket.CloseStatus(err) != 4001 {
+		t.Fatalf("close %v", err)
+	}
+	for i := 0; ; i++ {
+		_, open := m.tunnels[id].Idle()
+		if open == 0 {
+			break
+		}
+		if i > 200 {
+			t.Fatalf("sockets %d", open)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// A path off the allowlist closes 4404.
+	conn, _, err = websocket.Dial(ctx, base+RemotePrefix+token+"/"+id+"/ws/other", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != 4404 {
+		t.Fatalf("4404: %v", err)
+	}
+}
+
+func TestRemoteHostsCheck(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("c", 43)
+	relay := newRmtFake(t, code)
+	m := rmtHostsFor(t, relay, "aaaaaaaaaaaaaaaa", false, nil)
+	info, err := m.Check(context.Background(), "test:"+relay.srv.URL+"|"+code)
+	if err != nil || info.Host != "studio" {
+		t.Fatalf("check %v %v", info, err)
+	}
+	if _, err := m.Check(context.Background(), "garbage"); err == nil {
+		t.Fatal("garbage link checked")
+	}
+	if _, err := m.Check(context.Background(), "test:"+relay.srv.URL+"|"+strings.Repeat("d", 43)); err == nil {
+		t.Fatal("wrong code checked")
+	}
+	old := newRmtFake(t, code)
+	old.old = true
+	if _, err := m.Check(context.Background(), "test:"+old.srv.URL+"|"+code); err == nil || !strings.Contains(err.Error(), "too old") {
+		t.Fatalf("old Alma: %v", err)
+	}
+	// The temporary tunnel is gone afterwards.
+	if len(m.tunnels) != 0 {
+		t.Fatalf("tunnels %v", m.tunnels)
+	}
+}

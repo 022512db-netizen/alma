@@ -1,0 +1,20 @@
+{
+  "name": "alma",
+  "version": "0.4.472",
+  "description": "Alma (takeover e2e fixture)",
+  "author": {
+    "name": "yetone",
+    "email": "e2e@invalid.example"
+  },
+  "homepage": "https://alma.now",
+  "main": "out/main.mjs",
+  "private": true,
+  "dependencies": {
+    "electron-updater": "6.6.2"
+  },
+  "devDependencies": {
+    "electron": "38.7.2",
+    "electron-builder": "26.0.12",
+    "esbuild": "0.25.12"
+  }
+}

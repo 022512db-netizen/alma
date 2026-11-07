@@ -1,0 +1,85 @@
+package app
+
+// What the headless server's electron shim needs of the screen for the
+// phone's view of the Mac (screen-live.ts, origin c37f69b0): the displays
+// with their real ids (screen.getAllDisplays, matched to desktopCapturer's
+// display_id), the Screen Recording grant, and the capturable sources
+// (desktopCapturer.getSources, from the capture host's GET /sources).
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/egoist/mygo"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// slPowerScreen adds displays and screenAccess to a power feed update.
+func slPowerScreen(update map[string]any) {
+	if granted, known := slScreenAccess(); known {
+		update["screenAccess"] = granted
+	}
+	if !mygo.App.IsReady() {
+		return
+	}
+	if d := slDisplaysJSON(mygo.Screen.Displays()); len(d) > 0 {
+		update["displays"] = d
+	}
+}
+
+func slRectJSON(r mygo.Rectangle) map[string]any {
+	return map[string]any{"x": r.X, "y": r.Y, "width": r.Width, "height": r.Height}
+}
+
+// slDisplaysJSON is Electron's Display objects for ds.
+func slDisplaysJSON(ds []mygo.Display) []map[string]any {
+	out := make([]map[string]any, 0, len(ds))
+	for _, d := range ds {
+		if d.Bounds.Width <= 0 || d.Bounds.Height <= 0 {
+			continue
+		}
+		out = append(out, map[string]any{
+			"id": d.ID, "label": d.Label,
+			"bounds": slRectJSON(d.Bounds), "workArea": slRectJSON(d.WorkArea),
+			"scaleFactor": d.ScaleFactor, "rotation": d.Rotation,
+			"internal": d.Internal, "primary": d.Primary,
+		})
+	}
+	return out
+}
+
+// slSourcesHandler is the capture host's GET /sources?types=screen,window.
+// Listing needs the Screen Recording grant (asking would prompt), so
+// without it the list is empty, as desktopCapturer's is.
+func slSourcesHandler(granted func() bool, list func(screens, windows bool) ([]herdr.SlSource, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var screens, windows bool
+		for _, t := range strings.Split(r.URL.Query().Get("types"), ",") {
+			switch strings.TrimSpace(t) {
+			case "screen":
+				screens = true
+			case "window":
+				windows = true
+			}
+		}
+		out := []herdr.SlSource{}
+		if (screens || windows) && granted() {
+			if l, err := list(screens, windows); err == nil {
+				out = append(out, l...)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"sources": out})
+	}
+}
+
+var slSources = slSourcesHandler(slScreenGranted, herdr.SlListSources)
+
+// slScreenGranted is the grant where it is known; elsewhere there is no
+// capture to list anyway.
+func slScreenGranted() bool {
+	g, known := slScreenAccess()
+	return known && g
+}

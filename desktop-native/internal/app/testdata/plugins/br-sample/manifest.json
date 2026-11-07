@@ -1,0 +1,11 @@
+{
+  "id": "br-sample",
+  "name": "BR Sample",
+  "version": "1.0.0",
+  "description": "Exercises the plugin UI host channel: status bar, input box, quick pick, confirm, notification.",
+  "author": "e2e",
+  "main": "main.js",
+  "engines": { "alma": ">=0.0.1" },
+  "type": "ui",
+  "permissions": ["notifications"]
+}

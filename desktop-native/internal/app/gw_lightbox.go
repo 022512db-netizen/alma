@@ -1,0 +1,542 @@
+package app
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The Lightbox window (src/pages/LightboxWindow.tsx): one image of a list
+// on black, i / N, its thread, copy / save, prev / next with the arrows,
+// wheel / pinch zoom, drag to pan, a double click to zoom 2× and back,
+// and Annotate & Edit (gw_annotate.go).
+
+type gwLb struct {
+	win     *mygo.Window
+	opening bool
+
+	images         []api.GwImage
+	idx            int
+	total          int
+	hasMore        bool
+	busy           bool
+	loadingMore    bool
+	pendingAdvance bool
+	gen            int
+
+	scale, x, y float32
+	panning     bool
+
+	copied  bool
+	copyGen int
+	svc     ui.Services
+
+	annotate bool
+	anno     *gwAnno
+
+	// fromGallery: opened from the Gallery window, so it pages with it.
+	fromGallery bool
+}
+
+// gwOpenLightbox opens the Lightbox window on images at index, for any
+// caller with a list of images (the chat's own lightbox, a mermaid
+// diagram, an artifact): the window shows it, or takes the new list when
+// it is open already.
+func (a *App) gwOpenLightbox(images []api.GwImage, index int) {
+	a.gwOpenLightboxFull(images, index, len(images), false, false)
+}
+
+// gwOpenLightboxAnnotate opens it straight in Annotate & Edit (the
+// in-thread "Annotate & Edit" button: LightboxParams.annotate).
+func (a *App) gwOpenLightboxAnnotate(images []api.GwImage, index int) {
+	a.gwOpenLightboxFull(images, index, len(images), false, true)
+}
+
+// gwOpenLightboxFull is lightbox-window-open with all of LightboxParams.
+func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore, annotate bool) {
+	if len(images) == 0 {
+		return
+	}
+	lb := &a.gw().lb
+	lb.gen++
+	lb.fromGallery = false
+	lb.images = append([]api.GwImage(nil), images...)
+	lb.total = max(total, len(images))
+	lb.hasMore = hasMore
+	lb.busy, lb.loadingMore, lb.pendingAdvance = false, false, false
+	a.gwLbGo(min(max(index, 0), len(images)-1))
+	lb.annotate = annotate
+	if annotate {
+		lb.anno = nil
+	}
+	if lb.win != nil {
+		lb.win.Focus()
+		lb.win.Invalidate()
+		return
+	}
+	if a.win == nil || lb.opening {
+		return
+	}
+	lb.opening = true
+	go a.win.Update(func() {
+		lb.opening = false
+		w := mygo.NewWindow(wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#000000", a.gwLightboxView)))
+		lb.win = w
+		w.OnClosed(func() {
+			a.update(func() {
+				if lb.win == w {
+					lb.win = nil
+					lb.images = nil
+					lb.anno = nil
+					lb.annotate = false
+					a.gwKeepFull()
+				}
+			})
+		})
+	})
+}
+
+func (a *App) gwCloseLightbox() {
+	if lb := &a.gw().lb; lb.win != nil {
+		lb.win.Close()
+	}
+}
+
+// gwLbGo shows image i: zoom resets; annotate mode ends (but for the first
+// open with annotate).
+func (a *App) gwLbGo(i int) {
+	lb := &a.gw().lb
+	if i != lb.idx {
+		lb.annotate = false
+		lb.anno = nil
+	}
+	lb.idx = i
+	lb.scale, lb.x, lb.y = 1, 0, 0
+	// Keep the shown picture and its neighbours.
+	var keep []string
+	for _, j := range []int{i - 1, i, i + 1} {
+		if j >= 0 && j < len(lb.images) {
+			if u := a.gwImageURL(&lb.images[j]); u != "" {
+				keep = append(keep, u)
+			}
+		}
+	}
+	a.gwKeepFull(keep...)
+	if lb.hasMore && i >= len(lb.images)-5 {
+		a.gwLbLoadMore()
+	}
+}
+
+// gwLbLoadMore is loadMoreImages: the gallery's next page.
+func (a *App) gwLbLoadMore() {
+	lb := &a.gw().lb
+	client := a.client
+	if !lb.hasMore || lb.busy || client == nil {
+		return
+	}
+	lb.busy, lb.loadingMore = true, true
+	gen, offset := lb.gen, len(lb.images)
+	go func() {
+		page, err := client.GwGalleryImages(a.ctx, gwPageSize, offset)
+		a.update(func() {
+			if lb.gen != gen {
+				return
+			}
+			lb.busy, lb.loadingMore = false, false
+			if err != nil {
+				return
+			}
+			if len(page.Images) == 0 {
+				lb.hasMore = false
+				return
+			}
+			prev := len(lb.images)
+			lb.images = append(lb.images, page.Images...)
+			lb.hasMore = page.HasMore
+			if page.Total > 0 {
+				lb.total = page.Total
+			}
+			if lb.pendingAdvance {
+				lb.pendingAdvance = false
+				a.gwLbGo(prev)
+			}
+		})
+	}()
+}
+
+func (a *App) gwLbPrev() {
+	lb := &a.gw().lb
+	if lb.idx == 0 {
+		a.gwLbGo(len(lb.images) - 1)
+	} else {
+		a.gwLbGo(lb.idx - 1)
+	}
+}
+
+func (a *App) gwLbNext() {
+	lb := &a.gw().lb
+	if lb.idx == len(lb.images)-1 {
+		if lb.hasMore {
+			lb.pendingAdvance = true
+			a.gwLbLoadMore()
+			return
+		}
+		a.gwLbGo(0)
+		return
+	}
+	a.gwLbGo(lb.idx + 1)
+}
+
+// gwLbToThread is handleNavigateToThread: the main window enters the
+// thread; the lightbox and the gallery close.
+func (a *App) gwLbToThread(threadID string) {
+	if threadID == "" {
+		return
+	}
+	a.navigate(threadID)
+	a.menusShowWindow() // restore a minimized window, show, focus
+	a.gwCloseLightbox()
+	a.gwCloseGallery()
+}
+
+func (a *App) gwLightboxView(c *ui.Context) {
+	lb := &a.gw().lb
+	lb.svc = c.Services()
+	p := a.palette(c)
+	mac := gwMac()
+	white := ui.RGB(255, 255, 255)
+	root := ui.Column(c.Key("gw-lb")).Fill().Background(ui.RGBA(0, 0, 0, 0.95))
+	if len(lb.images) == 0 {
+		gwLbEmpty(c, root) // gw_a3.go: "-" and a spinner, as LightboxWindow
+		return
+	}
+	cur := &lb.images[lb.idx]
+	u := a.gwImageURL(cur)
+	var pic *gwPic
+	if u != "" {
+		pic = a.gwFull(u)
+	}
+	missing := a.gwURLMissing(cur)
+	loadErr := ""
+	switch {
+	case missing:
+		loadErr = "Image not found"
+	case pic != nil && pic.failed:
+		loadErr = "Failed to load image"
+	}
+	canAnnotate := (cur.ThreadID != "" || a.hdcLbChat(cur)) && pic != nil && pic.src != nil && loadErr == ""
+	if lb.annotate && canAnnotate {
+		if lb.anno == nil || lb.anno.url != u {
+			lb.anno = gwNewAnno(u, pic)
+		}
+		root.Children(func() { a.gwAnnotateView(c, p, lb, cur) })
+		return
+	}
+	if root.OverlayShortcut(0, ui.KeyEscape) {
+		a.gwCloseLightbox()
+	}
+	if root.OverlayShortcut(0, ui.KeyLeft) {
+		a.gwLbPrev()
+	}
+	if root.OverlayShortcut(0, ui.KeyRight) {
+		a.gwLbNext()
+	}
+	root.Children(func() {
+		// Header: px-4 py-3 bg-black/50, the window's drag region.
+		ui.Row(c.Key("gw-lb-head")).Padding(9.75, 13).Background(ui.RGBA(0, 0, 0, 0.5)).AlignItems(ui.Center).Shrink(0).FillWidth().DragWindow().Children(func() {
+			ui.Row(c).Gap(13).AlignItems(ui.Center).Children(func() {
+				n := strconv.Itoa(lb.idx+1) + " / " + strconv.Itoa(max(lb.total, len(lb.images)))
+				if lb.loadingMore {
+					n += " ..."
+				}
+				ui.Text(c, n).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.7))
+				if cur.ThreadTitle != "" {
+					b := ui.ButtonBase(c.Key("gw-lb-thread")).Gap(3.25).AlignItems(ui.Center).Label(cur.ThreadTitle)
+					fg := white.Alpha(0.7)
+					if b.Hovered() {
+						fg = white
+					}
+					fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+					if b.Clicked() {
+						a.gwLbToThread(cur.ThreadID)
+					}
+					b.Children(func() {
+						ui.Icon(c, gwiExternalLink).Size(11.375, 11.375).TextColor(fg)
+						ui.Text(c, cur.ThreadTitle).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+					})
+				}
+			})
+			ui.Spacer(c)
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				annoLabel, annoTitle := gwLbAnnoLabels(a.hdcLbChat(cur))
+				if canAnnotate && gwLbTextButton(c.Key("gw-lb-anno"), gwiWand2, annoLabel, annoTitle) {
+					lb.annotate = true
+					lb.anno = nil
+				}
+				icon := gwiCopy
+				if lb.copied {
+					icon = gwiCheck
+				}
+				if gwLbIcon(c.Key("gw-lb-copy"), i18n.T("chat.imageMenu.copyImage", "Copy Image"), icon, 29.25, 13) && pic != nil && pic.data != nil {
+					a.gwLbCopy(pic.data)
+				}
+				if gwLbIcon(c.Key("gw-lb-dl"), i18n.T("chat.imageMenu.saveImage", "Save Image"), gwiDownload, 29.25, 13) && pic != nil && pic.data != nil {
+					a.gwLbDownload(cur, pic.data)
+				}
+				if mac {
+					if gwLbIcon(c.Key("gw-lb-close"), i18n.T("common.close", "Close"), gwiX, 29.25, 13) {
+						a.gwCloseLightbox()
+					}
+				} else {
+					a.gwControls(c, p, lb.win, true)
+				}
+			})
+		})
+		a.gwLbArea(c, pic, loadErr)
+		if cur.CreatedAt != "" {
+			ui.Row(c.Key("gw-lb-foot")).Padding(6.5, 13).Background(ui.RGBA(0, 0, 0, 0.5)).Shrink(0).FillWidth().Children(func() {
+				ui.Text(c, gwLocaleTime(cur.CreatedAt)).FontSize(textXs).LineHeight(lhXs).TextColor(white.Alpha(0.5))
+			})
+		}
+	})
+	a.mxLbToaster(c, p)
+}
+
+// gwLbArea is the image with its zoom, pan and prev / next.
+func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
+	lb := &a.gw().lb
+	white := ui.RGB(255, 255, 255)
+	area := ui.Box(c.Key("gw-lb-area")).Grow(1).MinHeight(0).FillWidth().Padding(13).Justify(ui.Center).AlignItems(ui.Center).Clip()
+	ab := area.LayoutBounds()
+	a.mxGwLbEnter(c, area, ab)
+	area.HandleInput(func(ev ui.InputEvent) bool {
+		switch ev.Kind {
+		case ui.InputScroll:
+			// handleWheel: ×0.9 down, ×1.1 up, within 0.5–5.
+			if ev.DY == 0 {
+				return false
+			}
+			k := float32(1.1)
+			if ev.DY > 0 {
+				k = 0.9
+			}
+			lb.scale = min(max(lb.scale*k, 0.5), 5)
+			return true
+		case ui.InputZoom:
+			// A pinch zooms about where it is, as the touch handlers do.
+			ns := min(max(lb.scale*ev.Scale, 0.5), 5)
+			r := ns / lb.scale
+			px, py := ev.X-ab.W/2, ev.Y-ab.H/2
+			lb.x = px*(1-r) + lb.x*r
+			lb.y = py*(1-r) + lb.y*r
+			lb.scale = ns
+			return true
+		}
+		return false
+	})
+	dx, dy, pressed := area.Dragged()
+	if pressed {
+		lb.panning = true
+		lb.x += dx
+		lb.y += dy
+	} else {
+		lb.panning = false
+	}
+	if area.DoubleClicked() {
+		if lb.scale > 1 {
+			lb.scale, lb.x, lb.y = 1, 0, 0
+		} else {
+			lb.scale = 2
+		}
+	}
+	area.Children(func() {
+		switch {
+		case loadErr != "":
+			ui.Text(c, loadErr).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.6))
+		case pic == nil || pic.src == nil:
+			gwBorderSpinner(c, 26, white)
+		default:
+			// max-w calc(100% - 120px), max-h full, object-contain.
+			maxW, maxH := ab.W-26-120, ab.H-26
+			if pic.w > 0 && pic.h > 0 && maxW > 0 && maxH > 0 {
+				s := min(1, maxW/pic.w, maxH/pic.h)
+				img := ui.Image(c, pic.src).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
+				cur := ui.CursorGrab
+				if lb.panning {
+					cur = ui.CursorGrabbing
+				}
+				img.Cursor(cur)
+				sc, x, y := lb.scale, lb.x, lb.y
+				// transition: transform 0.2s ease-out only at scale 1.
+				d, ease := time.Duration(0), ui.Linear
+				if sc == 1 && !lb.panning {
+					d, ease = 200*time.Millisecond, ui.CubicBezier(0, 0, .58, 1)
+				}
+				sc = img.AnimateWith("sc", sc, d, ease)
+				x = img.AnimateWith("x", x, d, ease)
+				y = img.AnimateWith("y", y, d, ease)
+				if sc != 1 || x != 0 || y != 0 {
+					img.Translate(x, y).Scale(sc, sc)
+				}
+			}
+		}
+		if len(lb.images) > 1 {
+			ui.Box(c).Absolute().Left(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+				if gwLbIcon(c.Key("gw-lb-prev"), "Previous", gwiChevronLeft, 39, 26) {
+					a.gwLbPrev()
+				}
+			})
+			ui.Box(c).Absolute().Right(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+				if gwLbIcon(c.Key("gw-lb-next"), "Next", gwiChevronRight, 39, 26) {
+					a.gwLbNext()
+				}
+			})
+		}
+	})
+}
+
+// gwLbIcon is Button size="icon" variant="ghost" text-white/70
+// hover:text-white hover:bg-white/10.
+func gwLbIcon(c *ui.Context, label string, icon *ui.SVG, size, iconPx float32) bool {
+	return cvTeamLbButton(c, label, icon, size, iconPx)
+}
+
+// gwLbTextButton is the ghost h-8 gap-1.5 text-white/80 button with an
+// icon and a label (Annotate & Edit).
+func gwLbTextButton(c *ui.Context, icon *ui.SVG, label, title string) bool {
+	white := ui.RGB(255, 255, 255)
+	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).Label(title).Shrink(0)
+	polDenBtn(b, 26, false) // ui.density, size sm (cz)
+	fg := white.Alpha(0.8)
+	if b.Hovered() {
+		fg = white
+		b.Background(white.Alpha(0.1))
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+	})
+	return b.Clicked()
+}
+
+// gwLbCopy is copyImageFromUrlToClipboard: the image as a PNG, then a
+// check for 1.5s.
+func (a *App) gwLbCopy(data []byte) {
+	lb := &a.gw().lb
+	svc := lb.svc
+	go func() {
+		b := data
+		if !bytes.HasPrefix(b, []byte("\x89PNG")) {
+			img, _, err := image.Decode(bytes.NewReader(data))
+			if err != nil {
+				a.update(func() { a.mxGwLbFailed(true) })
+				return
+			}
+			var out bytes.Buffer
+			if png.Encode(&out, img) != nil {
+				a.update(func() { a.mxGwLbFailed(true) })
+				return
+			}
+			b = out.Bytes()
+		}
+		a.update(func() {
+			svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, b))))
+			lb.copied = true
+			lb.copyGen++
+			gen := lb.copyGen
+			time.AfterFunc(1500*time.Millisecond, func() {
+				a.update(func() {
+					if lb.copyGen == gen {
+						lb.copied = false
+					}
+				})
+			})
+		})
+	}()
+}
+
+// gwLbDownload is handleDownload: the filename, else image-<ms>.<ext>.
+func (a *App) gwLbDownload(img *api.GwImage, data []byte) {
+	name := img.Filename
+	if name == "" {
+		ext := "png"
+		mt := img.MediaType
+		if mt == "" {
+			mt = http.DetectContentType(data)
+		}
+		if _, sub, ok := strings.Cut(mt, "/"); ok {
+			ext, _, _ = strings.Cut(sub, "+")
+		}
+		name = "image-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + ext
+	}
+	win := a.gw().lb.win
+	go func() {
+		dir, _ := os.UserHomeDir()
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, DefaultPath: filepath.Join(dir, "Downloads", name)})
+		if err != nil || path == "" {
+			return
+		}
+		if os.WriteFile(path, data, 0o644) != nil {
+			a.update(func() { a.mxGwLbFailed(false) })
+		}
+	}()
+}
+
+// gwLocaleTime is new Date(createdAt).toLocaleString() in en-US.
+func gwLocaleTime(s string) string {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		if ms, err2 := strconv.ParseInt(s, 10, 64); err2 == nil {
+			t = time.UnixMilli(ms)
+		} else {
+			return s
+		}
+	}
+	return fxSysDateTime(t.Local()) // system locale (fx_sysdates.go)
+}
+
+// gwLightboxSyncFromGallery keeps a lightbox opened from the Gallery in
+// step with the Gallery's later pages: the count and whether more exist.
+func (a *App) gwLightboxSyncFromGallery() {
+	st := a.gw()
+	lb, g := &st.lb, &st.gal
+	if lb.win == nil || !lb.fromGallery || lb.busy {
+		return
+	}
+	if len(g.images) > len(lb.images) {
+		lb.images = append(lb.images, g.images[len(lb.images):]...)
+	}
+	lb.total = max(g.total, len(lb.images))
+	lb.hasMore = g.hasMore && len(lb.images) >= len(g.images)
+}
+
+// gwControls is the window's own minimize / maximize / close on Windows
+// and Linux (WindowControls.tsx); dark is the lightbox's white-on-black.
+func (a *App) gwControls(c *ui.Context, p *theme.Palette, w *mygo.Window, dark bool) {
+	if gwmHideWindowControls() {
+		return
+	}
+	if dark {
+		q := *p
+		q.MutedForeground = ui.RGB(255, 255, 255).Alpha(0.7)
+		q.Muted = ui.RGB(255, 255, 255).Alpha(0.1)
+		p = &q
+	}
+	gwmWindowControls(c, p, w)
+}

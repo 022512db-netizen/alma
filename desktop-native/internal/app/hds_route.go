@@ -1,0 +1,288 @@
+package app
+
+// The herdr sidebar's small pieces: a computer's name and route line
+// (HostRouteLine.tsx), the short time (time.ts), the status dot and the
+// agent's mark (AgentMark.tsx).
+
+import (
+	"bytes"
+	_ "embed"
+	"image"
+	"image/color"
+	"image/png"
+	"runtime"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+var (
+	//go:embed hds_assets/alma-icon.png
+	hdsAlmaPNG []byte
+	//go:embed hds_assets/herdr-icon.png
+	hdsHerdrPNG []byte
+	//go:embed hds_assets/codex.png
+	hdsCodexPNG []byte
+	//go:embed hds_assets/codex-mask.png
+	hdsCodexMaskPNG []byte
+)
+
+var (
+	hdsBitmapsOnce sync.Once
+	hdsAlmaBM      *ui.Bitmap
+	hdsHerdrBM     *ui.Bitmap
+	hdsCodexBM     *ui.Bitmap
+	hdsCodexMask   image.Image
+	hdsTintMu      sync.Mutex
+	hdsTinted      = map[ui.Color]*ui.Bitmap{}
+)
+
+func hdsBitmaps() {
+	hdsBitmapsOnce.Do(func() {
+		hdsAlmaBM, _ = ui.DecodeBitmap(hdsAlmaPNG)
+		hdsHerdrBM, _ = ui.DecodeBitmap(hdsHerdrPNG)
+		hdsCodexBM, _ = ui.DecodeBitmap(hdsCodexPNG)
+		hdsCodexMask, _ = png.Decode(bytes.NewReader(hdsCodexMaskPNG))
+	})
+}
+
+// hdsCodexTinted is codex's silhouette in col: the mask's alpha, as CSS
+// mask-image paints bg-current through it.
+func hdsCodexTinted(col ui.Color) *ui.Bitmap {
+	hdsBitmaps()
+	hdsTintMu.Lock()
+	defer hdsTintMu.Unlock()
+	if bm := hdsTinted[col]; bm != nil {
+		return bm
+	}
+	if hdsCodexMask == nil {
+		return nil
+	}
+	b := hdsCodexMask.Bounds()
+	out := image.NewNRGBA(b)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			_, _, _, ma := hdsCodexMask.At(x, y).RGBA()
+			out.SetNRGBA(x, y, color.NRGBA{R: col.R, G: col.G, B: col.B, A: uint8(uint32(col.A) * (ma >> 8) / 255)})
+		}
+	}
+	bm := ui.NewBitmap(out)
+	hdsTinted[col] = bm
+	return bm
+}
+
+// The marks as SVG: Claude's spark (lobehub), pi's three blocks (pi.dev).
+const hdsClaudePath = `M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z`
+
+var (
+	hdsClaudeSVG      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#D97757" d="` + hdsClaudePath + `"/></svg>`))
+	hdsClaudeMutedSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="` + hdsClaudePath + `"/></svg>`))
+	hdsPiPaths        = []string{
+		`M165.29 165.29H517.36V400H400V282.65H165.29Z`,
+		`M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z`,
+		`M517.36 400H634.72V634.72H517.36Z`,
+	}
+	hdsPiSVG      = hdsPi([]string{"#F09082", "#4D9ABF", "#F1BE58"})
+	hdsPiMutedSVG = hdsPi([]string{"currentColor", "currentColor", "currentColor"})
+)
+
+func hdsPi(fills []string) *ui.SVG {
+	s := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="165.29 165.29 469.43 469.43">`
+	for i, d := range hdsPiPaths {
+		s += `<path fill="` + fills[i] + `" d="` + d + `"/>`
+	}
+	return ui.MustParseSVG([]byte(s + `</svg>`))
+}
+
+// hdsAgentMark is AgentMark: small is the rows' 11px box, else 14; muted
+// draws it in fg/.4. Anything but a known agent is an empty box of the
+// same size.
+func hdsAgentMark(c *ui.Context, p *theme.Palette, agent string, small, muted bool) ui.Element {
+	box := float32(14)
+	if small {
+		box = 11
+	}
+	return hdsAgentMarkSized(c, p, agent, box, muted)
+}
+
+func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float32, muted bool) ui.Element {
+	grey := p.Foreground.Alpha(0.4)
+	const unit = 1 // one CSS px
+	b := ui.Box(c).Size(box, box).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
+	b.Children(func() {
+		switch agent {
+		case "claude":
+			ic := hdsClaudeSVG
+			if muted {
+				ic = hdsClaudeMutedSVG
+			}
+			if muted {
+				ui.Icon(c, ic).Size(box-unit, box-unit).TextColor(grey)
+			} else {
+				// Its own colors: Icon would tint it.
+				ui.Image(c, ic).Size(box-unit, box-unit).Fit(ui.Contain)
+			}
+		case "codex":
+			if muted {
+				if bm := hdsCodexTinted(grey); bm != nil {
+					ui.Image(c, bm).Size(box, box).Fit(ui.Contain)
+				}
+			} else {
+				hdsBitmaps()
+				if hdsCodexBM != nil {
+					ui.Image(c, hdsCodexBM).Size(box, box).Fit(ui.Contain)
+				}
+			}
+		case "pi":
+			ic := hdsPiSVG
+			if muted {
+				ic = hdsPiMutedSVG
+			}
+			if muted {
+				ui.Icon(c, ic).Size(box-2*unit, box-2*unit).TextColor(grey)
+			} else {
+				ui.Image(c, ic).Size(box-2*unit, box-2*unit).Fit(ui.Contain)
+			}
+		}
+	})
+	return b
+}
+
+// hdsHostName is useHostName: a remembered computer's label, else "This
+// Mac" (this one).
+func hdsHostName(h *herdr.Host) string {
+	if h == nil || !h.Remote {
+		if runtime.GOOS == "darwin" {
+			return i18n.T("herdr.host.thisMac", "This Mac")
+		}
+		return i18n.T("herdr.host.thisComputer", "This computer")
+	}
+	return h.Label
+}
+
+type hdsRouteLook struct {
+	icon *ui.SVG
+	text string
+	spin bool
+	tone string // "", "warn", "error"
+}
+
+// hdsLookOf is useRouteLook: nil for this computer.
+func hdsLookOf(h *herdr.Host) *hdsRouteLook {
+	if h == nil || !h.Remote {
+		return nil
+	}
+	s := h.Status
+	switch {
+	case s == nil || s.State == herdr.TunnelIdle:
+		return &hdsRouteLook{icon: hdsRWifiOff, text: i18n.T("herdr.route.notConnected", "Not connected")}
+	case s.State == herdr.TunnelReady:
+		if s.Route == "direct" {
+			return &hdsRouteLook{icon: hdsRWifi, text: i18n.T("herdr.route.direct", "Local network")}
+		}
+		return &hdsRouteLook{icon: hdsRCloud, text: i18n.T("herdr.route.relay", "Via relay")}
+	case s.State == herdr.TunnelConnecting:
+		t := i18n.T("herdr.route.connecting", "Connecting…")
+		if s.Route == "relay" {
+			t = i18n.T("herdr.route.relayReconnecting", "Reconnecting · via relay")
+		}
+		return &hdsRouteLook{icon: hdsRLoader2, spin: true, tone: "warn", text: t}
+	case s.Repair:
+		return &hdsRouteLook{icon: hdsRKeyRound, tone: "error", text: i18n.T("herdr.route.pairAgain", "Pairing code changed · pair again")}
+	}
+	return &hdsRouteLook{icon: hdsRWifiOff, tone: "error", text: i18n.T("herdr.route.offline", "Offline")}
+}
+
+// hdsRouteLine is HostRouteLine: "Local network", "Via relay"… in 11px
+// (8.94) under a computer's name.
+func hdsRouteLine(c *ui.Context, p *theme.Palette, h *herdr.Host) {
+	look := hdsLookOf(h)
+	if look == nil {
+		return
+	}
+	fg := p.MutedForeground
+	switch look.tone {
+	case "warn":
+		fg = p.Foreground
+	case "error":
+		fg = p.Destructive.Alpha(0.8)
+	}
+	row := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(3.25)
+	if h.Status != nil && h.Status.Error != "" {
+		szTitleTip(c, p, row, h.Status.Error) // z6: title=, the system tooltip
+	}
+	row.Children(func() {
+		ic := ui.Icon(c, look.icon).Size(11, 11).TextColor(fg).Shrink(0)
+		if look.spin {
+			ic.TransformOrigin(.5, .5).Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+		}
+		ui.Text(c, look.text).FontSize(11).LineHeight(14.0 / 11).TextColor(fg).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Shrink(1).MinWidth(0)
+	})
+}
+
+// hdsShortTime is useShortTime: "now", "4m", "3h" today, the weekday
+// within a week, the date before that. Times are Unix ms.
+func hdsShortTime(t, now int64) string {
+	ago := max(0, now-t)
+	n := time.UnixMilli(now)
+	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()).UnixMilli()
+	if t >= today {
+		switch {
+		case ago < 60_000:
+			return i18n.T("herdr.time.now", "now")
+		case ago < 3_600_000:
+			m := strconv.FormatInt(ago/60_000, 10)
+			return i18n.T("herdr.time.minutes", "{{count}}m", "count", m)
+		}
+		h := strconv.FormatInt(ago/3_600_000, 10)
+		return i18n.T("herdr.time.hours", "{{count}}h", "count", h)
+	}
+	tt := time.UnixMilli(t)
+	if ago < 6*86_400_000 {
+		return tt.Format("Mon")
+	}
+	return tt.Format("Jan 2")
+}
+
+var (
+	hdsOrange500  = ui.Hex("#f97316")
+	hdsEmerald500 = ui.Hex("#10b981")
+)
+
+// hdsStatusDot is StatusDot: 7px (5.69), orange with a ping while
+// blocked, emerald when done, fg/.4 while working.
+var hdsPingEase = ui.CubicBezier(0, 0, .2, 1)
+
+type d2PingStartKey struct{}
+
+func hdsStatusDot(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id ...string) {
+	col := p.Foreground.Alpha(0.4)
+	switch status {
+	case herdr.StatusBlocked:
+		col = hdsOrange500
+	case herdr.StatusDone:
+		col = hdsEmerald500
+	}
+	const d = 7
+	box := ui.Box(c).Size(d, d).Shrink(0)
+	box.Children(func() {
+		if status == herdr.StatusBlocked {
+			// .herdr-blocked-ping: scale 1 → 2 while fading out over the
+			// first three quarters of each second, 4 times, then it stays
+			// scaled out and clear (forwards), leaving the still dot: an
+			// agent can sit blocked for hours (origin 2cdc7e3e).
+			ping := ui.Box(c).Absolute().Left(0).Top(0).Size(d, d).Radius(d/2).Background(col).TransformOrigin(.5, .5)
+			v, on := d1BlockedPing(c, ping, id...) // d1_ambient.go: 4 pulses, then the still dot
+			v = hdsPingEase(min(v/0.75, 1))
+			sc := 1 + v
+			ping.Scale(sc, sc).Opacity(0.4 * (1 - v) * boolf(on))
+		}
+		ui.Box(c).Size(d, d).Radius(d / 2).Background(col)
+	})
+}

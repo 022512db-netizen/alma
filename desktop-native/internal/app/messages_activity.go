@@ -1,0 +1,976 @@
+package app
+
+// ActivitySegment: a run of reasoning and plain tool calls folded into one
+// header (phase avatars, "N tools used") over a rail that opens as the
+// timeline (every phase in order) or as one selected phase.
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	msgGroupText = iota
+	msgGroupActivity
+	msgGroupTool
+	msgGroupFile
+)
+
+type msgPhase struct {
+	kind  string // thinking, exploring, making, running, generic
+	items []int  // part indices
+}
+
+type msgGroup struct {
+	kind   int
+	start  int
+	phases []msgPhase
+}
+
+type msgDerived struct {
+	sig       string
+	groups    []msgGroup
+	resources []msgResource
+	workedFor string
+}
+
+// msgSegState is the segment's selection, kept across row recycling as
+// segmentSelectionState / segmentTimelineState are.
+type msgSegState struct {
+	selected   int // -1: none
+	timeline   bool
+	hoverPhase int // the rail row hovered last frame, -1: none
+}
+
+var (
+	msgExploringTools = " Read Glob Grep LS ToolSearch WebSearch WebFetch SearchThread ReadThread TaskList TaskGet "
+	msgMakingTools    = " Edit Write MultiEdit NotebookEdit "
+	msgRunningTools   = " Bash BashOutput KillShell run_script "
+)
+
+func msgToolName(pt *api.Part) string {
+	if pt.Type == "dynamic-tool" {
+		if pt.ToolName == "" {
+			return "tool"
+		}
+		return pt.ToolName
+	}
+	return strings.TrimPrefix(pt.Type, "tool-")
+}
+
+func msgPhaseKind(pt *api.Part) string {
+	if pt.Type == "reasoning" {
+		return "thinking"
+	}
+	n := " " + msgToolName(pt) + " "
+	switch {
+	case strings.Contains(msgExploringTools, n):
+		return "exploring"
+	case strings.Contains(msgMakingTools, n):
+		return "making"
+	case strings.Contains(msgRunningTools, n):
+		return "running"
+	}
+	return "generic"
+}
+
+// msgStandalone is isStandaloneToolPart: Task, completion, generative UI
+// and question cards never fold into a segment.
+func msgStandalone(pt *api.Part) bool {
+	return fa1Standalone(msgToolName(pt)) // fa1_standalone.go: origin's exact names
+}
+
+func msgSignature(m *api.Message, streaming bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d|%t|", len(m.Message.Parts), streaming)
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		b.WriteString(pt.State)
+		b.WriteByte(',')
+	}
+	return b.String()
+}
+
+// msgDerive groups the parts as groupPartsForRendering does, and works out
+// the end resources and the Worked for label, cached while the parts' kinds
+// and states hold.
+func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
+	s := a.msgState()
+	// n1: b00389e4 a late stopped mark re-derives
+	sig := msgSignature(m, streaming) + n1MsgSigExtra(m)
+	if d, ok := s.derived[m.ID]; ok && d.sig == sig {
+		return d
+	}
+	d := &msgDerived{sig: sig}
+	parts := m.Message.Parts
+	open := -1 // the open activity group
+	flush := func() { open = -1 }
+	hasTool := false
+	// buildAcpChildMap: an ACP agent's tool calls under a Task of this
+	// message draw inside its card, never in the rail.
+	tasks := map[string]bool{}
+	for i := range parts {
+		if parts[i].IsTool() && msgToolName(&parts[i]) == "Task" && parts[i].ToolCallID != "" {
+			tasks[parts[i].ToolCallID] = true
+		}
+	}
+	// n1: b00389e4 trailing reasoning stands as the answer
+	promote := n1PromoteIndex(m, streaming)
+	for i := range parts {
+		pt := &parts[i]
+		var parent string
+		// n1: c1c2621d the subagent's text and thinking nest too
+		if len(tasks) > 0 && (pt.IsTool() || n1SubagentWords(pt)) && msgRawField(pt, "parentToolCallId", &parent) && tasks[parent] {
+			continue
+		}
+		// n1: b00389e4
+		if i == promote {
+			flush()
+			d.groups = append(d.groups, msgGroup{kind: msgGroupText, start: i})
+			continue
+		}
+		if w5ReasonGroup(d, parts, i, flush) { // w5_reasoning.go: reasoning-with-images
+			continue
+		}
+		switch {
+		case pt.Type == "step-start":
+			continue
+		case pt.Type == "reasoning" || pt.IsTool():
+			if pt.IsTool() {
+				hasTool = true
+				if msgStandalone(pt) {
+					flush()
+					d.groups = append(d.groups, msgGroup{kind: msgGroupTool, start: i})
+					continue
+				}
+			}
+			if open < 0 {
+				d.groups = append(d.groups, msgGroup{kind: msgGroupActivity, start: i})
+				open = len(d.groups) - 1
+			}
+			g := &d.groups[open]
+			k := msgPhaseKind(pt)
+			if n := len(g.phases); n > 0 && g.phases[n-1].kind == k {
+				g.phases[n-1].items = append(g.phases[n-1].items, i)
+			} else {
+				g.phases = append(g.phases, msgPhase{kind: k, items: []int{i}})
+			}
+			// n1: 8d041733 an image result ends its segment
+			if a.n1ImageResultTool(pt) {
+				flush()
+			}
+		case pt.Type == "text":
+			if strings.TrimSpace(pt.Text) == "" && i != len(parts)-1 {
+				continue
+			}
+			flush()
+			d.groups = append(d.groups, msgGroup{kind: msgGroupText, start: i})
+		case pt.Type == "file":
+			flush()
+			d.groups = append(d.groups, msgGroup{kind: msgGroupFile, start: i})
+		default:
+			flush()
+		}
+	}
+	// Worked for: the turn's wall clock, for turns that used tools.
+	if hasTool && !streaming {
+		var usage struct {
+			TTFT      float64 `json:"timeToFirstTokenMs"`
+			Streaming float64 `json:"streamingDurationMs"`
+		}
+		msgMeta(m, "usage", &usage)
+		if ms := usage.TTFT + usage.Streaming; ms >= 1000 {
+			sec := int(math.Round(ms / 1000))
+			if sec < 60 {
+				d.workedFor = fmt.Sprintf("%ds", sec)
+			} else {
+				d.workedFor = fmt.Sprintf("%dm %ds", sec/60, sec%60)
+			}
+		}
+	}
+	// End resources: the explicit ones, then the files written or edited.
+	seen := map[string]bool{}
+	var explicit []struct {
+		Type, Path, Target, Title, Description string
+	}
+	msgMeta(m, "endResources", &explicit)
+	for _, r := range explicit {
+		key := r.Path
+		if key == "" {
+			key = r.Target
+		}
+		if key != "" && seen[key] { // w5: keyless and website resources stay (mergeEndResources)
+			continue
+		}
+		seen[key] = true
+		d.resources = append(d.resources, msgResource{path: r.Path, title: r.Title, desc: r.Description, typ: r.Type, target: r.Target})
+	}
+	for i := range parts {
+		pt := &parts[i]
+		if (pt.Type != "tool-Write" && pt.Type != "tool-Edit") || (pt.State != "output-available" && pt.State != "done") {
+			continue
+		}
+		var in, out struct {
+			FilePath string `json:"file_path"`
+		}
+		_ = json.Unmarshal(pt.Input, &in)
+		_ = json.Unmarshal(pt.Output, &out)
+		path := out.FilePath
+		if path == "" {
+			path = in.FilePath
+		}
+		if path == "" { // w5: relative paths join the workspace at render (w5ResAbs)
+			continue
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		d.resources = append(d.resources, msgResource{path: path, derived: true})
+	}
+	s.derived[m.ID] = d
+	return d
+}
+
+// ---- labels ----
+
+type msgRowLabel struct {
+	verb, object string
+	plus, minus  int
+	diff         bool
+	err, running bool
+}
+
+func msgInput(pt *api.Part) map[string]any {
+	var in map[string]any
+	_ = json.Unmarshal(pt.Input, &in)
+	if args, ok := in["args"].(map[string]any); ok {
+		return args
+	}
+	if in == nil {
+		in = map[string]any{}
+	}
+	return in
+}
+
+func msgCountLines(v any) int {
+	s, _ := v.(string)
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}
+
+func msgShortenPath(p string) string {
+	var parts []string
+	for _, s := range strings.Split(p, "/") {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if len(parts) <= 3 {
+		return strings.TrimPrefix(p, "/")
+	}
+	return strings.Join(parts[len(parts)-3:], "/")
+}
+
+func msgStr(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// msgRowFor is rowForToolPart: one terse verb + object (+ diffstat).
+func msgRowFor(pt *api.Part) msgRowLabel {
+	name := msgToolName(pt)
+	in := msgInput(pt)
+	r := msgRowLabel{
+		err:     pt.State == "output-error" || pt.State == "output-denied",
+		running: pt.State == "input-streaming" || pt.State == "input-available",
+	}
+	file := ""
+	if s, ok := in["file_path"].(string); ok {
+		file = msgShortenPath(s)
+	}
+	orDots := func(s string) string {
+		if s == "" {
+			return "…"
+		}
+		return s
+	}
+	v := func(key, fb string) string { return i18n.T("activity.verb."+key, fb) }
+	switch name {
+	case "Read":
+		r.verb, r.object = v("read", "Read"), orDots(file)
+	case "Glob":
+		r.verb, r.object = v("globbed", "Globbed"), msgStr(in["pattern"])
+	case "Grep":
+		r.verb, r.object = v("searched", "Searched"), msgStr(in["pattern"])
+	case "WebSearch":
+		r.verb, r.object = v("searchedWeb", "Searched web"), msgStr(in["query"])
+	case "WebFetch":
+		r.verb, r.object = v("fetched", "Fetched"), msgStr(in["url"])
+	case "Edit":
+		r.verb, r.object = v("edited", "Edited"), orDots(file)
+		r.minus, r.plus, r.diff = msgCountLines(in["old_string"]), msgCountLines(in["new_string"]), true
+	case "MultiEdit":
+		r.verb, r.object = v("edited", "Edited"), orDots(file)
+	case "Write":
+		r.verb, r.object = v("wrote", "Wrote"), orDots(file)
+		r.plus, r.diff = msgCountLines(in["content"]), true
+	case "NotebookEdit":
+		r.verb = v("edited", "Edited")
+		r.object = file
+		if r.object == "" {
+			r.object = orDots(msgStr(in["notebook_path"]))
+		}
+	case "Bash":
+		r.verb = v("ran", "Ran")
+		if d, _ := in["description"].(string); d != "" {
+			r.object = d
+		} else {
+			r.object = msgStr(in["command"])
+			if len(r.object) > 80 {
+				r.object = r.object[:80]
+			}
+		}
+	case "BashOutput":
+		r.verb, r.object = v("checked", "Checked"), i18n.T("activity.object.shellOutput", "shell output")
+	case "TaskOutput":
+		id := msgStr(in["task_id"])
+		if len(id) > 9 {
+			id = id[:9]
+		}
+		r.verb, r.object = v("checked", "Checked"), strings.TrimSpace(i18n.T("activity.object.task", "task {{id}}", "id", id))
+	case "KillShell":
+		r.verb, r.object = v("killed", "Killed"), i18n.T("activity.object.shell", "shell")
+	case "run_script":
+		r.verb = v("ran", "Ran")
+		if d, _ := in["description"].(string); d != "" {
+			r.object = d
+		} else {
+			r.object = i18n.T("activity.object.codeScript", "code script")
+		}
+	case "Skill":
+		r.verb = v("usedSkill", "Used skill")
+		r.object = msgStr(in["skill"])
+		if r.object == "" {
+			r.object = msgStr(in["name"])
+		}
+	case "TodoWrite":
+		r.verb, r.object = v("updated", "Updated"), i18n.T("activity.object.todos", "todos")
+	default:
+		r.verb = msgPrettyName(name)
+		// The first short string in the input's order.
+		for _, k := range msgInputKeys(pt) {
+			if s, ok := in[k].(string); ok && s != "" && len(s) < 200 {
+				r.object = s
+				break
+			}
+		}
+	}
+	return r
+}
+
+func msgPrettyName(n string) string {
+	return strings.Join(strings.FieldsFunc(n, func(r rune) bool { return r == '_' || r == '-' }), " ")
+}
+
+// msgInputKeys is the input object's keys in their JSON order, as
+// Object.entries gives them.
+func msgInputKeys(pt *api.Part) []string {
+	raw := pt.Input
+	var wrap map[string]json.RawMessage
+	if json.Unmarshal(raw, &wrap) == nil {
+		if a, ok := wrap["args"]; ok && len(a) > 0 && a[0] == '{' {
+			raw = a
+		}
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	var keys []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			break
+		}
+		k, _ := t.(string)
+		keys = append(keys, k)
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			break
+		}
+	}
+	return keys
+}
+
+func msgPhaseSettled(m *api.Message, ph *msgPhase) bool {
+	for _, i := range ph.items {
+		pt := &m.Message.Parts[i]
+		if pt.Type == "reasoning" {
+			if pt.State == "streaming" {
+				return false
+			}
+			continue
+		}
+		switch pt.State {
+		case "output-available", "output-error", "output-denied":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// msgThinkSeconds is phaseThinkingSeconds: the reasoningDurationMs the
+// server stamps on each part, 0 when none has it.
+func msgThinkSeconds(m *api.Message, ph *msgPhase) int {
+	ms, found := 0.0, false
+	for _, i := range ph.items {
+		var raw map[string]json.RawMessage
+		if json.Unmarshal(m.Message.Parts[i].Raw, &raw) != nil {
+			continue
+		}
+		var d float64
+		if json.Unmarshal(raw["reasoningDurationMs"], &d) == nil && d >= 0 {
+			ms += d
+			found = true
+		}
+	}
+	if !found {
+		return 0
+	}
+	return max(1, int(math.Round(ms/1000)))
+}
+
+// msgPhaseLabel is phaseLabel: present progressive while live, past tense
+// in history.
+func msgPhaseLabel(m *api.Message, ph *msgPhase, live bool, secs int) (string, string) {
+	n := len(ph.items)
+	t := func(k, fb string) string { return i18n.T("activity.phase."+k, fb) }
+	pick := func(liveK, liveFb, pastK, pastFb string) string {
+		if live {
+			return t(liveK, liveFb)
+		}
+		return t(pastK, pastFb)
+	}
+	switch ph.kind {
+	case "thinking":
+		if live {
+			return t("thinking", "Thinking"), ""
+		}
+		rest := ""
+		if secs > 0 {
+			rest = i18n.T("activity.phase.thoughtFor", "for {{seconds}}s", "seconds", secs)
+		}
+		return t("thought", "Thought"), rest
+	case "exploring":
+		reads := 0
+		for _, i := range ph.items {
+			if msgToolName(&m.Message.Parts[i]) == "Read" {
+				reads++
+			}
+		}
+		rest := msgPlural("activity.phase.places", "{{count}} place", "{{count}} places", n)
+		if reads == n {
+			rest = msgPlural("activity.phase.files", "{{count}} file", "{{count}} files", n)
+		}
+		return pick("exploring", "Exploring", "explored", "Explored"), rest
+	case "making":
+		creates, edits := 0, 0
+		for _, i := range ph.items {
+			if msgToolName(&m.Message.Parts[i]) == "Write" {
+				creates++
+			} else {
+				edits++
+			}
+		}
+		var pieces []string
+		if creates > 0 {
+			pieces = append(pieces, msgPlural("activity.phase.creates", "{{count}} create", "{{count}} creates", creates))
+		}
+		if edits > 0 {
+			pieces = append(pieces, msgPlural("activity.phase.edits", "{{count}} edit", "{{count}} edits", edits))
+		}
+		return pick("making", "Making", "made", "Made"), strings.Join(pieces, ", ")
+	case "running":
+		return pick("running", "Running", "ran", "Ran"), msgPlural("activity.phase.commands", "{{count}} command", "{{count}} commands", n)
+	}
+	names := map[string]bool{}
+	name := ""
+	for _, i := range ph.items {
+		name = msgToolName(&m.Message.Parts[i])
+		names[name] = true
+	}
+	if len(names) == 1 {
+		nm := msgPrettyName(name)
+		if n > 1 {
+			nm = fmt.Sprintf("%s ×%d", nm, n)
+		}
+		return pick("using", "Using", "used", "Used"), nm
+	}
+	return pick("working", "Working", "worked", "Worked"), msgPlural("activity.phase.steps", "{{count}} step", "{{count}} steps", n)
+}
+
+func msgPhaseIcon(kind string) *ui.SVG {
+	switch kind {
+	case "thinking":
+		return msgIcBrain
+	case "exploring":
+		return msgIcSearch
+	case "making":
+		return msgIcPencil
+	case "running":
+		return msgIcSquareTerminal
+	}
+	return msgIcWrench
+}
+
+// msgMaxPhases is MAX_VISIBLE_PHASES: older phases fold into "+N".
+const msgMaxPhases = 8
+
+// ---- the segment ----
+
+func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *msgGroup, live, turnStreaming bool) {
+	s := a.msgState()
+	key := fmt.Sprintf("%s-activity-%d", m.ID, g.start)
+	st := s.segs[key]
+	if st == nil {
+		st = &msgSegState{selected: -1, hoverPhase: -1}
+		s.segs[key] = st
+	}
+	phases := g.phases
+	if len(phases) == 0 {
+		return
+	}
+	last := len(phases) - 1
+	held := a.w5ActHeld(key, st, live, turnStreaming) // w5_activity.go: holdOpen
+	liveActive := live && !msgPhaseSettled(m, &phases[last])
+	openIdx := st.selected
+	if live {
+		openIdx = last
+	}
+	// A phase holding a tool that waits for approval stays open.
+	for i := range phases {
+		for _, it := range phases[i].items {
+			if a.msgApprovalFor(m.Message.Parts[it].ToolCallID) != nil {
+				openIdx, held = i, true
+			}
+		}
+	}
+	if openIdx >= len(phases) {
+		openIdx = -1
+	}
+	units := 0
+	allThinking := true
+	thinkingPhases := 0
+	for i := range phases {
+		if phases[i].kind == "thinking" {
+			units++
+			thinkingPhases++
+		} else {
+			units += len(phases[i].items)
+			allThinking = false
+		}
+	}
+	// The message-level reasoning duration stands in for a lone thinking
+	// phase that predates the per-part stamp.
+	var msgSecs float64
+	msgMeta(m, "reasoningDuration", &msgSecs)
+	secsFor := func(ph *msgPhase) int {
+		if s := msgThinkSeconds(m, ph); s > 0 {
+			return s
+		}
+		if thinkingPhases == 1 && msgSecs > 0 {
+			return max(1, int(math.Round(msgSecs)))
+		}
+		return 0
+	}
+	timelineOpen := held || st.timeline
+	railOpen := timelineOpen || openIdx >= 0
+	toggleRail := func() {
+		a.w5ActToggle(c, key, held, live) // w5_activity.go: anchorBeforeToggle, leaveHold
+		st.timeline = !held && !railOpen
+		if held {
+			st.timeline = false
+		}
+		st.selected = -1
+	}
+	hoverBg := p.Background.Mix(p.Muted, .4)
+	hoverPhase := st.hoverPhase
+	st.hoverPhase = -1
+
+	a.w5ActRoot(c, key, ui.Column(c.Key(key)).MinWidth(243.75)).Children(func() { // w5_activity.go: scroll anchor
+		// Header: avatar stack + label (+ the disclosure mark in history).
+		hdr := ui.Row(c).Height(26).Gap(8.125).AlignItems(ui.Center)
+		hdrHover := false
+		if !live {
+			hdr.Margin(0, -6.5).Padding(0, 6.5).Radius(radiusMd)
+			hdrHover = hdr.Hovered()
+			bg := p.Background.Alpha(0)
+			if hdrHover {
+				bg = hoverBg
+			}
+			hdr.Background(bg).Transition(colorFade(hoverDuration))
+		}
+		ring := p.Background
+		if hdrHover {
+			ring = hoverBg
+		}
+		hdr.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
+				hidden := max(0, len(phases)-msgMaxPhases)
+				stacked := len(phases) > 1
+				if hidden > 0 {
+					hov := hoverPhase >= 0 && hoverPhase < hidden
+					b := ui.ButtonBase(c).Height(19.5).Padding(0, 6.5).Radius(999).Border(1, p.Border).
+						Background(p.Background).Shadow(0, 0, 0, 2, ring).Disabled(live).
+						Label(fmt.Sprintf("%d earlier phases", hidden)).Tooltip(fmt.Sprintf("%d earlier phases", hidden))
+					fg := p.MutedForeground
+					if hov {
+						b.BorderColor(p.MutedForeground.Alpha(.6))
+						fg = p.Foreground
+					}
+					if b.Clicked() {
+						a.w5ActToggle(c, key, held, live) // w5_activity.go
+						st.timeline, st.selected = true, -1
+					}
+					b.Children(func() {
+						ui.Text(c, fmt.Sprintf("+%d", hidden)).FontSize(10).FontWeight(600).LineHeight(1).TextColor(fg)
+					})
+				}
+				for vi, i := 0, hidden; i < len(phases); vi, i = vi+1, i+1 {
+					ph := &phases[i]
+					isOpen := openIdx == i
+					b := ui.ButtonBase(c.Key(i)).Size(19.5, 19.5).Shrink(0).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
+						Disabled(live).Label(ph.kind + " phase")
+					if stacked {
+						if vi > 0 || hidden > 0 {
+							b.MarginStart(-7)
+						}
+						b.Shadow(0, 0, 0, 2, fadeColor(b, "ring", ring, hoverDuration))
+					} else if vi > 0 {
+						b.MarginStart(4)
+					}
+					if liveActive && i == last {
+						m1AvatarBreathe(c, b, p.Background, stacked) // m1_breathe.go
+					}
+					hov := !live && b.Hovered()
+					edge, bg, fg := p.Border, p.Background, p.MutedForeground
+					switch {
+					case isOpen:
+						edge, bg, fg = p.Foreground.Alpha(.35), p.Muted, p.Foreground
+					case hov || hoverPhase == i:
+						edge, fg = p.MutedForeground.Alpha(.6), p.Foreground
+					}
+					b.Border(1, edge).Background(bg).Transition(colorFade(hoverDuration))
+					if b.Clicked() {
+						a.w5ActLeave(key, held, live) // w5_activity.go: leaveHold
+						st.timeline = false
+						if st.selected == i {
+							st.selected = -1
+						} else {
+							st.selected = i
+						}
+					}
+					b.Children(func() {
+						ui.Icon(c, msgPhaseIcon(ph.kind)).Size(9.75, 9.75).TextColor(fadeColor(b, "fg", fg, hoverDuration))
+					})
+				}
+			})
+			if live {
+				if openIdx >= 0 {
+					verb, rest := msgPhaseLabel(m, &phases[openIdx], true, 0)
+					a.msgLabel(c, p, verb, rest, p.Foreground, liveActive)
+				}
+				return
+			}
+			lb := ui.ButtonBase(c).Gap(4.875).AlignItems(ui.Center).Shrink(1)
+			if railOpen {
+				lb.Label(i18n.T("activity.collapse", "Collapse activity"))
+			} else {
+				lb.Label(i18n.T("activity.expand", "Expand activity"))
+			}
+			if lb.Clicked() {
+				toggleRail()
+			}
+			lb.Children(func() {
+				if allThinking {
+					rest := ""
+					if s := secsFor(&phases[0]); s > 0 {
+						rest = i18n.T("activity.phase.thoughtFor", "for {{seconds}}s", "seconds", s)
+					}
+					a.msgLabel(c, p, i18n.T("activity.phase.thought", "Thought"), rest, p.Foreground, false)
+				} else {
+					ui.Text(c, msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)).
+						FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+				}
+				ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
+				ic.Opacity(fadeValue(ic, "op", boolf(railOpen || hdrHover), hoverDuration))
+				ic.Rotate(180 * fadeValue(ic, "rot", boolf(railOpen), hoverDuration))
+			})
+			if !allThinking && len(phases) > 1 && railOpen && !held {
+				tb := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(radiusXs).Justify(ui.Center).AlignItems(ui.Center).
+					Label(i18n.T("activity.timelineView", "Timeline view")).Tooltip(i18n.T("activity.timelineView", "Timeline view"))
+				fg, bg := p.MutedForeground.Alpha(.7), p.Muted.Alpha(0)
+				if st.timeline {
+					fg, bg = p.Foreground, p.Muted
+				} else if tb.Hovered() {
+					fg = p.Foreground
+				}
+				tb.Background(bg).Transition(colorFade(hoverDuration))
+				if tb.Clicked() {
+					a.w5ActAnchorStart(c, key) // w5_activity.go
+					st.timeline = !st.timeline
+					st.selected = -1
+					if !st.timeline {
+						st.selected = last
+					}
+				}
+				tb.Children(func() {
+					ui.Icon(c, msgIcListTree).Size(11.375, 11.375).TextColor(fadeColor(tb, "fg", fg, hoverDuration))
+				})
+			}
+			// The rest of the row still toggles.
+			if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
+				toggleRail()
+			}
+		})
+
+		// The rail.
+		a.msgCollapse(c, key+"/rail", railOpen, func() {
+			rail := ui.Column(c).Margin(0, 0, 0, 9.75).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(.7)).PaddingStart(13)
+			if timelineOpen {
+				rail.Padding(6.5, 0, 3.25, 13).Gap(6.5).Children(func() {
+					for i := range phases {
+						ph := &phases[i]
+						if ph.kind == "thinking" && !allThinking && !(live && i == last) {
+							verb, rest := msgPhaseLabel(m, ph, false, secsFor(ph))
+							ui.Column(c.Key(i)).Gap(3.25).Children(func() {
+								a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
+								a.msgPhaseBody(c, p, m, key, st, ph, i)
+							})
+							continue
+						}
+						a.msgPhaseBody(c, p, m, key, st, ph, i)
+					}
+				})
+				return
+			}
+			if openIdx < 0 {
+				return
+			}
+			ph := &phases[openIdx]
+			rail.Padding(4.875, 0, 3.25, 13).Gap(4.875).Children(func() {
+				if !live && !allThinking && ph.kind == "thinking" {
+					verb, rest := msgPhaseLabel(m, ph, false, secsFor(ph))
+					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
+				}
+				a.msgPhaseBody(c, p, m, key, st, ph, openIdx)
+			})
+		})
+		a.w5ActOrb(c, p, m, key, live, liveActive) // w5_activity.go: the gap row
+	})
+	_ = turnStreaming
+}
+
+// msgLabel is a phase label: the verb at font-medium, the rest muted.
+func (a *App) msgLabel(c *ui.Context, p *theme.Palette, verb, rest string, fg ui.Color, shimmer bool) {
+	spans := []ui.Span{{Text: verb, Size: textSm, Weight: 500, Color: fg}}
+	if rest != "" {
+		spans = append(spans, ui.Span{Text: " " + rest, Size: textSm, Color: p.MutedForeground})
+	}
+	if shimmer {
+		spans = mpShimmer(c, p, spans) // mp_shimmer.go: the 2s sweep
+	}
+	rt := ui.RichText(c, spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1)
+	if shimmer {
+		m1ShimmerOn(c, rt) // m1_shimmer.go
+	}
+}
+
+// msgPhaseBody is renderPhaseBody: the thinking text, or a row per tool.
+func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int) {
+	s := a.msgMarkdown(p)
+	if ph.kind == "thinking" {
+		var parts []string
+		for _, i := range ph.items {
+			if t := strings.TrimSpace(m.Message.Parts[i].Text); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		body := ui.Column(c.Key(fmt.Sprint("think", phaseIdx)))
+		if body.Hovered() {
+			st.hoverPhase = phaseIdx
+		}
+		body.Children(func() { markdown.View(c, a.mzThinkText(m, phaseIdx, strings.Join(parts, "\n\n")), &s.think) }) // mz_src.go
+		return
+	}
+	for _, i := range ph.items {
+		pt := &m.Message.Parts[i]
+		if !pt.IsTool() {
+			continue
+		}
+		rowKey := fmt.Sprintf("%s-row-%d", segKey, i)
+		forced := a.msgApprovalFor(pt.ToolCallID) != nil
+		open := s.rows[rowKey] || forced
+		wrap := ui.Column(c.Key(rowKey))
+		if wrap.Hovered() {
+			st.hoverPhase = phaseIdx
+		}
+		wrap.Children(func() {
+			if a.msgToolRow(c, p, msgRowFor(pt), open).Clicked() && !forced {
+				s.rows[rowKey] = !open
+			}
+			a.msgCollapse(c, rowKey+"/detail", open, func() {
+				ui.Column(c).Padding(3.25, 0, 0, 0).Children(func() { a.msgToolDetail(c, p, pt) })
+			})
+		})
+	}
+}
+
+// msgToolRow is ActivityToolRow: `group/arow flex w-full items-baseline
+// gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-sm hover:bg-muted/60`.
+func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bool) ui.Element {
+	b := ui.ButtonBase(c).Margin(0, 4.875, 0, -4.875).Padding(1.625, 4.875).Gap(4.875).Radius(radiusXs).AlignItems(ui.Baseline)
+	hov := b.Hovered()
+	bg := p.Muted.Alpha(0)
+	if hov {
+		bg = p.Muted.Alpha(.6)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration)).Label(r.verb + " " + r.object)
+	b.Children(func() {
+		// items-baseline, with the marks self-center.
+		mark := func(e ui.Element, size float32) {
+			e.Shrink(0).AlignSelf(ui.Center)
+		}
+		if r.running {
+			dot := ui.Column(c).Size(4.875, 4.875).Radius(999).Background(ui.Hex("#fe9a00").Alpha(.8))
+			mark(dot, 4.875)
+			dot.Opacity(g5Pulse(dot)) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
+		}
+		if r.err {
+			mark(ui.Icon(c, msgIcCircleX).Size(9.75, 9.75).TextColor(ui.Hex("#fb2c36").Alpha(.8)), 9.75)
+		}
+		verbFg := p.Foreground.Alpha(.85)
+		if r.err {
+			verbFg = msgRed(p)
+		}
+		ui.Text(c, r.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(verbFg).Shrink(0).NoWrap()
+		ui.Text(c, r.object).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if r.diff {
+			ui.Row(c).Shrink(0).AlignItems(ui.Baseline).Children(func() {
+				mono := func(s string, fg ui.Color, ml float32) {
+					ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MarginStart(ml).FontFeatures("tnum")
+				}
+				if r.plus > 0 {
+					mono(fmt.Sprintf("+%d", r.plus), msgEmerald(p), 0)
+				}
+				if r.minus > 0 {
+					ml := float32(0)
+					if r.plus > 0 {
+						ml = 3.25
+					}
+					mono(fmt.Sprintf("-%d", r.minus), msgRed(p), ml)
+				}
+			})
+		}
+		ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.5))
+		mark(ic, 11.375)
+		ic.Opacity(fadeValue(ic, "op", boolf(open || hov), hoverDuration))
+		ic.Rotate(180 * fadeValue(ic, "rot", boolf(open), hoverDuration))
+	})
+	return b
+}
+
+func msgRed(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#ff6467")
+	}
+	return ui.Hex("#e7000b")
+}
+
+func msgEmerald(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#00d492")
+	}
+	return ui.Hex("#009966")
+}
+
+func msgGreen(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#05df72")
+	}
+	return ui.Hex("#00a63e")
+}
+
+// ---- CollapseRegion ----
+
+type msgCollapseState struct {
+	mounted bool
+	h       float32
+}
+
+type msgCollapseKey struct{}
+type msgCollapseFade struct{}
+
+var msgCollapseEase = ui.CubicBezier(.22, 1, .36, 1)
+
+// msgCollapse is CollapseRegion: the height eases between 0 and the
+// content's over 240ms, the content fading over 180ms and nudged 2px; the
+// first render takes the end state, and the content stays built through
+// the close.
+func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
+	s := a.msgState()
+	st := s.collapse[key]
+	if st == nil {
+		st = &msgCollapseState{mounted: open}
+		s.collapse[key] = st
+	}
+	if open {
+		st.mounted = true
+	}
+	w := ui.Column(c.Key(key)).ClipY()
+	v := w.AnimateWith(msgCollapseKey{}, boolf(open), 240*time.Millisecond, msgCollapseEase)
+	o := w.AnimateWith(msgCollapseFade{}, boolf(open), 180*time.Millisecond, cssEase)
+	if !open && v <= 0 {
+		st.mounted = false
+	}
+	if !st.mounted {
+		w.Height(0)
+		return
+	}
+	if v < 1 {
+		w.Height(st.h * v)
+	}
+	if o < 1 {
+		w.Opacity(o)
+	}
+	w.Children(func() {
+		in := ui.Column(c.Key("in")).Shrink(0)
+		if h := in.LayoutBounds().H; h > 0 {
+			st.h = h
+		}
+		if v < 1 {
+			in.Translate(0, -2*(1-v))
+		}
+		in.Children(body)
+	})
+}

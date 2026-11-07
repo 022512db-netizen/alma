@@ -1,0 +1,194 @@
+package app
+
+import (
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The collapse motion, measured off Electron frame by frame: the
+// persistent sidebar layer narrows over 300ms, the main pane's margin and
+// the card's opacity run 500ms, all on ease-in-out (cubic-bezier(.4,0,.2,1)).
+const (
+	sbLayerDur = 300 * time.Millisecond
+	sbMainDur  = 500 * time.Millisecond
+	sbClipOut  = 60 // the layer's clip-path inset(0 -60px …): the card's shadow
+)
+
+type (
+	sbMainKey  struct{}
+	sbLayerKey struct{}
+	sbOpKey    struct{}
+)
+
+var (
+	sbSky   = ui.Hex("#38bdf8") // sky-400
+	sbAmber = ui.Hex("#f59e0b") // amber-500
+
+	// sbIStarFill is Lucide's Star filled (fill-current).
+	sbIStarFill = lucide(`<path fill="currentColor" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>`)
+	sbIPinFill  = lucide(`<path fill="currentColor" d="M12 17v5"/><path fill="currentColor" d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>`)
+)
+
+// sbFrameVals are this frame's animated values, read by the chrome
+// cluster and the top bar.
+type sbFrameVals struct {
+	mainLeft float32 // the main pane's margin-left (0 ↔ width+10)
+	layerW   float32 // the persistent layer's width (0 ↔ width)
+	clusterX float32 // the toggle button's x
+}
+
+// sbClusterRest is the toggle's x at rest: width-78 open, after the
+// traffic lights closed (macOS) or 16 elsewhere.
+func (a *App) sbClusterRest(open bool) float32 {
+	if open {
+		return a.sb.width - 78
+	}
+	if runtime.GOOS == "darwin" {
+		return 82
+	}
+	return 16
+}
+
+// sbLayer replaces the sidebar in the window's row: a box as wide as the
+// main pane's animated margin, holding the clipped persistent layer with
+// the card.
+func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
+	a.sbFrame()
+	s := &a.sb
+	open := a.sidebarShown
+	w := s.width
+	outer := ui.Box(c.Key("sbLayer")).Shrink(0)
+	a.cgRevealFade(c, outer, cgRevSidebar) // cg_reveal.go
+	anim := func(key any, target float32, d time.Duration) float32 {
+		if s.resizing {
+			return outer.Jump(key, target)
+		}
+		return outer.AnimateWith(key, target, d, twEaseInOut)
+	}
+	var mainT, layerT, opT float32
+	if open {
+		mainT, layerT, opT = w3Num(w+10, w), w, 1 // w3: flush under retro themes
+	}
+	s.fv.mainLeft = anim(sbMainKey{}, mainT, sbMainDur)
+	s.fv.layerW = anim(sbLayerKey{}, layerT, sbLayerDur)
+	op := anim(sbOpKey{}, opT, sbMainDur)
+	s.fv.clusterX = anim(sbClusterKey{}, a.sbClusterRest(open), sbLayerDur)
+	outer.Width(s.fv.mainLeft)
+	if !open && op < 0.004 {
+		return
+	}
+	outer.Children(func() {
+		ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(s.fv.layerW + sbClipOut).Clip().Children(func() {
+			a.sidebar(c, p, op)
+		})
+	})
+}
+
+type sbClusterKey struct{}
+
+// sbTopBarStart is the main top bar's leading padding: back sits 91 right
+// of the toggle, whatever the margin under it.
+func (a *App) sbTopBarStart() float32 {
+	return a.sb.fv.clusterX + 91 - a.sb.fv.mainLeft
+}
+
+// sbChrome is the toggle, search and new-chat cluster over the window,
+// moving with the layer: the toggle's PanelLeftDashed turns 180° as the
+// sidebar closes, and carries a sky dot while chats are unread.
+func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	p = w3BandP(p) // w3_retro.go: on the title band
+	if !s.inited {
+		return
+	}
+	rot := float32(0)
+	if s.width > 0 {
+		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
+	}
+	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(12.1, 3.625)).Gap(3.25), cgRevButtons).Children(func() { // cg_reveal.go
+		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
+		if !a.sidebarShown && len(a.unread) > 0 {
+			tog.Children(func() {
+				ui.Box(c).Absolute().Right(-1.625).Top(-1.625).Size(8, 8).Radius(4).Border(2, p.Background).Background(sbSky.Alpha(0.7)).PassThrough()
+			})
+		}
+		if tog.Clicked() {
+			a.sidebarShown = !a.sidebarShown
+		}
+		if a.sbIconButton(c, p, luSearch, "Search", 0).Clicked() {
+			a.openPalette()
+		}
+		if a.sbIconButton(c, p, luSquarePen, "New Chat", 0).Clicked() {
+			a.newChat()
+		}
+	})
+}
+
+// sbIconButton is headerButton with a turnable icon.
+func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, rot float32) ui.Element {
+	aria, tip := a.a1SbTip(label) // a1_main.go
+	b := ui.ButtonBase(c.Key(label)).Size(iconBtn, iconBtn).Radius(radiusXl).Label(aria).Justify(ui.Center).AlignItems(ui.Center)
+	if k, ok := a.palBinding("newChatThread"); ok && label == "New Chat" {
+		a1KbdTip(c, p, b, tip, k) // a1_main.go
+	} else {
+		b.Tooltip(tip)
+	}
+	hovered := b.Hovered()
+	if hovered {
+		b.Background(p.Muted)
+	}
+	o := float32(0.6)
+	if hovered {
+		o = 1
+	}
+	// mp (d4): transition-opacity duration-200 replaces transition-all: the
+	// opacity fades over 200ms and the hover background snaps.
+	if o = fadeValue(b, dimKey{}, o, rowDuration); o < 1 {
+		b.Opacity(o)
+	}
+	b.Children(func() {
+		ic := ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground)
+		if rot != 0 {
+			ic.Rotate(rot)
+		}
+	})
+	return b
+}
+
+// sbResizeHandle is the card's right edge: w-1, bg-border/50 on hover,
+// /70 while dragging; a double click resets the width.
+func (a *App) sbResizeHandle(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	h := ui.Box(c.Key("sbResize")).Absolute().Right(0).Top(0).Bottom(0).Width(3.25).Cursor(ui.CursorResizeEW)
+	if !s.resizing {
+		szTitleTip(c, p, h, sbDividerHint()) // title={t('layout.dividerHint')}
+	}
+	switch {
+	case s.resizing:
+		h.Background(p.Border.Alpha(0.7))
+	case h.Hovered():
+		h.Background(p.Border.Alpha(0.5))
+	}
+	if dx, _, ok := h.Dragged(); ok {
+		if !s.resizing {
+			s.resizing, s.resizeFrom, s.resizeMoved = true, s.width, 0
+		}
+		s.resizeMoved += dx
+		s.width = sbClampW(s.resizeFrom + s.resizeMoved)
+	} else if s.resizing {
+		s.resizing = false
+		if s.width != s.widthSaved {
+			s.widthSaved = s.width
+			a.sbSaveUI(map[string]any{"sidebarWidth": s.width})
+		}
+	}
+	if h.DoubleClicked() {
+		s.width = 256
+		s.widthSaved = s.width
+		a.sbSaveUI(map[string]any{"sidebarWidth": s.width})
+	}
+}

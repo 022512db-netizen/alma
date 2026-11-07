@@ -1,0 +1,447 @@
+package app
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// sidebar is the floating card inside the persistent layer (sbLayer): op
+// is its animated opacity. Closed, it keeps only the rows' backgrounds as
+// Electron's `!collapsed &&` unmounts titles and footer at once.
+func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
+	a.sbMotionTick(c)
+	defer a.sbSnow(c, p, op)
+	if a.hdsOn() { // herdr: the agents' sidebar (hds_sidebar.go)
+		a.hdsSidebar(c, p, op)
+		return
+	}
+	switch a.sidebarMode {
+	case "project":
+		a.sbProjectCard(c, p, op)
+		return
+	case "gtd":
+		a.sbGtdCard(c, p, op)
+		return
+	}
+	collapsed := !a.sidebarShown
+	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
+		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
+		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+	w3Card(card) // w3_retro.go: the flush Explorer pane
+	if op < 1 {
+		card.Opacity(op)
+	}
+	card.Children(func() {
+		// The h-12 drag strip; the button cluster floats over it (sbChrome).
+		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !collapsed {
+			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+		}
+		a.threadListView(c, p, collapsed)
+		if !collapsed {
+			a.sbFooter(c, p)
+		}
+		a.sbResizeHandle(c, p)
+	})
+}
+
+// sbFooter is the Simple footer: the More menu and the plan gem.
+func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
+	a.sbFooterPad(c, p, ui.Color{}, 6.5, 9.7, 6.5, 6.5) // p-2 under the list's own p-2
+}
+
+// sbFooterPad is the footer with its mode's padding and top border (a
+// zero color draws none).
+func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
+	row := ui.Row(c).Shrink(0).Padding(pad...).AlignItems(ui.Center)
+	if border != (ui.Color{}) {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(border)
+	}
+	row.Children(func() {
+		more := a.palMoreButton(c, p) // menus_more.go
+		a.palMoreMenu(c, p, more)
+		a.sxSettingsChip(c, p) // SettingsWindowChip ml-1 (sx_sidebar.go)
+		if a.sidebarMode == "project" {
+			a.sbmoProjUpdateBadge(c, p) // ProjectSidebar's rounded-full Update Badge
+		} else if sbUpdateBadgeButton != nil {
+			sbUpdateBadgeButton(a, c, p) // the Update Badge, right after More
+		}
+		ui.Spacer(c)
+		a.pjCrystalDock(c, p) // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
+		ui.Box(c).Width(3.25).Shrink(0)
+		a.sbmoPluginBadge(c, p)
+	})
+}
+
+func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
+	vis := a.sbVisible()
+	switch {
+	case !a.threadsReady:
+		ui.Column(c).Grow(1).Padding(26, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			if !collapsed {
+				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
+			}
+		})
+		return
+	case len(vis) == 0:
+		ui.Column(c).Grow(1).Padding(26+6.5, 6.5, 0, 6.5).AlignItems(ui.Center).Gap(3.25).Children(func() { // z6: p-2 sides; m3: the list box's p-2 above py-8 (ref y 112.3)
+			if !collapsed {
+				ui.MarkBlock(ui.Text(c, i18n.T("chat.noHistory", "No chat history")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth(), false)    // z6: <p>s (full-width blocks),
+				ui.MarkBlock(ui.Text(c, i18n.T("chat.startChatting", "Start chatting")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth(), false) // capture candidates
+			}
+		})
+		return
+	}
+	rows := vis
+	if !a.selectMode || collapsed {
+		rows = a.sbRows()
+	}
+	mo := &a.sb.mo
+	mo.shown = rows
+	ui.Column(c).Grow(1).Padding(6.5).Children(func() {
+		if a.selectMode && !collapsed {
+			a.selectBar(c, p, vis)
+		}
+		ui.List(c, &a.threadList, len(rows), func(i int) {
+			if i >= len(rows) {
+				return
+			}
+			t := a.sbThread(rows[i])
+			if t == nil {
+				return
+			}
+			if a.selectMode && !collapsed {
+				a.sbSelectRow(c, p, i, t)
+				return
+			}
+			a.sbmoSimpleRow(c, t.ID, a.sbGhostAt(rows[i]), collapsed, func() {
+				if g := a.sbGhostAt(rows[i]); g != nil {
+					a.sbGhostRow(c, g, func() { a.threadRow(c, p, t, collapsed) })
+					return
+				}
+				a.threadRow(c, p, t, collapsed)
+			})
+		}).Grow(1).TrackScroll(&mo.simpleScroll)
+		if !collapsed {
+			sbScrollFades(c, p, &mo.simpleScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
+		}
+	})
+}
+
+// sbTitle is a thread's display title.
+func sbTitle(t *api.Thread) string {
+	if t.Title == "" {
+		return api.NewThreadTitle
+	}
+	return t.Title
+}
+
+// threadRow is ThreadItem: a 29.3px rounded-xl ghost row, 33 apart; the
+// active one on bg-secondary with shadow-xs, hover bg-muted/50; the star
+// of a favorite, the title, and at the end the delete button on hover,
+// the sky unread dot or the working indicator.
+func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapsed bool) {
+	id := t.ID
+	title := sbTitle(t)
+	renaming := a.renaming == id && !collapsed
+	active := a.current == id
+	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
+	var x sbExtra
+	if !collapsed {
+		x = a.sbExtraOf(id)
+	}
+	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
+	row := ui.ButtonBase(c.Key(id)).Radius(radiusXl).PaddingStart(denPS).PaddingEnd(4.8).Gap(denGap).AlignItems(ui.Center).Label(title).Margin(0, 0, float32(math.Round(float64(denH+3.25)))-denH, 0)
+	if x.any() {
+		row.MinHeight(denH).PaddingY(denPY) // py-2 (5.2 under the UI density) h-auto: the row grows with its second lines
+		// The virtualizer measures the pb-1 wrapper by offsetHeight, a
+		// whole pixel, and lays the rows at those integer pitches.
+		h := x.simpleRowH()
+		row.Margin(0, 0, float32(math.Round(float64(h+3.25)))-h, 0)
+	} else {
+		row.Height(denH)
+	}
+	hovered := row.Hovered() && !collapsed
+	if !collapsed {
+		a.sbFleeting(c, row, id)
+	}
+	if !renaming && !collapsed {
+		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
+	}
+	switch {
+	case active:
+		row.Background(p.Secondary).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	case menuOpen || hovered:
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	fg := p.SidebarForeground.Alpha(0.8)
+	if active {
+		fg = p.SecondaryFg
+	}
+	fg = w3SideRow(c, row, active, fg) // w3_retro.go
+	row.Transition(colorFade(rowDuration))
+	fg = fadeColor(row, fgKey{}, fg, rowDuration)
+	if collapsed {
+		row.Children(func() {})
+		return
+	}
+	delClicked := false
+	row.Children(func() {
+		titleLine := func() {
+			if t.IsFavorited {
+				ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
+			}
+			if t.IsIncognito {
+				ui.Icon(c, luEye).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+			}
+			if renaming {
+				a.sbRenameInput(c, p, id, title, fg)
+			} else {
+				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
+				m1TitleDecorate(c, p, tt, id, title, false, false) // m1_title.go: thinking shimmer, typewriter caret
+				a.gwcRedact(tt, fg, gwcBar)
+			}
+			m := sbThreadMeta(t)
+			if m.TeamShared != nil && m.TeamShared != false {
+				ui.Icon(c, sbIUsers).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+			}
+		}
+		show := hovered || menuOpen || a.armedDelete == id // ThreadDeleteButton: group-hover only, renaming or not
+		split := !a.generating[id] && a.sbInSplit(id)
+		end := show && !split || a.generating[id] || a.unread[id] && !(split && hovered)
+		if x.any() {
+			col := ui.Column(c).Grow(1).MinWidth(0)
+			if !end {
+				col.PaddingEnd(17.95) // px-3 + pr-4 from the edge
+			}
+			col.Children(func() {
+				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(titleLine)
+				a.sbPartnerLine(c, p, id, x, 13)
+				sbWaitingLines(c, p, x, 1.625, 0)
+			})
+		} else {
+			titleLine()
+		}
+		switch {
+		case show && !split:
+			delClicked = a.deleteButton(c, p, id)
+		case a.generating[id]:
+			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
+		case a.unread[id] && !(split && hovered):
+			ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).MarginEnd(4.95).Tooltip(i18n.T("sidebar.unreadCompletion", "Finished — unread"))
+		}
+		if split {
+			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 14)
+		}
+	})
+	if delClicked || renaming {
+		return
+	}
+	if row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sbOpenMenu(id, b.X+x, b.Y+y)
+	}
+	if row.Clicked() && a.current != id {
+		a.navigate(id)
+	}
+	if row.DoubleClicked() {
+		a.renaming, a.renameText = id, title
+	}
+}
+
+// sbRenameInput is the inline rename: a bare input in place of the title.
+// Enter or blur saves (skipUpdatedAt), Escape cancels.
+func (a *App) sbRenameInput(c *ui.Context, p *theme.Palette, id, title string, fg ui.Color) {
+	in := ui.TextInputBase(c.Key("sbRename"), &a.renameText).PlainSelection().AutoFocus().Grow(1).Height(16.25).
+		TextColor(fg).FontSize(textSm).LineHeight(lhSm).FontWeight(500)
+	focused := in.Focused()
+	switch {
+	case in.Submitted(), a.sb.renameFocus && !focused:
+		a.sb.renameFocus = false
+		a.sbCommitRename(id, title)
+	case in.Dismissed():
+		a.sb.renameFocus = false
+		a.renaming = ""
+	default:
+		a.sb.renameFocus = focused
+	}
+}
+
+func (a *App) sbCommitRename(id, title string) {
+	s := strings.TrimSpace(a.renameText)
+	a.renaming = ""
+	if s == "" || s == title {
+		return
+	}
+	if t := a.threadByID(id); t != nil {
+		t.Title = s
+		a.sbTouch()
+	}
+	a.sbUpdateThread(id, map[string]any{"title": s, "skipUpdatedAt": true})
+}
+
+// deleteButton is ThreadDeleteButton: the first click arms it into a red
+// "Delete" pill, the second deletes; Shift-click deletes at once; leaving
+// it, Escape or three seconds disarm it. It reports a click.
+func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
+	armed := a.armedDelete == id && c.Now().Sub(a.armedAt) < 3*time.Second
+	if a.armedDelete == id && !armed {
+		a.armedDelete = ""
+	}
+	b := ui.ButtonBase(c.Key("sbDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+	mpFadePresence(b, rowDuration) // mp_tips.go: opacity-0 → group-hover:opacity-100, 200ms
+	hovered := b.Hovered()
+	if armed {
+		b.Label(i18n.T("common.confirmDelete", "Click again to confirm")).Tooltip(i18n.T("common.confirmDelete", "Click again to confirm")).PaddingX(4.875).Gap(3.25).Background(p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Children(func() {
+			ui.Icon(c, luTrash2).Size(12, 12).TextColor(colorWhite)
+			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(10.5).FontWeight(500).LineHeight(1).TextColor(colorWhite).NoWrap()
+		})
+	} else {
+		col := p.MutedForeground.Alpha(0.4)
+		if hovered {
+			col = p.Destructive.Alpha(0.75)
+		}
+		col = fadeColor(b, mpDelFgKey{}, col, rowDuration) // mp_tips.go
+		b.Label(i18n.T("common.delete", "Delete")).Tooltip(i18n.T("common.delete", "Delete")).PaddingX(3.25).Children(func() {
+			ui.Icon(c, luCircleX).Size(14, 14).TextColor(col)
+		})
+	}
+	if armed && !hovered && a.armedHovered {
+		a.armedDelete, a.armedHovered = "", false
+		return false
+	}
+	if armed && hovered {
+		a.armedHovered = true
+	}
+	if !b.Clicked() {
+		return false
+	}
+	if armed || c.Modifiers()&ui.Shift != 0 {
+		a.armedDelete = ""
+		a.sbDeleteRow(id)
+		return true
+	}
+	a.armedDelete, a.armedAt, a.armedHovered = id, c.Now(), true
+	c.After(3 * time.Second)
+	return true
+}
+
+// selectBar heads the list in Select Mode (mb-2 px-1): "N selected", the
+// destructive ghost Delete, and X to leave.
+func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
+	n := 0
+	for _, v := range a.selected {
+		if v {
+			n++
+		}
+	}
+	ui.Row(c).Height(26).Shrink(0).Padding(0, 3.25).Margin(0, 0, 6.5, 0).Gap(3.25).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).TextAlign(ui.Start)
+		del := ui.ButtonBase(c.Key("sbSelDel")).Height(26).PaddingX(8.45).Radius(radiusXl).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
+		if del.Hovered() && n > 0 {
+			del.Background(p.Destructive.Alpha(0.1))
+		}
+		del.Children(func() {
+			ui.Icon(c, luTrash2).Size(13, 13).TextColor(p.Destructive).MarginEnd(3.25)
+			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Destructive)
+		})
+		if del.Clicked() && n > 0 {
+			a.sb.batch = true
+		}
+		x := ghostIcon{w: iconBtn, h: 26, radius: radiusXl, icon: iconSize, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
+		if x.Clicked() {
+			a.selectMode, a.selected = false, map[string]bool{}
+		}
+	})
+}
+
+// sbSelectRow is a Select Mode row: a 13px checkbox, the star, the title;
+// bg-primary/10 when picked, hover bg-muted; Shift-click picks a range.
+func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, i int, t *api.Thread) {
+	id := t.ID
+	on := a.selected[id]
+	row := ui.ButtonBase(c.Key("sel"+id)).Radius(radiusMd).PaddingX(9.75).Gap(4.875).AlignItems(ui.Center).Label(sbTitle(t)).Margin(0, 0, 3.7, 0)
+	x := a.sbExtraOf(id)
+	x.partner = "" // the selection row shows only the waiting lines
+	if x.any() {
+		row.MinHeight(29.3).PaddingY(6.5)
+	} else {
+		row.Height(29.3)
+	}
+	switch {
+	case on:
+		row.Background(p.Primary.Alpha(0.1))
+	case row.Hovered():
+		row.Background(p.Muted)
+	}
+	row.Transition(colorFade(rowDuration)) // mp (d4): select row is duration-200
+	row.Children(func() {
+		box := ui.Box(c).Size(13, 13).Radius(4).Border(1, p.Foreground.Alpha(0.5)).Shrink(0).MarginEnd(1.625).Justify(ui.Center).AlignItems(ui.Center)
+		if on {
+			box.Background(p.Primary).Border(1, p.Primary).Children(func() {
+				ui.Icon(c, sbICheck).Size(11, 11).TextColor(p.PrimaryForeground)
+			})
+		}
+		titleLine := func() {
+			if t.IsFavorited {
+				ui.Icon(c, sbIStarFill).Size(12, 12).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
+			}
+			a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+		}
+		if !x.any() {
+			titleLine()
+			return
+		}
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(titleLine)
+			sbWaitingLines(c, p, x, 1.625, 0)
+		})
+	})
+	if row.Clicked() {
+		if c.Modifiers()&ui.Shift != 0 && a.sb.lastSel >= 0 {
+			vis := a.sbVisible()
+			lo, hi := min(a.sb.lastSel, i), max(a.sb.lastSel, i)
+			for k := lo; k <= hi && k < len(vis); k++ {
+				a.selected[a.threads[vis[k]].ID] = true
+			}
+		} else {
+			a.selected[id] = !on
+		}
+		a.sb.lastSel = i
+	}
+}
+
+func smallTextButton(c *ui.Context, p *theme.Palette, label string, fg ui.Color) ui.Element {
+	b := ui.ButtonBase(c).Height(22).PaddingX(6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label)
+	if b.Hovered() {
+		b.Background(p.Muted)
+	}
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
+	})
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}

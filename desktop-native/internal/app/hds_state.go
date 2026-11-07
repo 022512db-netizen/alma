@@ -1,0 +1,322 @@
+package app
+
+// The herdr side's state: the computers (herdr.Registry), the stores the
+// window follows, the desktop alerts and the Dock badge, and which side
+// of the window was last shown (hooks.ts, desktop-alerts.ts, App.tsx).
+
+import (
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// hdsPrefs keeps the renderer's localStorage keys (alma.herdr.*) in the
+// native prefs file.
+type hdsPrefs struct{}
+
+func (hdsPrefs) Get(key string, out any) bool { return artPrefGet(key, out) }
+func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
+
+// hdsPending is the rename or close the sidebar asks about.
+type hdsPending struct {
+	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace
+	tab  herdr.Tab
+	ws   herdr.Workspace
+}
+
+// hdsCtxMenu is a row's or a chip's context menu.
+type hdsCtxMenu struct {
+	tab   *herdr.Tab
+	ws    *herdr.Workspace
+	x, y  float32
+	muted bool // tab/workspace muted now
+	canMu bool // the host's Alma can mute it
+}
+
+// hdsDrag is a row dragged within its space (SpaceRows).
+type hdsDrag struct {
+	ws, id  string
+	order   []string // the order while it goes
+	dy      float32  // how far the pointer moved since the press
+	originY float32  // the row's top when the drag began
+	moved   bool
+}
+
+type hdsState struct {
+	reg      *herdr.Registry
+	notifier *herdr.Notifier
+	gate     herdr.AlertGate
+	watched  map[string]bool
+
+	// The side paths (useRememberSidePaths): the route last shown on each.
+	lastAgents, lastAlma string
+
+	// The toggle's thumb: it slides from the side it showed last.
+	thumbSide  bool
+	thumbFrom  float32
+	thumbStart time.Time
+	thumbInit  bool
+
+	// The sidebar.
+	hostMenu, moreMenu, newTabMenu bool
+	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)
+	hostPres, morePres, newTabPres presence
+	hostAt, moreAt, newTabAt       ui.Rect
+	projects                       map[string]string // per host; "" = all
+	unreadOnly                     bool
+	folded, foldedRead             bool
+	// Once the space chips scroll away, the header names the space and
+	// switches it (origin's IntersectionObserver on the bar, rooted at the
+	// nav): barBottom is the chips' bottom in the list's content, with
+	// the bar this frame (barIn); the bar is gone once the list scrolled past it.
+	navScroll ui.ScrollState
+	barBottom float32
+	barIn     bool
+	barGone   bool
+	spaceMenu bool
+	spacePres presence
+	// folding is the Needs you section's height springing this frame: the
+	// groups below follow it without their own spring (hdsGroupMotion).
+	folding  bool
+	starting bool
+	ctxMenu  *hdsCtxMenu
+	ctxShown hdsCtxMenu
+	ctxPres  presence
+	drag     *hdsDrag
+	dragged  time.Time // a drop's click is not an open
+	rowTop   map[string]float32
+	rowH     map[string]float32
+
+	// Dialogs.
+	pending, pendingShown  *hdsPending
+	renamePres, closePres  presence
+	renameText, renameErr  string
+	renameBusy             bool
+	renameSelected         bool // the name was selected on open (origin's input.select())
+	newWs                  bool
+	newWsPres              presence
+	newWsFolder, newWsName string
+	newWsAgent             herdr.AgentKind
+	newWsBusy              bool
+	newWsErr               string
+	newWsStore             *herdr.Store
+
+	// The page.
+	followed  string
+	held      *herdr.Pane // the pane as last seen (lastPane)
+	heldHost  string
+	shownPane string // the pane the main area shows now
+	seen      string // pane+status last marked seen
+	routeWas  map[string]herdr.Route
+	autoOpen  string
+}
+
+// hdsConnect starts the herdr side for the local server at base: the
+// registry, the notifier (alerts and badge). Safe from any goroutine.
+func (a *App) hdsConnect(base string) {
+	a.update(func() {
+		if a.hds.reg != nil {
+			return
+		}
+		reg := herdr.NewRegistry(base, hdmRemote(), hdsPrefs{})
+		hdmRemote().OnStatus(reg.TakeStatus)
+		a.hds.reg = reg
+		a.hds.watched = map[string]bool{}
+		reg.Subscribe(func() { a.update(func() {}) })
+		a.hds.notifier = herdr.StartNotifier(reg,
+			func(al herdr.Alert) { a.update(func() { a.hdsAlert(al) }) },
+			func(n int) { a.update(func() { a.hdsBadge(n) }) })
+	})
+}
+
+// hdsAlert shows a desktop alert: one key once in 5s, none for the agent
+// the focused window shows; a click focuses the window and opens it.
+func (a *App) hdsAlert(al herdr.Alert) {
+	focused := ""
+	if a.win != nil && a.win.IsFocused() {
+		focused = a.cvRoute()
+	}
+	if !a.d1HerdrNotificationsEnabled() { // d1_herdr_notify.go: Settings > General switch
+		return
+	}
+	if !a.hds.gate.Allow(al, focused) {
+		return
+	}
+	path := al.Path
+	n := qwNtNotification{Title: al.Title, Subtitle: al.Subtitle, Message: al.Body, CTA: al.CTA, OnClick: func() {
+		if a.win != nil {
+			a.win.Focus()
+		}
+		a.update(func() { a.navigate(path) })
+	}}
+	if al.StatusLabel != "" {
+		n.Status = &n1NtStatus{Label: al.StatusLabel, Tone: al.Tone}
+	}
+	if a.hdnSystem(n, hdnAlertSpec(al)) {
+		return
+	}
+	a.qwNtNotify(n)
+}
+
+// hdsBadge is app.setBadgeCount.
+func (a *App) hdsBadge(n int) {
+	if a.win == nil || !mygo.App.IsReady() {
+		return
+	}
+	mygo.App.SetBadgeCount(n)
+}
+
+// hdsWatch follows a host's store and activity, redrawing on each change.
+func (a *App) hdsWatch(id string) (*herdr.Store, *herdr.Activity) {
+	r := a.hds.reg
+	st := r.Store(id)
+	act := r.Activity(id)
+	if !a.hds.watched[id] {
+		a.hds.watched[id] = true
+		redraw := func() { a.update(func() {}) }
+		st.Subscribe(redraw)
+		act.Subscribe(redraw)
+	}
+	return st, act
+}
+
+// hdsSel is the selected computer and what it shows (useSelectedHost).
+// H2 and H3 read it through hdsSelected.
+type hdsSel struct {
+	Reg      *herdr.Registry
+	Hosts    herdr.HostsState
+	Host     *herdr.Host
+	Store    *herdr.Store
+	Activity *herdr.Activity
+	State    herdr.State
+	// Pane is the pane the main area shows (the route's, or the one held
+	// while the link is down), nil when none.
+	Pane *herdr.Pane
+}
+
+// hdsSelected is the selected host, its store and state, and the pane
+// shown. Store is nil until the hosts are read.
+func (a *App) hdsSelected() hdsSel {
+	var s hdsSel
+	if a.hds.reg == nil {
+		return s
+	}
+	s.Reg = a.hds.reg
+	s.Hosts = s.Reg.State()
+	for i := range s.Hosts.Hosts {
+		if s.Hosts.Hosts[i].ID == s.Hosts.Selected {
+			h := s.Hosts.Hosts[i]
+			s.Host = &h
+		}
+	}
+	if s.Hosts.Ready && s.Host != nil {
+		s.Store, s.Activity = a.hdsWatch(s.Host.ID)
+		s.State = s.Store.State()
+		if a.hds.shownPane != "" {
+			if p := s.State.Snapshot.FindPane(a.hds.shownPane); p != nil {
+				s.Pane = p
+			} else if a.hds.held != nil && a.hds.held.ID == a.hds.shownPane && a.hds.heldHost == s.Host.ID {
+				s.Pane = a.hds.held
+			}
+		}
+	}
+	return s
+}
+
+// hdsMarkSeen marks a pane read (activity.markSeen), for the pane view.
+func (a *App) hdsMarkSeen(hostID, paneID string) {
+	if a.hds.reg == nil {
+		return
+	}
+	a.hds.reg.Activity(hostID).MarkSeen(paneID)
+}
+
+// hdsOpenPane shows a pane of the selected computer.
+func (a *App) hdsOpenPane(hostID, paneID string) {
+	if hostID == "" || paneID == "" {
+		return
+	}
+	n3bRequestPaneFocus(paneID, time.Now()) // n3b: picked here, so it opens ready to type into
+	a.navigate(herdr.PaneRoute(hostID, paneID))
+}
+
+// hdsReplace shows route in place of the current one (navigate with
+// replace: true): no history entry.
+func (a *App) hdsReplace(route string) {
+	if route == a.cvRoute() {
+		return
+	}
+	a.cvEnter(route)
+}
+
+// hdsSidePath is lastSidePath: the route last shown on that side.
+func (a *App) hdsSidePath(agents bool) string {
+	if agents {
+		if a.hds.lastAgents != "" {
+			return a.hds.lastAgents
+		}
+		return "/agents"
+	}
+	if !a.routeAlive(a.hds.lastAlma) {
+		return ""
+	}
+	return a.hds.lastAlma
+}
+
+// hdsShortcuts remembers each side's route and handles ⌘⇧A, which goes to
+// the other side.
+func (a *App) hdsShortcuts(c *ui.Context) {
+	route := a.cvRoute()
+	agents := herdr.IsAgentsPath(route)
+	if agents {
+		a.hds.lastAgents = route
+	} else if a.routeAlive(route) {
+		a.hds.lastAlma = route
+	}
+	if a.hds.reg == nil {
+		return
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)) {
+		a.navigate(a.hdsSidePath(!agents))
+	}
+}
+
+// hdsAlmaUnread is the Alma side's count while herdr shows: unread
+// threads that still exist.
+func (a *App) hdsAlmaUnread() int {
+	n := 0
+	for id, on := range a.unread {
+		if on && a.threadByID(id) != nil {
+			n++
+		}
+	}
+	return n
+}
+
+// hdsProject is the project the sidebar shows on host, "" for all.
+func (a *App) hdsProject(host string) string {
+	if a.hds.projects == nil {
+		a.hds.projects = map[string]string{}
+	}
+	if v, ok := a.hds.projects[host]; ok {
+		return v
+	}
+	var v string
+	artPrefGet("alma.herdr.project."+host, &v)
+	a.hds.projects[host] = v
+	return v
+}
+
+func (a *App) hdsSetProject(host, id string) {
+	if a.hds.projects == nil {
+		a.hds.projects = map[string]string{}
+	}
+	a.hds.projects[host] = id
+	artPrefSet("alma.herdr.project."+host, id)
+}
+
+// hdsOn reports whether the window shows the herdr side (an /agents route).
+func (a *App) hdsOn() bool { return herdr.IsAgentsPath(a.cvRoute()) }

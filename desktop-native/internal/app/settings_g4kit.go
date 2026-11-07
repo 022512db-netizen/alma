@@ -1,0 +1,448 @@
+package app
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// g4T is i18n.T.
+var g4T = i18n.T
+
+// Widgets the Computer Use, Appshots, MCP, Skills, Plugins and Hooks
+// sections share beyond settings_kit.go: Button with an icon and its
+// sm/ghost/destructive-outline variants, Badge, Input, PathChip, the
+// custom Dialog (src/components/ui/dialog.tsx) and the Radix AlertDialog,
+// all at the Settings window's density.
+
+// ---- text ----
+
+// g4Text is a span of text at size/line height lh (in DIPs), weight w.
+func g4Text(c *ui.Context, s string, size, lh float32, w int, fg ui.Color) ui.Element {
+	t := ui.Text(c, s).FontSize(size).LineHeight(lh / size).TextColor(fg)
+	if w != 0 && w != 400 {
+		t.FontWeight(w)
+	}
+	return t
+}
+
+// g4Sm is text-sm, g4Xs text-xs.
+func g4Sm(c *ui.Context, s string, fg ui.Color) ui.Element { return g4Text(c, s, textSm, 16.25, 0, fg) }
+func g4Xs(c *ui.Context, s string, fg ui.Color) ui.Element { return g4Text(c, s, textXs, 13, 0, fg) }
+
+// g4Spin turns an icon once a second, animate-spin.
+func g4Spin(e ui.Element, icon ui.Element) ui.Element {
+	return icon.Rotate(e.Loop("g4spin", time.Second, ui.Linear) * 360)
+}
+
+// g4Green is Tailwind v4's green-500, g4Amber600 its amber-600.
+var (
+	g4Green    = ui.RGB(0, 201, 80)
+	g4Amber500 = ui.RGB(254, 154, 0)
+	g4Amber600 = ui.RGB(225, 113, 0)
+	g4Red500   = ui.RGB(251, 44, 54)
+)
+
+// ---- Button ----
+
+type g4BtnV int
+
+const (
+	g4Outline g4BtnV = iota
+	g4Primary
+	g4Ghost
+	g4Danger // outline in text-destructive, filled on hover (CLAUDE.md)
+	g4Secondary
+	g4LinkBtn
+)
+
+// g4B describes a Button: variant, size sm (h-8 → 26) or default
+// (h-9 → 29.25), an optional leading icon of iconSize with gap (the icon's
+// mr-* plus the button's gap), and label.
+type g4B struct {
+	v        g4BtnV
+	sm       bool
+	icon     *ui.SVG
+	iconSize float32
+	gap      float32 // icon to label; 0 = the size's gap
+	spin     bool
+	label    string
+	tip      string
+	disabled bool
+	h, px    float32 // overrides
+	fs       float32 // label size; 0 = text-sm
+	fg       ui.Color
+	iconOnly bool
+}
+
+type g4BtnFgKey struct{}
+
+// g4Btn builds the button and returns it (Clicked reports a press).
+func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
+	h, px := float32(swControlH), float32(11.7)
+	gap := float32(6.5)
+	if o.sm {
+		h, px, gap = 26, 8.45, 4.875
+	}
+	if o.h != 0 {
+		h = o.h
+	}
+	if o.px != 0 {
+		px = o.px
+	}
+	if o.gap != 0 {
+		gap = o.gap
+	}
+	is := o.iconSize
+	if is == 0 {
+		is = 13
+	}
+	lbl := o.label
+	if lbl == "" {
+		lbl = o.tip
+	}
+	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Label(lbl).Disabled(o.disabled).Shrink(0)
+	if o.tip != "" {
+		b.Tooltip(o.tip)
+	}
+	// disabled:opacity-50 comes from mygo's Disabled (paint.go halves a
+	// disabled element); another Opacity here dimmed it to a quarter.
+	hovered := b.Hovered() && !o.disabled
+	fg := p.Foreground
+	switch o.v {
+	case g4Primary:
+		bg := p.Primary
+		if hovered {
+			bg = p.Primary.Alpha(0.9)
+		}
+		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		fg = p.PrimaryForeground
+	case g4Outline:
+		if p.Dark {
+			bg := p.Input.Alpha(0.3)
+			if hovered {
+				bg = p.Input.Alpha(0.5)
+			}
+			b.Background(bg).Border(1, p.Input)
+		} else {
+			b.Border(1, p.Border)
+			if hovered {
+				b.Background(p.Accent)
+			}
+		}
+		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	case g4Danger:
+		b.Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		fg = p.Destructive
+		if hovered {
+			b.Background(p.Destructive)
+			fg = ui.Hex("#ffffff")
+		}
+	case g4Secondary:
+		bg := p.Secondary
+		if hovered {
+			bg = p.Secondary.Alpha(0.8)
+		}
+		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		fg = p.SecondaryFg
+	case g4Ghost:
+		if hovered {
+			b.Background(p.Muted.Alpha(0.5))
+		}
+	case g4LinkBtn:
+		fg = p.Primary
+	}
+	if o.fg != (ui.Color{}) && !(o.v == g4Danger && hovered) {
+		fg = o.fg
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, g4BtnFgKey{}, fg, hoverDuration)
+	fs := o.fs
+	if fs == 0 {
+		fs = textSm
+	}
+	return b.Children(func() {
+		if o.icon != nil {
+			ic := ui.Icon(c, o.icon).Size(is, is).TextColor(fg).Shrink(0)
+			if o.spin {
+				g4Spin(b, ic)
+			}
+			if !o.iconOnly && o.label != "" {
+				ic.Margin(0, gap, 0, 0)
+			}
+		}
+		if !o.iconOnly && o.label != "" {
+			t := ui.Text(c, o.label).FontSize(fs).FontWeight(500).LineHeight(lhSm * textSm / fs).TextColor(fg).MaxLines(1)
+			if o.v == g4LinkBtn && hovered {
+				t.Underline()
+			}
+		}
+	})
+}
+
+// ---- Badge ----
+
+type g4BadgeV int
+
+const (
+	g4BadgeDefault g4BadgeV = iota
+	g4BadgeSecondary
+	g4BadgeOutline
+	g4BadgeDestructive
+)
+
+// g4Badge is Badge: rounded-full border px-2.5 py-0.5 text-xs
+// font-semibold (8.125 sides, 1.625 top and bottom at the density).
+func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG) ui.Element {
+	b := ui.Row(c).Padding(1.625, 8.125).Radius(999).AlignItems(ui.Center).Gap(3.25).Shrink(0)
+	fg := p.Foreground
+	switch v {
+	case g4BadgeDefault:
+		b.Background(p.Primary).Border(1, ui.Color{})
+		fg = p.PrimaryForeground
+	case g4BadgeSecondary:
+		b.Background(p.Secondary).Border(1, ui.Color{})
+		fg = p.SecondaryFg
+	case g4BadgeDestructive:
+		b.Background(p.Destructive).Border(1, ui.Color{})
+		fg = ui.Hex("#ffffff")
+	case g4BadgeOutline:
+		b.Border(1, p.Border)
+	}
+	return b.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(8.125, 8.125).TextColor(fg)
+		}
+		g4Text(c, s, textXs, 13, 600, fg).MaxLines(1)
+	})
+}
+
+// ---- Input ----
+
+// g4Input is Input: h-9 (29.25 at the density), rounded, border-input,
+// px-3 py-1, text-sm, shadow-xs, placeholder muted-foreground/60, the
+// focus ring 3px ring/50.
+func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
+	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Radius(swCardRadius).
+		Border(1, p.Input).Padding(3.25, 9.75).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	if p.Dark {
+		in.Background(p.Input.Alpha(0.3))
+	}
+	if in.Focused() {
+		in.BorderColor(p.Ring)
+	}
+	mpRing(in, p, in.Focused()) // mp_settings.go: the border snaps, the ring fades
+	return in
+}
+
+// g4Area is Textarea: min-h-16 px-3 py-2.
+func g4Area(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
+	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(52).Radius(swCardRadius).
+		Border(1, p.Input).Padding(6.5, 9.75).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	if p.Dark {
+		in.Background(p.Input.Alpha(0.3))
+	}
+	if in.Focused() {
+		in.BorderColor(p.Ring)
+	}
+	mpRing(in, p, in.Focused()) // mp_settings.go: the border snaps, the ring fades
+	return in
+}
+
+// ---- PathChip ----
+
+// g4ElideStart returns s cut at its start with "…" to fit w at text
+// size, as PathChip's dir=rtl truncate shows it.
+func g4ElideStart(c *ui.Context, s, font string, size, w float32) (string, bool) {
+	sp := func(t string) float32 {
+		tw, _ := c.MeasureText(0, ui.Span{Text: t, Font: font, Size: size})
+		return tw
+	}
+	if w <= 0 || sp(s) <= w {
+		return s, false
+	}
+	r := []rune(s)
+	lo, hi := 0, len(r)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if sp("…"+string(r[mid:])) <= w {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return "…" + string(r[lo:]), true
+}
+
+// g4PathChip is PathChip: a code chip (text-xs bg-muted px-1.5 py-0.5
+// rounded-sm) holding a path on one line, its start elided when it does
+// not fit maxW, the full path in a tooltip then.
+func g4PathChip(c *ui.Context, p *theme.Palette, path string, maxW float32) ui.Element {
+	inner := maxW - 9.75
+	shown, cut := g4ElideStart(c, path, theme.FontMono, textXs, inner)
+	b := ui.Box(c).Padding(1.625, 4.875).Radius(3.25).Background(p.Muted).MaxWidth(maxW).Shrink(1).MinWidth(0)
+	if cut {
+		// truncate fills max-w; dir=rtl puts the text at the end.
+		b.Width(maxW).Tooltip(path)
+	}
+	return b.Children(func() {
+		t := g4Text(c, shown, textXs, 13, 0, p.Foreground).Font(theme.FontMono).MaxLines(1)
+		if cut {
+			t.FillWidth().TextAlign(ui.End)
+		}
+	})
+}
+
+// ---- dialogs ----
+
+// g4Dlg is a dialog's open state and its enter/exit.
+type g4Dlg struct {
+	open bool
+	pres presence
+	w    float32 // panel width (max-w-*); 0 = the alert's or dialog's default
+	maxH float32 // panel max-height as a share of the window (max-h-[80vh]); 0 = none
+}
+
+type g4OverlayKey struct{}
+
+// g4Modal shows a dialog over the Settings window while d.open, built
+// while it plays its exit too. alert is the Radix AlertDialog (bg-black/50
+// overlay fading in tw-animate-css's 150ms, content fade + zoom-95 in
+// 200ms, Escape closes); otherwise the custom Dialog (bg-black/30 overlay,
+// transition-all duration-200 opacity + scale-95, a backdrop click or
+// Escape closes). It reports whether the dialog closed this frame.
+func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, alert bool, build func(panel ui.Element)) {
+	shown := d.pres.shown(d.open)
+	// The Settings window closes on Escape unless a popup is up: a
+	// dialog counts as one.
+	a.sw.selState("g4dlg-" + id).open = shown
+	if !shown {
+		return
+	}
+	open := d.open
+	ui.Overlay(c.Key("g4dlg-"+id), func() {
+		back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal()
+		if open && back.OverlayShortcut(0, ui.KeyEscape) {
+			d.open = false
+		}
+		back.Children(func() {
+			shade := ui.ButtonBase(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Label("Close")
+			// Absolute children paint above in-flow ones, so the panel sits in
+			// an absolute layer after the shade, not in flow under it.
+			layer := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center()
+			layer.Children(func() {
+				ww, wh := c.Size()
+				panel := ui.Column(c)
+				switch {
+				case d.w != 0:
+					panel.Width(min(ww-2*13, d.w))
+				case alert:
+					panel.Width(min(ww-2*13, 32*13)) // max-w-lg
+				default:
+					panel.Width(min(ww-2*13, 28*13)) // max-w-md mx-4
+				}
+				if d.maxH != 0 {
+					panel.MaxHeight(wh * d.maxH)
+				}
+				var v, ov float32
+				if alert {
+					v = d.pres.progress(panel, open, dialogDuration, cssEase)
+					if d.pres.entering {
+						panel.Jump(g4OverlayKey{}, 0)
+					}
+					t := float32(0)
+					if open {
+						t = 1
+					}
+					ov = panel.AnimateWith(g4OverlayKey{}, t, radixDuration, cssEase)
+					shade.Background(ui.RGBA(0, 0, 0, 0.5*ov))
+				} else {
+					v = d.pres.progress(panel, open, dialogDuration, twDefault)
+					// bg-black/30 backdrop-blur-[3px] over the whole window
+					// (sidebar and header too). Frosted once settled, as the
+					// other settings dialogs (frost) do; a plain fade before.
+					dnFrostFade(shade, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
+					if shade.Clicked() && open {
+						d.open = false
+					}
+				}
+				sc := .95 + .05*v
+				panel.Opacity(v).Scale(sc, sc).TransformOrigin(.5, .5)
+				if alert {
+					panel.Padding(19.5).Gap(13).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
+						Shadow(n1DlgShadow(p.Dark))
+				} else {
+					bg, bd := ui.Hex("#ffffff"), ui.RGB(229, 231, 235).Alpha(0.6)
+					if p.Dark {
+						bg, bd = ui.RGB(38, 38, 38), ui.RGB(64, 64, 64).Alpha(0.5)
+					}
+					panel.Radius(swCardRadius).Border(1, bd).Background(bg).Clip().
+						Shadow(n1DlgShadow(p.Dark))
+				}
+				panel.Children(func() { build(panel) })
+			})
+		})
+	})
+}
+
+// g4AlertHeader is AlertDialogHeader: the text-lg font-semibold title over
+// the text-sm muted description, space-y-2.
+func g4AlertHeader(c *ui.Context, p *theme.Palette, title string, desc func()) {
+	ui.Column(c).Gap(6.5).Children(func() {
+		g4Text(c, title, swTitleSize, swTitleLH, 600, p.Foreground)
+		if desc != nil {
+			desc()
+		}
+	})
+}
+
+// g4AlertFooter is AlertDialogFooter: buttons at the end, space-x-2.
+func g4AlertFooter(c *ui.Context, fn func()) {
+	ui.Row(c).Justify(ui.End).Gap(6.5).Children(fn)
+}
+
+// g4DlgHeader is the custom DialogHeader: px-5 pt-5 pb-3 space-y-1.5, a
+// text-base font-medium leading-none gray-700 title over a text-sm
+// gray-500 description.
+func g4DlgHeader(c *ui.Context, p *theme.Palette, title, desc string) {
+	tc, dc := ui.RGB(55, 65, 81), ui.RGB(107, 114, 128)
+	if p.Dark {
+		tc, dc = ui.RGB(229, 231, 235), ui.RGB(156, 163, 175)
+	}
+	ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Children(func() {
+		g4Text(c, title, 13, 13, 500, tc)
+		if desc != "" {
+			g4Sm(c, desc, dc)
+		}
+	})
+}
+
+// g4DlgFooter is the custom DialogFooter: px-5 pb-5 pt-3, at the end,
+// space-x-2.
+func g4DlgFooter(c *ui.Context, fn func()) ui.Element {
+	return ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Justify(ui.End).Gap(6.5).Children(fn)
+}
+
+// g4Rich is a paragraph of spans: text, with `code` spans set in the
+// mono face at text-xs and **strong** spans bold.
+func g4Rich(c *ui.Context, size, lh float32, fg ui.Color, parts ...string) ui.Element {
+	var spans []ui.Span
+	for _, s := range parts {
+		switch {
+		case strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") && len(s) > 1:
+			spans = append(spans, ui.Span{Text: s[1 : len(s)-1], Font: theme.FontMono, Size: textXs, Color: fg})
+		case strings.HasPrefix(s, "**") && strings.HasSuffix(s, "**") && len(s) > 3:
+			spans = append(spans, ui.Span{Text: s[2 : len(s)-2], Size: size, Weight: 700, Color: fg})
+		default:
+			spans = append(spans, ui.Span{Text: s, Size: size, Color: fg})
+		}
+	}
+	return ui.RichText(c, spans...).FontSize(size).LineHeight(lh / size).TextColor(fg)
+}

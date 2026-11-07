@@ -1,0 +1,262 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Geometry measured from the Electron renderer at its compact density
+// (root font 13px), in CSS px = DIPs (scripts/reference.mjs).
+const (
+	textSm   = 11.375 // text-sm
+	textXs   = 9.75   // text-xs
+	textBody = 13     // message text
+	lhSm     = 16.25 / textSm
+	lhXs     = 13 / textXs
+
+	radiusXl = 12.125 // rounded-xl (ghost icon buttons, rows)
+	radiusMd = 6.125  // rounded-md
+	radiusSm = 4.125
+	radiusXs = 3.25
+
+	iconBtn  = 22.75 // size="icon": 1.75rem
+	iconSize = 13
+
+	sidebarW      = 256
+	sidebarMargin = 8.125 // m-2.5
+	topBarH       = 47
+)
+
+var (
+	paletteLight = theme.Light()
+	paletteDark  = theme.Dark()
+	uiLight      = paletteLight.UI()
+	uiDark       = paletteDark.UI()
+)
+
+// palette resolves the theme setting against the system appearance.
+func (a *App) palette(c *ui.Context) *theme.Palette {
+	a.fa6SyncThemeSource() // fa6_theme.go: nativeTheme.themeSource
+	dark := c.Theme().Dark
+	switch a.themeSetting {
+	case "dark":
+		dark = true
+	case "light":
+		dark = false
+	}
+	if tp, tu := a.tcPalette(dark); tp != nil {
+		c.SetTheme(a.uiSTheme(tu))
+		a.applyMarkdownTheme(tp)
+		return tp
+	}
+	if dark {
+		c.SetTheme(a.uiSTheme(uiDark))
+		a.applyMarkdownTheme(paletteDark)
+		return paletteDark
+	}
+	c.SetTheme(a.uiSTheme(uiLight))
+	a.applyMarkdownTheme(paletteLight)
+	return paletteLight
+}
+
+// View builds the main window.
+func (a *App) View(c *ui.Context) {
+	n4Ctx.main = true
+	defer func() { n4Ctx.main = false }()
+	p := a.palette(c)
+	a.w8Tick(c, p)      // w8_shell.go
+	a.w3Begin(p, a.win) // w3_retro.go
+	// x2_codetheme.go: base46 code colours
+	a.x2ThemeSync(p)
+	a.uiSApply(c)
+	a.polDenSync()
+	a.shortcuts(c)
+	a.sbShortcuts(c)
+
+	cgDocRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() { // cg_align.go
+		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			a.sbLayer(c, p)
+			a.main(c, p)
+			a.apPanel(c, p) // ap_panel.go
+			a.artDock(c, p)
+		})
+		a.sbChrome(c, p)
+		if a.current != "" && a.backendErr == "" {
+			a.toolRail(c, p)
+		}
+		// src_overlays.go: citation popover, reference HoverCard, message jump
+		a.srcOverlays(c, p)
+		a.bpFloating(c, p) // bp_focus.go
+		a.bpOverlays(c, p) // bp_iab.go, bp_pip.go
+		a.gwcOverlay(c, p) // window capture, under its own toasts (gwcap_view.go)
+		a.apFullscreen(c, p)
+		if !a.gwcHideChrome() {
+			// toasts over the capture dialog (lz_gwcap.go)
+			a.lzToastCards(c, p)
+			a.gwmChrome(c, p) // window controls + Win98 trail (gwmine_controls.go)
+			w3Frame(c)        // w3_retro.go
+		}
+	})
+	a.threadMenu(c, p)
+	a.commandPalette(c, p)
+	a.cvAppOverlays(c, p)
+	a.pjOverlays(c, p)
+	a.polOverlays(c, p)  // mermaid expand panel (pol_mermaid_ui.go)
+	a.azIgOverlay(c, p)  // infographic fullscreen (az_infographic.go)
+	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)
+	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
+	a.hdSeenFrame()      // a herdr pane left is marked read (hdc_seen.go)
+	a.w8DragLayer(c)     // a dragged reference chip's copy (w8_dnd.go)
+}
+
+func (a *App) shortcuts(c *ui.Context) {
+	a.palShortcuts(c) // every settings.keybindings action (palette_keys.go)
+	a.menusSync()     // global shortcuts, tray, Dock (menus_sys.go)
+	a.cvShortcuts(c)  // mouse back/forward (chatview_route.go)
+	a.hdsShortcuts(c) // ⌘⇧A Alma/Herdr, side paths (hds_state.go)
+	a.gb1Frame()      // $pageview on a route change, loading watchdog (gb1_analytics.go)
+	if c.Shortcut(0, ui.KeyEscape) {
+		switch {
+		case azIgFS != nil: // the infographic fullscreen preview (az_infographic.go)
+			azIgFS = nil
+		case a.pmwEscape(): // the macOS more-menu window (pmw_popup.go)
+		case a.pal.open:
+			a.closePalette()
+		case a.armedDelete != "":
+			a.armedDelete = ""
+		case a.menu != nil:
+			a.menu = nil
+		case a.selectMode:
+			a.selectMode, a.selected = false, map[string]bool{}
+		case a.c1ArtPptEscape(c): // pptx design mode (c1_art_ppt.go)
+		case a.bpFocusActive(): // bp_focus.go
+			a.bpFocusEsc()
+		case a.n3aReplyEscape(): // the focused composer's reply (n3a_reply.go)
+		}
+	}
+}
+
+// ghostIcon is Button variant="ghost" size="icon-*": a fixed square (or
+// w×h pill) whose hover is bg-muted, holding a Lucide icon.
+type ghostIcon struct {
+	w, h, radius, icon float32
+	fg                 ui.Color
+	hoverFg            ui.Color
+	hoverBg            ui.Color // the hover background; zero = bg-muted
+	disabled           bool
+	dim                float32       // resting opacity (hover:opacity-100); 0 = none
+	dur                time.Duration // transition duration; 0 = Button's 150ms
+	scale              float32       // transform scale; 0 = 1
+}
+
+func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
+	h := g.h
+	if h == 0 {
+		h = g.w
+	}
+	b := ui.ButtonBase(c).Size(g.w, h).Radius(g.radius).Label(label).Tooltip(label).Disabled(g.disabled).Justify(ui.Center).AlignItems(ui.Center)
+	fg := g.fg
+	hovered := b.Hovered() && !g.disabled
+	if hovered {
+		bg := p.Muted
+		if g.hoverBg != (ui.Color{}) {
+			bg = g.hoverBg
+		}
+		b.Background(bg)
+		if g.hoverFg != (ui.Color{}) {
+			fg = g.hoverFg
+		}
+	}
+	// Button's transition-all: the hover background, color, opacity and
+	// scale.
+	d := g.dur
+	if d == 0 {
+		d = hoverDuration
+	}
+	b.Transition(colorFade(d))
+	fg = fadeColor(b, fgKey{}, fg, d)
+	if g.dim > 0 {
+		o := float32(1)
+		if !hovered {
+			o = g.dim
+		}
+		if g.disabled {
+			o = g.dim // m3: times Disabled's own half alpha (mygo ownAlpha)
+		}
+		if o = fadeValue(b, dimKey{}, o, d); o < 1 {
+			b.Opacity(o)
+		}
+	}
+	// Button's disabled:opacity-50 is Disabled's own half alpha (mygo
+	// ownAlpha); m3: an Opacity(0.5) here dimmed it twice.
+	sc := g.scale
+	if sc == 0 {
+		sc = 1
+	}
+	if sc = fadeValue(b, scaleKey{}, sc, d); sc != 1 {
+		b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
+	}
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(g.icon, g.icon).TextColor(fg)
+	})
+}
+
+// ---- data helpers ----
+
+func (a *App) visibleThreads() []api.Thread {
+	out := make([]api.Thread, 0, len(a.threads))
+	for _, t := range a.threads {
+		if hiddenFromThreadList(t) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func messageText(m *api.Message) string {
+	var b strings.Builder
+	for _, pt := range m.Message.Parts {
+		if pt.Type == "text" {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(pt.Text)
+		}
+	}
+	return b.String()
+}
+
+func prettyJSON(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return string(raw)
+	}
+	return string(b)
+}
+
+// clockTime formats a message time as the Electron footer does ("12:09 PM").
+func clockTime(ts string) string {
+	t, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return ""
+	}
+	return czTimeHM(t.Local()) // hour: 2-digit, in getCurrentLanguage (cz_dates.go)
+}
+
+var colorWhite = ui.Hex("#ffffff")

@@ -1,0 +1,947 @@
+package app
+
+// Port of origin herdr/ChatItems.tsx: one pane's conversation, item by item
+// (what the user sent, the agent's replies and thinking, its tool calls),
+// the folded step runs and the queued stack.
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+var hdcPastedRe = regexp.MustCompile(`</?pasted_content[^>]*>`)
+
+// hdcDisplayQueued is displayQueued: text sent with <pasted_content> around
+// it, shown without the tags.
+func hdcDisplayQueued(text string) string {
+	return strings.TrimSpace(hdcPastedRe.ReplaceAllString(text, ""))
+}
+
+// ---- Markdown looks ----
+
+// hdcMd holds the pane's Markdown options: the reply (14.5px at 1.72), the
+// recap and teammate bodies (13px, relaxed), the user's typed text (14px
+// at 1.55, links behind favicons). Options keep an image cache, so they
+// live here and are never copied.
+type hdcMd struct {
+	ready     bool
+	dark      bool
+	reply     markdown.Options
+	note      markdown.Options
+	user      markdown.Options
+	dialogRes markdown.Options
+}
+
+var hdcMds = map[*App]*hdcMd{}
+
+func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
+	s := a.msgMarkdown(p)
+	m := hdcMds[a]
+	if m == nil {
+		m = &hdcMd{}
+		hdcMds[a] = m
+	}
+	if m.ready && m.dark == p.Dark {
+		return m
+	}
+	m.ready, m.dark = true, p.Dark
+	// A link opens in the system browser, as WebLink does.
+	click := func(url string, _ ui.Modifiers) bool { openExternal(url); return true }
+	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
+		msgCopyOptions(o, &s.prose)
+		o.LinkIcon, o.LinkLabel = s.prose.LinkIcon, s.prose.LinkLabel
+		o.OnLinkClick = click
+		th := *s.prose.Theme
+		// The prose's list room is in rems (ems at the 13px body): keep it
+		// in pixels at this size.
+		k := th.FontSize / size
+		th.BlockSpacing *= k
+		th.ListPadding *= k
+		th.ListItemPadding *= k
+		th.NestedListIndent *= k
+		th.NestedListSpacing *= k
+		th.FontSize = size
+		th.LineHeight = lh
+		th.Text, th.Strong = fg, fg
+		o.Theme = &th
+	}
+	// .alma-prose sets line-height 1.6 over the wrappers' leading.
+	derive(&m.reply, 14.5, 1.6, p.Foreground)
+	// origin b1cc02bd: an agent's reply was written for a terminal, where
+	// every newline is a new line (Response hardBreaks).
+	m.reply.HardBreaks = true
+	derive(&m.note, 13, 1.6, p.Foreground.Alpha(.9))
+	derive(&m.dialogRes, 13, 1.6, p.Foreground)
+	derive(&m.user, 14, 1.55, p.Foreground)
+	m.user.Block, m.user.Code = nil, nil
+	return m
+}
+
+var hdcMdPunct = regexp.MustCompile("[\\\\`*_{}\\[\\]()#+\\-.!|<>~&$=:\"']")
+var hdcURLRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+
+// hdcLinkedMarkdown is LinkedText as Markdown: the typed text escaped
+// line for line, with each link an autolink (behind its favicon).
+func hdcLinkedMarkdown(text string) string {
+	var b strings.Builder
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		// Leading spaces would make a code block: keep them as NBSPs.
+		n := len(line) - len(strings.TrimLeft(line, " \t"))
+		b.WriteString(strings.Repeat(" ", n))
+		line = line[n:]
+		if line == "" && n == 0 {
+			b.WriteString(" ")
+		}
+		cur := 0
+		for _, m := range hdcURLRe.FindAllStringIndex(line, -1) {
+			url := strings.TrimRight(line[m[0]:m[1]], ".,;:!?*_~")
+			for strings.HasSuffix(url, ")") && strings.Count(url, "(") < strings.Count(url, ")") {
+				url = url[:len(url)-1]
+			}
+			b.WriteString(hdcMdPunct.ReplaceAllString(line[cur:m[0]], `\$0`))
+			b.WriteString("<" + url + ">")
+			cur = m[0] + len(url)
+		}
+		b.WriteString(hdcMdPunct.ReplaceAllString(line[cur:], `\$0`))
+		if i < len(lines)-1 {
+			b.WriteString("\\\n")
+		}
+	}
+	return b.String()
+}
+
+// ---- images ----
+
+// hdcImageURL is backend.url(mediaPath(src)).
+func hdcImageURL(b *herdr.ChatBackend, src string) string {
+	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "data:") {
+		return src
+	}
+	return b.URL(herdr.MediaPath(src))
+}
+
+// hdcImage is RemoteImage: a picture the chat refers to, opening in the
+// lightbox with every image of the chat beside it.
+func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32) {
+	url := hdcImageURL(ps.sel.Backend, src)
+	pic := a.gwThumb(url)
+	if pic.failed {
+		return
+	}
+	ps.imgNow = append(ps.imgNow, url)
+	box := ui.Box(c.Key("img:"+src)).Shrink(1).MinWidth(0).Radius(radiusMd+2).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip()
+	h := maxH
+	w := maxH * 4 / 3
+	if pic.src != nil && pic.h > 0 {
+		h = min(maxH, pic.h)
+		w = h * pic.w / pic.h
+	}
+	box.Width(w).Height(h).Cursor(ui.CursorZoomIn)
+	if pic.src != nil {
+		box.AspectRatio(w / h)
+	}
+	hovered := box.Hovered()
+	box.Children(func() {
+		if pic.src != nil {
+			ui.Image(c, pic.src).Absolute().Left(0).Top(0).Right(0).Bottom(0).Fit(ui.Contain)
+		}
+		// The hover "Annotate" pill, top-2 right-2.
+		pill := ui.ButtonBase(c.Key("anno")).Absolute().Top(6.5).Right(6.5).Radius(100).Padding(3.25, 8.125).Gap(3.25).AlignItems(ui.Center).
+			BackdropBlur(4).Label(i18n.T("herdr.annotate.action", "Annotate"))
+		bg := ui.RGBA(0, 0, 0, .6)
+		if pill.Hovered() {
+			bg = ui.RGBA(0, 0, 0, .75)
+		}
+		op := pill.AnimateWith(dimKey{}, boolf(hovered), hoverDuration, twDefault)
+		pill.Background(bg).Opacity(op)
+		if op <= 0 {
+			pill.PassThrough()
+		}
+		pill.Children(func() {
+			ui.Icon(c, hdciPenLine).Size(9.75, 9.75).TextColor(ui.RGB(255, 255, 255))
+			ui.Text(c, i18n.T("herdr.annotate.action", "Annotate")).FontSize(11.5).TextColor(ui.RGB(255, 255, 255))
+		})
+		if pill.Clicked() {
+			a.e1AnnoOpen(ps, url, "") // e1_annotate.go: AnnotateDialog
+		}
+	})
+	if box.Clicked() {
+		a.hdcOpenImages(ps, url, false)
+	}
+}
+
+// hdcOpenImages is openInLightbox: every image of the chat, in its order,
+// so ← → page through them.
+func (a *App) hdcOpenImages(ps *hdcPaneSt, url string, annotate bool) {
+	seen := map[string]bool{}
+	var urls []string
+	for _, u := range append(append([]string(nil), ps.imgList...), ps.imgNow...) {
+		if !seen[u] {
+			seen[u] = true
+			urls = append(urls, u)
+		}
+	}
+	if !seen[url] {
+		urls = []string{url}
+	}
+	idx := 0
+	imgs := make([]api.GwImage, len(urls))
+	for i, u := range urls {
+		imgs[i] = api.GwImage{ID: u, MediaType: "image/png", URL: u}
+		if u == url {
+			idx = i
+		}
+	}
+	hdcLbChats[url] = ps.key
+	for _, u := range urls {
+		hdcLbChats[u] = ps.key
+		delete(hdcLbReplace, u)
+	}
+	if annotate {
+		a.gwOpenLightboxAnnotate(imgs, idx)
+	} else {
+		a.gwOpenLightbox(imgs, idx)
+	}
+}
+
+// ---- the items ----
+
+func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, showScreen func()) {
+	switch it.Kind {
+	case herdr.KindUser:
+		a.hdcUserBubble(c, p, ps, it)
+	case herdr.KindAssistant:
+		a.hdcAssistant(c, p, ps, it.Text)
+	case herdr.KindThinking:
+		hdcThinking(c, p, ps, it)
+	case herdr.KindTool:
+		if it.Tool != nil {
+			a.hdcToolCard(c, p, ps, it.Tool)
+		}
+	case herdr.KindNotice:
+		switch it.Command {
+		case "input":
+			hdcCommandBubble(c, p, it.Text, it.OnTerminal, showScreen)
+		case "output":
+			hdcCommandOutput(c, p, ps, it)
+		default:
+			a.hdcNotice(c, p, ps, it)
+		}
+	case herdr.KindRecap:
+		a.hdcRecap(c, p, it.Text)
+	case herdr.KindTeammate:
+		a.hdcTeammate(c, p, ps, it)
+	}
+}
+
+func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	var images []string
+	for _, im := range it.Images {
+		images = append(images, im.URL)
+	}
+	images = append(images, herdr.ImagePathsIn(it.Text)...)
+	ui.Column(c.Key("user")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39).Children(func() {
+		for _, src := range images {
+			a.hdcImage(c, p, ps, src, 220)
+		}
+		if it.Text != "" {
+			md := a.hdcMarkdown(p)
+			ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable().Children(func() {
+				markdown.View(c, hdcLinkedMarkdown(hdcDisplayQueued(it.Text)), &md.user)
+			})
+		}
+		if it.Queued {
+			ui.Row(c.Key("queued")).Gap(3.25).AlignItems(ui.Center).Children(func() {
+				fg := p.MutedForeground.Alpha(.8)
+				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(fg)
+				ui.Text(c, i18n.T("herdr.chat.sentWhileWorking", "Sent while working")).FontSize(11).TextColor(fg)
+			})
+		}
+	})
+}
+
+func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
+	md := a.hdcMarkdown(p)
+	ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5).Children(func() {
+		markdown.View(c, text, &md.reply)
+		for _, src := range herdr.ImagePathsIn(text) {
+			a.hdcImage(c, p, ps, src, 260)
+		}
+	})
+}
+
+// hdcChevron is ChevronRight turning 90° when open, over 200ms ease-out.
+func hdcChevron(c *ui.Context, key string, open bool, size float32, col ui.Color) {
+	ic := ui.Icon(c.Key(key), hdcs2ChevronRight).Size(size, size).TextColor(col).Shrink(0)
+	ic.Rotate(ic.AnimateWith(hdcRevealKey{}, 90*boolf(open), 200*time.Millisecond, twEaseOut))
+}
+
+// hdcToggle flips ps.open[id].
+func hdcToggle(ps *hdcPaneSt, id string) { ps.open[id] = !ps.open[id] }
+
+func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	id := "think:" + it.ID
+	open := ps.open[id]
+	ui.Column(c.Key("think")).Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.Start)
+		fg := p.MutedForeground
+		if b.Hovered() {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Text(c, i18n.T("herdr.chat.thinking", "Thinking")).FontSize(12.5).TextColor(fg)
+			hdcChevron(c, "chev", open, 9.75, fg)
+		})
+		if b.Clicked() {
+			hdcToggle(ps, id)
+		}
+		hdcReveal(c, "reveal", open, func() {
+			ui.Column(c).Padding(4.875, 0, 0, 0).Children(func() {
+				ui.Column(c).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 8.125).Children(func() {
+					ui.Text(c, it.Text).FontSize(12.5).LineHeight(1.625).Italic().TextColor(p.MutedForeground).Selectable()
+				})
+			})
+		})
+	})
+}
+
+func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	body := strings.TrimSpace(it.Text)
+	if ev := herdr.ParseNoticeEvent(body); ev != nil {
+		a.hdcNoticeEvent(c, p, ps, it, ev)
+		return
+	}
+	if len([]rune(body)) <= 80 && !strings.Contains(body, "\n") {
+		fg := p.MutedForeground.Alpha(.8)
+		ui.Row(c.Key("divider")).FillWidth().AlignItems(ui.Center).Gap(9.75).Padding(1.625, 0).Children(func() {
+			ui.Box(c).Height(1).Grow(1).Gradient(p.Border.Alpha(0), p.Border, 90)
+			ui.Text(c, body).FontSize(11.5).TextColor(fg).SingleLine().Ellipsis("…").MaxWidthPercent(70).Shrink(1).Selectable()
+			ui.Box(c).Height(1).Grow(1).Gradient(p.Border, p.Border.Alpha(0), 90)
+		})
+		return
+	}
+	id := "notice:" + it.ID
+	open := ps.open[id]
+	b := ui.ButtonBase(c.Key("long")).FillWidth().Justify(ui.Start).AlignItems(ui.Start).BorderWidth(0, 0, 0, 2).BorderColor(p.Border.Alpha(.8)).Padding(0, 0, 0, 9.75).Cursor(ui.CursorDefault)
+	b.Children(func() {
+		t := ui.Text(c, body).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
+		if !open {
+			t.MaxLines(4).Ellipsis("…")
+		}
+	})
+	if b.Clicked() {
+		hdcToggle(ps, id)
+	}
+}
+
+func (a *App) hdcNoticeEvent(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, ev *herdr.NoticeEvent) {
+	tool := it.Tool
+	opens := tool != nil && (tool.Result != "" || len(tool.Input) > 0)
+	id := "event:" + it.ID
+	open := ps.open[id]
+	icon := hdciCircleDot
+	switch ev.State {
+	case "done":
+		icon = hdciCircleCheck
+	case "failed":
+		icon = hdciCircleX
+	case "waiting":
+		icon = hdciHourglass
+	case "stopped":
+		icon = hdciCircleStop
+	}
+	var state string
+	switch {
+	case ev.State == "failed" && ev.ExitCode != nil:
+		state = i18n.T("herdr.chat.event.exit", "exited with code {{code}}", "code", strconv.Itoa(*ev.ExitCode))
+	case ev.State == "done" && ev.Subject == "command":
+		state = i18n.T("herdr.chat.event.completed", "completed")
+	case ev.State == "done":
+		state = i18n.T("herdr.chat.event.finished", "finished")
+	case ev.State == "other":
+		state = ev.Rest
+	case ev.State == "failed":
+		state = i18n.T("herdr.chat.event.failed", "failed")
+	case ev.State == "waiting":
+		state = i18n.T("herdr.chat.event.waiting", "waiting on its background work")
+	case ev.State == "stopped":
+		state = i18n.T("herdr.chat.event.stopped", "stopped")
+	}
+	subjects := map[string]string{"command": "Background command", "agent": "Agent", "monitor": "Monitor", "task": "Task"}
+	ui.Column(c.Key("event")).MinWidth(0).Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(6.5).AlignItems(ui.Center).Padding(1.625, 0)
+		if !opens {
+			b.Cursor(ui.CursorDefault)
+		}
+		hov := b.Hovered()
+		b.Children(func() {
+			ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
+			ui.Text(c, i18n.T("herdr.chat.event."+ev.Subject, subjects[ev.Subject])).FontSize(12.5).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, ev.Name).FontSize(12.5).FontWeight(500).TextColor(p.Foreground.Alpha(.85)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Selectable()
+			sc := p.MutedForeground.Alpha(.8)
+			if ev.State == "failed" {
+				sc = p.Destructive.Alpha(.8)
+			}
+			ui.Text(c, state).FontSize(12.5).TextColor(sc).Shrink(0)
+			if opens {
+				cc := p.MutedForeground.Alpha(.5)
+				if hov {
+					cc = p.MutedForeground
+				}
+				hdcChevron(c, "chev", open, 9.75, cc)
+			}
+		})
+		if b.Clicked() && opens {
+			hdcToggle(ps, id)
+		}
+		if tool != nil {
+			hdcReveal(c, "reveal", open, func() {
+				ui.Column(c).Padding(4.875, 0, 0, 19.5).Children(func() {
+					ui.Column(c).Radius(10).Border(1, p.Border.Alpha(.7)).Background(p.Muted.Alpha(.35)).Padding(9.75).Children(func() {
+						a.hdcToolDetail(c, p, tool)
+					})
+				})
+			})
+		}
+	})
+}
+
+func hdcCommandBubble(c *ui.Context, p *theme.Palette, text string, onTerminal bool, showScreen func()) {
+	ui.Column(c.Key("cmd")).FillWidth().AlignItems(ui.End).Gap(3.25).Padding(0, 0, 0, 39).Children(func() {
+		ui.Column(c).MaxWidthPercent(100).Radius(13).Background(p.Muted).Padding(6.5, 11.375).Children(func() {
+			ui.Text(c, strings.TrimSpace(text)).Font(theme.FontMono).FontSize(13).LineHeight(1.55).TextColor(p.Foreground).Selectable()
+		})
+		if onTerminal {
+			fg := p.MutedForeground.Alpha(.8)
+			ui.Row(c.Key("term")).Gap(4.875).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, i18n.T("herdr.chat.commandOnTerminal", "Shown on the terminal")).FontSize(11).TextColor(fg)
+				if showScreen != nil {
+					b := ui.ButtonBase(c.Key("show")).Gap(3.25).AlignItems(ui.Center)
+					bf := p.MutedForeground
+					if b.Hovered() {
+						bf = p.Foreground
+					}
+					b.Children(func() {
+						ui.Icon(c, hdciSquareTerminal).Size(9.75, 9.75).TextColor(bf)
+						ui.Text(c, i18n.T("herdr.pane.showScreen", "Show terminal")).FontSize(11).FontWeight(500).TextColor(bf)
+					})
+					if b.Clicked() {
+						showScreen()
+					}
+				}
+			})
+		}
+	})
+}
+
+func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	text := it.Text
+	long := len(strings.Split(text, "\n")) > 12 || len(text) > 900
+	id := "out:" + it.ID
+	open := ps.open[id]
+	ui.Column(c.Key("output")).MinWidth(0).AlignItems(ui.Start).Gap(3.25).Children(func() {
+		pre := ui.ScrollHorizontal(c.Key("pre")).MaxWidthPercent(100).Radius(radiusMd+2).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(6.5, 9.75)
+		if long && !open {
+			pre.MaxHeight(220).Clip()
+		}
+		pre.Children(func() {
+			ui.Text(c, text).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).NoWrap().Selectable()
+		})
+		if long {
+			b := ui.ButtonBase(c.Key("more"))
+			fg := p.MutedForeground
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			label := i18n.T("herdr.chat.outputMore", "Show all")
+			if open {
+				label = i18n.T("herdr.chat.outputLess", "Show less")
+			}
+			b.Children(func() { ui.Text(c, label).FontSize(11).TextColor(fg) })
+			if b.Clicked() {
+				hdcToggle(ps, id)
+			}
+		}
+	})
+}
+
+func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text string) {
+	md := a.hdcMarkdown(p)
+	ui.Column(c.Key("recap")).FillWidth().Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(8.125, 11.375).Children(func() {
+		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
+			ui.Icon(c, hdciHistory).Size(11.375, 11.375).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("herdr.chat.recap", "Recap")).FontSize(11).FontWeight(500).TextColor(p.MutedForeground)
+		})
+		ui.Column(c).Selectable().Children(func() { markdown.View(c, strings.TrimSpace(text), &md.note) })
+	})
+}
+
+func (a *App) hdcTeammate(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	text := strings.TrimSpace(it.Text)
+	preview := strings.TrimSpace(it.Summary)
+	if preview == "" {
+		preview, _, _ = strings.Cut(text, "\n")
+	}
+	from := it.From
+	if from == "" {
+		from = "?"
+	}
+	id := "mate:" + it.ID
+	open := ps.open[id]
+	md := a.hdcMarkdown(p)
+	ui.Column(c.Key("mate")).FillWidth().Radius(10).Border(1, p.Border.Alpha(.7)).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(.5))
+		}
+		b.Children(func() {
+			ui.Icon(c, hdciMessageSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, i18n.T("herdr.chat.teammateMessage", "Message from @{{name}}", "name", from)).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			pv := preview
+			if open {
+				pv = ""
+			}
+			ui.Text(c, pv).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+			hdcChevron(c, "chev", open, 9.75, p.MutedForeground)
+		})
+		if b.Clicked() {
+			hdcToggle(ps, id)
+		}
+		hdcReveal(c, "reveal", open, func() {
+			ui.Column(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Padding(8.125, 9.75).Selectable().Children(func() {
+				markdown.View(c, text, &md.note)
+			})
+		})
+	})
+}
+
+// ---- tools ----
+
+func hdcToolIcon(name string) *ui.SVG {
+	switch name {
+	case "Bash", "BashOutput":
+		return hdciSquareTerminal
+	case "Read":
+		return hdciFileText
+	case "Write":
+		return hdciFilePen
+	case "Edit", "MultiEdit", "NotebookEdit":
+		return hdciPencil
+	case "Grep", "Glob":
+		return hdciSearch
+	case "WebFetch", "WebSearch":
+		return hdciGlobe
+	case "Task", "Agent":
+		return hdciUsers
+	case "TodoWrite":
+		return hdciListChecks
+	}
+	if strings.HasPrefix(name, "mcp__") {
+		return hdciPuzzle
+	}
+	return hdciWrench
+}
+
+func hdcIsSubagent(t *herdr.ToolCall) bool { return t.Name == "Agent" || t.Name == "Task" }
+
+func hdcToolStatus(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) {
+	switch {
+	case !t.Done:
+		hdcSpin(c, 11.375, p.MutedForeground)
+	case t.IsError:
+		ui.Icon(c, hdciCircleAlert).Size(11.375, 11.375).TextColor(p.Destructive).Shrink(0)
+	default:
+		ui.Icon(c, hdcs2Check).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
+	}
+}
+
+func hdcStr(v any) (string, bool) { s, ok := v.(string); return s, ok }
+
+func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
+	// ai-elements CodeBlock: no header, rounded-md border bg-background,
+	// p-4 text-sm leading-[1.5], scrolling sideways; shiki's one-light /
+	// one-dark-pro colours (hdc_code.go).
+	box := ui.Column(c).FillWidth().MinWidth(0).Radius(radiusMd).Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).Clip()
+	lines := hdcCodeLines(box, code, lang, p.Dark)
+	box.Children(func() {
+		ui.ScrollHorizontal(c.Key("x")).FillWidth().Children(func() {
+			ui.Column(c.Key("lines")).Padding(13).Children(func() {
+				for i, l := range lines {
+					ui.RichText(c.Key(i), l...).Font(theme.FontMono).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
+						MinHeight(hdcCodeSize * 1.5).Selectable()
+				}
+			})
+		})
+	})
+}
+
+// hdcDiff is EditToolDiff: the change as numbered lines, red out, green in.
+func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
+	lines := msgLineDiff(oldS, newS)
+	red, green := ui.Hex("#ef4444").Alpha(.15), ui.Hex("#22c55e").Alpha(.15)
+	ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+		if path != "" {
+			ui.Row(c).Padding(4.875, 8.125).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
+				ui.Text(c, path).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+			})
+		}
+		ui.ScrollHorizontal(c).Children(func() {
+			ui.Column(c).Grow(1).Children(func() {
+				for _, l := range lines {
+					bg, mark, num, fg := ui.Transparent, " ", l.new, p.MutedForeground
+					switch l.op {
+					case '-':
+						bg, mark, num, fg = red, "-", l.old, msgRed(p)
+					case '+':
+						bg, mark, fg = green, "+", msgGreen(p)
+					}
+					ui.Row(c).Height(18).Background(bg).Children(func() {
+						ui.Text(c, strconv.Itoa(num)+" "+mark).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).
+							Width(45.5).TextAlign(ui.End).PaddingEnd(6.5).Shrink(0).Unselectable()
+						ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
+					})
+				}
+			})
+		})
+	})
+}
+
+func hdcTodoList(c *ui.Context, p *theme.Palette, todos []any) {
+	ui.Column(c).Gap(4.875).Children(func() {
+		for _, t := range todos {
+			m, _ := t.(map[string]any)
+			status, _ := hdcStr(m["status"])
+			content, _ := hdcStr(m["content"])
+			icon := hdciCircle
+			switch status {
+			case "completed":
+				icon = hdciCircleCheck
+			case "in_progress":
+				icon = hdciCircleDot
+			}
+			ic, fg := p.MutedForeground, p.Foreground
+			if status == "in_progress" {
+				ic = p.Foreground
+			}
+			if status == "completed" {
+				fg = p.MutedForeground
+			}
+			ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(ic).Shrink(0).Margin(1.625, 0, 0, 0)
+				tx := ui.Text(c, content).FontSize(12.5).TextColor(fg).TextAlign(ui.Start)
+				if status == "completed" {
+					tx.Strikethrough()
+				}
+			})
+		}
+	})
+}
+
+// hdcToolDetail is ToolDetail: what the call was given, and what it gave back.
+func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) {
+	in := t.Input
+	filePath, _ := hdcStr(in["file_path"])
+	ui.Column(c.Key("detail")).FillWidth().MinWidth(0).Gap(8.125).Children(func() {
+		switch t.Name {
+		case "Bash":
+			if s, ok := hdcStr(in["command"]); ok && s != "" {
+				a.hdcCode(c, p, s, "bash")
+			}
+		case "Edit":
+			o, _ := hdcStr(in["old_string"])
+			n, _ := hdcStr(in["new_string"])
+			hdcDiff(c, p, o, n, filePath)
+		case "MultiEdit":
+			edits, _ := in["edits"].([]any)
+			for i, e := range edits {
+				m, _ := e.(map[string]any)
+				o, _ := hdcStr(m["old_string"])
+				n, _ := hdcStr(m["new_string"])
+				ui.Column(c.Key(i)).FillWidth().Children(func() { hdcDiff(c, p, o, n, filePath) })
+			}
+		case "Write":
+			if s, ok := hdcStr(in["content"]); ok {
+				lang := "text"
+				if i := strings.LastIndex(filePath, "."); i >= 0 {
+					lang = filePath[i+1:]
+				}
+				a.hdcCode(c, p, s, lang)
+			}
+		case "TodoWrite":
+			todos, _ := in["todos"].([]any)
+			hdcTodoList(c, p, todos)
+		default:
+			if len(in) > 0 {
+				a.hdcCode(c, p, herdr.ChatJSONIndent(in), "json")
+			}
+		}
+		if filePath != "" && t.Name != "Edit" && t.Name != "MultiEdit" {
+			ui.Text(c, filePath).Font(theme.FontMono).FontSize(11.5).TextColor(p.MutedForeground).Selectable()
+		}
+		if t.Result != "" && t.Name != "TodoWrite" {
+			fg := p.MutedForeground
+			if t.IsError {
+				fg = p.Destructive
+			}
+			ui.Scroll(c.Key("result")).MaxHeight(260).Children(func() {
+				ui.Text(c, t.Result).Font(theme.FontMono).FontSize(12).LineHeight(1.625).TextColor(fg).Selectable()
+			})
+		}
+	})
+}
+
+func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
+	id := "tool:" + t.ID
+	open := ps.open[id]
+	edge := p.Border.Alpha(.7)
+	if t.IsError {
+		edge = p.Destructive.Alpha(.35)
+	}
+	ui.Column(c.Key("tool:"+t.ID)).FillWidth().Radius(10).Border(1, edge).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(.5))
+		}
+		b.Children(func() {
+			ui.Icon(c, hdcToolIcon(t.Name)).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, t.Name).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
+			ui.Text(c, t.Summary).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+			hdcToolStatus(c, p, t)
+		})
+		if b.Clicked() {
+			if hdcIsSubagent(t) {
+				a.hdcOpenSubagent(ps, t)
+			} else {
+				hdcToggle(ps, id)
+			}
+		}
+		if open {
+			ui.Column(c.Key("detail")).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Padding(9.75).Children(func() {
+				a.hdcToolDetail(c, p, t)
+			})
+		}
+		if len(t.ResultImages) > 0 {
+			ui.ScrollHorizontal(c.Key("imgs")).FillWidth().Children(func() {
+				ui.Row(c).Gap(6.5).Padding(0, 9.75, 9.75, 9.75).Children(func() {
+					for _, im := range t.ResultImages {
+						a.hdcImage(c, p, ps, im.URL, 200)
+					}
+				})
+			})
+		}
+	})
+}
+
+// ---- step runs ----
+
+var hdcStepOrder = []string{"command", "edit", "read", "search", "web", "agent", "other"}
+
+var (
+	hdcStepCommand = regexp.MustCompile(`^(bash|bashoutput|shell|exec_command|local_shell)$`)
+	hdcStepEdit    = regexp.MustCompile(`^(edit|multiedit|write|notebookedit|apply_patch)$`)
+	hdcStepRead    = regexp.MustCompile(`^(read|view|read_file)$`)
+	hdcStepSearch  = regexp.MustCompile(`^(grep|glob|ls|find|search)$`)
+	hdcStepWeb     = regexp.MustCompile(`^(webfetch|websearch|web_search)$`)
+)
+
+func hdcStepKind(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case hdcStepCommand.MatchString(n):
+		return "command"
+	case hdcStepEdit.MatchString(n):
+		return "edit"
+	case hdcStepRead.MatchString(n):
+		return "read"
+	case hdcStepSearch.MatchString(n):
+		return "search"
+	case hdcStepWeb.MatchString(n):
+		return "web"
+	case n == "task" || n == "agent":
+		return "agent"
+	}
+	return "other"
+}
+
+var hdcStepEnglish = map[string][2]string{
+	"command": {"ran {{count}} command", "ran {{count}} commands"},
+	"edit":    {"edited {{count}} file", "edited {{count}} files"},
+	"read":    {"read {{count}} file", "read {{count}} files"},
+	"search":  {"searched once", "searched {{count}} times"},
+	"web":     {"looked up {{count}} page", "looked up {{count}} pages"},
+	"agent":   {"ran {{count}} subagent", "ran {{count}} subagents"},
+	"other":   {"{{count}} other step", "{{count}} other steps"},
+}
+
+// hdcStepsSummary is useStepsSummary: "Ran 4 commands, edited 2 files".
+func hdcStepsSummary(tools []*herdr.ToolCall) string {
+	counts := map[string]int{}
+	files := map[string]bool{}
+	for _, t := range tools {
+		k := hdcStepKind(t.Name)
+		if k == "edit" {
+			path := herdr.ChatFirstString("file_path", t.Input)
+			if path == "" {
+				path = herdr.ChatFirstString("path", t.Input)
+			}
+			if path != "" {
+				if files[path] {
+					continue
+				}
+				files[path] = true
+			}
+		}
+		counts[k]++
+	}
+	var parts []string
+	for _, k := range hdcStepOrder {
+		if n := counts[k]; n > 0 {
+			e := hdcStepEnglish[k]
+			parts = append(parts, hdcPlural("herdr.steps."+k, e[0], e[1], n))
+		}
+	}
+	line := strings.Join(parts, i18n.T("herdr.steps.separator", ", "))
+	if r := []rune(line); len(r) > 0 {
+		return strings.ToUpper(string(r[0])) + string(r[1:])
+	}
+	return line
+}
+
+// hdcStepsGroup is StepsGroup: a run of tool calls and thinking folded to
+// one quiet line.
+func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem) {
+	var tools []*herdr.ToolCall
+	for i := range items {
+		if items[i].Kind == herdr.KindTool && items[i].Tool != nil {
+			tools = append(tools, items[i].Tool)
+		}
+	}
+	if len(tools) == 0 {
+		ui.Column(c.Key("steps")).FillWidth().Gap(11.375).Children(func() {
+			for i := range items {
+				ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
+			}
+		})
+		return
+	}
+	id := "steps:" + items[0].ID
+	open := ps.open[id]
+	var running *herdr.ToolCall
+	failed := false
+	var images []herdr.ChatImage
+	for _, t := range tools {
+		if !t.Done && running == nil {
+			running = t
+		}
+		failed = failed || t.IsError
+		images = append(images, t.ResultImages...)
+	}
+	ui.Column(c.Key("steps")).FillWidth().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
+		fg := p.MutedForeground
+		if b.Hovered() {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			label := hdcStepsSummary(tools)
+			if running != nil {
+				hdcSpin(c, 9.75, fg).Margin(0, 1.625, 0, 0)
+				label = running.Summary
+				if label == "" {
+					label = running.Name
+				}
+			}
+			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
+			if failed && running == nil {
+				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
+			}
+			hdcChevron(c, "chev", open, 9.75, fg)
+		})
+		if b.Clicked() {
+			hdcToggle(ps, id)
+		}
+		hdcReveal(c, "items", open, func() {
+			ui.Column(c).FillWidth().Gap(6.5).Padding(6.5, 0, 3.25, 0).Children(func() {
+				for i := range items {
+					ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
+				}
+			})
+		})
+		hdcReveal(c, "images", !open && len(images) > 0, func() {
+			ui.ScrollHorizontal(c).FillWidth().Children(func() {
+				ui.Row(c).Gap(6.5).Padding(6.5, 0, 0, 0).Children(func() {
+					for _, im := range images {
+						a.hdcImage(c, p, ps, im.URL, 200)
+					}
+				})
+			})
+		})
+	})
+}
+
+// hdcQueuedStack is QueuedStack: messages sent while the agent works, until
+// it takes them in. The stack RISEs in and out (in the flow, with what it
+// showed last); a message comes as ITEM and goes popLayout, out of the
+// flow at once, while the others slide over (layout="position").
+func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, queued []herdr.QueuedMessage) {
+	var lists [][]herdr.QueuedMessage
+	if len(queued) > 0 {
+		lists = append(lists, queued)
+	}
+	// AnimatePresence initial={false}: one there when the chat opens is
+	// shown at once.
+	animate := ps.queuedSeen
+	ps.queuedSeen = true
+	for _, l := range hdcKeep(c, &ps.queuedKept, lists, func([]herdr.QueuedMessage) string { return "queued" }, hdcLeaveD) {
+		queued, leaving := l.V, l.Leaving
+		stack := ui.Column(c.Key("queued")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39)
+		hdcMoPlay(stack, hdcMoRise, leaving, false, animate)
+		fresh := ui.Local(stack, hdcQueuedStK{}, func() bool { return true })
+		inner := !*fresh // the messages there with the stack come with it
+		*fresh = false
+		kept := hdcKeepOn(c, stack, queued, func(q herdr.QueuedMessage) string { return q.ID }, hdcLeaveD)
+		keys := make([]string, 0, len(kept))
+		for _, k := range kept {
+			if !k.Leaving {
+				keys = append(keys, k.Key)
+			}
+		}
+		// The view follows the end of a transcript taller than the pane:
+		// the stack stands on the bottom, so the messages before one that
+		// left come down to close ranks. A shorter one stands on its top.
+		flip := hdcFlipOn(c, stack, keys, ps.following && ps.scroll.MaxY > 0).Inset(39, 0)
+		stack.Children(func() {
+			ui.Row(c.Key("head")).Gap(3.25).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(p.MutedForeground)
+				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
+			})
+			for _, k := range kept {
+				b := ui.Column(c.Key("q:"+k.Key)).MaxWidthPercent(100).Radius(13).Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.8)).
+					Padding(6.5, 9.75).TransformOrigin(1, .5)
+				hdcMoPlay(b, hdcMoItem, k.Leaving, flip.Held(k.Key), inner)
+				if k.Leaving {
+					hdcPopOut(b, stack, true)
+				} else {
+					flip.Item(b, k.Key, false, 4.875)
+				}
+				b.Children(func() {
+					ui.Text(c, hdcDisplayQueued(k.V.Text)).FontSize(13).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…")
+				})
+			}
+		})
+		flip.Done()
+	}
+}

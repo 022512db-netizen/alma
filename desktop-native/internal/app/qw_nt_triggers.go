@@ -1,0 +1,251 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+// The notifications Electron's main process raises, which the headless
+// alma-server leaves to its client (no notifications manager there):
+//
+//   - fireBackgroundReplyNotification (server.ts): a reply finished in a
+//     conversation the user is not looking at;
+//   - notifyNewMail (channels/email-manager.ts): mail arrived in a mailbox
+//     left to Alma.
+//
+// server-patches/notify-events.patch adds what the server alone knows:
+// generation_completed carries the model-authored <alma_notification>
+// overview (stripped from the stored reply) and channelMapped (Telegram,
+// Discord, … threads are answered in that app, so no toast), and
+// inbox_mail_batch marks Electron's per-ingest batch boundary. Without the
+// patch the first paragraph is used, channel threads are not skipped and
+// mails are batched by a 1.5s window.
+
+// qwNtOnEvent sees every /ws/threads frame. Runs on the UI thread.
+func (a *App) qwNtOnEvent(ev api.Event) {
+	switch ev.Type {
+	case "generation_completed":
+		var d struct {
+			ThreadID           string `json:"threadId"`
+			AssistantMessageID string `json:"assistantMessageId"`
+			Quiet              bool   `json:"quiet"`
+			Overview           string `json:"notificationOverview"`
+			ChannelMapped      bool   `json:"channelMapped"`
+		}
+		if json.Unmarshal(ev.Data, &d) != nil || d.ThreadID == "" || d.AssistantMessageID == "" || d.Quiet || d.ChannelMapped {
+			return
+		}
+		if !a.qwNtClaim() {
+			return
+		}
+		a.qwNtReplyNotification(d.ThreadID, d.AssistantMessageID, d.Overview)
+	case "inbox_item_new":
+		var d struct {
+			AccountID   string  `json:"accountId"`
+			AccountName string  `json:"accountName"`
+			Subject     *string `json:"subject"`
+			From        *string `json:"from"`
+		}
+		if json.Unmarshal(ev.Data, &d) != nil || !a.qwNtClaim() || qwNtServerBatches {
+			return
+		}
+		a.qwNtQueueMail(d.AccountID, d.AccountName, qwNtDeref(d.From), qwNtDeref(d.Subject))
+	case "inbox_mail_batch":
+		a.qwNtMailBatchEvent(ev.Data)
+	}
+}
+
+func qwNtDeref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+var (
+	qwNtBlankLine = regexp.MustCompile(`\n\s*\n`)
+	qwNtSpaces    = regexp.MustCompile(`\s+`)
+)
+
+// qwNtReplyPreview is the first paragraph of the reply's text parts,
+// whitespace collapsed, clamped to 110 characters; "" for a tool-only turn.
+func qwNtReplyPreview(parts []api.Part) string {
+	var texts []string
+	for _, p := range parts {
+		if p.Type == "text" {
+			texts = append(texts, p.Text)
+		}
+	}
+	text := strings.TrimSpace(strings.Join(texts, "\n"))
+	if text == "" {
+		return ""
+	}
+	first := qwNtBlankLine.Split(text, 2)[0]
+	return qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(first, " ")))
+}
+
+// qwNtClamp is fireBackgroundReplyNotification's clamp: 110 characters.
+func qwNtClamp(s string) string {
+	const maxRunes = 110
+	if r := []rune(s); len(r) > maxRunes {
+		s = strings.TrimRight(string(r[:maxRunes]), " \t\n") + "…"
+	}
+	return s
+}
+
+// qwNtReplyNotification reads the finished reply as the server stored it,
+// then raises the toast unless the user is looking at that thread.
+func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
+	if a.client == nil {
+		return
+	}
+	go func() {
+		th, err := a.client.Thread(a.ctx, threadID)
+		if err != nil || th == nil {
+			return
+		}
+		// Model-authored overview: already a whole-task summary.
+		preview := qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(overview, " ")))
+		if preview == "" {
+			var msg *api.Message
+			for i := range th.Messages {
+				if m := &th.Messages[i]; m.ID == messageID || m.Message.ID == messageID {
+					msg = m
+					break
+				}
+			}
+			if msg == nil {
+				return
+			}
+			preview = qwNtReplyPreview(msg.Message.Parts)
+		}
+		if preview == "" {
+			return
+		}
+		title := strings.TrimSpace(th.Title)
+		if title == "" {
+			title = "Alma"
+		}
+		a.update(func() {
+			// focusedWindowShowsThread: the main window, focused, on it.
+			if c2FocusedShowsThread(a, threadID) { // c2_pa.go
+				return
+			}
+			a.qwNtNotify(qwNtNotification{
+				Title:   title,
+				Message: preview,
+				CTA:     "Open conversation",
+				OnClick: func() {
+					a.menusShowWindow()
+					a.navigate(threadID)
+				},
+			})
+		})
+	}()
+}
+
+// New mail: Electron notifies once per ingest batch; the batch boundary is
+// not broadcast, so mails of one account arriving within 1.5s are one
+// batch.
+type qwNtMailBatch struct {
+	name  string
+	mails [][2]string // from, subject
+	timer *time.Timer
+}
+
+var qwNtMail = map[string]*qwNtMailBatch{}
+
+func (a *App) qwNtQueueMail(accountID, accountName, from, subject string) {
+	b := qwNtMail[accountID]
+	if b == nil {
+		b = &qwNtMailBatch{}
+		qwNtMail[accountID] = b
+	}
+	b.name = accountName
+	b.mails = append(b.mails, [2]string{from, subject})
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	cl := a.client
+	b.timer = time.AfterFunc(1500*time.Millisecond, func() {
+		notify := szNtMailNotify(cl, accountID) // sz_nt.go: account.notify
+		a.update(func() {
+			if qwNtMail[accountID] != b {
+				return
+			}
+			delete(qwNtMail, accountID)
+			if !notify {
+				return
+			}
+			title, msg, cta := qwNtMailCopy(i18n.Language(), b.name, b.mails)
+			a.qwNtNotify(qwNtNotification{
+				Title: title, Message: msg, CTA: cta,
+				OnClick: func() { a.openSettingsTab("channels", "email") },
+			})
+		})
+	})
+}
+
+var qwNtSenderRe = regexp.MustCompile(`^(.*?)\s*<[^>]+>$`)
+
+// qwNtSenderName is senderName: `Name <addr>` → `Name`.
+func qwNtSenderName(from string) string {
+	if from == "" {
+		return ""
+	}
+	name := from
+	if m := qwNtSenderRe.FindStringSubmatch(from); m != nil && m[1] != "" {
+		name = m[1]
+	}
+	name = strings.TrimSuffix(strings.TrimPrefix(name, `"`), `"`)
+	return strings.TrimSpace(name)
+}
+
+// qwNtMailCopy is newMailNotificationCopy.
+func qwNtMailCopy(locale, accountName string, mails [][2]string) (title, message, cta string) {
+	lang := "en"
+	switch l := strings.ToLower(locale); {
+	case strings.HasPrefix(l, "zh"):
+		lang = "zh"
+	case strings.HasPrefix(l, "ja"):
+		lang = "ja"
+	}
+	cta = map[string]string{"zh": "在设置中查看", "ja": "設定で表示", "en": "View in Settings"}[lang]
+	if len(mails) == 1 {
+		noSubject := map[string]string{"zh": "(无主题)", "ja": "(件名なし)", "en": "(no subject)"}[lang]
+		subj := mails[0][1]
+		if subj == "" {
+			subj = noSubject
+		}
+		if from := qwNtSenderName(mails[0][0]); from != "" {
+			return accountName, from + ": " + subj, cta
+		}
+		return accountName, subj, cta
+	}
+	latest := qwNtSenderName(mails[len(mails)-1][0])
+	n := len(mails)
+	switch lang {
+	case "zh":
+		message = fmt.Sprintf("%d 封新邮件", n)
+		if latest != "" {
+			message += "，最新来自 " + latest
+		}
+	case "ja":
+		message = fmt.Sprintf("新着メール %d 件", n)
+		if latest != "" {
+			message += "(最新: " + latest + ")"
+		}
+	default:
+		message = fmt.Sprintf("%d new emails", n)
+		if latest != "" {
+			message += ", latest from " + latest
+		}
+	}
+	return accountName, message, cta
+}

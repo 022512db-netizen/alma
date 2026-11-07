@@ -1,0 +1,414 @@
+package app
+
+// The dock's Files tab (FileExplorer.tsx beside FilePreview.tsx): its
+// state, its loaders, and the layout of explorer, resize handle and
+// preview. The explorer is in artifacts_files_explorer.go, the preview in
+// artifacts_files_preview.go and artifacts_files_code.go, the workspace
+// watcher in artifacts_files_watch.go.
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// artFilesState is the Files tab's state.
+type artFilesState struct {
+	// pending is a path artOpenFile asked to show, opened once the tree is in.
+	pending string
+
+	tree     []*api.ArtFileNode
+	loaded   bool
+	loading  bool
+	treeSeq  int
+	expanded map[string]bool
+	selected string
+	scroll   ui.ScrollState
+	reveal   string // a row to scroll into view once built
+
+	filterOpen  bool
+	filterFocus bool
+	query       string
+
+	clip struct {
+		path string
+		cut  bool
+	}
+
+	renameOpen bool
+	renamePath string
+	renameVal  string
+	renamePres presence
+	mkdirOpen  bool
+	mkdirDir   string
+	mkdirVal   string
+	mkdirPres  presence
+	delOpen    bool
+	delPath    string
+	delPres    presence
+
+	view artFileView
+
+	wrap       bool
+	wrapLoaded bool
+	mdCode     bool // the markdown's Code side of Preview | Code
+	editing    bool
+	draft      string
+	saving     bool
+	saveErr    string
+
+	codeScroll ui.ScrollState
+	wrapList   ui.ListState
+
+	md     markdown.Options
+	mdDark bool
+	mdSet  bool
+}
+
+// artFileView is the open file.
+type artFileView struct {
+	path      string
+	kind      string
+	seq       int
+	loading   bool
+	missing   bool
+	err       string
+	content   *api.ArtFileContent
+	unlimited bool // previewing a large file anyway
+
+	// the code view's highlighted lines, for content of this dark scheme
+	lines     [][]ui.Span
+	linesDark bool
+	linesGen  int // x2_codetheme.go
+	linesOf   *api.ArtFileContent
+	codeW     float32 // the widest line, in DIPs
+
+	img        ui.ImageSource
+	imgW, imgH float32
+	zoom       float32 // 0 until fitted
+	panX, panY float32
+	fitFor     [2]float32
+}
+
+// artFileTooLarge is the server's withheld response for a large file.
+func (v *artFileView) tooLarge() bool { return v.content != nil && v.content.TooLarge }
+
+func (st *artFilesState) bind(a *App, s *artState) {
+	*st = artFilesState{pending: st.pending, wrap: st.wrap, wrapLoaded: st.wrapLoaded}
+	st.expanded = map[string]bool{}
+	a.artLoadTree(s)
+}
+
+func (st *artFilesState) leave(a *App, s *artState) {
+	st.treeSeq++
+	st.view.seq++
+	st.tree, st.loaded, st.loading = nil, false, false
+	st.view = artFileView{seq: st.view.seq}
+	st.selected = ""
+	st.editing, st.saving, st.saveErr = false, false, ""
+}
+
+// fileChanged follows the workspace watcher: the open file reloads when it
+// changes, and shows as missing once it (or a folder holding it) goes.
+func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
+	path = strings.TrimPrefix(path, "./")
+	open := st.view.path
+	if open == "" {
+		return
+	}
+	switch event {
+	case "unlink", "unlinkDir":
+		if path == open || strings.HasPrefix(open, path+"/") {
+			st.view.missing = true
+			st.view.loading = false
+		}
+	case "change", "add":
+		if path == open && !st.editing {
+			a.artLoadFile(s, open, false)
+		}
+	}
+}
+
+// artLoadTree fetches the tree over HTTP (the watcher's file_tree_sync
+// keeps it current after).
+func (a *App) artLoadTree(s *artState) {
+	st := &s.files
+	if a.client == nil || s.wsID == "" {
+		return
+	}
+	st.treeSeq++
+	seq, id, hidden := st.treeSeq, s.wsID, s.wsHidden
+	st.loading = true
+	c := a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
+		defer cancel()
+		files, _, err := c.ArtFiles(ctx, id, hidden)
+		a.update(func() {
+			if st.treeSeq != seq || s.wsID != id {
+				return
+			}
+			st.loading = false
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			a.artSetTree(s, files)
+		})
+	}()
+}
+
+// artSetTree takes a new tree, from a fetch or the watcher.
+func (a *App) artSetTree(s *artState, files []*api.ArtFileNode) {
+	st := &s.files
+	st.tree = files
+	st.loaded = true
+	if st.view.path != "" && !st.view.missing && !c1ArtIsAbs(st.view.path) && !ga1HiddenUnshown(s, st.view.path) && artFindNode(files, st.view.path) == nil && st.view.content != nil {
+		// Gone from the tree: the watcher's unlink may not have come (a
+		// rename of a parent outside the watch).
+		st.view.missing = true
+	} else if st.view.missing && artFindNode(files, st.view.path) != nil {
+		a.artLoadFile(s, st.view.path, false)
+	}
+}
+
+func artCtx(a *App) context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+// artSelectFile opens path in the preview.
+func (a *App) artSelectFile(s *artState, path string) {
+	st := &s.files
+	if st.editing && st.view.path != path {
+		st.editing, st.saveErr = false, ""
+	}
+	st.selected = path
+	if st.view.path == path && !st.view.missing {
+		return
+	}
+	st.mdCode = false
+	a.artLoadFile(s, path, false)
+}
+
+// artLoadFile loads path's content (or bytes, for images).
+func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
+	st := &s.files
+	v := &st.view
+	v.seq++
+	seq := v.seq
+	if v.path != path {
+		*v = artFileView{seq: seq}
+	}
+	v.path = path
+	v.kind = artPreviewKind(path)
+	v.loading = v.content == nil && v.img == nil
+	v.missing = false
+	v.err = ""
+	v.unlimited = v.unlimited || unlimited
+	if a.c1ArtLoadExternal(s, path, seq) { // c1_art_view.go: a file outside the workspace
+		return
+	}
+	if a.client == nil || s.wsID == "" {
+		return
+	}
+	c, id := a.client, s.wsID
+	switch v.kind {
+	case artKindImage:
+		go func() {
+			ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
+			defer cancel()
+			b, err := c.ArtFetchBytes(ctx, c.ArtBinaryURL(id, path), 64<<20)
+			var src ui.ImageSource
+			if err == nil {
+				src, err = ui.DecodeImage(b)
+			}
+			a.update(func() {
+				if v.seq != seq {
+					return
+				}
+				v.loading = false
+				if err != nil {
+					if artNotFound(err) {
+						v.missing = true
+					} else {
+						v.err = err.Error()
+					}
+					return
+				}
+				v.img = src
+				v.imgW, v.imgH = ui.ImageSize(src)
+				v.zoom = 0
+			})
+		}()
+	case artKindText:
+		max := int64(-1)
+		if v.unlimited {
+			max = 0
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
+			defer cancel()
+			fc, err := c.ArtFileContent(ctx, id, path, max)
+			a.update(func() {
+				if v.seq != seq {
+					return
+				}
+				v.loading = false
+				if err != nil {
+					if artNotFound(err) {
+						v.missing = true
+						v.content = nil
+					} else {
+						v.err = err.Error()
+					}
+					return
+				}
+				v.content = fc
+			})
+		}()
+	default:
+		v.loading = false
+	}
+}
+
+func artNotFound(err error) bool {
+	if e, ok := err.(*api.Error); ok {
+		return e.Status == 404
+	}
+	return strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")
+}
+
+// artCloseFile is the preview's X.
+func (a *App) artCloseFile(s *artState) {
+	st := &s.files
+	st.view.seq++
+	st.view = artFileView{seq: st.view.seq}
+	st.selected = ""
+	st.editing, st.saveErr = false, ""
+}
+
+// artRevealPath expands path's parents and selects it in the tree.
+func (a *App) artRevealPath(s *artState, path string) {
+	st := &s.files
+	if st.expanded == nil {
+		st.expanded = map[string]bool{}
+	}
+	for _, d := range artParentDirs(path) {
+		st.expanded[d] = true
+	}
+	st.selected = path
+	st.reveal = path
+	if s.explorerCollapsed {
+		s.explorerCollapsed = false
+	}
+}
+
+// artOpenPending opens what artOpenFile asked for, once the tree is in.
+func (a *App) artOpenPending(s *artState) {
+	st := &s.files
+	if st.pending == "" || !st.loaded {
+		return
+	}
+	p := st.pending
+	st.pending = ""
+	a.artRevealPath(s, p)
+	if n := artFindNode(st.tree, p); n != nil && n.Type == "directory" {
+		st.expanded[p] = true
+		return
+	}
+	a.w5ArtAfterReveal(s, p) // w5_resources.go: an end card's preview folds the explorer
+	a.artSelectFile(s, p)
+}
+
+// artFilesTab is the tab: the explorer (or nothing, collapsed), its
+// resize handle, and the preview.
+func (a *App) artFilesTab(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.files
+	if st.expanded == nil {
+		st.expanded = map[string]bool{}
+	}
+	if !st.wrapLoaded {
+		st.wrapLoaded = true
+		var w bool
+		if artPrefGet("alma.filePreview.wordWrap", &w) {
+			st.wrap = w
+		}
+		var ew float32
+		if artPrefGet("alma:explorer-width", &ew) && ew >= artExplorerMin && ew <= artExplorerMax {
+			s.explorerW = ew
+		}
+		var col bool
+		if artPrefGet("alma:explorer-collapsed", &col) {
+			s.explorerCollapsed = col
+		}
+	}
+	if !st.loaded && !st.loading && s.wsID != "" && a.client != nil {
+		a.artLoadTree(s)
+	}
+	a.artOpenPending(s)
+	ui.Row(c.Key("art-files")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+		if !s.explorerCollapsed {
+			w := s.explorerW
+			if w < artExplorerMin {
+				w = artExplorerMin
+			}
+			ui.Column(c.Key("art-explorer")).Width(w).Shrink(0).MinHeight(0).
+				BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
+				a.artExplorer(c, p, s)
+				a.artExplorerHandle(c, p, s)
+			})
+		}
+		ui.Column(c.Key("art-preview")).Grow(1).Shrink(1).MinWidth(0).MinHeight(0).Clip().Children(func() {
+			a.artPreview(c, p, s)
+		})
+	})
+	a.artFileDialogs(c, p, s)
+}
+
+// artExplorerHandle is the explorer's w-1 resize strip on its right edge.
+func (a *App) artExplorerHandle(c *ui.Context, p *theme.Palette, s *artState) {
+	h := ui.Box(c.Key("art-explorer-resize")).Absolute().Top(0).Bottom(0).Right(-1.625).Width(3.25).
+		Cursor(ui.CursorResizeColumn)
+	if !s.explorerResizing {
+		szTitleTip(c, p, h, sbDividerHint())
+	}
+	if dx, _, ok := h.Dragged(); ok {
+		if !s.explorerResizing {
+			s.explorerResizing = true
+			s.explorerStartW = s.explorerW
+		}
+		// Dragged is per frame: the start width carries the unclamped sum.
+		s.explorerStartW += dx
+		s.explorerW = max(float32(artExplorerMin), min(float32(artExplorerMax), s.explorerStartW))
+	}
+	if _, _, ended := h.DragEnded(); ended {
+		s.explorerResizing = false
+		artPrefSet("alma:explorer-width", s.explorerW)
+	}
+	if h.DoubleClicked() {
+		s.explorerW = artExplorerDefault
+		artPrefSet("alma:explorer-width", s.explorerW)
+	}
+	switch {
+	case s.explorerResizing:
+		h.Background(p.Primary.Alpha(0.3))
+	case h.Hovered():
+		h.Background(p.Primary.Alpha(0.2))
+	}
+	h.Transition(colorFade(hoverDuration))
+}
+
+// artSetExplorerCollapsed folds the explorer away or back.
+func (a *App) artSetExplorerCollapsed(s *artState, v bool) {
+	s.explorerCollapsed = v
+	artPrefSet("alma:explorer-collapsed", v)
+}

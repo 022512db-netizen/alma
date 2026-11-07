@@ -1,0 +1,571 @@
+package app
+
+import (
+	"encoding/json"
+	"math"
+	"runtime"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// sbMenuState is an open thread context menu: the row and the pointer.
+type sbMenuState struct {
+	threadID string
+	x, y     float32
+	footer   bool // GTD's Batch Actions button: no summarize item
+	inst     any  // the GTD list item it opened on: a thread shows in several sections
+}
+
+// sbWsMenuState is an open project-header context menu.
+type sbWsMenuState struct {
+	wsID string
+	x, y float32
+}
+
+func (a *App) sbOpenMenu(id string, x, y float32) {
+	if a.renaming != "" {
+		return
+	}
+	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
+	a.sb.subOpen = ""
+	a.armedDelete = ""
+}
+
+// sbMenuItem is ContextMenuItem: px-2 py-1.5, gap-2, a 14px icon and
+// text-sm that wraps (w-48 menus wrap "Remove from Favorites"), mb 1.625
+// under the next item; hover bg-muted.
+func sbMenuItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
+	return sbMenuItemSized(c, p, key, icon, 14, iconFg, label, fg, trailing)
+}
+
+// sbMenuItemSized is sbMenuItem with the icon's size: an svg Radix lets
+// shrink renders smaller beside a label that wraps.
+func sbMenuItemSized(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconSize float32, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0)
+	if b.Hovered() {
+		b.Background(p.Muted)
+		if fg = w3MenuHover(b, fg); w3On() { // w3_retro.go
+			iconFg = fg
+		}
+	}
+	return b.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(iconFg).Shrink(0)
+		}
+		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+		if trailing != nil {
+			trailing()
+		}
+	})
+}
+
+// sbMenuPos places a context menu as Radix does: at the integer pointer,
+// 2 right, flipped inside the window.
+func sbMenuPos(c *ui.Context, x, y, w, h float32) (float32, float32) {
+	ww, wh := c.Size()
+	x, y = float32(math.Floor(float64(x)))+2, float32(math.Floor(float64(y)))
+	if x+w > ww-4 {
+		x = ww - 4 - w
+	}
+	if h > 0 && y+h > wh-4 {
+		y = max(4, wh-4-h)
+	}
+	return x, y
+}
+
+// sbThreadMenu is the rows' context menu for the current mode, with the
+// delete, batch-delete and project-delete confirms. It replaces the old
+// threadMenu (overlays.go hooks here).
+func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
+	a.sbInit()
+	s := &a.sb
+	a.sbConfirms(c, p)
+	a.sbWsMenu(c, p)
+	a.sbPinMenu(c, p)
+	a.sbGtdMenu(c, p)
+	open := s.menu != nil
+	if open {
+		s.menuShown = *s.menu
+	}
+	if !s.menuPres.shown(open) {
+		return true
+	}
+	m := &s.menuShown
+	t := a.threadByID(m.threadID)
+	if t == nil {
+		s.menu, s.menuPres = nil, presence{}
+		return true
+	}
+	gtd := a.sidebarMode == "gtd"
+	proj := a.sidebarMode == "project"
+	w := float32(156)
+	if gtd {
+		w = 182
+	}
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("sb-thread-menu")), p, w)
+		h := panel.LayoutBounds().H
+		x, y, dx := mrCtxPosC(c, m.x, m.y, w, h) // mr_ctxmenu.go: Radix flip
+		panel.Absolute().Left(x).Top(y)
+		s.menuPres.radix(panel, open, dx, 0, .5, .5)
+		var subAt ui.Rect
+		panel.Children(func() {
+			close := func() { s.menu = nil; s.subOpen = "" }
+			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+				b := sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)
+				if b.Hovered() && s.subOpen != "" {
+					s.subOpen = ""
+				}
+				return b.Clicked() && open
+			}
+			sub := func(key string, icon *ui.SVG, label string) {
+				b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
+					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+				})
+				if s.subOpen == key {
+					b.Background(p.Muted)
+					subAt = b.Bounds()
+				}
+				if (b.Hovered() || b.Clicked()) && open {
+					s.subOpen = key
+				}
+			}
+			if gtd && a.selectMode && a.selected[t.ID] {
+				a.sbBatchMenuItems(c, p, item, sub, close)
+				return
+			}
+			if gtd && !a.selectMode {
+				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.gtd.selectMode", "Select Mode"), p.Foreground) {
+					a.sbEnterSelect(t.ID)
+					close()
+				}
+				menuSeparator(c, p)
+			}
+			if item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
+				a.renaming, a.renameText = t.ID, sbTitle(t)
+				close()
+			}
+			if item("copy", luCopy, p.Foreground, i18n.T("sidebar.contextMenu.copyId", "Copy thread ID"), p.Foreground) {
+				c.WriteClipboard(t.ID)
+				a.showSuccess(i18n.T("common.copied", "Copied"), "")
+				close()
+			}
+			if a.sb.teamHosting && !sbIsCron(t) {
+				shared := sbThreadMeta(t).TeamShared
+				on := shared != nil && shared != false
+				label := i18n.T("sidebar.contextMenu.shareWithTeam", "Share with team")
+				if on {
+					label = i18n.T("sidebar.contextMenu.stopSharingWithTeam", "Stop sharing with team")
+				}
+				if item("team", sbIUsers, p.Foreground, label, p.Foreground) {
+					a.sbShareWithTeam(t.ID, !on)
+					close()
+				}
+			}
+			favIcon, favFg := luStar, p.Foreground
+			favLabel := i18n.T("sidebar.contextMenu.favorite", "Add to Favorites")
+			if t.IsFavorited {
+				favIcon, favFg = sbIStarFill, sbAmber.Alpha(0.5)
+				favLabel = i18n.T("sidebar.contextMenu.unfavorite", "Remove from Favorites")
+			}
+			if item("fav", favIcon, favFg, favLabel, p.Foreground) {
+				a.sbToggleFavorite(t.ID)
+				close()
+			}
+			if !gtd && t.IsFavorited {
+				ic, fg := luStar, p.MutedForeground
+				label := i18n.T("sidebar.contextMenu.pinFavorite", "Add to Project Card")
+				if t.IsFavoritePinned {
+					ic, fg = sbIStarFill, sbAmber
+					label = i18n.T("sidebar.contextMenu.unpinFavorite", "Remove from Project Card")
+				}
+				if item("pinfav", ic, fg, label, p.Foreground) {
+					a.sbToggleFavoritePin(t.ID)
+					close()
+				}
+			}
+			if proj {
+				pinned := t.SidebarPinSlot != nil
+				switch {
+				case pinned:
+					if item("pin", sbIPinFill, p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"), p.Foreground) {
+						a.sbSetPin(t.ID, 0)
+						close()
+					}
+				case a.sbFreePinSlot() > 0:
+					if item("pin", sbIPin, p.Foreground, i18n.T("sidebar.pinned.pin", "Pin to sidebar"), p.Foreground) {
+						a.sbSetPin(t.ID, a.sbFreePinSlot())
+						close()
+					}
+				default:
+					sub("pin", sbIPin, i18n.T("sidebar.pinned.pin", "Pin to sidebar"))
+				}
+			}
+			if gtd {
+				menuSeparator(c, p)
+				sub("status", sbIListTodo, i18n.T("sidebar.gtd.setStatus", "Set Status"))
+				if len(a.sb.lp.labels.list) > 0 {
+					sub("labels", sbITag, i18n.T("sidebar.gtd.setLabels", "Set Labels"))
+				}
+				menuSeparator(c, p)
+				// The two-line label squeezes the unshrunk Compass to ~11.25.
+				summ := sbMenuItemSized(c, p, "summ", sbICompass, 11.25, p.Foreground, i18n.T("sidebar.gtd.summarize", "Have Alma read this conversation"), p.Foreground, nil)
+				if summ.Hovered() && s.subOpen != "" {
+					s.subOpen = ""
+				}
+				if summ.Clicked() && open {
+					a.sbSummarize([]string{t.ID})
+					close()
+				}
+				menuSeparator(c, p)
+			} else {
+				menuSeparator(c, p)
+				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.contextMenu.selectMode", "Select Mode"), p.Foreground) {
+					a.sbEnterSelect(t.ID)
+					close()
+				}
+			}
+			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0).Clicked() && open {
+				s.delID = t.ID
+				close()
+			}
+		})
+		subPanel := ui.Element{}
+		if s.subOpen != "" && open && subAt.W > 0 {
+			subPanel = a.sbSubMenu(c, p, t, x+w-4, subAt.Y)
+			m1SubPlace(c, "sb", s.subOpen, subPanel, subAt, x+w-4, subAt.Y) // m1_submenu.go: flip, shift, enter; top on the trigger's (Radix align start)
+		} else {
+			m1SubGone(c, "sb")
+		}
+		a.m1SbSubGhost(c, p, t) // m1_submenu.go: the closed submenu's animate-out
+		if open && panel.OverlayShortcut(0, ui.KeyEscape) {
+			s.menu, s.subOpen = nil, ""
+		}
+		if open && panel.PressedOutside() && (subPanel == ui.Element{} || subPanel.PressedOutside()) {
+			s.menu, s.subOpen = nil, ""
+		}
+	})
+	return true
+}
+
+// sbSubMenu is the open submenu: Set Status, Set Labels, or which pinned
+// thread to replace.
+func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
+	s := &a.sb
+	w := float32(104)
+	if s.subOpen == "pin" {
+		w = 208
+	}
+	sp := menuPanel(ui.Column(c.Key("sb-sub-"+s.subOpen)), p, 0).MinWidth(w).Absolute().Left(x).Top(y)
+	if s.subOpen == "pin" {
+		sp.Width(w)
+	} else {
+		sp.Width(ui.Auto)
+	}
+	sp.Children(func() {
+		close := func() { s.menu, s.subOpen = nil, "" }
+		check := func() {
+			ui.Icon(c, sbICircleCheck).Size(12, 12).TextColor(p.Primary).Shrink(0).MarginStart(6.5)
+		}
+		switch s.subOpen {
+		case "status":
+			cur := sbThreadMeta(t).GtdStatus
+			for _, st := range sbGtdStatuses {
+				on := cur == st.id
+				fg := p.Foreground
+				var tr func()
+				if on {
+					fg, tr = p.Primary, check
+				}
+				if sbMenuItem(c, p, st.id, st.icon, fg, i18n.T(st.key, st.en), p.Foreground, tr).Clicked() {
+					a.sbSetStatus([]string{t.ID}, st.id)
+					close()
+				}
+			}
+		case "bstatus":
+			for _, st := range sbGtdStatuses {
+				if sbMenuItem(c, p, st.id, st.icon, p.Foreground, i18n.T(st.key, st.en), p.Foreground, nil).Clicked() {
+					a.sbSetStatus(a.sbSelectedIDs(), st.id)
+					close()
+				}
+			}
+		case "blabels":
+			for _, lb := range a.sbSortedLabels() {
+				if a.sbLabelItem(c, p, lb, nil).Clicked() {
+					a.sbToggleLabel(a.sbSelectedIDs(), lb.ID)
+					close()
+				}
+			}
+		case "labels":
+			has := map[string]bool{}
+			for _, id := range sbThreadMeta(t).LabelIDs {
+				has[id] = true
+			}
+			for _, lb := range a.sbSortedLabels() {
+				var tr func()
+				if has[lb.ID] {
+					tr = check
+				}
+				b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0)
+				if b.Hovered() {
+					b.Background(p.Muted)
+				}
+				b.Children(func() {
+					ui.Box(c).Size(9.75, 9.75).Radius(4.875).Background(ui.Hex(lb.Color)).Shrink(0)
+					ui.Text(c, lb.Name).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
+					if tr != nil {
+						tr()
+					}
+				})
+				if b.Clicked() {
+					a.sbToggleLabel([]string{t.ID}, lb.ID)
+					close()
+				}
+			}
+		case "pin":
+			ui.Text(c, i18n.T("sidebar.pinned.replaceTitle", "Choose a pinned thread to replace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+			for i, pt := range a.sbPinned() {
+				if pt == nil {
+					continue
+				}
+				slot := i + 1
+				if sbMenuItem(c, p, "slot"+strconv.Itoa(slot), sbIPin, p.MutedForeground, sbTitle(pt), p.Foreground, nil).Clicked() {
+					a.sbSetPin(t.ID, slot)
+					close()
+				}
+			}
+		}
+	})
+	return sp
+}
+
+// sbEnterSelect starts Select Mode with id picked.
+func (a *App) sbEnterSelect(id string) {
+	a.selectMode = true
+	a.selected = map[string]bool{id: true}
+	a.sb.lastSel = -1
+	for k, i := range a.sbVisible() {
+		if a.threads[i].ID == id {
+			a.sb.lastSel = k
+		}
+	}
+}
+
+func sbIsCron(t *api.Thread) bool {
+	var m struct {
+		IsCron bool `json:"isCron"`
+	}
+	if len(t.Metadata) > 0 {
+		_ = json.Unmarshal(t.Metadata, &m)
+	}
+	return m.IsCron
+}
+
+// sbShareWithTeam is ShareWithTeamMenuItem's toggle.
+func (a *App) sbShareWithTeam(id string, share bool) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		var err error
+		if share {
+			err = c.SBShareThread(a.ctx, id)
+		} else {
+			err = c.SBUnshareThread(a.ctx, id)
+		}
+		a.update(func() {
+			switch {
+			case err != nil:
+				a.showError(err.Error())
+			case share:
+				a.showSuccess(i18n.T("sidebar.contextMenu.sharedWithTeam", "Shared with the team"), "")
+			default:
+				a.showSuccess(i18n.T("sidebar.contextMenu.stoppedSharingWithTeam", "No longer shared with the team"), "")
+			}
+		})
+	}()
+}
+
+// sbSummarize is handleSummarize: queue the threads for Alma to read.
+func (a *App) sbSummarize(ids []string) {
+	c := a.client
+	if c == nil || len(ids) == 0 {
+		return
+	}
+	go func() {
+		q, sk, err := c.SBBackfillBriefs(a.ctx, ids)
+		a.update(func() {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			desc := ""
+			if sk > 0 {
+				desc = strconv.Itoa(q) + " / " + strconv.Itoa(len(ids))
+			}
+			a.pushToast(toastPlain, i18n.T("sidebar.gtd.summarizeQueued", "Queued — Alma will read them in the background"), desc)
+		})
+	}()
+	a.selectMode, a.selected = false, map[string]bool{}
+}
+
+// sbConfirms are the AlertDialogs: one thread, the selection, a project.
+func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	if s.delID != "" {
+		s.delShown = s.delID
+	}
+	g3AlertDialog(c, p, "sb-del", &s.delPres, s.delID != "", func() { s.delID = "" },
+		i18n.T("sidebar.deleteConfirm.title", "Delete Thread"),
+		i18n.T("sidebar.deleteConfirm.description", "Are you sure you want to delete this thread? This action cannot be undone."),
+		func() {
+			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				s.delID = ""
+			}
+			if g3AlertButton(c, p, true, i18n.T("common.delete", "Delete")).Clicked() && s.delID != "" {
+				a.sbDeleteRow(s.delID)
+				s.delID = ""
+			}
+		})
+	n := 0
+	for _, v := range a.selected {
+		if v {
+			n++
+		}
+	}
+	g3AlertDialog(c, p, "sb-batch", &s.batchPres, s.batch, func() { s.batch = false },
+		a1BatchDeleteTitle(a.sidebarMode == "gtd"), a1BatchDeleteDesc(a.sidebarMode == "gtd", n), // a1_main.go
+		func() {
+			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				s.batch = false
+			}
+			if g3AlertButton(c, p, true, i18n.T("common.delete", "Delete")).Clicked() && s.batch {
+				a.sbmoBatchDelete() // staggered smoke, sidebar_sbmo.go
+				a.sbTouch()
+				s.batch = false
+				a.selectMode, a.selected = false, map[string]bool{}
+			}
+		})
+	if s.wsDel != nil {
+		s.wsDelShown = *s.wsDel
+	}
+	desc := i18n.T("workspace.deleteKeepThreads.description", "This only removes the project from Alma. The project folder is not deleted.")
+	if s.wsDelCount > 0 {
+		desc = i18n.T("workspace.deleteKeepThreads.descriptionWithThreads", "", "count", s.wsDelCount)
+	}
+	g3AlertDialog(c, p, "sb-wsdel", &s.wsDelPres, s.wsDel != nil, func() { s.wsDel = nil },
+		i18n.T("workspace.deleteKeepThreads.title", "Delete project “{{name}}”?", "name", s.wsDelShown.Name), desc,
+		func() {
+			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				s.wsDel = nil
+			}
+			if g3AlertButton(c, p, true, i18n.T("workspace.deleteKeepThreads.confirm", "Delete Project")).Clicked() && s.wsDel != nil {
+				a.sbDeleteWorkspace(s.wsDel.ID)
+				s.wsDel = nil
+			}
+		})
+	// The GTD label dialogs (create/edit, delete) from Settings' label UI.
+	if a.sidebarMode == "gtd" {
+		a.uiSLabelDialog(c, p, &s.lp)
+		a.uiSDeleteDialog(c, p, &s.lp)
+	}
+}
+
+func (a *App) sbDeleteWorkspace(id string) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		err := c.DeleteWorkspace(a.ctx, id)
+		a.update(func() {
+			if err != nil {
+				a.pushToast(toastError, i18n.T("workspace.deleteFailed", "Failed to delete project"), err.Error()) // ProjectSidebar
+			}
+			a.sbFetchWorkspaces()
+			a.fetchThreads()
+		})
+	}()
+}
+
+// sbWsMenu is a project header's context menu (w-48): open the folder,
+// delete the project.
+func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	open := s.wsMenu != nil
+	if open {
+		s.wsMenuLast = *s.wsMenu
+	}
+	if !s.wsMenuPres.shown(open) {
+		return
+	}
+	ws := a.sbWorkspace(s.wsMenuLast.wsID)
+	if ws == nil {
+		s.wsMenu, s.wsMenuPres = nil, presence{}
+		return
+	}
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("sb-ws-menu")), p, 156)
+		x, y, dx := mrCtxPosC(c, s.wsMenuLast.x, s.wsMenuLast.y, 156, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
+		panel.Absolute().Left(x).Top(y)
+		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
+		panel.Children(func() {
+			canOpen := ws.RemoteHostID == nil
+			if canOpen {
+				label := i18n.T("workspace.openInExplorer", "Open in Explorer")
+				if runtime.GOOS == "darwin" {
+					label = i18n.T("workspace.openInFinder", "Open in Finder")
+				}
+				if sbMenuItem(c, p, "open", sbIFolderOpen, p.Foreground, label, p.Foreground, nil).Clicked() && open {
+					openExternal("file://" + ws.Path)
+					s.wsMenu = nil
+				}
+			}
+			if !ws.IsDefault {
+				if canOpen {
+					menuSeparator(c, p)
+				}
+				if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("workspace.deleteKeepThreads.menu", "Delete Project…"), p.Destructive, nil).Margin(0).Clicked() && open {
+					w := *ws
+					s.wsDel = &w
+					s.wsDelCount = a.sbWsThreadCount(ws.ID)
+					s.wsMenu = nil
+				}
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			s.wsMenu = nil
+		}
+	})
+}
+
+// sbShortcuts are the sidebar's keys: Ctrl+Tab / Ctrl+Shift+Tab walk the
+// threads, F2 renames the current one.
+func (a *App) sbShortcuts(c *ui.Context) {
+	if a.kbSShortcut(c, "nextThread", ui.Ctrl, ui.KeyTab) {
+		a.sbNavigateRelative(1)
+	}
+	if a.kbSShortcut(c, "previousThread", ui.Ctrl|ui.Shift, ui.KeyTab) {
+		a.sbNavigateRelative(-1)
+	}
+	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" {
+		if t := a.threadByID(a.current); t != nil {
+			a.renaming, a.renameText = t.ID, sbTitle(t)
+		}
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		s := &a.sb
+		switch {
+		case s.menu != nil:
+			s.menu, s.subOpen = nil, ""
+		case s.wsMenu != nil:
+			s.wsMenu = nil
+		}
+	}
+}

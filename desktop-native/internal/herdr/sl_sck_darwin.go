@@ -1,0 +1,574 @@
+//go:build darwin
+
+package herdr
+
+// ScreenCaptureKit through purego (no cgo): SCShareableContent for the
+// displays and windows, an SCStream per capture whose output object (an
+// Objective-C class made here) gets the frames as 420v CVPixelBuffers at
+// the encoder's size, which go to VideoToolbox as they are
+// (z4VTEncoder.EncodeNative), and the sound as float32 PCM.
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+)
+
+type slCGRect struct {
+	X, Y, W, H float64
+}
+
+// slABL2 is an AudioBufferList with room for two buffers.
+type slABL2 struct {
+	Number uint32
+	_      uint32
+	B      [2]struct {
+		Channels uint32
+		Size     uint32
+		Data     uintptr
+	}
+}
+
+const (
+	slPix420v        = 0x34323076 // kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+	slOutScreen      = 0          // SCStreamOutputTypeScreen
+	slOutAudio       = 1          // SCStreamOutputTypeAudio
+	slFrameComplete  = 0          // SCFrameStatusComplete
+	slNonInterleaved = 1 << 5     // kAudioFormatFlagIsNonInterleaved
+	slCFNumberSInt64 = 4
+)
+
+var slSCK struct {
+	once sync.Once
+	err  error
+
+	cfRelease         func(p uintptr)
+	cfArrayCount      func(a uintptr) int
+	cfArrayAt         func(a uintptr, i int) uintptr
+	cfDictGet         func(d, k uintptr) uintptr
+	cfNumberGet       func(n uintptr, typ int, out unsafe.Pointer) bool
+	pbRetain          func(pb uintptr) uintptr
+	pbRelease         func(pb uintptr)
+	pbWidth           func(pb uintptr) uintptr
+	pbHeight          func(pb uintptr) uintptr
+	sbImage           func(sbuf uintptr) uintptr
+	sbAttachments     func(sbuf uintptr, create bool) uintptr
+	sbFormat          func(sbuf uintptr) uintptr
+	sbNumSamples      func(sbuf uintptr) int64
+	sbAudioList       func(sbuf uintptr, sizeOut *uintptr, abl unsafe.Pointer, ablSize uintptr, a1, a2 uintptr, flags uint32, bb *uintptr) int32
+	audioASBD         func(desc uintptr) uintptr
+	queueCreate       func(label string, attr uintptr) uintptr
+	kFrameStatus      uintptr
+	outClass          objc.Class
+	live              sync.Map // output object -> *slSCKCapture
+	sel               func(string) objc.SEL
+	sNew, sAlloc      objc.SEL
+	sRelease, sRetain objc.SEL
+}
+
+func slLoadSCK() error {
+	slSCK.once.Do(func() {
+		v := &slSCK
+		open := func(path string) uintptr {
+			if v.err != nil {
+				return 0
+			}
+			h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				v.err = err
+			}
+			return h
+		}
+		fw := func(name string) string { return "/System/Library/Frameworks/" + name + ".framework/" + name }
+		sck, cf, cm, cv := open(fw("ScreenCaptureKit")), open(fw("CoreFoundation")), open(fw("CoreMedia")), open(fw("CoreVideo"))
+		sys := open("/usr/lib/libSystem.B.dylib")
+		if v.err != nil {
+			return
+		}
+		reg := func(fptr any, lib uintptr, name string) {
+			p, err := purego.Dlsym(lib, name)
+			if err != nil {
+				if v.err == nil {
+					v.err = err
+				}
+				return
+			}
+			purego.RegisterFunc(fptr, p)
+		}
+		reg(&v.cfRelease, cf, "CFRelease")
+		reg(&v.cfArrayCount, cf, "CFArrayGetCount")
+		reg(&v.cfArrayAt, cf, "CFArrayGetValueAtIndex")
+		reg(&v.cfDictGet, cf, "CFDictionaryGetValue")
+		reg(&v.cfNumberGet, cf, "CFNumberGetValue")
+		reg(&v.pbRetain, cv, "CVPixelBufferRetain")
+		reg(&v.pbRelease, cv, "CVPixelBufferRelease")
+		reg(&v.pbWidth, cv, "CVPixelBufferGetWidth")
+		reg(&v.pbHeight, cv, "CVPixelBufferGetHeight")
+		reg(&v.sbImage, cm, "CMSampleBufferGetImageBuffer")
+		reg(&v.sbAttachments, cm, "CMSampleBufferGetSampleAttachmentsArray")
+		reg(&v.sbFormat, cm, "CMSampleBufferGetFormatDescription")
+		reg(&v.sbNumSamples, cm, "CMSampleBufferGetNumSamples")
+		reg(&v.sbAudioList, cm, "CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer")
+		reg(&v.audioASBD, cm, "CMAudioFormatDescriptionGetStreamBasicDescription")
+		reg(&v.queueCreate, sys, "dispatch_queue_create")
+		if v.err != nil {
+			return
+		}
+		if p, err := purego.Dlsym(sck, "SCStreamFrameInfoStatus"); err == nil && p != 0 {
+			v.kFrameStatus = **(**uintptr)(unsafe.Pointer(&p))
+		}
+		if objc.GetClass("SCStream") == 0 {
+			v.err = errors.New("ScreenCaptureKit has no SCStream (macOS 12.3+)")
+			return
+		}
+		v.sel = objc.RegisterName
+		v.sNew, v.sAlloc, v.sRelease, v.sRetain = v.sel("new"), v.sel("alloc"), v.sel("release"), v.sel("retain")
+		var protos []*objc.Protocol
+		for _, name := range []string{"SCStreamOutput", "SCStreamDelegate"} {
+			if p := objc.GetProtocol(name); p != nil {
+				protos = append(protos, p)
+			}
+		}
+		v.outClass, v.err = objc.RegisterClass("AlmaScreenLiveOutput", objc.GetClass("NSObject"), protos, nil, []objc.MethodDef{
+			{Cmd: v.sel("stream:didOutputSampleBuffer:ofType:"), Fn: slOnSample},
+			{Cmd: v.sel("stream:didStopWithError:"), Fn: slOnStop},
+		})
+	})
+	return slSCK.err
+}
+
+func init() {
+	slStartCapture = slStartSCK
+	slListSources = slListSCK
+}
+
+// slPool runs fn on one OS thread inside an autorelease pool.
+func slPool(fn func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(slSCK.sNew)
+	defer pool.Send(slSCK.sel("drain"))
+	fn()
+}
+
+func slString(id objc.ID) string {
+	if id == 0 {
+		return ""
+	}
+	p := objc.Send[uintptr](id, slSCK.sel("UTF8String"))
+	if p == 0 {
+		return ""
+	}
+	n := 0
+	for *(*byte)(rtcCPtr(p + uintptr(n))) != 0 {
+		n++
+	}
+	return string(unsafe.Slice((*byte)(rtcCPtr(p)), n))
+}
+
+func slNSError(err objc.ID) error {
+	if err == 0 {
+		return nil
+	}
+	code := objc.Send[int](err, slSCK.sel("code"))
+	return fmt.Errorf("%s (%d)", slString(err.Send(slSCK.sel("localizedDescription"))), code)
+}
+
+func slArray(a objc.ID) []objc.ID {
+	if a == 0 {
+		return nil
+	}
+	n := objc.Send[uint64](a, slSCK.sel("count"))
+	out := make([]objc.ID, 0, n)
+	for i := uint64(0); i < n; i++ {
+		out = append(out, a.Send(slSCK.sel("objectAtIndex:"), i))
+	}
+	return out
+}
+
+func slResponds(id objc.ID, sel string) bool {
+	return objc.Send[bool](id, slSCK.sel("respondsToSelector:"), slSCK.sel(sel))
+}
+
+// slShareable is SCShareableContent's current content, retained (the
+// caller releases it); this asks for the Screen Recording permission when
+// the app has none.
+func slShareable() (objc.ID, error) {
+	if err := slLoadSCK(); err != nil {
+		return 0, err
+	}
+	type res struct {
+		content objc.ID
+		err     error
+	}
+	ch := make(chan res, 1)
+	block := objc.NewBlock(func(_ objc.Block, content, nserr objc.ID) {
+		if content != 0 {
+			content.Send(slSCK.sRetain)
+		}
+		ch <- res{content, slNSError(nserr)}
+	})
+	defer block.Release()
+	slPool(func() {
+		objc.ID(objc.GetClass("SCShareableContent")).Send(
+			slSCK.sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), true, true, block)
+	})
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			if r.content != 0 {
+				r.content.Send(slSCK.sRelease)
+			}
+			return 0, r.err
+		}
+		if r.content == 0 {
+			return 0, errors.New("ScreenCaptureKit: no shareable content")
+		}
+		return r.content, nil
+	case <-time.After(10 * time.Second):
+		return 0, errors.New("ScreenCaptureKit: shareable content timed out")
+	}
+}
+
+func slListSCK(screens, windows bool) ([]SlSource, error) {
+	content, err := slShareable()
+	if err != nil {
+		return nil, err
+	}
+	defer content.Send(slSCK.sRelease)
+	var out []SlSource
+	slPool(func() {
+		if screens {
+			for i, d := range slArray(content.Send(slSCK.sel("displays"))) {
+				id := objc.Send[uint32](d, slSCK.sel("displayID"))
+				name := "Entire Screen"
+				if i > 0 {
+					name = "Screen " + strconv.Itoa(i+1)
+				}
+				out = append(out, SlSource{ID: "screen:" + strconv.FormatUint(uint64(id), 10) + ":0", Name: name, DisplayID: strconv.FormatUint(uint64(id), 10)})
+			}
+		}
+		if windows {
+			for _, w := range slArray(content.Send(slSCK.sel("windows"))) {
+				if objc.Send[int](w, slSCK.sel("windowLayer")) != 0 {
+					continue
+				}
+				id := objc.Send[uint32](w, slSCK.sel("windowID"))
+				out = append(out, SlSource{ID: "window:" + strconv.FormatUint(uint64(id), 10) + ":0", Name: slString(w.Send(slSCK.sel("title")))})
+			}
+		}
+	})
+	return out, nil
+}
+
+// slFrame is one captured picture (a retained CVPixelBuffer).
+type slFrame struct {
+	pb   uintptr
+	w, h int
+	refs atomic.Int32
+}
+
+func (f *slFrame) Size() (int, int)       { return f.w, f.h }
+func (f *slFrame) CVPixelBuffer() uintptr { return f.pb }
+func (f *slFrame) Retain()                { f.refs.Add(1) }
+func (f *slFrame) Release() {
+	if f.refs.Add(-1) == 0 {
+		slSCK.pbRelease(f.pb)
+	}
+}
+
+type slSCKCapture struct {
+	o       SlCaptureOptions
+	stream  objc.ID
+	output  objc.ID
+	w, h    int
+	audio   bool
+	stopped atomic.Bool
+	pcm     []float32
+	warned  bool
+}
+
+func (c *slSCKCapture) Size() (int, int) { return c.w, c.h }
+func (c *slSCKCapture) Audio() bool      { return c.audio }
+
+func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
+	if o.DisplayID == 0 && o.WindowID == 0 {
+		return nil, errors.New("no display or window to capture")
+	}
+	content, err := slShareable()
+	if err != nil {
+		return nil, err
+	}
+	defer content.Send(slSCK.sRelease)
+	c := &slSCKCapture{o: o}
+	var startErr error
+	slPool(func() {
+		sel := slSCK.sel
+		filter := objc.ID(0)
+		if o.DisplayID != 0 {
+			for _, d := range slArray(content.Send(sel("displays"))) {
+				if objc.Send[uint32](d, sel("displayID")) == o.DisplayID {
+					empty := objc.ID(objc.GetClass("NSArray")).Send(sel("array"))
+					filter = objc.ID(objc.GetClass("SCContentFilter")).Send(slSCK.sAlloc).Send(sel("initWithDisplay:excludingWindows:"), d, empty)
+					break
+				}
+			}
+		} else {
+			for _, w := range slArray(content.Send(sel("windows"))) {
+				if objc.Send[uint32](w, sel("windowID")) == o.WindowID {
+					filter = objc.ID(objc.GetClass("SCContentFilter")).Send(slSCK.sAlloc).Send(sel("initWithDesktopIndependentWindow:"), w)
+					break
+				}
+			}
+		}
+		if filter == 0 {
+			startErr = fmt.Errorf("ScreenCaptureKit: display %d / window %d not found", o.DisplayID, o.WindowID)
+			return
+		}
+		defer filter.Send(slSCK.sRelease)
+		// The source's size in pixels (macOS 14 tells it; before, points).
+		pw, ph := 0.0, 0.0
+		if slResponds(filter, "contentRect") {
+			r := objc.Send[slCGRect](filter, sel("contentRect"))
+			scale := 1.0
+			if slResponds(filter, "pointPixelScale") {
+				scale = float64(objc.Send[float32](filter, sel("pointPixelScale")))
+			}
+			pw, ph = r.W*scale, r.H*scale
+		}
+		if pw < 2 || ph < 2 {
+			pw, ph = 1920, 1080
+		}
+		c.w, c.h = slFit(pw, ph, o.MaxW, o.MaxH)
+		cfg := objc.ID(objc.GetClass("SCStreamConfiguration")).Send(slSCK.sNew)
+		defer cfg.Send(slSCK.sRelease)
+		cfg.Send(sel("setWidth:"), uintptr(c.w))
+		cfg.Send(sel("setHeight:"), uintptr(c.h))
+		cfg.Send(sel("setMinimumFrameInterval:"), z4CMTime{Value: 1, Timescale: int32(o.FPS), Flags: 1})
+		cfg.Send(sel("setPixelFormat:"), uint32(slPix420v))
+		cfg.Send(sel("setShowsCursor:"), true)
+		cfg.Send(sel("setQueueDepth:"), 5)
+		if slResponds(cfg, "setScalesToFit:") {
+			cfg.Send(sel("setScalesToFit:"), true)
+		}
+		if o.Audio && slResponds(cfg, "setCapturesAudio:") {
+			cfg.Send(sel("setCapturesAudio:"), true)
+			cfg.Send(sel("setSampleRate:"), SlOpusRate)
+			cfg.Send(sel("setChannelCount:"), SlOpusChannels)
+			c.audio = true
+		}
+		c.output = objc.ID(slSCK.outClass).Send(slSCK.sNew)
+		slSCK.live.Store(c.output, c)
+		c.stream = objc.ID(objc.GetClass("SCStream")).Send(slSCK.sAlloc).Send(sel("initWithFilter:configuration:delegate:"), filter, cfg, c.output)
+		if c.stream == 0 {
+			startErr = errors.New("ScreenCaptureKit: no stream")
+			return
+		}
+		queue := slSCK.queueCreate("now.alma.screen-live\x00", 0)
+		var nserr objc.ID
+		if !objc.Send[bool](c.stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), c.output, slOutScreen, queue, unsafe.Pointer(&nserr)) {
+			startErr = fmt.Errorf("ScreenCaptureKit: video output: %v", slNSError(nserr))
+			return
+		}
+		if c.audio {
+			nserr = 0
+			if !objc.Send[bool](c.stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), c.output, slOutAudio, queue, unsafe.Pointer(&nserr)) {
+				c.audio = false
+			}
+		}
+	})
+	if startErr == nil {
+		startErr = slStreamCall(c.stream, "startCaptureWithCompletionHandler:")
+	}
+	if startErr != nil {
+		c.release()
+		return nil, startErr
+	}
+	return c, nil
+}
+
+// slStreamCall sends a selector that takes a completion handler(NSError)
+// and waits for it.
+func slStreamCall(stream objc.ID, sel string) error {
+	ch := make(chan error, 1)
+	block := objc.NewBlock(func(_ objc.Block, nserr objc.ID) { ch <- slNSError(nserr) })
+	defer block.Release()
+	slPool(func() { stream.Send(slSCK.sel(sel), block) })
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(10 * time.Second):
+		return errors.New("ScreenCaptureKit: " + sel + " timed out")
+	}
+}
+
+func (c *slSCKCapture) Stop() {
+	if c.stopped.Swap(true) {
+		return
+	}
+	if c.stream != 0 {
+		_ = slStreamCall(c.stream, "stopCaptureWithCompletionHandler:")
+	}
+	c.release()
+}
+
+func (c *slSCKCapture) release() {
+	c.stopped.Store(true)
+	slPool(func() {
+		if c.stream != 0 {
+			c.stream.Send(slSCK.sRelease)
+			c.stream = 0
+		}
+		if c.output != 0 {
+			// Late samples on the queue find nothing in live.
+			slSCK.live.Delete(c.output)
+			c.output.Send(slSCK.sRelease)
+			c.output = 0
+		}
+	})
+}
+
+func slOnStop(self objc.ID, _ objc.SEL, _ objc.ID, nserr objc.ID) {
+	v, ok := slSCK.live.Load(self)
+	if !ok {
+		return
+	}
+	c := v.(*slSCKCapture)
+	if c.stopped.Load() {
+		return
+	}
+	err := slNSError(nserr)
+	if err == nil {
+		err = errors.New("the capture stopped")
+	}
+	if c.o.Stopped != nil {
+		go c.o.Stopped(err)
+	}
+}
+
+func slOnSample(self objc.ID, _ objc.SEL, _ objc.ID, sbuf uintptr, typ int) {
+	v, ok := slSCK.live.Load(self)
+	if !ok || sbuf == 0 {
+		return
+	}
+	c := v.(*slSCKCapture)
+	if c.stopped.Load() {
+		return
+	}
+	switch typ {
+	case slOutScreen:
+		c.video(sbuf)
+	case slOutAudio:
+		c.sound(sbuf)
+	}
+}
+
+func (c *slSCKCapture) video(sbuf uintptr) {
+	s := &slSCK
+	if c.o.Video == nil {
+		return
+	}
+	// Only complete frames carry a new picture (idle ones repeat).
+	if s.kFrameStatus != 0 {
+		if arr := s.sbAttachments(sbuf, false); arr != 0 && s.cfArrayCount(arr) > 0 {
+			if d := s.cfArrayAt(arr, 0); d != 0 {
+				if n := s.cfDictGet(d, s.kFrameStatus); n != 0 {
+					var st int64
+					if s.cfNumberGet(n, slCFNumberSInt64, unsafe.Pointer(&st)) && st != slFrameComplete {
+						return
+					}
+				}
+			}
+		}
+	}
+	pb := s.sbImage(sbuf)
+	if pb == 0 {
+		return
+	}
+	s.pbRetain(pb)
+	f := &slFrame{pb: pb, w: int(s.pbWidth(pb)), h: int(s.pbHeight(pb))}
+	f.refs.Store(1)
+	c.o.Video(f)
+	f.Release()
+}
+
+func (c *slSCKCapture) sound(sbuf uintptr) {
+	s := &slSCK
+	if c.o.PCM == nil {
+		return
+	}
+	desc := s.sbFormat(sbuf)
+	if desc == 0 {
+		return
+	}
+	ap := s.audioASBD(desc)
+	if ap == 0 {
+		return
+	}
+	asbd := *(*slASBD)(rtcCPtr(ap))
+	if asbd.FormatID != slFmtLPCM || asbd.FormatFlags&1 == 0 || asbd.BitsPerChannel != 32 || asbd.SampleRate != SlOpusRate {
+		if !c.warned {
+			c.warned = true
+			fmt.Printf("screen live: sound in an unexpected format (%v Hz, flags %#x, %d bits), dropped\n", asbd.SampleRate, asbd.FormatFlags, asbd.BitsPerChannel)
+		}
+		return
+	}
+	frames := int(s.sbNumSamples(sbuf))
+	if frames <= 0 {
+		return
+	}
+	var abl slABL2
+	var need, bb uintptr
+	if st := s.sbAudioList(sbuf, &need, unsafe.Pointer(&abl), unsafe.Sizeof(abl), 0, 0, 1, &bb); st != 0 {
+		return
+	}
+	defer s.cfRelease(bb)
+	ch := int(asbd.ChannelsPerFrame)
+	if cap(c.pcm) < frames*2 {
+		c.pcm = make([]float32, frames*2)
+	}
+	pcm := c.pcm[:frames*2]
+	plane := func(i int) []float32 {
+		b := abl.B[i]
+		n := int(b.Size) / 4
+		if b.Data == 0 || n == 0 {
+			return nil
+		}
+		return unsafe.Slice((*float32)(rtcCPtr(b.Data)), n)
+	}
+	if asbd.FormatFlags&slNonInterleaved != 0 {
+		l := plane(0)
+		r := l
+		if abl.Number > 1 {
+			r = plane(1)
+		}
+		if len(l) < frames || len(r) < frames {
+			return
+		}
+		for i := 0; i < frames; i++ {
+			pcm[2*i], pcm[2*i+1] = l[i], r[i]
+		}
+	} else {
+		in := plane(0)
+		if ch < 1 || len(in) < frames*ch {
+			return
+		}
+		for i := 0; i < frames; i++ {
+			l := in[i*ch]
+			r := l
+			if ch > 1 {
+				r = in[i*ch+1]
+			}
+			pcm[2*i], pcm[2*i+1] = l, r
+		}
+	}
+	c.o.PCM(pcm)
+}

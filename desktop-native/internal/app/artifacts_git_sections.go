@@ -1,0 +1,635 @@
+package app
+
+// GitCommitSection, GitChangesSection (with GitFileItem), GitStashSection
+// and GitHistorySection (with GitCommitItem).
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ---- GitCommitSection ----
+
+// artGCommitBox is the message box with its AI wand, the Commit button
+// and the hints under it (space-y-2).
+func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	hasStaged := len(st.status.Staged) > 0
+	canCommit := strings.TrimSpace(st.msg) != "" && hasStaged && !st.committing
+	commit := func() {
+		if !(strings.TrimSpace(st.msg) != "" && hasStaged && !st.committing) {
+			return
+		}
+		st.committing = true
+		st.commitErr = ""
+		msg := strings.TrimSpace(st.msg)
+		a.artGGo(s, func(cl *api.Client, ws string) func() {
+			_, err := cl.ArtGitCommit(a.ctx, ws, msg)
+			return func() {
+				st.committing = false
+				if err != nil {
+					st.commitErr = errText(err, i18n.T("artifactsUi.failedCreateCommit", "Failed to create commit"))
+					return
+				}
+				st.msg = ""
+				a.artGChanged(s)
+			}
+		})
+	}
+	ui.Column(c.Key("art-git-commit")).FillWidth().Gap(6.5).Children(func() {
+		ui.Box(c).FillWidth().Children(func() {
+			ta := ui.TextAreaBase(c.Key("art-git-msg"), &st.msg).Lines(3, 12).MinHeight(72).FillWidth().
+				Placeholder(i18n.T("artifactsUi.commitMessagePlaceholder", "Commit message...")).PlaceholderColor(p.MutedForeground).
+				TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+				Padding(6.5, 29.25, 6.5, 9.75).Radius(radiusMd).Border(1, p.Input).
+				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Disabled(st.committing || st.generating).
+				Label(i18n.T("artifactsUi.commitMessagePlaceholder", "Commit message..."))
+			if st.committing || st.generating {
+				ta.Opacity(0.5) // disabled:opacity-50 (w2: read-only while the AI message generates)
+			}
+			if p.Dark {
+				ta.Background(p.Input.Alpha(0.3))
+			}
+			if ta.Focused() {
+				ta.BorderColor(p.Ring).InsetShadow(0, 0, 0, 1, p.Ring)
+			}
+			if st.focusMsg {
+				st.focusMsg = false
+				ta.Focus()
+			}
+			ta.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyEnter && (k.Mods&ui.Cmd != 0 || k.Mods&ui.Ctrl != 0) {
+					st.msg = k.Text()
+					commit()
+					return true
+				}
+				return false
+			})
+			// The wand: absolute top-2 right-2, size-4.
+			wandOff := !hasStaged || st.generating || st.committing
+			wb := ui.ButtonBase(c.Key("art-git-wand")).Absolute().Top(6.5).Right(6.5).Size(13, 13).
+				Label(i18n.T("artifactsUi.generateCommitMessage", "Generate commit message with AI")).
+				Tooltip(i18n.T("artifactsUi.generateCommitMessage", "Generate commit message with AI")).Disabled(wandOff)
+			fg := p.MutedForeground
+			if wb.Hovered() && !wandOff {
+				fg = p.Foreground
+			}
+			fg = fadeColor(wb, fgKey{}, fg, hoverDuration)
+			wb.Children(func() { artGIcon(c, artGIWandSparkles, 13, fg, st.generating) })
+			if wb.Clicked() && !wandOff {
+				st.generating = true
+				st.commitErr = ""
+				a.artGGo(s, func(cl *api.Client, ws string) func() {
+					msg, err := cl.ArtGitGenerateCommitMessage(a.ctx, ws)
+					return func() {
+						st.generating = false
+						if err != nil {
+							st.commitErr = errText(err, i18n.T("artifactsUi.failedGenerateCommitMessage", "Failed to generate commit message"))
+							return
+						}
+						st.msg = msg
+						st.focusMsg = true
+					}
+				})
+			}
+		})
+		if st.commitErr != "" {
+			ui.Text(c, st.commitErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Wrap()
+		}
+		label := i18n.T("artifactsUi.commit", "Commit")
+		if st.committing {
+			label = i18n.T("artifactsUi.committing", "Committing...")
+		}
+		b := ui.ButtonBase(c.Key("art-git-commit-btn")).FillWidth().Height(26).Padding(3.9, 9.75).Radius(radiusXl).
+			Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(!canCommit).
+			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		polDenBtn(b, 26, false) // ui.density, size sm (cz)
+		bg := p.Primary
+		if b.Hovered() && canCommit {
+			bg = p.Primary.Alpha(0.9)
+		}
+		b.Background(bg).Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			if st.committing {
+				artGIcon(c, artGILoader2, 11.375, p.PrimaryForeground, true).Margin(0, 4.875, 0, 0)
+			}
+			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).NoWrap()
+			if !st.committing {
+				// kbd ml-2 h-5 rounded border bg-muted px-1.5 font-mono text-[10px].
+				ui.Row(c).Margin(0, 0, 0, 6.5).Height(16.25).Padding(0, 4.875).Gap(3.25).AlignItems(ui.Center).
+					Radius(radiusXs).Border(1, p.Border).Background(p.Muted).Children(func() {
+					ui.Text(c, "⌘").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					ui.Text(c, "↵").Font(theme.FontMono).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.MutedForeground)
+				})
+			}
+		})
+		if b.Clicked() {
+			commit()
+		}
+		if !hasStaged && strings.TrimSpace(st.msg) != "" {
+			ui.Text(c, i18n.T("artifactsUi.stageToCommit", "Stage changes to commit")).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center)
+		}
+	})
+}
+
+// errText is an error's message, or fallback when it has none.
+func errText(err error, fallback string) string {
+	if err == nil || err.Error() == "" {
+		return fallback
+	}
+	return err.Error()
+}
+
+// ---- GitChangesSection ----
+
+func (a *App) artGChanges(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	g := st.status
+	if len(g.Staged)+len(g.Unstaged)+len(g.Conflicted) == 0 {
+		ui.Text(c, i18n.T("artifactsUi.noUncommitted", "No uncommitted changes")).FontSize(textSm).LineHeight(lhSm).
+			TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Padding(13, 0)
+		return
+	}
+	if st.fileBusy == nil {
+		st.fileBusy, st.discarding, st.sectionBusy = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	}
+	ui.Column(c.Key("art-git-changes")).FillWidth().Gap(9.75).MinWidth(0).Children(func() {
+		if len(g.Conflicted) > 0 {
+			a.artGSection(c.Key("conflicts"), p, s, i18n.T("artifactsUi.conflicts", "Conflicts"), len(g.Conflicted), &st.conflictClosed, nil, false, func() {
+				for _, f := range g.Conflicted {
+					ui.Row(c.Key(f.Path)).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+						Background(artGOrange500.Alpha(0.1)).Children(func() {
+						ui.Icon(c, artGITriangleAlert).Size(11.375, 11.375).TextColor(artGOrange500).Shrink(0)
+						ui.Text(c, f.Path).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
+					})
+				}
+			})
+		}
+		if len(g.Staged) > 0 {
+			on := true
+			a.artGSection(c.Key("staged"), p, s, i18n.T("artifactsUi.stagedChanges", "Staged Changes"), len(g.Staged), &st.stagedClosed, &on, st.sectionBusy["unstage"], func() {
+				for _, f := range g.Staged {
+					a.artGFileItem(c.Key("s:"+f.Path), p, s, f)
+				}
+			})
+			if !on {
+				a.artGAll(s, "unstage")
+			}
+		}
+		if len(g.Unstaged) > 0 {
+			on := false
+			a.artGSection(c.Key("unstaged"), p, s, i18n.T("artifactsUi.changes", "Changes"), len(g.Unstaged), &st.changesClosed, &on, st.sectionBusy["stage"], func() {
+				for _, f := range g.Unstaged {
+					a.artGFileItem(c.Key("u:"+f.Path), p, s, f)
+				}
+			})
+			if on {
+				a.artGAll(s, "stage")
+			}
+		}
+	})
+}
+
+// artGAll stages or unstages every file.
+func (a *App) artGAll(s *artState, op string) {
+	st := &s.gitp
+	if st.sectionBusy[op] {
+		return
+	}
+	st.sectionBusy[op] = true
+	a.artGGo(s, func(cl *api.Client, ws string) func() {
+		var err error
+		if op == "stage" {
+			err = cl.ArtGitStageAll(a.ctx, ws)
+		} else {
+			err = cl.ArtGitUnstageAll(a.ctx, ws)
+		}
+		return func() {
+			st.sectionBusy[op] = false
+			if err != nil {
+				a.showError(err.Error())
+			}
+			a.artGChanged(s)
+		}
+	})
+}
+
+// artGSectionHeader is a collapsible section's caption button: the
+// chevron, the title and its icon, text-xs font-medium muted, hover
+// text-foreground.
+func artGSectionHeader(c *ui.Context, p *theme.Palette, title, count string, icon *ui.SVG, open bool, grow bool) ui.Element {
+	b := ui.ButtonBase(c).Justify(ui.Start).Gap(3.25).AlignItems(ui.Center).Label(title).MinWidth(0)
+	if grow {
+		b.Grow(1).Shrink(1)
+	}
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	return b.Children(func() {
+		chev := artGIChevronRight
+		if open {
+			chev = artGIChevronDown
+		}
+		ui.Icon(c, chev).Size(11.375, 11.375).TextColor(fg).Shrink(0)
+		if icon != nil {
+			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Shrink(0)
+		}
+		ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1).Shrink(1).MinWidth(0)
+		if count != "" {
+			ui.Text(c, count).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+}
+
+// artGSection is CollapsibleSection: the header with its select-all
+// checkbox (when all is set) over the ml-1 rows. A click on the checkbox
+// flips *all.
+func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title string, n int, closed *bool, all *bool, busy bool, rows func()) {
+	ui.Column(c).FillWidth().Gap(3.25).MinWidth(0).Children(func() {
+		ui.Row(c).FillWidth().Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			if artGSectionHeader(c.Key("hdr"), p, title, " ("+itoa(n)+")", nil, !*closed, true).Clicked() {
+				*closed = !*closed
+			}
+			if all != nil {
+				if busy {
+					artGIcon(c, artGILoader2, 11.375, p.MutedForeground, true)
+				} else {
+					label := i18n.T("artifactsUi.selectAll", "Select all")
+					if *all {
+						label = i18n.T("artifactsUi.unselectAll", "Unselect all")
+					}
+					if artGCheckbox(c.Key("all"), p, *all, false, label) {
+						*all = !*all
+					}
+				}
+			}
+		})
+		if !*closed {
+			ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).MinWidth(0).Children(rows)
+		}
+	})
+}
+
+// artGFileItem is GitFileItem: the checkbox, the status letter, the name
+// and directory (a click opens the diff) and, for a tracked unstaged
+// file, the discard button.
+func (a *App) artGFileItem(c *ui.Context, p *theme.Palette, s *artState, f api.ArtGitChange) {
+	st := &s.gitp
+	busy := st.fileBusy[f.Path]
+	row := ui.Row(c).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
+	hov := row.Hovered()
+	if hov {
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Transition(colorFade(hoverDuration))
+	if busy {
+		row.Opacity(0.5)
+	}
+	letter, color := artGStatus(f.Status)
+	name, dir := artGSplitPath(f.Path)
+	row.Children(func() {
+		if artGCheckbox(c.Key("cb"), p, f.Staged, busy, f.Path) {
+			st.fileBusy[f.Path] = true
+			path, staged := f.Path, f.Staged
+			a.artGGo(s, func(cl *api.Client, ws string) func() {
+				var err error
+				if staged {
+					err = cl.ArtGitUnstage(a.ctx, ws, []string{path})
+				} else {
+					err = cl.ArtGitStage(a.ctx, ws, []string{path})
+				}
+				return func() {
+					delete(st.fileBusy, path)
+					if err != nil {
+						a.showError(err.Error())
+					}
+					a.artGChanged(s)
+				}
+			})
+		}
+		nb := ui.ButtonBase(c.Key("name")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).Gap(4.875).AlignItems(ui.Center).
+			Label(f.Path).Tooltip(f.Path)
+		nb.Children(func() {
+			ui.Text(c, letter).Font(theme.FontMono).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(color).Shrink(0)
+			ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
+			if dir != "" {
+				ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
+			}
+		})
+		if nb.Clicked() {
+			ff := f
+			st.selFile = &ff
+			st.fileFor = ""
+		}
+		if !f.Staged && f.Status != "untracked" {
+			disc := st.discarding[f.Path]
+			db := ui.ButtonBase(c.Key("discard")).Size(16.25, 16.25).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				Label(i18n.T("artifactsUi.discardChanges", "Discard changes")).Tooltip(i18n.T("artifactsUi.discardChanges", "Discard changes")).
+				Disabled(disc)
+			op := float32(0)
+			switch {
+			case db.Hovered():
+				op = 1
+				db.Background(p.Muted)
+			case hov || disc:
+				op = 0.7
+			}
+			if op = fadeValue(db, dimKey{}, op, hoverDuration); op < 1 {
+				db.Opacity(op)
+			}
+			db.Children(func() { artGIcon(c, artGIRotateCcw, 9.75, p.MutedForeground, disc) })
+			if db.Clicked() && !disc {
+				st.discarding[f.Path] = true
+				path := f.Path
+				a.artGGo(s, func(cl *api.Client, ws string) func() {
+					err := cl.ArtGitDiscard(a.ctx, ws, []string{path})
+					return func() {
+						delete(st.discarding, path)
+						if err != nil {
+							a.showError(err.Error())
+						}
+						a.artGChanged(s)
+					}
+				})
+			}
+		}
+	})
+}
+
+// ---- GitStashSection ----
+
+// artGLoadStashes is the git-stashes SWR, fetched while the list is open.
+func (a *App) artGLoadStashes(s *artState) {
+	st := &s.gitp
+	if st.stashBusy {
+		return
+	}
+	st.stashBusy = true
+	a.artGGo(s, func(cl *api.Client, ws string) func() {
+		list, err := cl.ArtGitStashes(a.ctx, ws)
+		return func() {
+			st.stashBusy = false
+			st.stashLoaded = true
+			if err == nil {
+				st.stashes = list
+			}
+		}
+	})
+}
+
+func (a *App) artGStash(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	if st.stashOpBusy == nil {
+		st.stashOpBusy = map[int]bool{}
+	}
+	ui.Column(c.Key("art-git-stash")).FillWidth().Gap(3.25).MinWidth(0).Children(func() {
+		ui.Row(c).FillWidth().Gap(3.25).AlignItems(ui.Center).Children(func() {
+			count := ""
+			if len(st.stashes) > 0 {
+				count = " (" + itoa(len(st.stashes)) + ")"
+			}
+			if artGSectionHeader(c.Key("hdr"), p, i18n.T("artifactsUi.stashes", "Stashes"), count, artGIArchive, st.stashOpen, false).Clicked() {
+				st.stashOpen = !st.stashOpen
+				if st.stashOpen {
+					a.artGLoadStashes(s)
+				}
+			}
+			ui.Spacer(c)
+			a.artGStashPush(c, p, s)
+		})
+		if !st.stashOpen {
+			return
+		}
+		ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).Gap(1.625).MinWidth(0).Children(func() {
+			switch {
+			case !st.stashLoaded:
+				ui.Row(c).FillWidth().Padding(6.5, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 4.875, 0, 0)
+					ui.Text(c, i18n.T("artifactsUi.loadingStashes", "Loading stashes...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				})
+			case len(st.stashes) == 0:
+				ui.Text(c, i18n.T("artifactsUi.noStashes", "No stashes")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+					FillWidth().TextAlign(ui.Center).Padding(6.5, 0)
+			default:
+				now := time.Now()
+				for _, sh := range st.stashes {
+					a.artGStashRow(c.Key("stash-"+itoa(sh.Index)), p, s, sh, now)
+				}
+			}
+		})
+	})
+}
+
+// artGStashRow is one stash: its message and date, pop and drop on hover.
+func (a *App) artGStashRow(c *ui.Context, p *theme.Palette, s *artState, sh api.ArtGitStash, now time.Time) {
+	st := &s.gitp
+	row := ui.Row(c).FillWidth().Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
+	hov := row.Hovered()
+	if hov {
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Children(func() {
+		msg := sh.Message
+		if msg == "" {
+			msg = "stash@{" + itoa(sh.Index) + "}"
+		}
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Tooltip(sh.Message)
+			ui.Text(c, artGTimeAgo(artGParseTime(sh.Date), now)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		})
+		busy := st.stashOpBusy[sh.Index]
+		anyBusy := len(st.stashOpBusy) > 0 // w2: loadingIndex !== null disables every row
+		btns := ui.Row(c).Gap(1.625).AlignItems(ui.Center).Shrink(0)
+		op := float32(0)
+		if hov || busy {
+			op = 1
+		}
+		if op = fadeValue(btns, dimKey{}, op, hoverDuration); op < 1 {
+			btns.Opacity(op)
+		}
+		btns.Children(func() {
+			idx := sh.Index
+			run := func(kind string) {
+				st.stashOpBusy[idx] = true
+				a.artGGo(s, func(cl *api.Client, ws string) func() {
+					err := cl.ArtGitStashOp(a.ctx, ws, kind, idx, "")
+					return func() {
+						delete(st.stashOpBusy, idx)
+						if err != nil {
+							a.showError(err.Error())
+						}
+						a.artGLoadStashes(s)
+						if kind == "pop" {
+							a.artGChanged(s)
+						}
+					}
+				})
+			}
+			if artGIconBtn(c.Key("pop"), p, 16.25, 16.25, artGIArchiveRestore, 9.75, p.Foreground, busy,
+				i18n.T("artifactsUi.popStash", "Pop stash"), anyBusy).Clicked() && !anyBusy {
+				run("pop")
+			}
+			if artGIconBtn(c.Key("drop"), p, 16.25, 16.25, artGITrash2, 9.75, p.Destructive, false,
+				i18n.T("artifactsUi.dropStash", "Drop stash"), anyBusy).Clicked() && !anyBusy {
+				run("drop")
+			}
+		})
+	})
+}
+
+// artGStashPush is the "+" trigger and its w-64 p-2 popover: an optional
+// message and the Stash Changes button.
+func (a *App) artGStashPush(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	label := i18n.T("artifactsUi.stashChanges", "Stash Changes")
+	b := ui.ButtonBase(c.Key("art-git-stash-add")).Size(26, 16.25).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
+		Label(label).Tooltip(label).Shrink(0)
+	if b.Hovered() || st.stashPop {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() { ui.Icon(c, artGIPlus).Size(9.75, 9.75).TextColor(p.Foreground) })
+	if b.Clicked() {
+		st.stashPop = !st.stashPop
+	}
+	open := st.stashPop
+	shown := st.stashPres.shown(open)
+	if !shown {
+		return
+	}
+	push := func() {
+		if st.stashing {
+			return
+		}
+		st.stashing = true
+		msg := strings.TrimSpace(st.stashMsg)
+		a.artGGo(s, func(cl *api.Client, ws string) func() {
+			err := cl.ArtGitStashOp(a.ctx, ws, "push", -1, msg)
+			return func() {
+				st.stashing = false
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				st.stashMsg = ""
+				st.stashPop = false
+				a.artGLoadStashes(s)
+				a.artGChanged(s)
+			}
+		})
+	}
+	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
+		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(4, 0, 0, 0)
+		st.stashPres.radix(panel, open, 0, -slide, 1, 0)
+		panel.Width(208).Padding(6.5).Gap(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+		panel.Children(func() {
+			in := artGInput(c.Key("art-git-stashmsg"), p, &st.stashMsg, i18n.T("artifactsUi.stashMessagePlaceholder", "Stash message (optional)"), 22.75).
+				FillWidth().OnSubmit(push)
+			if open && st.stashPres.entering {
+				in.Focus()
+			}
+			lb := label
+			if st.stashing {
+				lb = i18n.T("artifactsUi.stashing", "Stashing...")
+			}
+			if artGBtn(c.Key("go"), p, artGPrimary, 22.75, 8.45, false, nil, false, lb, st.stashing).FillWidth().Clicked() {
+				push()
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			st.stashPop = false
+		}
+	})
+}
+
+// ---- GitHistorySection ----
+
+func (a *App) artGHistory(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	ui.Column(c.Key("art-git-history")).FillWidth().Gap(3.25).MinWidth(0).Children(func() {
+		if artGSectionHeader(c.Key("hdr"), p, "HEAD", "", artGIHistory, !st.histClosed, false).AlignSelf(ui.Start).Clicked() {
+			st.histClosed = !st.histClosed
+		}
+		if st.histClosed {
+			return
+		}
+		ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).Gap(1.625).MinWidth(0).Children(func() {
+			switch {
+			case !st.histLoaded && len(st.commits) == 0:
+				artGLoading(c, p, i18n.T("artifactsUi.loadingHistory", "Loading history..."))
+			case len(st.commits) == 0:
+				ui.Text(c, i18n.T("artifactsUi.noCommits", "No commits yet")).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Padding(13, 0)
+			default:
+				now := time.Now()
+				for _, cm := range st.commits {
+					a.artGCommitItem(c.Key("c-"+cm.Hash), p, s, cm, now)
+				}
+				if len(st.commits) == st.histLimit {
+					label := i18n.T("artifactsUi.loadMore", "Load more")
+					if st.histBusy {
+						label = i18n.T("common.loading", "Loading...")
+					}
+					mb := ui.ButtonBase(c.Key("more")).FillWidth().Height(22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
+						Label(label).Disabled(st.histBusy)
+					if mb.Hovered() {
+						mb.Background(p.Muted.Alpha(0.5))
+					}
+					mb.Children(func() {
+						if st.histBusy {
+							artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 3.25, 0, 0)
+						}
+						ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+					})
+					if mb.Clicked() && !st.histBusy {
+						st.histLimit += 20
+						st.histAt = time.Time{}
+						a.artGLoadHistory(s)
+					}
+				}
+			}
+		})
+	})
+}
+
+// artGCommitItem is GitCommitItem: the short hash, the message and
+// "author · time ago".
+func (a *App) artGCommitItem(c *ui.Context, p *theme.Palette, s *artState, cm api.ArtGitCommit, now time.Time) {
+	st := &s.gitp
+	b := ui.ButtonBase(c).Justify(ui.Start).FillWidth().Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Start).MinWidth(0).
+		Label(cm.Message).Clip()
+	switch {
+	case st.selCommit == cm.Hash:
+		b.Background(p.Primary.Alpha(0.1))
+	case b.Hovered():
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		ui.Text(c, cm.ShortHash).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary.Alpha(0.8)).Shrink(0)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(c, cm.Message).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Tooltip(cm.Message)
+			ui.Row(c).MinWidth(0).Children(func() {
+				ui.Text(c, cm.Author).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
+				// "·" is 1.7 wider here than in the web font: mx-1 less half
+				// of that each side keeps the glyph and the time in place.
+				ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 2.4).Shrink(0)
+				ui.Text(c, artGTimeAgo(artGParseTime(cm.Date), now)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
+			})
+		})
+	})
+	if b.Clicked() {
+		st.selCommit = cm.Hash
+		st.detailFor = ""
+	}
+}

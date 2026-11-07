@@ -1,0 +1,315 @@
+package app
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The title strip: TitleBar (macOS layout), HistoryNav and
+// ThreadMetaSummary.
+
+const (
+	cvTitleH      = 39  // TitleBar's h-12
+	cvMetaW       = 240 // ThreadMetaSummary's w-[240px]
+	cvMetaH       = 18  // h-[18px]
+	cvTitleMaxW   = 200 // the collapsed title's max-w-[200px]
+	cvTitleSlide  = 3.25
+	cvTitleDur    = 500 * time.Millisecond // transition-all duration-500 ease-out
+	cvShadowDur   = 200 * time.Millisecond // transition-shadow duration-200
+	cvNavDur      = 200 * time.Millisecond // HistoryNav's transition-opacity duration-200
+	cvSettleDelay = 70 * time.Millisecond
+	cvSettleDur   = 160 * time.Millisecond
+)
+
+var cvSettleEase = ui.CubicBezier(.22, 1, .36, 1)
+
+type (
+	cvTitleKey  struct{}
+	cvSettleKey struct{}
+)
+
+// cvTitleShadow is showBottomShadow: once the message list is scrolled
+// past 10px, shadow-[0_2px_8px_rgba(0,0,0,0.15)] border-b border-border/50
+// fade in over 200ms. Build it first in the strip, so it paints under.
+func (a *App) cvTitleShadow(c *ui.Context, p *theme.Palette) {
+	on := false
+	if a.current != "" {
+		if ts := a.states[a.current]; ts != nil && ts.data != nil && len(ts.data.Messages) > 0 {
+			on = ts.list.Offset() > 10
+		}
+	}
+	bar := ui.Box(c.Key("cv-title-shadow")).Absolute().Left(0).Right(0).Top(0).Height(cvTitleH).PassThrough()
+	v := fadeValue(bar, cvTitleKey{}, boolf(on), cvShadowDur)
+	if v <= 0 {
+		return
+	}
+	// The strip is transparent, and its shadow falls past the h-12 box,
+	// where the main column's overflow clips it: only the border shows.
+	// (A filled bar would also paint over the HistoryNav buttons.)
+	bar.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5 * v))
+}
+
+// cvNavButton is HistoryNav's ghost icon button: opacity-60, hover
+// opacity-100, disabled opacity-20, all over 200ms, with its Radix
+// tooltip in place of the native one.
+func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bool) ui.Element {
+	enabled := a.canGoForward()
+	if back {
+		enabled = a.canGoBack()
+	}
+	label := a.cvNavLabel(back)
+	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusXl).Label(label).Disabled(!enabled).Justify(ui.Center).AlignItems(ui.Center)
+	hovered := b.Hovered() && enabled
+	if hovered {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	b.Transition(colorFade(cvNavDur))
+	o := float32(0.6)
+	switch {
+	case !enabled:
+		o = 0.2
+	case hovered:
+		o = 1
+	}
+	if o = fadeValue(b, dimKey{}, o, cvNavDur); o < 1 {
+		b.Opacity(o)
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground)
+	})
+	// The tooltip shows only while there is an entry to go to.
+	tip := &a.cv.fwdTip
+	id, sc := "goForward", "Cmd+]"
+	if back {
+		tip, id, sc = &a.cv.backTip, "goBack", "Cmd+["
+	}
+	tip.hover(c, hovered, cvTipDelay)
+	if kb, ok := a.settingAt("keybindings").(map[string]any); ok {
+		if v, ok := kb[id].(string); ok {
+			sc = v
+		}
+	}
+	a.cvTooltip(c, p, tip, b, "cv-nav-tip-"+id, 0, func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).MaxWidth(240).MaxLines(1).Ellipsis("…")
+		if sc != "" {
+			ui.Text(c, sc).Font(theme.FontMono).FontSize(8.667).LineHeight(11.25/8.667).TextColor(p.MutedForeground).
+				Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).MarginStart(6.5)
+		}
+	})
+	return b
+}
+
+// cvNavLabel is HistoryNav's label: "Back to “title”" when the entry is
+// another thread, else plain "Back" / "Forward".
+func (a *App) cvNavLabel(back bool) string {
+	stack := a.navFwd
+	if back {
+		stack = a.navBack
+	}
+	target := ""
+	found := false
+	for i := len(stack) - 1; i >= 0; i-- {
+		if a.routeAlive(stack[i]) && stack[i] != a.cvRoute() {
+			target, found = stack[i], true
+			break
+		}
+	}
+	if found && target != "" && !strings.HasPrefix(target, "/") && target != a.current {
+		if t := a.threadByID(target); t != nil {
+			title := t.Title
+			if title == "New Chat" || title == "" {
+				title = i18n.T("chat.newChat", "New Chat")
+			}
+			if back {
+				return i18n.T("chat.historyBackTo", "Back to “{{title}}”", "title", title)
+			}
+			return i18n.T("chat.historyForwardTo", "Forward to “{{title}}”", "title", title)
+		}
+	}
+	if back {
+		return i18n.T("chat.historyBack", "Back")
+	}
+	return i18n.T("chat.historyForward", "Forward")
+}
+
+// cvTitleCenter is the TitleBar's centered column: the collapsed thread
+// title over ThreadMetaSummary in a thread, the "Alma" heading at home.
+// Both fade and rise in over 500ms ease-out while the sidebar is hidden.
+func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
+	collapsed := !a.sidebarShown
+	// p1: border-b shrinks the centring box (p1_titlebar.go)
+	col := ui.Column(c.Key("cv-title-center")).Absolute().Left(0).Right(0).Top(0).Height(cvTitleH - a.p1TitleBorderInset()).
+		AlignItems(ui.Center).Justify(ui.Center).PassThrough()
+	w3TitleCenter(col) // w3_retro.go: centred on the window, in the band
+	if a.current == "" {
+		if a.cv.page != "" || w3On() { // z6: retro hides the title bar's h1
+			return
+		}
+		col.Children(func() {
+			h := ui.Text(c.Key("cv-home-h1"), i18n.T("app.name", "Alma")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
+			ui.MarkBlock(h, false) // z6: an <h1>, a capture candidate even while faded out
+			v := h.AnimateWith(cvTitleKey{}, boolf(collapsed), cvTitleDur, twEaseOut)
+			if v < 1 {
+				h.Opacity(v).Translate(0, cvTitleSlide*(1-v))
+			}
+		})
+		return
+	}
+	t := a.threadByID(a.current)
+	ts := a.states[a.current]
+	col.Children(func() {
+		box := ui.Column(c).Width(max(cvMetaW, cvTitleMaxW))
+		box.Children(func() {
+			if t != nil && !w3On() { // z6: retro hides the collapsed title
+				title := t.Title
+				if title == "New Chat" {
+					title = i18n.T("chat.newChat", "New Chat")
+				}
+				w := ui.Box(c.Key("cv-collapsed-title")).Width(cvTitleMaxW).Justify(ui.Center)
+				v := w.AnimateWith(cvTitleKey{}, boolf(collapsed), cvTitleDur, twEaseOut)
+				if !collapsed {
+					// h-0: it collapses at once and fades out over the meta.
+					w.Height(0)
+				}
+				if v > 0 {
+					w.Opacity(v).Translate(0, cvTitleSlide*(1-v))
+					w.Children(func() {
+						tt := ui.Text(c, m1TitleText(c, t.ID, title)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
+							MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Grow(1)
+						m1TitleDecorate(c, p, tt, t.ID, title, true, true) // m1_title.go: .thread-title-thinking, the caret
+						a.gwcRedact(tt, p.Foreground, gwcCenter)
+					})
+				}
+			}
+			a.cvMeta(c, p, t != nil && t.IsIncognito, ts)
+		})
+	})
+}
+
+// cvMeta is ThreadMetaSummary: incognito eye, message count, workspace
+// and the session Outputs button.
+func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *threadState) {
+	n := 0
+	if ts != nil && ts.data != nil {
+		n = len(ts.data.Messages)
+	}
+	ws := a.cvThreadWorkspace()
+	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Start).Gap(4.875)
+	n, incognito, ws = a.mrMetaDip(c, row, n, incognito, ws) // mr_title.go: the identity settle, with its blur
+	row.Children(func() {
+		if incognito {
+			eye := ui.Box(c).Size(12, 12).Margin(0.5, 0, 0, 0).Children(func() {
+				ui.Icon(c, cviEyeOff).Size(12, 12).TextColor(p.Primary)
+			})
+			a.cv.incogTip.hover(c, eye.Hovered(), 0)
+			a.cvTooltip(c, p, &a.cv.incogTip, eye, "cv-incog-tip", 0, func() {
+				ui.Text(c, i18n.T("chat.incognito.enabled", "Incognito mode is ON - Memory features are disabled for this chat")).
+					FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
+			})
+		}
+		ui.Text(c, fmt.Sprintf("%d %s", n, i18n.T("chat.messages", "messages"))).FontSize(textXs).LineHeight(lhXs).
+			TextColor(p.MutedForeground).Shrink(0)
+		if ws == nil {
+			return
+		}
+		name := ws.Name
+		if ws.IsSession && ws.Path != "" {
+			name = filepath.Base(ws.Path)
+		}
+		dot := func() {
+			ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(z6rCrumbFg(p.MutedForeground, 0.5)).Shrink(0)
+		}
+		if name != "" && name != "Default" {
+			dot()
+			title := ws.Path
+			if ws.IsWorktree {
+				title = i18n.T("workspace.worktree.badge", "Worktree") + " · " + ws.Path
+			}
+			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(title).Tooltip(title).Shrink(1)
+			fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				if ws.IsWorktree {
+					ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
+				} else {
+					ui.Icon(c, cviFolderOpen).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
+				}
+				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+			})
+			if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
+				mygo.Shell.ShowItemInFolder(ws.Path)
+			}
+		}
+		if ws.IsSession && ws.Path != "" {
+			dot()
+			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("workspace.outputs.label", "Outputs")).Shrink(0)
+			fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				ui.Icon(c, cviPackage).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
+				ui.Text(c, i18n.T("workspace.outputs.label", "Outputs")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+			})
+			a.cv.outTip.hover(c, b.Hovered(), 0)
+			a.cvTooltip(c, p, &a.cv.outTip, b, "cv-out-tip", 0, func() {
+				ui.Text(c, i18n.T("workspace.outputs.tooltip", "Open this session's Outputs folder")).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
+			})
+			if b.Clicked() {
+				openExternal("file://" + strings.TrimRight(ws.Path, `/\`) + "/outputs")
+			}
+		}
+	})
+}
+
+// cvThreadWorkspace is ChatLayout's workspace fetch for the open thread:
+// its artifact workspace when artifacts are on, else its workspace,
+// fetched once per id.
+func (a *App) cvThreadWorkspace() *api.CVWorkspace {
+	t := a.threadByID(a.current)
+	if t == nil {
+		return nil
+	}
+	id := ""
+	if t.EnableArtifacts && t.ArtifactWorkspaceID != nil {
+		id = *t.ArtifactWorkspaceID
+	} else if t.WorkspaceID != nil {
+		id = *t.WorkspaceID
+	}
+	if id == "" {
+		return nil
+	}
+	if a.cv.ws == nil {
+		a.cv.ws = map[string]*cvWorkspace{}
+	}
+	w := a.cv.ws[id]
+	if w == nil {
+		w = &cvWorkspace{}
+		a.cv.ws[id] = w
+		if cl := a.client; cl != nil {
+			go func() {
+				res, err := cl.CVWorkspace(a.ctx, id)
+				a.update(func() {
+					w.loaded = true
+					if err == nil {
+						w.w = res
+					}
+				})
+			}()
+		}
+	}
+	return w.w
+}

@@ -1,0 +1,318 @@
+package app
+
+// Port of origin herdr/PaneView.tsx: one pane, its chat when the agent keeps
+// a transcript Alma can read, its terminal otherwise, and a switch between
+// the two; on a remote computer, a way to its whole screen too.
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type (
+	hdcThumbXKey  struct{}
+	hdcThumbWKey  struct{}
+	hdcModeFadeK  struct{}
+	hdcSegStKey   struct{}
+	hdcHoverBgKey struct{}
+)
+
+// hdcPane is the selected herdr pane: header, then its chat or terminal.
+func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
+	sel := a.hdcSelection()
+	if sel == nil || sel.Backend == nil {
+		a.hdcLeave()
+		return
+	}
+	s, ps := a.hdcSync(sel)
+	pane := sel.Pane
+	// Read while it is open: on arrival and whenever it moves.
+	a.hdcSeen(sel)
+	if seen := pane.ID + "\x00" + pane.AgentStatus; ps.seen != seen {
+		ps.seen = seen
+		a.hdsMarkSeen(sel.HostID, pane.ID)
+	}
+	restart := a.hdcRestartOf(sel)
+	// herdr forgets the session for a moment while a restart has the agent
+	// quit: stay on the chat through it.
+	chatCapable := pane.OpensAsChat() || restart.Running()
+	current := ps.mode
+	if current == "" {
+		current = "screen"
+		if chatCapable {
+			current = "chat"
+		}
+	}
+	if ps.shown == "" {
+		ps.shown = current
+	}
+
+	tp := a.hdtPaneOf(sel)
+	ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0).Children(func() {
+		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
+			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current)
+			// Chat and screen hand over with a quick crossfade (AnimatePresence
+			// mode="wait": 0.08s out, then 0.18s in); moving between panes
+			// does not animate.
+			body := ui.Column(c.Key("hdc-body")).Grow(1).MinHeight(0).FillWidth()
+			var o float32 = 1
+			if ps.shown != current {
+				o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)
+				if body.Settled(hdcModeFadeK{}) {
+					ps.shown = current
+				}
+			} else {
+				o = body.AnimateWith(hdcModeFadeK{}, 1, 180*time.Millisecond, hdcEaseOut)
+			}
+			body.Opacity(o)
+			a.n3bTakePaneFocus(c, ps, tp, pane.ID, current) // n3b: a sidebar pick
+			body.Children(func() {
+				if ps.shown == "chat" {
+					ps.screenFocused = ""
+					a.hdcChatView(c.Key("hdc-chat-"+pane.ID), p, s, ps, restart)
+				} else {
+					// PaneView passes autoFocus to the screen: picking Terminal, or
+					// a pane opening on it, puts the typing there at once.
+					if ps.screenFocused != pane.ID {
+						ps.screenFocused = pane.ID
+						a.hdtScreenFor(tp).focusReq = true
+					}
+					a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
+				}
+			})
+		})
+		// The docked simulator sits right of the pane column (PaneView).
+		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
+	})
+}
+
+// hdcSubtitle is the title's tooltip: workspace · status · folder.
+func hdcSubtitle(pane herdr.ChatPane) string {
+	var parts []string
+	if pane.WorkspaceLabel != "" {
+		parts = append(parts, pane.WorkspaceLabel)
+	}
+	if pane.Agent != "" {
+		parts = append(parts, hdcStatusLabel(pane.AgentStatus))
+	}
+	if cwd := herdr.ChatShortCwd(pane.Cwd); cwd != "" {
+		parts = append(parts, cwd)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func hdcStatusLabel(status string) string {
+	switch status {
+	case "blocked":
+		return i18n.T("herdr.status.blocked", "Needs input")
+	case "working":
+		return i18n.T("herdr.status.working", "Working")
+	case "done":
+		return i18n.T("herdr.status.done", "Done")
+	case "idle":
+		return i18n.T("herdr.status.idle", "Idle")
+	}
+	return i18n.T("herdr.status.unknown", "—")
+}
+
+func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string) {
+	pane := sel.Pane
+	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
+	ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18).Children(func() {
+		title := func() {
+			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				if pane.WorkspaceLabel != "" {
+					ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
+					ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+				}
+				ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
+					SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				if pane.CanRestart() {
+					ui.Icon(c, hdciChevronDown).Size(9.75, 9.75).Margin(0, 0, 0, -3.25).TextColor(p.MutedForeground.Alpha(.6)).Shrink(0)
+				}
+			})
+		}
+		if pane.CanRestart() {
+			// Restarting lives here too, for an agent that is idle but stuck.
+			b := ui.ButtonBase(c.Key("hdc-title")).MinWidth(0).Shrink(1).Margin(0, 0, 0, -6.5).Padding(3.25, 6.5).Radius(radiusMd).
+				AlignItems(ui.Center).Label(pane.ConversationTitle())
+			szTitleTip(c, p, b, hdcSubtitle(pane)) // z6: title=, the system tooltip
+			if b.Hovered() || ps.menuOpen {
+				b.Background(p.Foreground.Alpha(.04))
+			}
+			b.Transition(colorFade(hoverDuration))
+			b.Children(title)
+			if b.Clicked() {
+				ps.menuOpen = !ps.menuOpen
+			}
+			a.hdcRestartMenu(c, p, b, sel, ps, restart)
+		} else {
+			z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)).Children(title) // z6: title=, the system tooltip
+		}
+		ui.Spacer(c).Grow(1)
+		if len(sel.Siblings) > 1 {
+			on := 0
+			labels := make([]string, len(sel.Siblings))
+			tips := make([]string, len(sel.Siblings))
+			for i, sib := range sel.Siblings {
+				labels[i], tips[i] = strconv.Itoa(i+1), sib.Title
+				if sib.ID == pane.ID {
+					on = i
+				}
+			}
+			if i := hdcSegments(c, p, "hdc-siblings", "", labels, tips, on, true); i >= 0 && i != on {
+				a.navigate(herdr.PaneRoute(sel.HostID, sel.Siblings[i].ID)) // n3b: a Link, which asks for no focus
+			}
+		}
+		if chatCapable {
+			on := 0
+			if current == "screen" {
+				on = 1
+			}
+			labels := []string{i18n.T("herdr.pane.chat", "Chat"), i18n.T("herdr.pane.screen", "Terminal")}
+			if i := hdcSegments(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, nil, on, false); i >= 0 {
+				ps.mode = []string{"chat", "screen"}[i]
+			}
+		}
+		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))
+		if sel.Remote {
+			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.HostName)
+			b := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("hdc-remote"), p, hdciMonitor, tip)
+			b.Margin(0, -4.875, 0, 0)
+			if b.Clicked() {
+				a.hdtOpenRemoteScreen(sel)
+			}
+		}
+	})
+}
+
+type hdcSegSt struct {
+	init bool
+}
+
+// hdcSegments is the SEGMENTS group with its sliding Thumb (layoutId on
+// SPRING); it returns the segment clicked, or -1. A radio name makes it
+// origin's role="radiogroup" aria-label={radio} of role="radio" buttons.
+func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, on int, tabular bool) int {
+	clicked := -1
+	row := ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Radius(7).Background(p.Foreground.Alpha(.045)).Padding(1.625)
+	if radio != "" { // fa4
+		row.Role(ui.RoleRadioGroup).Label(radio)
+	}
+	st := ui.Local(row, hdcSegStKey{}, func() hdcSegSt { return hdcSegSt{} })
+	segs := make([]ui.Element, len(labels))
+	row.Children(func() {
+		thumb := ui.Box(c.Key("thumb")).Absolute().Top(1.625).Height(22).Radius(5).PassThrough()
+		if p.Dark {
+			thumb.Background(p.Foreground.Alpha(.1))
+		} else {
+			thumb.Background(p.Background).Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+		}
+		// Absolute children paint above their siblings, so the segments
+		// sit in an absolute row over the thumb; clear copies in the flow
+		// give the group its size.
+		for i, label := range labels {
+			ui.Box(c.Key("size"+strconv.Itoa(i))).Height(22).Padding(0, 8.125).AlignItems(ui.Center).PassThrough().Children(func() {
+				t := ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(ui.RGBA(0, 0, 0, 0))
+				if tabular {
+					t.FontFeatures("tnum")
+				}
+			})
+		}
+		ui.Row(c.Key("segs")).Absolute().Left(1.625).Top(1.625).Bottom(1.625).Right(1.625).AlignItems(ui.Center).Children(func() {
+			for i, label := range labels {
+				b := ui.ButtonBase(c.Key(i)).Height(22).Radius(5).Padding(0, 8.125).AlignItems(ui.Center).Label(label)
+				if radio != "" { // fa4
+					b.Role(ui.RoleRadio).Checked(i == on)
+				}
+				if tips != nil && tips[i] != "" {
+					szTitleTip(c, p, b, tips[i]) // z6: title=, the system tooltip
+				}
+				fg := p.MutedForeground
+				if i == on || b.Hovered() {
+					fg = p.Foreground
+				}
+				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+				b.Children(func() {
+					t := ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(fg) // m2: the reference's 16.8
+					if tabular {
+						t.FontFeatures("tnum")
+					}
+				})
+				if b.Clicked() {
+					clicked = i
+				}
+				segs[i] = b
+			}
+		})
+		// Window coordinates, the previous frame's: the thumb is placed
+		// within the row.
+		r, rr := segs[on].LayoutBounds(), row.LayoutBounds()
+		if r.W > 0 && rr.W > 0 {
+			x, w := r.X-rr.X, r.W
+			if !st.init {
+				st.init = true
+				thumb.Jump(hdcThumbXKey{}, x)
+				thumb.Jump(hdcThumbWKey{}, w)
+			}
+			x = thumb.Spring(hdcThumbXKey{}, x, hdcSpring)
+			w = thumb.Spring(hdcThumbWKey{}, w, hdcSpring)
+			thumb.Left(x).Width(w)
+		} else {
+			thumb.Hidden(true)
+			c.Invalidate() // laid out by the next frame
+		}
+	})
+	return clicked
+}
+
+// hdcRestartMenu is the title's popover: Restart, and Restart & Continue.
+func (a *App) hdcRestartMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart) {
+	open := ps.menuOpen
+	shown := ps.menuPres.shown(open)
+	if !shown {
+		return
+	}
+	busy := restart.Running()
+	name := sel.Pane.AgentName()
+	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+		panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4, 0, 0, 0)
+		ps.menuPres.radix(panel, open, 0, 0, 0, 0)
+		menuPanel(panel, p, 208)
+		panel.Children(func() {
+			item := func(key, title, detail, then string) {
+				b := ui.ButtonBase(c.Key(key)).FillWidth().Column().AlignItems(ui.Start).Gap(1.625).Radius(radiusMd).
+					Padding(4.875, 8.125).Label(title).Disabled(busy)
+				// While busy, Disabled is the opacity-50 (mygo's ownAlpha).
+				if !busy && b.Hovered() {
+					b.Background(p.Muted)
+				}
+				b.Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+						ui.Icon(c, hdciRotateCw).Size(11.375, 11.375).TextColor(p.MutedForeground)
+						ui.Text(c, title).FontSize(13).TextColor(p.Foreground)
+					})
+					ui.Text(c, detail).FontSize(11.5).TextColor(p.MutedForeground).PaddingStart(17.875).TextAlign(ui.Start) // pl-[22px], under the title past its icon
+				})
+				if b.Clicked() && open && !busy {
+					a.hdcRestartAgent(sel, then)
+					ps.menuOpen = false
+				}
+			}
+			item("restart", i18n.T("herdr.restart.restart", "Restart {{name}}", "name", name),
+				i18n.T("herdr.restart.restartDetail", "Quit and open the same session"), "")
+			item("continue", i18n.T("herdr.restart.continue", "Restart & Continue"),
+				i18n.T("herdr.restart.continueDetail", "Then send “{{prompt}}”", "prompt", "继续"), "继续")
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			ps.menuOpen = false
+		}
+	})
+}

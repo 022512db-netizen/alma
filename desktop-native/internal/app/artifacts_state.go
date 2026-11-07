@@ -1,0 +1,517 @@
+package app
+
+// The artifacts / workspace dock (src/components/artifacts/ArtifactSidebar.tsx
+// and src/contexts/ArtifactWorkspaceContext.tsx): its state, the workspace
+// binding, the badge polls and the local prefs that stand in for the
+// renderer's localStorage keys.
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// Tab ids, as ArtifactSidebarTab.
+const (
+	artTabFiles    = "files"
+	artTabDiff     = "diff"
+	artTabCommit   = "commit"
+	artTabTerminal = "terminal"
+	artTabPreview  = "preview"
+	artTabTools    = "tools"
+	artTabMentions = "mentions"
+)
+
+// Dock geometry and timing (ArtifactSidebar.tsx, types/artifact.ts,
+// dockGeometry.ts, files/explorerGeometry.ts).
+const (
+	artDefaultWidth     = 420
+	artMinWidth         = 300
+	artAnimDuration     = 300 * time.Millisecond // ANIMATION_DURATION
+	artContentDelay     = 50 * time.Millisecond  // CONTENT_RENDER_DELAY
+	artRailPeekLinger   = 350 * time.Millisecond // RAIL_PEEK_LINGER_MS
+	artRailUnmountDelay = 340 * time.Millisecond
+	artMinChatColumn    = 360 // MIN_CHAT_COLUMN_WIDTH
+	artCollapsedReserve = 190 // COLLAPSED_CHROME_RESERVE
+	artExplorerDefault  = 216 // EXPLORER_DEFAULT_WIDTH
+	artExplorerMin      = 216
+	artExplorerMax      = 400
+	artPollInterval     = 10 * time.Second // the git-status / file-writes badge SWR refresh
+	artMaxPinnedThreads = 500
+)
+
+// artState is the dock's whole state. It hangs off the App through
+// artStates rather than a field so the shared App struct stays untouched.
+type artState struct {
+	// dock
+	open           bool
+	tab            string
+	width          float32 // requested width (settings.ui.artifactPanelWidth)
+	widthFromSet   bool    // width came from settings (or a drag) already
+	contentVisible bool
+	contentAt      time.Time // when contentVisible flips next (zero = no flip pending)
+	contentFlip    bool      // open changed; artDock times the flip
+	resizing       bool
+	resizeStartW   float32
+	resizeStartX   float32
+	resizeMax      float32
+	snapping       bool
+	snapFrom       float32
+	snapAt         time.Time
+	dockWas        bool    // open last frame, to replay the width transition
+	renderedW      float32 // the container's width this frame
+	compact        bool
+	tabMenuOpen    bool
+	tabMenuPres    presence
+	tabMeasureKey  string
+	tabFullW       float32
+	tabCompactW    []float32
+	tabVisBuf      []artTab
+	tabFoldBuf     []artTab
+
+	// thread / workspace binding
+	lastCurrent string // a.current last frame
+	threadID    string // the thread the workspace is bound for
+	wsID        string
+	wsPath      string
+	wsArtifacts bool
+	wsHidden    bool // showHiddenFiles
+	bindSeq     int
+	binding     bool
+	bindTried   time.Time
+
+	// badges
+	git        *api.ArtGitStatus
+	fileWrites []json.RawMessage // /api/threads/:id/file-writes rows
+	preview    *api.ArtPreviewInfo
+	pollAt     time.Time
+	polling    bool
+
+	// rail
+	railPinned    bool
+	railPeek      bool
+	railPeekOff   time.Time // when a pending unpeek lands
+	railMounted   bool
+	railHiddenAt  time.Time
+	railWasHidden bool
+	railInit      bool
+	railHover     map[string]bool // hover edges of the rail and the handle
+
+	// mentions: whether the composer has attachments (mentionPageVisibleAtom).
+	mentionsVisible bool
+
+	// files tab (artifacts_files.go / artifacts_preview.go)
+	explorerW         float32
+	explorerCollapsed bool
+	explorerResizing  bool
+	explorerStartW    float32
+	files             artFilesState
+
+	// the other tabs' own state lives in their files
+	gitp  artGitState
+	diff  artDiffState
+	term  artTermState
+	tools artToolsState
+	brw   artBrowserState
+	ment  artMentionsState
+
+	watch *artWatcher // /ws/workspace/:id
+}
+
+var (
+	artStatesMu sync.Mutex
+	artStates   = map[*App]*artState{}
+)
+
+// artS returns the dock state, creating it on first use.
+func (a *App) artS() *artState {
+	artStatesMu.Lock()
+	defer artStatesMu.Unlock()
+	s := artStates[a]
+	if s == nil {
+		s = &artState{tab: artTabFiles, width: artDefaultWidth, explorerW: artExplorerDefault}
+		s.railPinned = artPrefBool("alma:artifact-rail-pinned", true)
+		artStates[a] = s
+	}
+	return s
+}
+
+// ---- local prefs (the renderer's localStorage keys) ----
+
+var (
+	artPrefsMu   sync.Mutex
+	artPrefsData map[string]json.RawMessage
+)
+
+// artPrefsPath is where the native app keeps what Electron keeps in
+// localStorage. ALMA_NATIVE_PREFS overrides it (tests).
+func artPrefsPath() string {
+	if p := os.Getenv("ALMA_NATIVE_PREFS"); p != "" {
+		return p
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "alma-native", "ui-prefs.json")
+}
+
+func artPrefsLoad() map[string]json.RawMessage {
+	if artPrefsData != nil {
+		return artPrefsData
+	}
+	artPrefsData = map[string]json.RawMessage{}
+	if p := artPrefsPath(); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(b, &artPrefsData)
+		}
+	}
+	return artPrefsData
+}
+
+// artPrefGet decodes key into out; false when unset or unreadable.
+func artPrefGet(key string, out any) bool {
+	artPrefsMu.Lock()
+	defer artPrefsMu.Unlock()
+	raw, ok := artPrefsLoad()[key]
+	return ok && json.Unmarshal(raw, out) == nil
+}
+
+// artPrefSet stores key and writes the file in the background.
+func artPrefSet(key string, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	artPrefsMu.Lock()
+	artPrefsLoad()[key] = b
+	all, _ := json.Marshal(artPrefsData)
+	artPrefsMu.Unlock()
+	p := artPrefsPath()
+	if p == "" {
+		return
+	}
+	go func() {
+		artPrefsMu.Lock()
+		defer artPrefsMu.Unlock()
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, all, 0o644)
+	}()
+}
+
+func artPrefBool(key string, def bool) bool {
+	var v bool
+	if artPrefGet(key, &v) {
+		return v
+	}
+	return def
+}
+
+// artPinnedThreads is alma:artifact-sidebar-pinned-threads.
+func artPinnedThreads() []string {
+	var ids []string
+	artPrefGet("alma:artifact-sidebar-pinned-threads", &ids)
+	return ids
+}
+
+func artThreadPinned(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, x := range artPinnedThreads() {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// artSetThreadPinned is setSidebarPinned.
+func artSetThreadPinned(id string, pinned bool) {
+	ids := artPinnedThreads()
+	out := ids[:0:0]
+	for _, x := range ids {
+		if x != id {
+			out = append(out, x)
+		}
+	}
+	if pinned {
+		out = append(out, id)
+	}
+	if len(out) > artMaxPinnedThreads {
+		out = out[len(out)-artMaxPinnedThreads:]
+	}
+	artPrefSet("alma:artifact-sidebar-pinned-threads", out)
+}
+
+// artSavedTab is the workspace's tab in alma:workspace-sidebar-states.
+func artSavedTab(wsID string) string {
+	var states map[string]struct {
+		ActiveTab string `json:"activeTab"`
+	}
+	if artPrefGet("alma:workspace-sidebar-states", &states) {
+		return states[wsID].ActiveTab
+	}
+	return ""
+}
+
+func artSaveTab(wsID, tab string) {
+	if wsID == "" {
+		return
+	}
+	states := map[string]map[string]string{}
+	artPrefGet("alma:workspace-sidebar-states", &states)
+	states[wsID] = map[string]string{"activeTab": tab}
+	artPrefSet("alma:workspace-sidebar-states", states)
+}
+
+// ---- actions other areas call ----
+
+// artOpen opens the dock on tab ("" keeps the current one), as
+// ArtifactWorkspaceContext's setActiveTab + setIsOpen(true).
+func (a *App) artOpen(tab string) {
+	s := a.artS()
+	if tab != "" {
+		a.artSetTab(tab)
+	}
+	a.artSetOpen(true)
+	_ = s
+}
+
+// artSetTab is setActiveTab: it also remembers the tab per workspace.
+func (a *App) artSetTab(tab string) {
+	s := a.artS()
+	s.tab = tab
+	s.tabMenuOpen = false
+	artSaveTab(s.wsID, tab)
+}
+
+// artSetOpen is setIsOpen.
+func (a *App) artSetOpen(open bool) {
+	s := a.artS()
+	if s.open == open {
+		return
+	}
+	s.open = open
+	a.c1ArtOpenChanged(open) // c1_art_session.go
+	// Content mounts 50ms after opening and unmounts 300ms after closing,
+	// timed by artDock on the frame clock.
+	s.contentFlip = true
+	if open {
+		s.pollAt = time.Time{} // the badge SWRs key on isOpen
+		if s.wsID == "" || s.threadID != a.current {
+			a.artBind(a.current)
+		}
+	}
+}
+
+// artToggle opens or closes the dock.
+func (a *App) artToggle() { a.artSetOpen(!a.artS().open) }
+
+// ---- thread switch and workspace binding ----
+
+// artThreadSwitch runs once a frame: a thread switch closes the dock unless
+// the new thread is pinned (and opens it when it is), then binds the new
+// thread's workspace.
+func (a *App) artThreadSwitch() {
+	s := a.artS()
+	if a.current == s.lastCurrent {
+		return
+	}
+	s.lastCurrent = a.current
+	if a.current == "" {
+		s.open, s.contentVisible, s.contentAt, s.contentFlip = false, false, time.Time{}, false
+		return
+	}
+	if artThreadPinned(a.current) {
+		if !s.open {
+			a.artSetOpen(true)
+		}
+	} else if s.open {
+		a.artSetOpen(false)
+	}
+	a.artBind(a.current)
+}
+
+// artTargetWorkspace is the workspace a thread's dock shows.
+func artTargetWorkspace(t *api.Thread) string {
+	if t == nil {
+		return ""
+	}
+	if t.EnableArtifacts && t.ArtifactWorkspaceID != nil && *t.ArtifactWorkspaceID != "" {
+		return *t.ArtifactWorkspaceID
+	}
+	if t.WorkspaceID != nil {
+		return *t.WorkspaceID
+	}
+	return ""
+}
+
+// artBind is initWorkspace for thread id: it resolves the thread's
+// workspace, loads its path and starts watching it.
+func (a *App) artBind(id string) {
+	s := a.artS()
+	c := a.client
+	if c == nil || id == "" {
+		return
+	}
+	s.bindSeq++
+	seq := s.bindSeq
+	s.binding = true
+	s.bindTried = time.Now()
+	go func() {
+		th, err := c.Thread(a.ctx, id)
+		var wsID string
+		var hidden bool
+		if err == nil && th != nil {
+			wsID = artTargetWorkspace(&th.Thread)
+			hidden = artThreadShowsHidden(&th.Thread)
+		}
+		var ws *api.ArtWorkspace
+		if wsID != "" {
+			ws, err = c.ArtWorkspace(a.ctx, wsID)
+		}
+		a.update(func() {
+			if s.bindSeq != seq {
+				return
+			}
+			s.binding = false
+			if ws == nil || err != nil {
+				a.artA3BindRetry(id, seq) // artifacts_a3.go: every 1500ms while open and unbound
+				return
+			}
+			same := s.wsID == ws.ID
+			s.threadID = id
+			if same {
+				a.c1ArtResume(id, ws.ID) // c1_art_session.go
+				return
+			}
+			a.artWorkspaceLeft()
+			s.wsID, s.wsPath = ws.ID, ws.Path
+			s.wsArtifacts = th.Thread.EnableArtifacts
+			s.wsHidden = hidden
+			s.git, s.fileWrites, s.preview = nil, nil, nil
+			s.pollAt = time.Time{}
+			if t := artSavedTab(ws.ID); t != "" {
+				s.tab = t
+			}
+			a.artWatch(ws.ID)
+			a.artWorkspaceBound()
+			a.c1ArtResume(id, ws.ID) // c1_art_session.go
+		})
+	}()
+}
+
+// artThreadShowsHidden is thread.metadata.showHiddenFiles.
+func artThreadShowsHidden(t *api.Thread) bool {
+	var m struct {
+		ShowHiddenFiles bool `json:"showHiddenFiles"`
+	}
+	if len(t.Metadata) > 0 {
+		_ = json.Unmarshal(t.Metadata, &m)
+	}
+	return m.ShowHiddenFiles
+}
+
+// artReady is workspaceReady: bound, and bound for the thread on screen.
+func (a *App) artReady() bool {
+	s := a.artS()
+	return s.wsID != "" && s.threadID == a.current
+}
+
+// artPoll refreshes the badge data (git status, file writes, preview
+// status) every 10s while the dock is open, as the badge SWRs do.
+func (a *App) artPoll() {
+	s := a.artS()
+	c := a.client
+	if c == nil || !s.open || !a.artReady() || s.polling || time.Now().Before(s.pollAt) {
+		return
+	}
+	s.polling = true
+	s.pollAt = time.Now().Add(artPollInterval)
+	ws, th := s.wsID, s.threadID
+	go func() {
+		g, gerr := c.ArtGitStatus(a.ctx, ws, false)
+		fw, ferr := c.ArtFileWrites(a.ctx, th)
+		pv, perr := c.ArtPreviewStatus(a.ctx, ws)
+		a.update(func() {
+			s.polling = false
+			if s.wsID != ws {
+				return
+			}
+			if gerr == nil {
+				s.git = g
+			}
+			if ferr == nil {
+				s.fileWrites = fw
+			}
+			if perr == nil && tsPreviewTakes(s.preview, pv) {
+				s.preview = pv
+			}
+		})
+	}()
+}
+
+// artRefreshBadges refetches the badges now (after a commit, stage, ...).
+func (a *App) artRefreshBadges() {
+	s := a.artS()
+	s.pollAt = time.Time{}
+}
+
+func (s *artState) uncommitted() int {
+	if s.git == nil {
+		return 0
+	}
+	return len(s.git.Staged) + len(s.git.Unstaged)
+}
+
+// artBadge is the "99+"-capped count.
+func artBadge(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return itoa(n)
+}
+
+// ---- workspace lifecycle, fanned out to the tabs ----
+
+// artWorkspaceBound runs once the dock is bound to a new workspace.
+func (a *App) artWorkspaceBound() {
+	s := a.artS()
+	s.files.bind(a, s)
+	s.gitp.bind(a, s)
+	s.diff.bind(a, s)
+	s.term.bind(a, s)
+	s.tools.bind(a, s)
+	s.brw.bind(a, s)
+	s.ment.bind(a, s)
+}
+
+// artWorkspaceLeft runs before the dock leaves its workspace.
+func (a *App) artWorkspaceLeft() {
+	s := a.artS()
+	if s.wsID == "" {
+		return
+	}
+	a.artUnwatch()
+	s.files.leave(a, s)
+	s.gitp.leave(a, s)
+	s.diff.leave(a, s)
+	s.term.leave(a, s)
+	s.tools.leave(a, s)
+	s.brw.leave(a, s)
+	s.ment.leave(a, s)
+}
+
+// artFileChanged is a /ws/workspace file_change event (already on the UI
+// thread): every tab that shows workspace files hears it.
+func (a *App) artFileChanged(path, event string) {
+	s := a.artS()
+	s.files.fileChanged(a, s, path, event)
+	s.gitp.fileChanged(a, s, path, event)
+	s.diff.fileChanged(a, s, path, event)
+}

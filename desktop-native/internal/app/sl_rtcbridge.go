@@ -1,0 +1,386 @@
+package app
+
+// The native app as the server's WebRTC bridge (electron/iab-rtc-bridge.ts,
+// origin c37f69b0): the hidden Chromium page that Electron's server
+// encodes phone video in does not exist in the headless server, so it
+// hands the sessions to the app over the host socket (api/sl_rtcbridge.go)
+// and this does what the page does: a session is either the Mac's screen
+// captured directly ({source:{kind:'display', id:'screen:<id>:0'}}, with
+// the computer's sound when asked) or a canvas the server paints JPEG
+// frames into, sent with the OS's H.264 encoder (herdr/z4_rtcsend.go).
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	_ "image/jpeg"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// slRTC is the part of herdr.Z4RTCSend a session drives.
+type slRTC interface {
+	Answer(sdp string)
+	AddICE(c any)
+	Frame(img image.Image)
+	FrameNative(f herdr.Z4NativeFrame)
+	SendAudio(pkt []byte, dur time.Duration)
+	Close()
+}
+
+// slBridge runs the sessions of one host socket's server.
+type slBridge struct {
+	// send queues one bridge -> server message (in order).
+	send func(m map[string]any)
+	// The OS's parts (fakes in tests).
+	newRTC  func(ice any, relayOnly bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error)
+	capture func(o herdr.SlCaptureOptions) (herdr.SlCapture, error)
+	newOpus func() (herdr.SlOpus, error)
+
+	mu   sync.Mutex
+	sess map[string]*slBridgeSess
+}
+
+type slBridgeSess struct {
+	id  string
+	mu  sync.Mutex
+	rtc slRTC
+	cap herdr.SlCapture
+	enc herdr.SlOpus
+	// closed: a close came (or the socket went) while it was being made.
+	closed bool
+}
+
+// slCreate is a create message (iab-rtc-bridge.ts createSession).
+type slCreate struct {
+	ID         string `json:"id"`
+	IceServers any    `json:"iceServers"`
+	RelayOnly  bool   `json:"relayOnly"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	Source     *struct {
+		Kind      string `json:"kind"`
+		ID        string `json:"id"`
+		MaxWidth  int    `json:"maxWidth"`
+		MaxHeight int    `json:"maxHeight"`
+	} `json:"source"`
+	Audio        bool `json:"audio"`
+	MaxBitrate   int  `json:"maxBitrate"`
+	StartBitrate int  `json:"startBitrate"`
+	MinBitrate   int  `json:"minBitrate"`
+}
+
+// slSourceFPS is the page's maxFrameRate for a display source.
+const slSourceFPS = 30
+
+// slSourceBox is the page's default maxWidth/maxHeight.
+const slSourceBox = 1920
+
+func newSlBridge(send func(m map[string]any)) *slBridge {
+	return &slBridge{
+		send: send,
+		newRTC: func(ice any, relayOnly bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error) {
+			return herdr.Z4NewRTCSendWith(ice, relayOnly, o, h)
+		},
+		capture: herdr.SlStartCapture,
+		newOpus: func() (herdr.SlOpus, error) { return herdr.SlNewOpus(herdr.SlOpusBitrate) },
+		sess:    map[string]*slBridgeSess{},
+	}
+}
+
+// slRtcCodecs is what the bridge reports in ready: none where there is no
+// H.264 encoder (the server then keeps to its own bridge).
+func slRtcCodecs() []string {
+	if !herdr.Z4RTCAvailable() {
+		return nil
+	}
+	return []string{"video/H264"}
+}
+
+// in takes one server -> bridge message; nil means the socket went.
+func (b *slBridge) in(raw json.RawMessage) {
+	if raw == nil {
+		b.closeAll()
+		return
+	}
+	var m struct {
+		T         string `json:"t"`
+		ID        string `json:"id"`
+		SDP       string `json:"sdp"`
+		Candidate any    `json:"candidate"`
+		Data      string `json:"data"`
+	}
+	if json.Unmarshal(raw, &m) != nil || m.ID == "" {
+		return
+	}
+	switch m.T {
+	case "create":
+		var c slCreate
+		if json.Unmarshal(raw, &c) == nil {
+			b.create(c)
+		}
+		return
+	case "close":
+		b.mu.Lock()
+		s := b.sess[m.ID]
+		delete(b.sess, m.ID)
+		b.mu.Unlock()
+		if s != nil {
+			s.close()
+		}
+		return
+	}
+	b.mu.Lock()
+	s := b.sess[m.ID]
+	b.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	rtc := s.rtc
+	s.mu.Unlock()
+	if rtc == nil {
+		return
+	}
+	switch m.T {
+	case "frame":
+		jp, err := base64.StdEncoding.DecodeString(m.Data)
+		if err != nil {
+			return
+		}
+		img, _, err := image.Decode(bytes.NewReader(jp))
+		if err != nil {
+			b.log(m.ID, "frame: "+err.Error())
+			return
+		}
+		rtc.Frame(img)
+	case "answer":
+		if m.SDP != "" {
+			rtc.Answer(m.SDP)
+		}
+	case "ice":
+		if m.Candidate != nil {
+			rtc.AddICE(m.Candidate)
+		}
+	}
+}
+
+func (b *slBridge) log(id, msg string) {
+	b.send(map[string]any{"t": "log", "id": id, "message": msg})
+}
+
+// create is the page's create(m).
+func (b *slBridge) create(c slCreate) {
+	s := &slBridgeSess{id: c.ID}
+	b.mu.Lock()
+	old := b.sess[c.ID]
+	b.sess[c.ID] = s
+	b.mu.Unlock()
+	if old != nil {
+		old.close()
+	}
+	id := c.ID
+	kind, w, h := "canvas", c.Width, c.Height
+	audio := false
+	if src := c.Source; src != nil && src.Kind == "display" && src.ID != "" {
+		if disp, win, ok := herdr.SlParseSource(src.ID); ok {
+			mw, mh := src.MaxWidth, src.MaxHeight
+			if mw <= 0 {
+				mw = slSourceBox
+			}
+			if mh <= 0 {
+				mh = slSourceBox
+			}
+			var enc herdr.SlOpus
+			if c.Audio {
+				var err error
+				if enc, err = b.newOpus(); err != nil {
+					b.log(id, "display capture with sound: "+err.Error())
+					enc = nil
+				}
+			}
+			cp, err := b.capture(herdr.SlCaptureOptions{
+				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: slSourceFPS, Audio: enc != nil,
+				Video:   s.video,
+				PCM:     s.pcm,
+				Stopped: func(err error) { b.log(id, "display capture ended: "+err.Error()) },
+			})
+			if err != nil {
+				b.log(id, "display capture: "+err.Error())
+				if enc != nil {
+					enc.Close()
+				}
+			} else {
+				kind = "display"
+				w, h = cp.Size()
+				audio = enc != nil && cp.Audio()
+				if !audio && enc != nil {
+					enc.Close()
+					enc = nil
+				}
+				s.mu.Lock()
+				s.cap, s.enc = cp, enc
+				s.mu.Unlock()
+			}
+		} else {
+			b.log(id, "display capture: unknown source "+src.ID)
+		}
+	}
+	src := map[string]any{"t": "source", "id": id, "kind": kind, "audio": audio}
+	if w > 0 && h > 0 {
+		src["width"], src["height"] = w, h
+	}
+	b.send(src)
+	opts := herdr.Z4RTCOptions{MaxBitrate: c.MaxBitrate, StartBitrate: c.StartBitrate, MinBitrate: c.MinBitrate, Audio: audio}
+	if kind == "display" {
+		opts.MaxW, opts.MaxH = max(w, 2), max(h, 2)
+	}
+	ice := c.IceServers
+	if ice == nil {
+		ice = []any{}
+	}
+	rtc, err := b.newRTC(ice, c.RelayOnly, opts, herdr.Z4RTCHandlers{
+		Offer: func(sdp string) { b.send(map[string]any{"t": "offer", "id": id, "sdp": sdp}) },
+		ICE:   func(cand webrtc.ICECandidateInit) { b.send(map[string]any{"t": "ice", "id": id, "candidate": cand}) },
+		State: func(st string) { b.send(map[string]any{"t": "state", "id": id, "state": st}) },
+		Input: func(text string) { b.send(map[string]any{"t": "input", "id": id, "msg": text}) },
+		Log:   func(msg string) { b.log(id, msg) },
+		Stats: func(l herdr.Z4RTCLive) { b.send(map[string]any{"t": "stats", "id": id, "live": l}) },
+	})
+	if err != nil {
+		b.log(id, "offer: "+err.Error())
+		b.send(map[string]any{"t": "state", "id": id, "state": "failed"})
+		b.mu.Lock()
+		if b.sess[id] == s {
+			delete(b.sess, id)
+		}
+		b.mu.Unlock()
+		s.close()
+		return
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		rtc.Close()
+		return
+	}
+	s.rtc = rtc
+	s.mu.Unlock()
+}
+
+// video hands a captured picture to the encoder.
+func (s *slBridgeSess) video(f herdr.Z4NativeFrame) {
+	s.mu.Lock()
+	rtc := s.rtc
+	s.mu.Unlock()
+	if rtc != nil {
+		rtc.FrameNative(f)
+	}
+}
+
+// pcm encodes the captured sound and sends its packets.
+func (s *slBridgeSess) pcm(pcm []float32) {
+	s.mu.Lock()
+	rtc, enc := s.rtc, s.enc
+	s.mu.Unlock()
+	if enc == nil {
+		return
+	}
+	// Encoded even before the peer is up, so the encoder's queue stays
+	// short; SendAudio drops what comes before connected.
+	pkts, err := enc.Encode(pcm)
+	if err != nil || rtc == nil {
+		return
+	}
+	for _, p := range pkts {
+		rtc.SendAudio(p, 20*time.Millisecond)
+	}
+}
+
+func (s *slBridgeSess) close() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	rtc, cp, enc := s.rtc, s.cap, s.enc
+	s.rtc, s.cap = nil, nil
+	s.mu.Unlock()
+	if cp != nil {
+		cp.Stop() // no more pcm calls once it returns
+	}
+	if rtc != nil {
+		rtc.Close()
+	}
+	if enc != nil {
+		s.mu.Lock()
+		s.enc = nil
+		s.mu.Unlock()
+		enc.Close()
+	}
+}
+
+func (b *slBridge) closeAll() {
+	b.mu.Lock()
+	all := b.sess
+	b.sess = map[string]*slBridgeSess{}
+	b.mu.Unlock()
+	for _, s := range all {
+		s.close()
+	}
+}
+
+// slRtcStart makes h the server's WebRTC bridge (from brIabStart). The
+// sessions run off the socket's read loop; their messages go out in order
+// on one writer.
+func (a *App) slRtcStart(h *api.BrIabHost) {
+	out := make(chan map[string]any, 1024)
+	b := newSlBridge(func(m map[string]any) {
+		select {
+		case out <- m:
+		default:
+			log.Printf("[screen-live] bridge: dropped %v (queue full)", m["t"])
+		}
+	})
+	go func() {
+		for {
+			select {
+			case <-a.ctx.Done():
+				b.closeAll()
+				return
+			case m := <-out:
+				_ = h.SlSendRtc(a.ctx, m)
+			}
+		}
+	}()
+	ins := make(chan json.RawMessage, 1024)
+	go func() {
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case m := <-ins:
+				b.in(m)
+			}
+		}
+	}()
+	h.SlRtcCodecs = slRtcCodecs
+	h.SlOnRtc = func(m json.RawMessage) {
+		if m == nil {
+			// The socket went: every session ends, ahead of anything queued.
+			b.closeAll()
+		}
+		select {
+		case ins <- m:
+		case <-a.ctx.Done():
+		}
+	}
+}

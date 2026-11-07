@@ -1,0 +1,310 @@
+package app
+
+// The subagents at work, beside the working bar (origin herdr/Subagents.tsx
+// and ChatItems' SubagentDialog): a small pill with her face and how many
+// there are, which lifts a card listing each one; a row opens that
+// subagent's own log, followed every two seconds while it runs.
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdcSubagentPill is SubagentPill: as tall as the working bar beside it,
+// 38px when alone.
+func hdcSubagentPill(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, count int, alone, leaving bool) {
+	label := hdcPlural("herdr.subagent.pill", "{{count}} subagent working", "{{count}} subagents working", count)
+	b := ui.ButtonBase(c.Key("hdc-pill")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Radius(9999).Padding(0, 9.75, 0, 6.5).
+		Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Label(label).
+		TransformOrigin(0, .5)
+	szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+	if alone {
+		b.MinHeight(38)
+	}
+	bg := p.Background.Alpha(.95)
+	if b.Hovered() || ps.subShown {
+		bg = p.Muted.Alpha(.6)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	// exit: opacity 0, scale 0.4 over LEAVE, out of the flow (popLayout).
+	hdcMoPlay(b, hdcMoPill, leaving, false, true)
+	if leaving {
+		b.Absolute().Left(0).Top(0).Bottom(0)
+	}
+	if b.Pressed() {
+		b.Scale(.96, .96)
+	}
+	b.Children(func() {
+		hdcFace(c, "face", 24, 0)
+		// popLayout: the old count rises out (y -6, LEAVE) over the new one.
+		ui.Box(c.Key("n")).Shrink(0).Children(func() {
+			kept := hdcKeepOn(c, ui.Box(c.Key("n-host")).Absolute().Size(0, 0), []int{count}, strconv.Itoa, hdcLeaveD)
+			for _, k := range kept {
+				if !k.Leaving {
+					hdcRise(c, "n-"+k.Key, 6, hdcEnterD, ps.pillN != 0 && ps.pillN != count, func() {
+						ui.Text(c, k.Key).FontSize(13).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
+					})
+					continue
+				}
+				g := ui.Column(c.Key("n-" + k.Key)).Absolute().Top(0).Left(0).IgnoreInput(true)
+				if first := ui.Local(g, hdcExitStKey{}, func() bool { return true }); *first {
+					*first = false
+					g.Jump(hdcExitKey{}, 1)
+				}
+				v := g.AnimateWith(hdcExitKey{}, 0, hdcLeaveD, hdcEaseOut)
+				g.Opacity(v).Translate(0, -6*(1-v)).Children(func() {
+					ui.Text(c, k.Key).FontSize(13).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
+				})
+			}
+		})
+	})
+	if leaving {
+		return
+	}
+	ps.pillN = count
+	if b.Clicked() {
+		ps.subShown = !ps.subShown
+	}
+}
+
+// hdcSubagentList is SubagentList: the card over the working bar.
+func (a *App) hdcSubagentList(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, subagents []herdr.ChatItem, leaving bool) {
+	card := ui.Column(c.Key("hdc-sublist-card")).FillWidth().Margin(0, 0, 6.5, 0).Radius(22).Border(1, p.Border.Alpha(.7)).
+		Background(p.Background.Alpha(.95)).BackdropBlur(8).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Clip().TransformOrigin(0, 1)
+	hdcMoPlay(card, hdcMoCard, leaving, false, true)
+	card.Children(func() {
+		// A long list scrolls inside the card rather than filling the pane.
+		ui.Scroll(c.Key("scroll")).FillWidth().MaxHeight(236).Children(func() {
+			rows := ui.Column(c.Key("rows")).FillWidth().Padding(4.875)
+			// A finished subagent fades and shrinks out over 0.18s easeOut
+			// (AnimatePresence, in the flow till then);
+			kept := hdcKeepOn(c, rows, subagents, func(it herdr.ChatItem) string { return it.ID }, 180*time.Millisecond)
+			// layout: then the rows glide to their places on SPRING. The
+			// card stands on the working bar, so a short list closes
+			// ranks from the bottom; one scrolling past 236px, from the top.
+			keys := make([]string, 0, len(kept))
+			for i := range kept {
+				if kept[i].V.Tool != nil {
+					keys = append(keys, kept[i].Key)
+				}
+			}
+			flip := hdcFlipOn(c, rows, keys, rows.LayoutBounds().H <= 236).Inset(4.875, 4.875)
+			rows.Children(func() {
+				for i := range kept {
+					it := &kept[i].V
+					if it.Tool == nil {
+						continue
+					}
+					row := ui.Column(c.Key("r-"+it.ID)).FillWidth().TransformOrigin(.5, 1)
+					hdcMoPlay(row, hdcMoRow(i), kept[i].Leaving, flip.Held(kept[i].Key), true)
+					flip.Item(row, kept[i].Key, false, 0) // in the flow till gone
+					row.Children(func() {
+						a.hdcSubagentRow(c, p, ps, it, i)
+					})
+				}
+			})
+			flip.Done()
+		})
+	})
+}
+
+// hdcSubagentRow is SubagentRow: what it was asked, its kind, how long.
+func (a *App) hdcSubagentRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, index int) {
+	t := it.Tool
+	title, ok := hdcStr(t.Input["description"])
+	if !ok {
+		title = t.Summary
+		if title == "" {
+			title = i18n.T("herdr.subagent.title", "Subagent")
+		}
+	}
+	kind, ok := hdcStr(t.Input["subagent_type"])
+	if !ok {
+		kind = "general-purpose"
+	}
+	hint := i18n.T("herdr.subagent.openLog", "Open the subagent's log")
+	b := ui.ButtonBase(c.Key("btn")).FillWidth().MinHeight(50).AlignItems(ui.Center).Gap(8.125).Radius(17).Padding(4.875, 6.5).
+		Label(title)
+	szTitleTip(c, p, b, hint) // z6: title=, the system tooltip
+	if b.Hovered() {
+		b.Background(p.Muted.Alpha(.7))
+	}
+	b.Transition(colorFade(hoverDuration))
+	if b.Pressed() {
+		b.Scale(.985, .985)
+	}
+	since := !it.Time.IsZero() && it.Time.Before(time.Now().Add(time.Minute))
+	if since {
+		hdcTick(c, it.Time)
+	}
+	b.Children(func() {
+		ui.Box(c.Key("face")).Size(29.25, 29.25).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			hdcFace(c, "f", 32, float32(index)*.9)
+		})
+		ui.Column(c.Key("txt")).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			// leading-[1.4] on both lines: 18.2 and 16.8 tall, as in Chrome.
+			ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+			hdcShimmer(c, p, "kind", kind, 12).LineHeight(1.4)
+		})
+		if since {
+			ui.Text(c, hdcStopwatch(time.Since(it.Time))).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
+		}
+		ui.Icon(c, hdciChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
+	})
+	if b.Clicked() {
+		a.hdcOpenSubagent(ps, t)
+	}
+}
+
+// ---- SubagentDialog ----
+
+type hdcSubDlg struct {
+	tool     *herdr.ToolCall
+	open     bool
+	pres     presence
+	phase    string // loading | ready | missing | outdated | failed
+	message  string
+	typ      string
+	finished bool
+	items    []herdr.ChatItem
+}
+
+func (a *App) hdcOpenSubagent(ps *hdcPaneSt, t *herdr.ToolCall) {
+	tc := *t
+	ps.subDlg = hdcSubDlg{tool: &tc, open: true, phase: "loading", pres: ps.subDlg.pres}
+}
+
+// hdcSubagentDialog follows the subagent's transcript every two seconds
+// until it finishes.
+func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt) {
+	d := &ps.subDlg
+	if d.tool == nil {
+		return
+	}
+	t, opened := d.tool, d.tool
+	sel := ps.sel
+	dep := ""
+	if d.open {
+		dep = sel.Pane.ID + "|" + t.ID
+	}
+	ps.effect("subagent", dep, func(ctx context.Context) {
+		if dep == "" {
+			return
+		}
+		got := false
+		for ctx.Err() == nil {
+			r := sel.Backend.Subagent(ctx, sel.Pane.ID, opened.ID)
+			if ctx.Err() != nil {
+				return
+			}
+			if r.Phase == "ready" {
+				got = true
+			}
+			a.update(func() {
+				if ps.subDlg.tool != opened {
+					return
+				}
+				switch {
+				case r.Phase == "ready":
+					ps.subDlg.items, ps.subDlg.typ, ps.subDlg.finished, ps.subDlg.phase = r.Items, r.Type, r.Finished, "ready"
+				case !got:
+					ps.subDlg.phase, ps.subDlg.message = r.Phase, r.Message
+					if r.Phase == "failed" && r.Message == "" && r.Status != 0 {
+						ps.subDlg.message = i18n.T("herdr.errors.http", "The computer answered with HTTP {{status}}.", "status", strconv.Itoa(r.Status))
+					}
+				}
+			})
+			if r.Done || (r.Phase == "ready" && r.Finished) {
+				return
+			}
+			if !hdcSleep(ctx, 2*time.Second) {
+				return
+			}
+		}
+	})
+	// TaskDetail reads the tool from the live transcript each render: its
+	// result and done state land while the dialog is open.
+	if lt := hdcLiveTool(s, d.tool.ID); lt != nil {
+		t = lt
+	}
+	title := d.typ
+	if title == "" {
+		if s, ok := hdcStr(t.Input["subagent_type"]); ok {
+			title = s
+		} else {
+			title = i18n.T("herdr.subagent.title", "Subagent")
+		}
+	}
+	running := !t.Done && !d.finished
+	calls := 0
+	for _, it := range d.items {
+		if it.Kind == herdr.KindTool {
+			calls++
+		}
+	}
+	hdcDialog(c, p, "hdc-subagent", &d.pres, d.open, func() { d.open = false }, 720, .8, title, func() {
+		ui.Column(c.Key("hdc-sub-body")).FillWidth().Padding(0, 19.5, 19.5, 19.5).Children(func() {
+			ui.Column(c.Key("head")).FillWidth().Gap(3.25).Margin(0, 0, 13, 0).Children(func() {
+				if desc, ok := hdcStr(t.Input["description"]); ok && desc != "" {
+					ui.Text(c, desc).FontSize(15).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Start)
+				}
+				status := i18n.T("herdr.subagent.done", "Done")
+				switch {
+				case running:
+					status = i18n.T("herdr.subagent.working", "Working")
+				case t.IsError:
+					status = i18n.T("herdr.subagent.failed", "Failed")
+				}
+				if calls > 0 {
+					status += " · " + hdcPlural("herdr.subagent.calls", "{{count}} tool call", "{{count}} tool calls", calls)
+				}
+				ui.Text(c, status).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			})
+			switch d.phase {
+			case "loading":
+				ui.Row(c.Key("load")).FillWidth().Justify(ui.Center).Padding(32.5, 0).Children(func() {
+					hdcSpin(c, 16.25, p.MutedForeground)
+				})
+			case "missing", "outdated":
+				ui.Column(c.Key("miss")).FillWidth().Gap(9.75).Children(func() {
+					msg := i18n.T("herdr.subagent.missing", "This Claude Code version keeps no transcript for the subagent.")
+					if d.phase == "outdated" {
+						msg = i18n.T("herdr.subagent.outdated", "Update Alma on your computer to follow the subagent's own steps. Its result is below.")
+					}
+					ui.Text(c, msg).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start)
+					if t.Result != "" {
+						a.hdcAssistant(c, p, ps, t.Result)
+					}
+				})
+			case "failed":
+				ui.Column(c.Key("fail")).FillWidth().AlignItems(ui.Center).Gap(3.25).Padding(32.5, 0).Children(func() {
+					ui.Icon(c, hdciCircleAlert).Size(16.25, 16.25).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T("herdr.subagent.loadFailed", "Couldn't load the subagent")).FontSize(13).FontWeight(500).TextColor(p.Foreground)
+					ui.Text(c, d.message).FontSize(12).TextColor(p.MutedForeground).TextAlign(ui.Center)
+				})
+			case "ready":
+				ui.Column(c.Key("items")).FillWidth().Gap(11.375).Children(func() {
+					for i := range d.items {
+						a.hdcItemView(c.Key("si-"+d.items[i].ID), p, ps, &d.items[i], nil) // no terminal for a subagent
+					}
+					if running {
+						ui.Row(c.Key("more")).FillWidth().Justify(ui.Center).Padding(6.5, 0).Children(func() {
+							hdcSpin(c, 13, p.MutedForeground)
+						})
+					}
+				})
+			}
+		})
+	})
+	if !d.open && !d.pres.leaving {
+		ps.stopEffect("subagent")
+		d.tool = nil
+	}
+}

@@ -1,0 +1,340 @@
+package herdr
+
+import (
+	"context"
+	"net/url"
+	"sort"
+	"sync"
+	"time"
+)
+
+// ActivityState is when each conversation on a host last moved and which
+// ones the user has read since (activity.ts). Times are Unix ms. Published
+// states are never mutated.
+type ActivityState struct {
+	// Times is when each pane last moved; missing when nothing says.
+	Times map[string]int64 `json:"times"`
+	// Seen is when the user last looked at each pane.
+	Seen map[string]int64 `json:"seen"`
+	// Baseline is when this computer was first followed: nothing before it
+	// counts as unread.
+	Baseline int64 `json:"baseline"`
+}
+
+// Prefs is where the renderer's localStorage keys live natively.
+type Prefs interface {
+	// Get decodes key into out; false when unset.
+	Get(key string, out any) bool
+	Set(key string, v any)
+}
+
+const activityFetches = 3
+
+// Activity follows one host's store: herdr's snapshot carries no times, so
+// a conversation's time is its transcript's last item, and after that the
+// moment its status changed.
+type Activity struct {
+	store *Store
+	prefs Prefs
+
+	mu       sync.Mutex
+	st       ActivityState
+	subs     map[int]func()
+	nsub     int
+	statuses map[string]AgentStatus
+	fetched  map[string]string
+	queue    []string
+	running  int
+	lastSeq  uint64
+}
+
+func activityKey(host string) string { return "alma.herdr.activity." + host }
+
+func nowMs() int64 { return time.Now().UnixMilli() }
+
+// NewActivity follows store; prefs (nil for none) keeps the state across
+// launches under alma.herdr.activity.<host>.
+func NewActivity(store *Store, prefs Prefs) *Activity {
+	a := &Activity{store: store, prefs: prefs, subs: map[int]func(){}, statuses: map[string]AgentStatus{}, fetched: map[string]string{}}
+	var saved ActivityState
+	if prefs != nil && prefs.Get(activityKey(store.Backend.HostID), &saved) && saved.Baseline > 0 {
+		if saved.Times == nil {
+			saved.Times = map[string]int64{}
+		}
+		if saved.Seen == nil {
+			saved.Seen = map[string]int64{}
+		}
+		a.st = saved
+	} else {
+		a.st = ActivityState{Times: map[string]int64{}, Seen: map[string]int64{}, Baseline: nowMs()}
+	}
+	a.save(a.st)
+	store.Subscribe(a.sync)
+	a.sync()
+	return a
+}
+
+// State is the current state.
+func (a *Activity) State() ActivityState {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.st
+}
+
+// Subscribe calls fn after every change, on whatever goroutine made it.
+func (a *Activity) Subscribe(fn func()) (unsubscribe func()) {
+	a.mu.Lock()
+	id := a.nsub
+	a.nsub++
+	a.subs[id] = fn
+	a.mu.Unlock()
+	return func() {
+		a.mu.Lock()
+		delete(a.subs, id)
+		a.mu.Unlock()
+	}
+}
+
+func (a *Activity) save(st ActivityState) {
+	if a.prefs != nil {
+		a.prefs.Set(activityKey(a.store.Backend.HostID), st)
+	}
+}
+
+// publish replaces the state (called with a.mu held), and returns the
+// listeners to call once it is released.
+func (a *Activity) publish(st ActivityState) []func() {
+	a.st = st
+	fns := make([]func(), 0, len(a.subs))
+	for _, fn := range a.subs {
+		fns = append(fns, fn)
+	}
+	return fns
+}
+
+func notify(fns []func()) {
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+func copyTimes(m map[string]int64) map[string]int64 {
+	out := make(map[string]int64, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func (a *Activity) sync() {
+	s := a.store.State()
+	a.mu.Lock()
+	if !s.Live || s.Seq == a.lastSeq {
+		a.mu.Unlock()
+		return
+	}
+	a.lastSeq = s.Seq
+	now := nowMs()
+	ids := make(map[string]bool, len(s.Snapshot.Panes))
+	times := a.st.Times
+	changed := false
+	for _, p := range s.Snapshot.Panes {
+		ids[p.ID] = true
+		before, had := a.statuses[p.ID]
+		a.statuses[p.ID] = p.AgentStatus
+		if had && before != p.AgentStatus {
+			if !changed {
+				times = copyTimes(times)
+			}
+			times[p.ID] = now
+			changed = true
+		}
+		if f, ok := a.fetched[p.ID]; p.Agent != "" && PaneHasChat(p) && (!ok || f != p.SessionID) {
+			a.fetched[p.ID] = p.SessionID
+			a.queue = append(a.queue, p.ID)
+		}
+	}
+	// Closed panes are forgotten, so the stored map stays the size of the host.
+	keep := func(m map[string]int64) (map[string]int64, bool) {
+		gone := false
+		for id := range m {
+			if !ids[id] {
+				gone = true
+				break
+			}
+		}
+		if !gone {
+			return m, false
+		}
+		out := map[string]int64{}
+		for id, v := range m {
+			if ids[id] {
+				out[id] = v
+			}
+		}
+		return out, true
+	}
+	times, g1 := keep(times)
+	seen, g2 := keep(a.st.Seen)
+	var fns []func()
+	if changed || g1 || g2 {
+		st := ActivityState{Times: times, Seen: seen, Baseline: a.st.Baseline}
+		fns = a.publish(st)
+		a.save(st)
+	}
+	a.mu.Unlock()
+	notify(fns)
+	a.pump()
+}
+
+func (a *Activity) pump() {
+	a.mu.Lock()
+	var start []string
+	for a.running < activityFetches && len(a.queue) > 0 {
+		start = append(start, a.queue[0])
+		a.queue = a.queue[1:]
+		a.running++
+	}
+	a.mu.Unlock()
+	for _, id := range start {
+		go func(id string) {
+			a.readTime(id)
+			a.mu.Lock()
+			a.running--
+			a.mu.Unlock()
+			a.pump()
+		}(id)
+	}
+}
+
+// chatItemTime is the "time" of a transcript item, the one field of H2's
+// chat item activity needs.
+func chatItemTime(v any) (int64, bool) {
+	s, ok := jobj(v)["time"].(string)
+	if !ok || s == "" {
+		return 0, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return 0, false
+	}
+	return t.UnixMilli(), true
+}
+
+func (a *Activity) readTime(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, err := a.store.Backend.Get(ctx, "/api/herdr/chat?"+url.Values{"pane": {id}, "limit": {"1"}}.Encode())
+	if err != nil {
+		a.mu.Lock()
+		delete(a.fetched, id)
+		a.mu.Unlock()
+		return
+	}
+	items, _ := jobj(jobj(r.JSON)["page"])["items"].([]any)
+	if len(items) == 0 {
+		return
+	}
+	last := jobj(items[len(items)-1])
+	if id, _ := last["id"].(string); id == "" {
+		return
+	}
+	t, ok := chatItemTime(last)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	var fns []func()
+	// A status change seen here is newer than anything the transcript says.
+	if t > a.st.Times[id] {
+		times := copyTimes(a.st.Times)
+		times[id] = min(t, nowMs())
+		st := ActivityState{Times: times, Seen: a.st.Seen, Baseline: a.st.Baseline}
+		fns = a.publish(st)
+		a.save(st)
+	}
+	a.mu.Unlock()
+	notify(fns)
+}
+
+// MarkSeen: the user is looking at paneID now.
+func (a *Activity) MarkSeen(paneID string) {
+	a.mu.Lock()
+	at := max(nowMs(), a.st.Times[paneID])
+	if a.st.Seen[paneID] >= at {
+		a.mu.Unlock()
+		return
+	}
+	seen := copyTimes(a.st.Seen)
+	seen[paneID] = at
+	st := ActivityState{Times: a.st.Times, Seen: seen, Baseline: a.st.Baseline}
+	fns := a.publish(st)
+	a.save(st)
+	a.mu.Unlock()
+	notify(fns)
+}
+
+// IsUnread is finished since the user last looked. a may be nil.
+func IsUnread(a *ActivityState, p Pane) bool {
+	if a == nil || p.Agent == "" || p.AgentStatus != StatusDone {
+		return false
+	}
+	t, ok := a.Times[p.ID]
+	return ok && t > max(a.Seen[p.ID], a.Baseline)
+}
+
+// AttentionCount is the conversations that ask something or have news:
+// one per tab.
+func AttentionCount(s Snapshot, a *ActivityState) int {
+	n := 0
+	for _, t := range s.Tabs {
+		p := PrimaryPane(s, t)
+		if p != nil && p.Agent != "" && (p.AgentStatus == StatusBlocked || IsUnread(a, *p)) {
+			n++
+		}
+	}
+	return n
+}
+
+// Conversation is one tab as the sidebar lists it.
+type Conversation struct {
+	Tab   Tab
+	Pane  Pane
+	Title string
+	// Time is when it last moved (Unix ms), 0 when nothing says.
+	Time   int64
+	Unread bool
+}
+
+// Conversations is a host's conversations, one per tab, in herdr's own
+// order: its workspaces as it lists them, each one's tabs as its tab bar
+// has them. workspaceID ("" for all) narrows to one project.
+func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversation {
+	var list []Conversation
+	for _, t := range s.Tabs {
+		if workspaceID != "" && t.WorkspaceID != workspaceID {
+			continue
+		}
+		p := PrimaryPane(s, t)
+		if p == nil {
+			continue
+		}
+		var tm int64
+		if a != nil {
+			tm = a.Times[p.ID]
+		}
+		list = append(list, Conversation{Tab: t, Pane: *p, Title: ConversationTitle(s, *p), Time: tm, Unread: IsUnread(a, *p)})
+	}
+	place := make(map[string]int, len(s.Workspaces))
+	for i, w := range s.Workspaces {
+		place[w.ID] = i
+	}
+	at := func(c Conversation) int {
+		if i, ok := place[c.Tab.WorkspaceID]; ok {
+			return i
+		}
+		return len(s.Workspaces)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return at(list[i]) < at(list[j]) })
+	return list
+}

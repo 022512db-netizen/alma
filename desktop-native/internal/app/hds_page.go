@@ -1,0 +1,163 @@
+package app
+
+// AgentsPage: the herdr side's main area, one conversation on a computer.
+// With none chosen it opens the newest, as a chat app opens on its latest
+// thread. The conversation itself is H2's hdcPane.
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdsEmpty is Empty: an icon, a title and a detail, centred by margins.
+func hdsEmpty(c *ui.Context, p *theme.Palette, icon *ui.SVG, spin bool, title, detail string) {
+	ui.Scroll(c.Key("hds-empty")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		_, wh := c.Size()
+		ui.Column(c.Key("hds-empty-in")).FillWidth().MinHeight(wh-48).Padding(0, 19.5).Justify(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().Gap(6.5).Padding(32.5, 0).AlignItems(ui.Center).Children(func() {
+				switch {
+				case spin:
+					hdsSpin(ui.Icon(c, hdsILoader2).Size(16.25, 16.25).TextColor(p.MutedForeground))
+				case icon != nil:
+					ui.Icon(c, icon).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
+				}
+				ui.Text(c, title).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).TextAlign(ui.Center)
+				if detail != "" {
+					ui.Text(c, detail).MaxWidth(360).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Center)
+				}
+			})
+		})
+	})
+}
+
+// hdsPage is the main area on /agents routes.
+func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
+	s := &a.hds
+	connecting := func() { hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "") }
+	if s.reg == nil {
+		s.shownPane = ""
+		connecting()
+		return
+	}
+	route := a.cvRoute()
+	routeHost, paneID, screen := hdsRouteOf(route)
+	hosts := s.reg.State()
+	hostKnown := false
+	for _, h := range hosts.Hosts {
+		if h.ID == routeHost {
+			hostKnown = true
+		}
+	}
+
+	// The route names the computer: follow it when the route changes, not
+	// when the selection does.
+	if routeHost == "" {
+		s.followed = ""
+	} else if hosts.Ready && s.followed != routeHost && hostKnown {
+		s.followed = routeHost
+		s.reg.Select(routeHost)
+		hosts = s.reg.State()
+	}
+
+	sel := a.hdsSelected()
+	a.hdsDirectToast(sel)
+
+	// The pane as last seen: kept while the link is down or herdr restarts.
+	var live *herdr.Pane
+	if sel.Store != nil && paneID != "" {
+		live = sel.State.Snapshot.FindPane(paneID)
+	}
+	if live != nil && sel.Host != nil {
+		cp := *live
+		s.held, s.heldHost = &cp, sel.Host.ID
+	}
+	pane := live
+	if pane == nil && sel.Store != nil && !(sel.State.Connected && sel.State.HerdrOnline) && s.held != nil && s.held.ID == paneID {
+		pane = s.held
+	}
+	if pane != nil {
+		s.shownPane = pane.ID
+	} else {
+		s.shownPane = ""
+	}
+
+	// No conversation chosen: open the one on top, in the project the
+	// sidebar shows.
+	var top *herdr.Conversation
+	if !screen && paneID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
+		act := sel.Activity.State()
+		list := herdr.Conversations(sel.State.Snapshot, &act, a.hdsProject(sel.Host.ID))
+		if len(list) == 0 {
+			list = herdr.Conversations(sel.State.Snapshot, &act, "")
+		}
+		if len(list) > 0 {
+			top = &list[0]
+			hostID, id := sel.Host.ID, top.Pane.ID
+			a.update(func() {
+				if a.cvRoute() == route {
+					a.hdsReplace(herdr.PaneRoute(hostID, id))
+				}
+			})
+		}
+	}
+
+	if !hosts.Ready || (routeHost != "" && (sel.Host == nil || sel.Host.ID != routeHost) && hostKnown) {
+		connecting()
+		return
+	}
+	if screen {
+		if sel.Host != nil && sel.Host.Remote && sel.Store != nil {
+			a.hdsRemoteScreen(c, p, sel)
+			return
+		}
+		hdsEmpty(c, p, hdsEMonitorX, false, i18n.T("herdr.remoteScreen.thisComputer", "This is the computer you're on"), "")
+		return
+	}
+	if paneID != "" {
+		if sel.Store != nil && pane != nil {
+			a.hdcPane(c, p)
+			return
+		}
+		if sel.Store == nil || !sel.State.Connected || !sel.State.Live {
+			connecting()
+			return
+		}
+		hdsEmpty(c, p, hdsESquareSlash, false, i18n.T("herdr.page.paneClosed", "Pane closed"), i18n.T("herdr.page.paneClosedDetail", "This pane is no longer open on your computer."))
+		return
+	}
+	if sel.Host == nil || sel.Store == nil || !sel.State.Live || !sel.State.HerdrOnline {
+		hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.pick", "Agents on {{name}}", "name", hdsHostName(sel.Host)),
+			i18n.T("herdr.page.pickDetail", "Pick an agent in the sidebar to chat with it or see its screen."))
+		return
+	}
+	if top != nil {
+		connecting()
+		return
+	}
+	hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.noAgents", "No agents yet"), i18n.T("herdr.page.noAgentsDetail", "Start one with the new-tab button at the top of the sidebar."))
+}
+
+// hdsDirectToast is "On your local Wi-Fi" when the link to a computer
+// moves off the relay.
+func (a *App) hdsDirectToast(sel hdsSel) {
+	s := &a.hds
+	if sel.Host == nil || !sel.Host.Remote {
+		return
+	}
+	var route herdr.Route
+	if st := sel.Host.Status; st != nil && st.State == herdr.TunnelReady {
+		route = st.Route
+	}
+	if s.routeWas == nil {
+		s.routeWas = map[string]herdr.Route{}
+	}
+	prev, ok := s.routeWas[sel.Host.ID]
+	s.routeWas[sel.Host.ID] = route
+	if ok && prev == "relay" && route == "direct" {
+		a.pushToast(toastPlain, i18n.T("herdr.route.directToast", "On your local Wi-Fi"),
+			i18n.T("herdr.route.directToastDetail", "Straight to your computer. Faster and smoother."))
+	}
+}

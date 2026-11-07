@@ -1,0 +1,11 @@
+{
+  "id": "f2-sample",
+  "name": "F2 Sample",
+  "version": "1.0.0",
+  "description": "Exercises the plugin UI host v2: runtime commands, multi-select quick pick, withProgress, every notification type.",
+  "author": "e2e",
+  "main": "main.js",
+  "engines": { "alma": ">=0.0.1" },
+  "type": "ui",
+  "permissions": ["notifications"]
+}

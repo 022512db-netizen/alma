@@ -1,0 +1,367 @@
+package app
+
+import (
+	"strconv"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The Gallery window (src/pages/GalleryWindow.tsx): every image of the
+// assistant's messages, newest first, as a masonry of 220px columns that
+// loads 30 more as the scroll nears the end. A click opens the Lightbox.
+
+type gwGal struct {
+	win     *mygo.Window
+	opening bool
+
+	images      []api.GwImage
+	total       int
+	hasMore     bool
+	loading     bool // the first page
+	loadingMore bool
+	busy        bool // isLoadingRef
+	err         string
+	gen         int // a new window starts a new list
+
+	sc ui.ScrollState
+	// The masonry's layout, kept while the width and the list stay.
+	layW   float32
+	layN   int
+	layout []gwCell
+	layH   float32
+}
+
+type gwCell struct{ x, y, w, h float32 }
+
+const (
+	gwColW   = 220 // columnWidth
+	gwGutter = 12  // columnGutter
+)
+
+// gwOpenGallery is gallery-window-open: focuses the window when open.
+func (a *App) gwOpenGallery() {
+	g := &a.gw().gal
+	if g.win != nil {
+		g.win.Focus()
+		return
+	}
+	if a.win == nil || g.opening {
+		return
+	}
+	g.opening = true
+	go a.win.Update(func() {
+		g.opening = false
+		*g = gwGal{loading: true, hasMore: true, gen: g.gen + 1}
+		w := mygo.NewWindow(wxRoundedGw(gwWindowOpts("Gallery", 1200, 800, 800, 600, "light-dark(#ffffff, #282c34)", a.gwGalleryView)))
+		g.win = w
+		w.OnClosed(func() {
+			a.update(func() {
+				if g.win == w {
+					g.win = nil
+					g.images = nil
+					g.layout = nil
+				}
+			})
+		})
+		a.gwGalleryFetch(0, false)
+	})
+}
+
+// gwCloseGallery is galleryWindow.close.
+func (a *App) gwCloseGallery() {
+	if g := &a.gw().gal; g.win != nil {
+		g.win.Close()
+	}
+}
+
+// gwGalleryFetch is fetchImages: a page at offset, appended or replacing.
+func (a *App) gwGalleryFetch(offset int, appendPage bool) {
+	g := &a.gw().gal
+	if g.busy {
+		return
+	}
+	client := a.client
+	if client == nil {
+		g.loading = false
+		g.err = "API server not available"
+		return
+	}
+	g.busy = true
+	g.err = ""
+	if appendPage {
+		g.loadingMore = true
+	} else {
+		g.loading = true
+	}
+	gen := g.gen
+	go func() {
+		page, err := client.GwGalleryImages(a.ctx, gwPageSize, offset)
+		a.update(func() {
+			if g.gen != gen {
+				return
+			}
+			g.busy, g.loading, g.loadingMore = false, false, false
+			if err != nil {
+				g.err = "Failed to fetch gallery images"
+				return
+			}
+			if appendPage {
+				g.images = append(g.images, page.Images...)
+			} else {
+				g.images = page.Images
+			}
+			g.hasMore = page.HasMore
+			g.total = page.Total
+			// A lightbox opened from here pages with the gallery.
+			a.gwLightboxSyncFromGallery()
+		})
+	}()
+}
+
+func (a *App) gwGalleryLoadMore() {
+	g := &a.gw().gal
+	if g.hasMore && !g.busy && !g.loading {
+		a.gwGalleryFetch(len(g.images), true)
+	}
+}
+
+// gwAspect is the card's height over its width: width/height, else
+// aspectRatio, else square; the thumbnail's own size once it is known.
+func gwAspect(img *api.GwImage, pic *gwPic) float32 {
+	if img.Width != nil && img.Height != nil && *img.Width > 0 && *img.Height > 0 {
+		return float32(*img.Height / *img.Width)
+	}
+	if img.AspectRatio != nil && *img.AspectRatio > 0 {
+		return float32(1 / *img.AspectRatio)
+	}
+	if pic != nil && pic.w > 0 && pic.h > 0 {
+		return pic.h / pic.w
+	}
+	return 1
+}
+
+// gwMasonry lays the cards into columns, each into the shortest, as
+// masonic's useMasonry does.
+func (a *App) gwMasonry(width float32) {
+	g := &a.gw().gal
+	n := len(g.images)
+	if width == g.layW && n == g.layN && g.layout != nil {
+		return
+	}
+	g.layW, g.layN = width, n
+	cols := max(1, int((width+gwGutter)/(gwColW+gwGutter)))
+	colW := float32(int((width - gwGutter*float32(cols-1)) / float32(cols)))
+	heights := make([]float32, cols)
+	g.layout = g.layout[:0]
+	s := a.gw()
+	for i := range g.images {
+		img := &g.images[i]
+		col := 0
+		for j := 1; j < cols; j++ {
+			if heights[j] < heights[col] {
+				col = j
+			}
+		}
+		var pic *gwPic
+		if u := img.URL; u != "" {
+			pic = s.thumbs[u]
+		}
+		h := colW * gwAspect(img, pic)
+		g.layout = append(g.layout, gwCell{x: float32(col) * (colW + gwGutter), y: heights[col], w: colW, h: h})
+		heights[col] += h + gwGutter
+	}
+	g.layH = 0
+	for _, h := range heights {
+		g.layH = max(g.layH, h-gwGutter)
+	}
+}
+
+func (a *App) gwGalleryView(c *ui.Context) {
+	p := a.palette(c)
+	g := &a.gw().gal
+	mac := gwMac()
+	ui.Column(c).Fill().Background(p.Background).Children(func() {
+		a.gwGalleryHeader(c, p, mac)
+		switch {
+		case g.loading && len(g.images) == 0:
+			gwCenter(c, func() {
+				ui.Column(c).AlignItems(ui.Center).Children(func() {
+					gwBorderSpinner(c, 26, p.Primary)
+					ui.Text(c, i18n.T("common.loading", "Loading...")).Selectable().FontSize(13).LineHeight(19.5/13).TextColor(p.MutedForeground).Margin(13, 0, 0, 0) // c3: setupContextMenu(galleryWin)
+				})
+			})
+		case g.err != "": // GalleryWindow: an error (a failed load-more too) replaces the grid
+			gwCenter(c, func() {
+				ui.Text(c, g.err).Selectable().FontSize(13).LineHeight(19.5 / 13).TextColor(p.Destructive) // c3: setupContextMenu(galleryWin)
+			})
+		case len(g.images) == 0:
+			gwCenter(c, func() {
+				ui.Column(c).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, gwiImage).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 13, 0)
+					ui.Text(c, i18n.T("gallery.empty", "No images yet")).Selectable().FontSize(13).LineHeight(19.5 / 13).TextColor(p.MutedForeground) // c3: setupContextMenu(galleryWin)
+				})
+			})
+		default:
+			a.gwGalleryGrid(c, p)
+		}
+	})
+	if !mac {
+		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Border(1, p.Border).PassThrough()
+	}
+}
+
+func gwCenter(c *ui.Context, fn func()) {
+	ui.Box(c).Grow(1).FillWidth().MinHeight(0).Margin(wxGalTopGap(), 0, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Children(fn)
+}
+
+// gwBorderSpinner is "animate-spin rounded-full border-b-2": a ring of
+// which only the bottom quarter shows, turning once a second.
+func gwBorderSpinner(c *ui.Context, size float32, col ui.Color) {
+	b := ui.Box(c).Size(size, size).Shrink(0)
+	t := b.Loop("spin", 1000_000_000, ui.Linear)
+	b.Draw(func(pt *ui.Painter, r ui.Rect) {
+		var path ui.Path
+		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, r.W/2-1
+		gwArc(&path, cx, cy, rad, float64(t)*360+45, float64(t)*360+135)
+		pt.StrokePath(&path, 2, col)
+	})
+}
+
+func (a *App) gwGalleryHeader(c *ui.Context, p *theme.Palette, mac bool) {
+	g := &a.gw().gal
+	head := ui.Row(c.Key("gw-gal-head")).Padding(13, 19.5).AlignItems(ui.Center).Shrink(0).FillWidth().
+		Background(p.Background).Border(1, p.Border).BorderWidth(0, 0, 1, 0).DragWindow().Children(func() {
+		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, gwiImage).Size(16.25, 16.25).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("gallery.title", "Gallery")).FontSize(14.625).FontWeight(600).LineHeight(22.75 / 14.625).TextColor(p.Foreground)
+			if !g.loading && g.total > 0 {
+				ui.Text(c, "("+strconv.Itoa(g.total)+")").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			}
+		})
+		ui.Spacer(c)
+		if mac {
+			if gwGhost(c.Key("gw-gal-close"), p, gwiX, i18n.T("common.close", "Close")).Clicked() {
+				a.gwCloseGallery()
+			}
+		} else {
+			a.gwControls(c, p, g.win, false)
+		}
+	})
+	wxGalHeadH = head.LayoutBounds().H
+}
+
+// gwGhost is Button variant="ghost" size="icon" with
+// text-muted-foreground hover:text-foreground.
+func gwGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+		b.Background(p.Muted)
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
+}
+
+func (a *App) gwGalleryGrid(c *ui.Context, p *theme.Palette) {
+	g := &a.gw().gal
+	sc := ui.Scroll(c.Key("gw-gal-scroll")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&g.sc)
+	vb := sc.LayoutBounds()
+	width := vb.W - 26
+	if width <= 0 {
+		ww, _ := c.Size()
+		width = float32(ww) - 26
+	}
+	a.gwMasonry(width)
+	// Within 300px of the end (or a page that does not fill the window).
+	if g.hasMore && !g.busy && vb.H > 0 && g.sc.MaxY-g.sc.Y < 300 {
+		a.gwGalleryLoadMore()
+	}
+	top, bottom := g.sc.Y-vb.H, g.sc.Y+2*vb.H
+	if vb.H <= 0 {
+		bottom = 4000
+	}
+	sc.Children(func() {
+		ui.Column(c).Padding(13+wxGalTopGap(), 13, 13, 13).FillWidth().Children(func() {
+			ui.Box(c).Width(width).Height(g.layH).Children(func() {
+				for i := range g.layout {
+					cell := g.layout[i]
+					if cell.y+cell.h+13 < top || cell.y+13 > bottom {
+						continue
+					}
+					a.gwCard(c.Key(g.images[i].ID), p, i, cell)
+				}
+			})
+			if g.loadingMore {
+				ui.Row(c).FillWidth().Justify(ui.Center).Padding(19.5, 0).Children(func() {
+					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						g5Spinner(c, 16.25, p.MutedForeground)
+						ui.Text(c, i18n.T("common.loading", "Loading...")).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground) // c3: setupContextMenu(galleryWin)
+					})
+				})
+			}
+		})
+	})
+}
+
+// gwCard is GalleryCard: rounded-lg bg-muted/30, hover:ring-2
+// ring-primary/50, a from-black/60 gradient and the thread's title on
+// hover, all over 200ms; a pulsing square while the picture loads.
+func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
+	g := &a.gw().gal
+	img := &g.images[i]
+	u := a.gwImageURL(img)
+	var pic *gwPic
+	if u != "" {
+		pic = a.gwThumb(u)
+		if pic.src != nil && img.Width == nil && img.AspectRatio == nil && g.layN == len(g.images) {
+			// The picture told its shape: lay out again.
+			if want := cell.w * pic.h / pic.w; want-cell.h > 0.5 || cell.h-want > 0.5 {
+				g.layout = nil
+			}
+		}
+	}
+	card := ui.ButtonBase(c).Absolute().Left(cell.x).Top(cell.y).Width(cell.w).Height(cell.h).Radius(8.125).Clip().
+		Background(p.Muted.Alpha(0.3)).Cursor(ui.CursorPointer).Label(img.ThreadTitle)
+	hover := card.Hovered()
+	ring := fadeValue(card, "ring", gwB(hover), 200_000_000)
+	if ring > 0.001 {
+		card.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5*ring))
+	}
+	if card.Clicked() {
+		a.gwOpenLightboxFull(g.images, i, g.total, g.hasMore, false)
+		a.gw().lb.fromGallery = true
+	}
+	card.Children(func() {
+		switch {
+		case pic != nil && pic.src != nil:
+			ui.Image(c, pic.src).Size(cell.w, cell.h).Fit(ui.Cover)
+		default: // fa5: LazyImage's placeholder also stands for a failed or missing URL (!imageUrl || hasError)
+			ph := ui.Box(c).Size(cell.w, cell.w).Radius(8.125)
+			ph.Background(p.Muted.Alpha(0.5 * g5Pulse(ph)))
+		}
+		if ring > 0.001 {
+			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().Opacity(ring).Draw(func(pt *ui.Painter, r ui.Rect) {
+				pt.FillGradient(r, ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.6), To: ui.RGBA(0, 0, 0, 0), Angle: 0, End: 0.5}, 0)
+			})
+			if img.ThreadTitle != "" {
+				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Padding(6.5).PassThrough().Opacity(ring).Children(func() {
+					ui.Text(c, img.ThreadTitle).FontSize(textXs).LineHeight(lhXs).TextColor(ui.RGB(255, 255, 255)).MaxLines(1).FillWidth().TextAlign(ui.Start)
+				})
+			}
+		}
+	})
+}
+
+func gwB(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}

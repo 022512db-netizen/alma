@@ -1,0 +1,370 @@
+package app
+
+// Another computer's whole screen, to watch and drive (origin
+// herdr/RemoteScreen.tsx): the mouse clicks, drags and scrolls there, the
+// keyboard types there, and what is copied there lands on this clipboard.
+
+import (
+	"math"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	hdtDragThreshold = 4
+	hdtMoveInterval  = 50 * time.Millisecond
+)
+
+// hdtRemoteState is one host's screen while shown.
+type hdtRemoteState struct {
+	seen    uint64
+	live    *herdr.ScreenLive
+	backend *herdr.Backend
+
+	img    ui.ImageSource
+	imgSeq uint64
+	imgW   float32
+	imgH   float32
+	vid    hdtVideo
+
+	// The clipboard there, to put on this one in the next build.
+	clip     string
+	clipNew  bool
+	pasteReq bool
+	focusReq bool
+	wasLive  bool
+	focused  bool
+
+	clickAt  ui.Point
+	clicked  bool
+	down     bool
+	dragging bool
+	downAt   ui.Point
+	lastMove time.Time
+	wheelX   float32
+	wheelY   float32
+}
+
+func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
+	s := a.hdt()
+	st := s.remotes[pane.HostID]
+	if st == nil || st.backend != pane.Backend {
+		if st != nil {
+			st.live.Close()
+		}
+		st = &hdtRemoteState{backend: pane.Backend}
+		st.live = herdr.NewScreenLive(pane.Backend, a.hdtRedraw, func(text string) {
+			a.update(func() { st.clip, st.clipNew = text, true })
+		})
+		s.remotes[pane.HostID] = st
+	}
+	st.seen = s.gen
+	a.hdtStartSweep()
+	return st
+}
+
+// hdtStill is the latest still, decoded once per frame from the wire.
+func hdtStill(img *ui.ImageSource, seq *uint64, w, h *float32, still []byte, stillSeq uint64) {
+	if stillSeq == *seq || len(still) == 0 {
+		return
+	}
+	*seq = stillSeq
+	if src, err := ui.DecodeImage(still); err == nil {
+		*img = src
+		*w, *h = ui.ImageSize(src)
+	}
+}
+
+// hdtFit fits a w×h picture inside the box, keeping its shape.
+func hdtFit(bw, bh, w, h float32) (float32, float32) {
+	if w <= 0 || h <= 0 || bw <= 0 || bh <= 0 {
+		return 0, 0
+	}
+	// m2: the box is the element's clientWidth × clientHeight, whole pixels.
+	bw, bh = float32(math.Round(float64(bw))), float32(math.Round(float64(bh)))
+	sc := min(bw/w, bh/h)
+	return float32(math.Floor(float64(w * sc))), float32(math.Floor(float64(h * sc)))
+}
+
+func hdtFrac(v float32) float64 {
+	return math.Round(float64(hdtClamp(v, 0, 1))*10000) / 10000
+}
+
+var hdtRemoteNamed = map[string]string{
+	"Enter": "return", "Tab": "tab", "Backspace": "delete", "Delete": "forwarddelete", "Escape": "escape",
+	"ArrowLeft": "left", "ArrowRight": "right", "ArrowUp": "up", "ArrowDown": "down",
+	"Home": "home", "End": "end", "PageUp": "pageup", "PageDown": "pagedown",
+}
+
+var hdtRemoteCodeChars = map[string]string{
+	"Space": "space", "Minus": "-", "Equal": "=", "BracketLeft": "[", "BracketRight": "]", "Backslash": "\\",
+	"Semicolon": ";", "Quote": "'", "Comma": ",", "Period": ".", "Slash": "/", "Backquote": "`",
+}
+
+var (
+	hdtRemoteFKey = regexp.MustCompile(`^F([1-9]|1[0-5])$`)
+	hdtRemoteCode = regexp.MustCompile(`^(?:Key([A-Z])|Digit([0-9]))$`)
+)
+
+// hdtRemoteKeyName is the helper's name for a key press that isn't plain
+// typing, like "cmd+shift+left"; "" for typing.
+func hdtRemoteKeyName(e herdr.KeyPress) string {
+	var mods []string
+	for _, m := range [...]struct {
+		on   bool
+		name string
+	}{{e.Meta, "cmd"}, {e.Ctrl, "ctrl"}, {e.Alt, "opt"}, {e.Shift, "shift"}} {
+		if m.on {
+			mods = append(mods, m.name)
+		}
+	}
+	key, ok := hdtRemoteNamed[e.Key]
+	if !ok && hdtRemoteFKey.MatchString(e.Key) {
+		key, ok = strings.ToLower(e.Key), true
+	}
+	if !ok {
+		if !e.Meta && !e.Ctrl && !e.Alt {
+			return ""
+		}
+		if m := hdtRemoteCode.FindStringSubmatch(e.Code); m != nil {
+			key = strings.ToLower(m[1] + m[2])
+		} else {
+			key = hdtRemoteCodeChars[e.Code]
+		}
+		if key == "" {
+			return ""
+		}
+	}
+	return strings.Join(append(mods, key), "+")
+}
+
+// hdtRemoteScreen is the remote screen page: a header with the way back,
+// and the screen fitted below it.
+func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, onBack func()) {
+	st := a.hdtRemoteFor(pane)
+	ls := st.live.State()
+	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
+	if ls.Video {
+		frame, seq := st.live.VideoFrame()
+		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
+	}
+	if st.clipNew {
+		st.clipNew = false
+		c.WriteClipboard(st.clip)
+	}
+	if st.pasteReq {
+		st.pasteReq = false
+		if t := c.ReadClipboard(); t != "" {
+			st.live.Clipboard(t, true)
+		} else {
+			st.live.Key("cmd+v")
+		}
+	}
+	ready := ls.Phase == herdr.ScreenLivePhase
+	if ready && !st.wasLive {
+		st.focusReq = true // typing goes there as soon as it shows
+	}
+	st.wasLive = ready
+	hasPicture := st.img != nil
+
+	ui.Column(c).Fill().MinHeight(0).Children(func() {
+		// The header.
+		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
+			if back.Clicked() && onBack != nil {
+				onBack()
+			}
+			ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Text(c, pane.HostName).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+				ui.Text(c, i18n.T("herdr.remoteScreen.title", "Remote Screen")).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).
+					TextColor(p.Foreground).MaxLines(1).MinWidth(0)
+			})
+			ui.Box(c).Grow(1)
+			if ready {
+				t := i18n.T("herdr.remoteScreen.clickToControl", "Click to control")
+				if st.focused {
+					t = i18n.T("herdr.remoteScreen.typing", "Typing goes there")
+				}
+				ui.Text(c, t).FontSize(12).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			}
+			status := ""
+			switch ls.Phase {
+			case herdr.ScreenLivePhase:
+				status = i18n.T("herdr.remoteScreen.stills", "Snapshots")
+				if ls.Video {
+					status = i18n.T("herdr.remoteScreen.video", "Live")
+				}
+			case herdr.ScreenConnecting:
+				status = i18n.T("herdr.empty.connecting", "Connecting…")
+			}
+			if status != "" {
+				ui.Row(c).AlignItems(ui.Center).Gap(4.875).Shrink(0).Children(func() {
+					dot := p.Foreground.Alpha(0.2)
+					if ready {
+						dot = p.Foreground.Alpha(0.5)
+					}
+					ui.Box(c).Size(6, 6).Radius(999).Background(dot)
+					ui.Text(c, status).FontSize(12).TextColor(p.MutedForeground)
+				})
+			}
+		})
+		// The screen.
+		area := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Padding(0, 18, 18, 18).Justify(ui.Center).AlignItems(ui.Center)
+		ab := area.Bounds()
+		ab.W, ab.H = max(ab.W-36, 0), max(ab.H-18, 0)
+		area.Children(func() {
+			switch {
+			case ls.Phase == herdr.ScreenUnbound || (ls.Phase == herdr.ScreenError && !hasPicture):
+				ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Gap(6.5).Children(func() {
+					ui.Icon(c, hdtIconMonitorX).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
+					ui.Text(c, i18n.T("herdr.remoteScreen.unavailable", "Can't see {{name}}'s screen", "name", pane.HostName)).
+						FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
+					detail := ls.Error
+					if detail == "" {
+						detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Alma on that Mac and allow Screen Recording and Accessibility.")
+					}
+					ui.Text(c, detail).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Center)
+				})
+			case !hasPicture:
+				pjSpinner(c, 16.25, p.MutedForeground)
+			}
+			w, h := float32(ls.Width), float32(ls.Height)
+			if w <= 0 || h <= 0 {
+				w, h = st.imgW, st.imgH
+			}
+			fw, fh := hdtFit(ab.W, ab.H, w, h)
+			if !hasPicture {
+				return
+			}
+			a.hdtRemoteSurface(c, p, st, fw, fh, 18+(ab.W-fw)/2, (ab.H-fh)/2)
+		})
+	})
+}
+
+func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteState, fw, fh, x, y float32) {
+	sf := ui.Box(c).Absolute().Left(x).Top(y).Size(fw, fh).Radius(6).Clip().Background(ui.RGB(0, 0, 0)).
+		Focusable().FocusRing(false).InputMethod(true).Label(i18n.T("herdr.remoteScreen.title", "Remote Screen"))
+	ring := p.Border
+	if st.focused {
+		ring = p.Foreground.Alpha(0.35)
+		sf.Shadow(0, 0, 0, 1, ring)
+	} else {
+		sf.Shadow(0, 0, 0, 0.5, ring)
+	}
+	sf.Shadow(0, 10, 30, -12, ui.RGBA(0, 0, 0, 0.25))
+	if st.focusReq {
+		st.focusReq = false
+		sf.Focus()
+	}
+	st.focused = sf.Focused()
+	caret := ui.Rect{X: fw / 2, Y: fh / 2, W: 1, H: 16}
+	if st.clicked {
+		caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - 8, W: 1, H: 16}
+	}
+	sf.TextCaret(caret)
+	img := st.img
+	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if img != nil {
+			pt.Clip(r, 6, func() { pt.Image(img, r, ui.FillBox) })
+		}
+	})
+	live := st.live
+	at := func(x, y float32) (float64, float64) {
+		return hdtFrac(x / max(fw, 1)), hdtFrac(y / max(fh, 1))
+	}
+	sf.HandleInput(func(ev ui.InputEvent) bool {
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			st.clickAt, st.clicked = ui.Point{X: ev.X, Y: ev.Y}, true
+			st.focusReq = true
+			if ev.Button != 0 {
+				return true
+			}
+			st.down, st.dragging, st.downAt = true, false, ui.Point{X: ev.X, Y: ev.Y}
+			return true
+		case ui.InputPointerMove:
+			if st.down && !st.dragging && math.Hypot(float64(ev.X-st.downAt.X), float64(ev.Y-st.downAt.Y)) > hdtDragThreshold {
+				st.dragging = true
+				x, y := at(st.downAt.X, st.downAt.Y)
+				live.Pointer("down", x, y)
+			}
+			if ev.Time.Sub(st.lastMove) < hdtMoveInterval {
+				return st.down
+			}
+			st.lastMove = ev.Time
+			x, y := at(ev.X, ev.Y)
+			live.Pointer("move", x, y)
+			return st.down
+		case ui.InputPointerUp:
+			x, y := at(ev.X, ev.Y)
+			if ev.Button == 1 || ev.Button == 2 {
+				action := "right"
+				if ev.Button == 2 {
+					action = "middle"
+				}
+				live.Pointer(action, x, y)
+				return true
+			}
+			if !st.down {
+				return false
+			}
+			st.down = false
+			switch {
+			case st.dragging:
+				live.Pointer("up", x, y)
+			case ev.Clicks >= 2:
+				live.Pointer("double", x, y)
+			default:
+				live.Pointer("click", x, y)
+			}
+			st.dragging = false
+			return true
+		case ui.InputScroll:
+			st.wheelX -= ev.DX
+			st.wheelY -= ev.DY
+			dx, dy := float32(math.Round(float64(st.wheelX))), float32(math.Round(float64(st.wheelY)))
+			st.wheelX -= dx
+			st.wheelY -= dy
+			if dx != 0 || dy != 0 {
+				x, y := at(ev.X, ev.Y)
+				live.Scroll(x, y, float64(dx), float64(dy))
+			}
+			return true
+		case ui.InputKeyDown:
+			if sf.Composing() {
+				return false
+			}
+			name := hdtRemoteKeyName(hdtDOMKey(ev))
+			if name == "" {
+				return false
+			}
+			if name == "cmd+v" {
+				st.pasteReq = true
+				return true
+			}
+			live.Key(name)
+			return true
+		case ui.InputText:
+			if ev.Text != "" {
+				live.Text(ev.Text)
+			}
+			return true
+		case ui.InputCompose:
+			return true
+		case ui.InputCommand:
+			if ev.Text == "paste" || ev.Text == "pasteAndMatchStyle" {
+				st.pasteReq = true
+				return true
+			}
+		}
+		return false
+	})
+}

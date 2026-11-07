@@ -1,0 +1,585 @@
+package app
+
+// The dock's Terminal tab (src/components/artifacts/TerminalContainer.tsx
+// and src/contexts/TerminalContext.tsx): the session tabs, Create
+// Terminal, kill and restart, over /ws/terminal/:id. The emulator is
+// artifacts_term_vt.go, its view artifacts_term_view.go.
+
+import (
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Session status, as TerminalContainer's.
+const (
+	artTermConnecting   = "connecting"
+	artTermConnected    = "connected"
+	artTermDisconnected = "disconnected"
+)
+
+// artTermSession is one terminal: its emulator and its socket. They live
+// while the tab is hidden, as the TSX keeps every TerminalContainer
+// mounted.
+type artTermSession struct {
+	id, name string
+	vt       *vtTerm
+	conn     *api.ArtTermConn
+	status   string
+	gen      int // bumps on reconnect: callbacks of an old socket drop
+
+	// output the socket brought, not yet written (socket goroutine → UI)
+	mu      sync.Mutex
+	pending []byte
+	queued  bool
+
+	fitCols, fitRows       int // the grid the view fits
+	sharedCols, sharedRows int // terminal_resize's grid (0 = none)
+	sentCols, sentRows     int // the size last sent
+
+	// view
+	sel        artTermSel
+	scrollAcc  float32
+	blinkFrom  time.Time
+	mouseBtn   int // the button a mouse report holds, -1 none
+	rows       map[*vtLine]*artTermRow
+	frame      uint32
+	cacheKey   string
+	lastChange uint32
+}
+
+// artTermState is the tab's state (TerminalContext).
+type artTermState struct {
+	sessions   []*artTermSession
+	active     string
+	counter    int
+	threadID   string // the thread the sessions were loaded for
+	loadSeq    int
+	loading    bool
+	creating   bool
+	wasVisible bool
+	focusReq   bool
+	copyReq    bool
+	pasteReq   bool
+	metrics    artTermMetrics
+}
+
+func (st *artTermState) bind(a *App, s *artState) {
+	if s.threadID != st.threadID {
+		st.load(a, s)
+	}
+}
+
+// leave drops the sessions' sockets: the server keeps the ptys, which the
+// next thread's load restores (persistTerminals).
+func (st *artTermState) leave(a *App, s *artState) {
+	st.closeAll()
+	st.threadID = ""
+	st.loadSeq++
+	st.loading = false
+}
+
+func (st *artTermState) fileChanged(a *App, s *artState, path, event string) {}
+
+func (st *artTermState) closeAll() {
+	for _, ss := range st.sessions {
+		ss.gen++
+		if ss.conn != nil {
+			ss.conn.Close()
+			ss.conn = nil
+		}
+	}
+	st.sessions, st.active, st.counter = nil, "", 0
+}
+
+func (st *artTermState) find(id string) *artTermSession {
+	for _, ss := range st.sessions {
+		if ss.id == id {
+			return ss
+		}
+	}
+	return nil
+}
+
+func (st *artTermState) activeSession() *artTermSession {
+	if ss := st.find(st.active); ss != nil {
+		return ss
+	}
+	return nil
+}
+
+// load is the context's thread effect: it lists the thread's sessions
+// when persistTerminals is on (the default) and connects each.
+func (st *artTermState) load(a *App, s *artState) {
+	st.closeAll()
+	st.threadID = s.threadID
+	st.loadSeq++
+	st.loading = false
+	c := a.client
+	if c == nil || s.threadID == "" || !a.artTermSettingBool("persistTerminals", true) {
+		return
+	}
+	seq, th := st.loadSeq, s.threadID
+	st.loading = true
+	go func() {
+		rows, err := c.ArtTerminalSessions(a.ctx, "", th)
+		a.update(func() {
+			if st.loadSeq != seq {
+				return
+			}
+			st.loading = false
+			if err != nil {
+				return
+			}
+			for i, r := range rows {
+				name := r.Name
+				if name == "" {
+					name = "Terminal " + itoa(i+1)
+				}
+				if st.find(r.ID) == nil {
+					st.add(a, r.ID, name)
+				}
+			}
+			if len(st.sessions) > 0 && st.activeSession() == nil {
+				st.active = st.sessions[0].id
+			}
+			st.counter = max(st.counter, len(rows))
+		})
+	}()
+}
+
+// add appends a session and connects it.
+func (st *artTermState) add(a *App, id, name string) *artTermSession {
+	ss := &artTermSession{id: id, name: name, mouseBtn: -1}
+	st.sessions = append(st.sessions, ss)
+	a.artTermConnect(ss)
+	return ss
+}
+
+// create is createTerminal: "Terminal N", made active.
+func (a *App) artTermCreate(s *artState) {
+	st := &s.term
+	c := a.client
+	if c == nil || s.wsID == "" || st.creating {
+		return
+	}
+	st.counter++
+	name := "Terminal " + itoa(st.counter)
+	st.creating = true
+	ws, th, seq := s.wsID, s.threadID, st.loadSeq
+	go func() {
+		id, err := c.ArtTerminalCreate(a.ctx, ws, th, name)
+		a.update(func() {
+			st.creating = false
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			if st.loadSeq != seq {
+				return
+			}
+			if st.find(id) == nil {
+				st.add(a, id, name)
+			}
+			st.active = id
+			st.focusReq = true
+		})
+	}()
+}
+
+// artTermKill closes a session and kills its pty; the last remaining one
+// becomes active.
+func (a *App) artTermKill(s *artState, id string) {
+	st := &s.term
+	ss := st.find(id)
+	if ss == nil {
+		return
+	}
+	ss.gen++
+	if ss.conn != nil {
+		ss.conn.Close()
+		ss.conn = nil
+	}
+	out := st.sessions[:0]
+	for _, o := range st.sessions {
+		if o != ss {
+			out = append(out, o)
+		}
+	}
+	st.sessions = out
+	if st.active == id {
+		st.active = ""
+		if n := len(st.sessions); n > 0 {
+			st.active = st.sessions[n-1].id
+			st.focusReq = true
+		}
+	}
+	if c := a.client; c != nil {
+		go func() { _ = c.ArtTerminalKill(a.ctx, id) }()
+	}
+}
+
+// artTermRestart is the Restart button: clear, close and reconnect; the
+// server replays the session's scrollback.
+func (a *App) artTermRestart(ss *artTermSession) {
+	ss.gen++
+	if ss.conn != nil {
+		ss.conn.Close()
+		ss.conn = nil
+	}
+	ss.vt = nil
+	ss.sel = artTermSel{}
+	a.artTermConnect(ss)
+}
+
+// artTermConnect opens the session's socket.
+func (a *App) artTermConnect(ss *artTermSession) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	if ss.vt == nil {
+		cols, rows := ss.fitCols, ss.fitRows
+		if cols < 2 || rows < 1 {
+			cols, rows = 80, 24
+		}
+		ss.vt = newVT(cols, rows)
+	}
+	ss.gen++
+	gen := ss.gen
+	ss.status = artTermConnecting
+	ss.sentCols, ss.sentRows = 0, 0
+	ss.mu.Lock()
+	ss.pending, ss.queued = nil, false
+	ss.mu.Unlock()
+	ss.conn = c.ArtTerminalDial(a.ctx, ss.id,
+		func() {
+			a.update(func() {
+				if ss.gen == gen {
+					ss.status = artTermConnected
+				}
+			})
+		},
+		func(m api.ArtTermMsg) {
+			switch m.Type {
+			case "terminal_output":
+				ss.mu.Lock()
+				ss.pending = append(ss.pending, m.Data...)
+				q := ss.queued
+				ss.queued = true
+				ss.mu.Unlock()
+				if !q {
+					a.update(func() {
+						if ss.gen == gen {
+							a.artTermFlush(ss)
+						}
+					})
+				}
+			default:
+				a.update(func() {
+					if ss.gen != gen {
+						return
+					}
+					a.artTermFlush(ss)
+					switch m.Type {
+					case "terminal_exit":
+						ss.status = artTermDisconnected
+						ss.vt.Write([]byte("\r\n\x1b[90m" + i18n.T("artifactsUi.terminalExited", "Terminal process exited.") + "\x1b[0m\r\n"))
+					case "terminal_killed":
+						ss.status = artTermDisconnected
+					case "terminal_resize":
+						if m.Cols >= 2 && m.Rows >= 1 {
+							ss.sharedCols, ss.sharedRows = m.Cols, m.Rows
+							ss.applySize()
+						}
+					}
+				})
+			}
+		},
+		func(err error) {
+			a.update(func() {
+				if ss.gen == gen {
+					ss.status = artTermDisconnected
+				}
+			})
+		})
+}
+
+// artTermFlush writes what the socket brought and sends the terminal's
+// answers (DA, DSR) back, as xterm's onData does.
+func (a *App) artTermFlush(ss *artTermSession) {
+	ss.mu.Lock()
+	b := ss.pending
+	ss.pending, ss.queued = nil, false
+	ss.mu.Unlock()
+	if len(b) == 0 || ss.vt == nil {
+		return
+	}
+	ss.vt.Write(b)
+	if len(ss.vt.reply) > 0 {
+		if ss.conn != nil {
+			_ = ss.conn.Input(string(ss.vt.reply))
+		}
+		ss.vt.reply = ss.vt.reply[:0]
+	}
+}
+
+// applySize resizes the emulator to its fit, or the shared grid where that
+// is smaller (fitInstance).
+func (ss *artTermSession) applySize() {
+	if ss.vt == nil {
+		return
+	}
+	cols, rows := ss.fitCols, ss.fitRows
+	if cols < 2 || rows < 1 {
+		cols, rows = ss.sharedCols, ss.sharedRows
+	} else if ss.sharedCols >= 2 && ss.sharedRows >= 1 {
+		cols, rows = min(cols, ss.sharedCols), min(rows, ss.sharedRows)
+	}
+	if cols >= 2 && rows >= 1 {
+		ss.vt.Resize(cols, rows)
+	}
+}
+
+// artTermEvent takes the thread socket's terminal_created / terminal_closed
+// (TerminalContext's listeners). events.go's handleEvent calls it.
+func (a *App) artTermEvent(ev api.Event) {
+	var d struct {
+		ThreadID  string `json:"threadId"`
+		SessionID string `json:"sessionId"`
+		Name      string `json:"name"`
+	}
+	if json.Unmarshal(ev.Data, &d) != nil || d.SessionID == "" {
+		return
+	}
+	s := a.artS()
+	st := &s.term
+	if d.ThreadID == "" || d.ThreadID != a.current {
+		return
+	}
+	switch ev.Type {
+	case "terminal_created":
+		if st.threadID != d.ThreadID {
+			return
+		}
+		if st.find(d.SessionID) == nil {
+			name := d.Name
+			if name == "" {
+				st.counter++
+				name = "Terminal " + itoa(st.counter)
+			}
+			st.add(a, d.SessionID, name)
+		}
+		st.active = d.SessionID
+		st.focusReq = true
+		a.artSetTab(artTabTerminal)
+		a.artSetOpen(true)
+	case "terminal_closed":
+		if ss := st.find(d.SessionID); ss != nil {
+			ss.gen++
+			if ss.conn != nil {
+				ss.conn.Close()
+				ss.conn = nil
+			}
+			out := st.sessions[:0]
+			for _, o := range st.sessions {
+				if o != ss {
+					out = append(out, o)
+				}
+			}
+			st.sessions = out
+			if st.active == d.SessionID {
+				st.active = ""
+				if n := len(st.sessions); n > 0 {
+					st.active = st.sessions[n-1].id
+				}
+			}
+		}
+	}
+}
+
+// artTermSetting is settings.terminal.<key>.
+func (a *App) artTermSetting(key string) any {
+	m, _ := a.settingsTree["terminal"].(map[string]any)
+	if m == nil {
+		return nil
+	}
+	return m[key]
+}
+
+func (a *App) artTermSettingBool(key string, def bool) bool {
+	if v, ok := a.artTermSetting(key).(bool); ok {
+		return v
+	}
+	return def
+}
+
+// ---- the tab ----
+
+func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visible bool) {
+	st := &s.term
+	if s.threadID != "" && st.threadID != s.threadID {
+		st.load(a, s)
+	}
+	if visible && !st.wasVisible {
+		st.focusReq = true // the visibility effect: fit, then focus
+		if ss := st.activeSession(); ss != nil {
+			ss.sentCols, ss.sentRows = 0, 0
+		}
+	}
+	st.wasVisible = visible
+	if !visible {
+		return
+	}
+	ss := st.activeSession()
+	if ss == nil && len(st.sessions) > 0 {
+		st.active = st.sessions[0].id
+		ss = st.sessions[0]
+	}
+	ui.Column(c.Key("art-term")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		a.artTermToolbar(c, p, s, ss)
+		ui.Column(c.Key("art-term-area")).Grow(1).FillWidth().MinHeight(0).Background(p.Background).Clip().Children(func() {
+			if ss == nil {
+				a.artTermEmpty(c, p, s)
+				return
+			}
+			ui.Column(c.Key("art-term-inset")).Grow(1).FillWidth().MinHeight(0).Padding(3.25).Children(func() {
+				a.artTermGrid(c.Key("grid-"+ss.id), p, s, ss)
+			})
+		})
+	})
+}
+
+// artTermTextNudge moves the toolbar's labels down half a DIP: Chromium
+// puts their baseline a device pixel lower than the centered layout does.
+const artTermTextNudge = 0.5
+
+// artTermToolbar is the session strip: tabs, +, status and Restart.
+func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, active *artTermSession) {
+	st := &s.term
+	// h-9 is 29.25; Chromium snaps its bottom edge down to the device pixel
+	// and the native layout rounds it up, so 29 lands the border where it does.
+	ui.Row(c.Key("art-term-bar")).FillWidth().Height(29).Shrink(0).Padding(0, 3.25).AlignItems(ui.Center).
+		Background(p.Muted.Alpha(0.3)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(1.625).Clip().Children(func() {
+			var kill string
+			for _, ss := range st.sessions {
+				if a.artTermTabButton(c.Key("tt-"+ss.id), p, ss, ss == active) {
+					kill = ss.id
+				}
+			}
+			if kill != "" {
+				a.artTermKill(s, kill)
+			}
+			label := i18n.T("artifactsUi.newTerminal", "New Terminal")
+			if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label) {
+				a.artTermCreate(s)
+			}
+		})
+		if active == nil {
+			return
+		}
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(3.25).Children(func() {
+			dot, label := ui.RGB(0xef, 0x44, 0x44), i18n.T("artifactsUi.disconnected", "Disconnected")
+			switch active.status {
+			case artTermConnected:
+				dot, label = ui.RGB(0x22, 0xc5, 0x5e), i18n.T("artifactsUi.connected", "Connected")
+			case artTermConnecting:
+				label = i18n.T("artifactsUi.connecting", "Connecting...")
+				dot = ui.RGB(0xea, 0xb3, 0x08) // yellow-500
+			}
+			ui.Box(c).Size(4.875, 4.875).Radius(4.875).Background(dot).Shrink(0)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Margin(artTermTextNudge, 0, 0, 0)
+			if artTermGhostBtn(c.Key("tt-restart"), p, artTIRefreshCw, i18n.T("artifactsUi.restart", "Restart")) {
+				a.artTermRestart(active)
+				st.focusReq = true
+			}
+		})
+	})
+}
+
+// artTermTabButton is one session tab; it reports a click on its X.
+func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSession, active bool) bool {
+	st := &a.artS().term
+	b := ui.ButtonBase(c).Height(19.5).MaxWidth(120).Shrink(0).Padding(3.25, 6.5).Gap(3.25).AlignItems(ui.Center).
+		Radius(radiusMd).Label(ss.name)
+	fg := p.MutedForeground
+	switch {
+	case active:
+		b.Background(p.Background)
+		fg = p.Foreground
+	case b.Hovered():
+		b.Background(p.Muted.Alpha(0.5))
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	if b.Clicked() {
+		st.active = ss.id
+		st.focusReq = true
+	}
+	hover := b.Hovered()
+	killed := false
+	b.Children(func() {
+		ui.Text(c, ss.name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).
+			Margin(artTermTextNudge, 0, 0, 0)
+		x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
+			Label(i18n.T("artifactsUi.closeTerminal", "Close terminal"))
+		op := float32(0)
+		if active || hover {
+			op = 0.6
+		}
+		if x.Hovered() {
+			x.Background(p.Muted)
+			op = 1
+		}
+		x.Opacity(op)
+		if x.Clicked() {
+			killed = true
+		}
+		x.Children(func() { ui.Icon(c, artTIX).Size(9.75, 9.75).TextColor(fg) })
+	})
+	return killed
+}
+
+// artTermGhostBtn is a size="icon" h-7 w-7 ghost button with a 9.75 icon.
+func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) bool {
+	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
+		Label(label).Tooltip(label)
+	if b.Hovered() {
+		if p.Dark {
+			b.Background(p.Accent.Alpha(0.5))
+		} else {
+			b.Background(p.Accent)
+		}
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() { ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Foreground) })
+	return b.Clicked()
+}
+
+// artTermEmpty is "No active terminal" with its Create Terminal button.
+func (a *App) artTermEmpty(c *ui.Context, p *theme.Palette, s *artState) {
+	ui.Column(c.Key("art-term-empty")).Grow(1).FillWidth().Background(p.Background.Alpha(0.8)).
+		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("artifactsUi.noActiveTerminal", "No active terminal")).FontSize(textSm).LineHeight(lhSm).
+			TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
+		label := i18n.T("artifactsUi.createTerminal", "Create Terminal")
+		b := ui.ButtonBase(c.Key("art-term-create")).Height(26).Padding(0, 8.125).Radius(radiusXl).AlignItems(ui.Center).
+			Gap(4.875).Label(label).Disabled(s.term.creating)
+		polDenBtn(b, 26, false) // ui.density, size sm (cz)
+		outlineSurface(b, p)
+		if b.Clicked() {
+			a.artTermCreate(s)
+		}
+		b.Children(func() {
+			ui.Icon(c, artTIPlus).Size(9.75, 9.75).TextColor(p.Foreground).Margin(0, 3.25, 0, 0)
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).SingleLine()
+		})
+	})
+}

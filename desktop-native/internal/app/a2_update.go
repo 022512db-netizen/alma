@@ -1,0 +1,120 @@
+package app
+
+import (
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+// electron/auto-updater.ts's reactions to the auto-download setting and
+// to a background download:
+//   - onAutoDownloadSettingChanged: general.autoDownloadUpdates turned on
+//     while an update waits starts its download now;
+//   - announceReadyToRestart: a download nobody asked for says once, in
+//     the notification center, that a restart finishes the update; a
+//     click brings a window forward;
+//   - announceSilentInstall (Windows): the silent install leaves no window
+//     for seconds, so a toast says Alma is updating, 400ms before it quits;
+//   - the About page's restart dialog opens only while the page is shown
+//     (the page listens only while mounted).
+
+// a2BgDownload marks a download the background check started.
+var a2BgDownload bool
+
+// a2AutoDownload is the background check's download.
+func (a *App) a2AutoDownload() {
+	if aboutUpd.pending == nil || aboutUpd.downloading {
+		return
+	}
+	a2BgDownload = true
+	a.aboutDownload()
+}
+
+// a2OnSettings runs whenever a new settings tree applies.
+func (a *App) a2OnSettings(tree map[string]any) {
+	g, _ := tree["general"].(map[string]any)
+	if g == nil || !truthy(g["autoDownloadUpdates"]) {
+		return
+	}
+	if aboutUpd.status == "update-available" && !aboutUpd.downloading {
+		a.a2AutoDownload()
+	}
+}
+
+// a2Downloaded runs when a download ends; ok when it staged the update.
+func (a *App) a2Downloaded(ok bool) bool {
+	bg := a2BgDownload
+	a2BgDownload = false
+	if ok && bg {
+		a.a2AnnounceReady(aboutUpd.version)
+	}
+	return a.sw.tab == "about" && (a.sw.win != nil || a.win == nil)
+}
+
+// a2ReadyCopy is announceReadyToRestart's copy, in the app's language.
+func a2ReadyCopy(lang, version string) (title, body string) {
+	switch l := strings.ToLower(lang); {
+	case strings.HasPrefix(l, "zh"):
+		return "Alma v" + version + " 已下载好", "重启 Alma 即可完成更新。"
+	case strings.HasPrefix(l, "ja"):
+		return "Alma v" + version + " のダウンロードが完了しました", "Alma を再起動すると更新が完了します。"
+	}
+	return "Alma v" + version + " is ready", "Restart Alma to finish updating."
+}
+
+// a2SilentCopy is announceSilentInstall's copy.
+func a2SilentCopy(lang, version string) (title, body string) {
+	switch l := strings.ToLower(lang); {
+	case strings.HasPrefix(l, "zh"):
+		title = "Alma 正在更新"
+		if version != "" {
+			title = "Alma 正在更新到 v" + version
+		}
+		return title, "正在后台安装，窗口会消失几秒钟，装好后自动重新打开。"
+	case strings.HasPrefix(l, "ja"):
+		title = "Alma を更新中"
+		if version != "" {
+			title = "Alma を v" + version + " に更新中"
+		}
+		return title, "バックグラウンドでインストールしています。数秒間ウィンドウが消え、完了後に自動で再起動します。"
+	}
+	title = "Alma is updating"
+	if version != "" {
+		title = "Alma is updating to v" + version
+	}
+	return title, "Installing in the background — the window disappears for a few seconds and Alma reopens by itself."
+}
+
+func (a *App) a2AnnounceReady(version string) {
+	title, body := a2ReadyCopy(i18n.Language(), version)
+	_ = hdnShow(mygo.NotificationOptions{Title: title, Body: body, Silent: true}, func() {
+		a.update(func() {
+			if w := a.gd1AnyHostWindow(); w != nil && a.gd1IsClientOnly() { // gd1_launch.go: the local window is not in use
+				gd1FocusWindow(w)
+				return
+			}
+			if a.win != nil {
+				a.win.Show()
+				a.win.Focus()
+			}
+		})
+	}, func(string) {})
+}
+
+// a2AnnounceSilentInstall runs before the quit that installs: true when it
+// showed the Windows toast (the caller gives it 400ms).
+func a2AnnounceSilentInstall() bool {
+	if runtime.GOOS != "windows" || aboutUpd.status != "update-downloaded" {
+		return false
+	}
+	title, body := a2SilentCopy(i18n.Language(), aboutUpd.version)
+	if hdnShow(mygo.NotificationOptions{Title: title, Body: body, Silent: true}, func() {}, func(string) {}) != nil {
+		return false
+	}
+	time.Sleep(400 * time.Millisecond)
+	return true
+}

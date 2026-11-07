@@ -1,0 +1,379 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// The composer's endpoints: the full model capabilities the toolbar gates
+// on, and attachment uploads (src/services/apiClient.ts).
+
+// CmpCaps is ModelCapabilities (src/types/api.ts) as the composer reads it.
+type CmpCaps struct {
+	Vision                bool     `json:"vision"`
+	ImageOutput           bool     `json:"imageOutput"`
+	FunctionCalling       bool     `json:"functionCalling"`
+	FunctionCallingViaXML bool     `json:"functionCallingViaXml"`
+	Reasoning             bool     `json:"reasoning"`
+	ReasoningLevels       []string `json:"reasoningLevels,omitempty"`
+	ServiceTiers          []string `json:"serviceTiers,omitempty"`
+	DefaultServiceTier    string   `json:"defaultServiceTier,omitempty"`
+	ContextWindow         int      `json:"contextWindow,omitempty"`
+}
+
+// CmpModel is one /api/models row with its full capabilities.
+type CmpModel struct {
+	ProviderID   string  `json:"providerId"`
+	ProviderName string  `json:"providerName"`
+	ProviderType string  `json:"providerType"`
+	ProviderIcon *string `json:"providerIcon"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Description  any     `json:"description,omitempty"` // a string when set; anything else is ignored
+	Capabilities CmpCaps `json:"capabilities"`
+}
+
+// Key is "providerId:modelId".
+func (m CmpModel) Key() string { return m.ProviderID + ":" + m.ID }
+
+// CmpModels is GET /api/models, keeping every capability field.
+func (c *Client) CmpModels(ctx context.Context) ([]CmpModel, error) {
+	var out struct {
+		Data []CmpModel `json:"data"`
+	}
+	return out.Data, c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+}
+
+// cmpRaw posts a raw body and decodes the JSON answer.
+func (c *Client) cmpRaw(ctx context.Context, path string, body []byte, headers map[string]string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Base+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error == "" {
+			e.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+		return fmt.Errorf("%s", e.Error)
+	}
+	return json.Unmarshal(data, out)
+}
+
+// CmpUploadedImage is POST /api/attachments/image's answer.
+type CmpUploadedImage struct {
+	URL       string `json:"url"`
+	Filename  string `json:"filename"`
+	MediaType string `json:"mediaType"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+}
+
+// CmpUploadImage is uploadAttachmentImage: the compressed image bytes into
+// the gallery cache, answered with the HTTP URL a FileUIPart carries.
+func (c *Client) CmpUploadImage(ctx context.Context, data []byte, mediaType string) (CmpUploadedImage, error) {
+	var out CmpUploadedImage
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	err := c.cmpRaw(ctx, "/api/attachments/image", data, map[string]string{"Content-Type": mediaType}, &out)
+	return out, err
+}
+
+// CmpUploadedFile is POST /api/attachments/file's answer.
+type CmpUploadedFile struct {
+	FilePath string `json:"filePath"`
+	Filename string `json:"filename"`
+	Size     int64  `json:"size"`
+}
+
+// CmpUploadFile is uploadAttachmentFile: a non-text file without a local
+// path (a pasted blob) persisted to disk so the agent can read it.
+func (c *Client) CmpUploadFile(ctx context.Context, data []byte, mediaType, filename string) (CmpUploadedFile, error) {
+	var out CmpUploadedFile
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	err := c.cmpRaw(ctx, "/api/attachments/file", data, map[string]string{
+		"Content-Type":    mediaType,
+		"X-Alma-Filename": url.PathEscape(filename),
+	}, &out)
+	return out, err
+}
+
+// CmpCompactResult is POST /api/threads/:id/compact's answer.
+type CmpCompactResult struct {
+	Success        bool   `json:"success"`
+	CompactedCount int    `json:"compactedCount,omitempty"`
+	SavedTokens    int    `json:"savedTokens,omitempty"`
+	Code           string `json:"code,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
+// CmpCompact is compactThread (/compact): a long LLM call, so it runs on a
+// client without the default header timeout (COMPACT_REQUEST_TIMEOUT_MS is
+// ten minutes).
+func (c *Client) CmpCompact(ctx context.Context, threadID, model string) (CmpCompactResult, error) {
+	var out CmpCompactResult
+	body := map[string]any{}
+	if model != "" {
+		body["model"] = model
+	}
+	slow := &Client{Base: c.Base, HTTP: &http.Client{Timeout: 10 * time.Minute}}
+	err := slow.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(threadID)+"/compact", body, &out)
+	return out, err
+}
+
+// CmpMCPTool is one GET /api/mcp-client/tools row: id is
+// "<serverName>__<toolName>".
+type CmpMCPTool struct {
+	ID          string `json:"id"`
+	ServerName  string `json:"serverName"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// CmpMCPTools is getMCPClientTools: the connected MCP servers' tools.
+func (c *Client) CmpMCPTools(ctx context.Context) ([]CmpMCPTool, error) {
+	var out struct {
+		Tools []CmpMCPTool `json:"tools"`
+	}
+	return out.Tools, c.do(ctx, http.MethodGet, "/api/mcp-client/tools", nil, &out)
+}
+
+// CmpMCPRefresh is refreshMCPClient: reconnect every MCP server, which
+// waits on each server's handshake, so it gets more than the header timeout.
+func (c *Client) CmpMCPRefresh(ctx context.Context) error {
+	slow := &Client{Base: c.Base, HTTP: &http.Client{Timeout: 2 * time.Minute}}
+	return slow.do(ctx, http.MethodPost, "/api/mcp-client/refresh", nil, nil)
+}
+
+// CmpWorkspace is Workspace (src/services/workspaceApiClient.ts) as the
+// composer's workspace selector reads it.
+type CmpWorkspace struct {
+	ID           string  `json:"id"`
+	Path         string  `json:"path"`
+	Name         string  `json:"name"`
+	RemoteHostID *string `json:"remoteHostId,omitempty"`
+	IsTemporary  bool    `json:"isTemporary"`
+	IsSession    bool    `json:"isSession,omitempty"`
+	IsWorktree   bool    `json:"isWorktree,omitempty"`
+	AutoWorktree bool    `json:"autoWorktree,omitempty"`
+}
+
+// CmpRemoteHost is RemoteHost with its live status.
+type CmpRemoteHost struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status *struct {
+		State string `json:"state"`
+		Error string `json:"error,omitempty"`
+	} `json:"status,omitempty"`
+}
+
+// CmpWorkspaces is getWorkspaces (the backend leaves worktrees out).
+func (c *Client) CmpWorkspaces(ctx context.Context) ([]CmpWorkspace, error) {
+	var out []CmpWorkspace
+	return out, c.do(ctx, http.MethodGet, "/api/workspaces", nil, &out)
+}
+
+// CmpWorkspaceByID is getWorkspace.
+func (c *Client) CmpWorkspaceByID(ctx context.Context, id string) (*CmpWorkspace, error) {
+	var out CmpWorkspace
+	if err := c.do(ctx, http.MethodGet, "/api/workspaces/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CmpCreateWorkspace is createWorkspace({path, name}).
+func (c *Client) CmpCreateWorkspace(ctx context.Context, path, name string) (*CmpWorkspace, error) {
+	var out CmpWorkspace
+	if err := c.do(ctx, http.MethodPost, "/api/workspaces", map[string]any{"path": path, "name": name}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CmpRemoteHosts is getRemoteHosts.
+func (c *Client) CmpRemoteHosts(ctx context.Context) ([]CmpRemoteHost, error) {
+	var out []CmpRemoteHost
+	return out, c.do(ctx, http.MethodGet, "/api/remote-hosts", nil, &out)
+}
+
+// CmpTestRemoteHost is testRemoteHost: ok, or the connection's error.
+func (c *Client) CmpTestRemoteHost(ctx context.Context, id string) (bool, string, error) {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	slow := &Client{Base: c.Base, HTTP: &http.Client{Timeout: time.Minute}}
+	err := slow.do(ctx, http.MethodPost, "/api/remote-hosts/"+url.PathEscape(id)+"/test", nil, &out)
+	return out.OK, out.Error, err
+}
+
+// CmpProjectDefaults is getProjectCard's config: the project's default
+// model and reasoning effort, empty when unset.
+func (c *Client) CmpProjectDefaults(ctx context.Context, id string) (model, effort string, err error) {
+	var out struct {
+		Config *struct {
+			DefaultModel           string `json:"defaultModel"`
+			DefaultReasoningEffort string `json:"defaultReasoningEffort"`
+		} `json:"config"`
+	}
+	if err = c.do(ctx, http.MethodGet, "/api/workspaces/"+url.PathEscape(id)+"/project-card", nil, &out); err != nil || out.Config == nil {
+		return "", "", err
+	}
+	return out.Config.DefaultModel, out.Config.DefaultReasoningEffort, nil
+}
+
+// CmpRefKind is ReferenceKindInfo: one kind the @ picker can search.
+type CmpRefKind struct {
+	Kind      string   `json:"kind"`
+	Label     string   `json:"label"`
+	Prefixes  []string `json:"prefixes"`
+	Order     int      `json:"order"`
+	Scope     string   `json:"scope"`
+	Available bool     `json:"available"`
+}
+
+// CmpRefCandidate is ReferenceCandidate: a search hit in the @ picker.
+type CmpRefCandidate struct {
+	URI      string  `json:"uri"`
+	Kind     string  `json:"kind"`
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	Subtitle string  `json:"subtitle,omitempty"`
+	Score    float64 `json:"score,omitempty"`
+}
+
+// CmpRefKinds is referencesApiClient.getKinds (GET /api/refs/kinds).
+func (c *Client) CmpRefKinds(ctx context.Context) ([]CmpRefKind, error) {
+	var out struct {
+		Kinds []CmpRefKind `json:"kinds"`
+	}
+	return out.Kinds, c.do(ctx, http.MethodGet, "/api/refs/kinds", nil, &out)
+}
+
+// CmpRefSearch is referencesApiClient.search (GET /api/refs/search).
+func (c *Client) CmpRefSearch(ctx context.Context, q, kind, threadID, workspaceID string, perKind int, favorites bool) ([]CmpRefCandidate, error) {
+	v := url.Values{}
+	v.Set("q", q)
+	if tz := cmpTimeZone(); tz != "" {
+		v.Set("timeZone", tz)
+	}
+	if kind != "" {
+		v.Set("kinds", kind)
+	}
+	if threadID != "" {
+		v.Set("threadId", threadID)
+	}
+	if workspaceID != "" {
+		v.Set("workspaceId", workspaceID)
+	}
+	if perKind > 0 {
+		v.Set("limitPerKind", fmt.Sprint(perKind))
+	}
+	if favorites {
+		v.Set("favoritesOnly", "true")
+	}
+	var out struct {
+		Results []CmpRefCandidate `json:"results"`
+	}
+	return out.Results, c.do(ctx, http.MethodGet, "/api/refs/search?"+v.Encode(), nil, &out)
+}
+
+// CmpDeleteSnippet is referencesApiClient.deleteSnippet.
+func (c *Client) CmpDeleteSnippet(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/api/refs/snippets/"+url.PathEscape(id), nil, nil)
+}
+
+// cmpTimeZone is Intl's resolved IANA zone: $TZ, else the zone
+// /etc/localtime links to.
+func cmpTimeZone() string {
+	if tz := time.Local.String(); tz != "" && tz != "Local" {
+		return cmpZoneAlias(tz)
+	}
+	if l, err := os.Readlink("/etc/localtime"); err == nil {
+		if i := strings.Index(l, "zoneinfo/"); i >= 0 {
+			return cmpZoneAlias(l[i+len("zoneinfo/"):])
+		}
+	}
+	return ""
+}
+
+// cmpZoneAlias is the canonical name of a tzdata "backward" link, as
+// Intl.DateTimeFormat reports it (macOS links /etc/localtime to US/*).
+func cmpZoneAlias(z string) string {
+	switch z {
+	case "US/Pacific", "PST8PDT":
+		return "America/Los_Angeles"
+	case "US/Mountain", "MST7MDT":
+		return "America/Denver"
+	case "US/Arizona":
+		return "America/Phoenix"
+	case "US/Central", "CST6CDT":
+		return "America/Chicago"
+	case "US/Eastern", "EST5EDT":
+		return "America/New_York"
+	case "US/Alaska":
+		return "America/Anchorage"
+	case "US/Hawaii":
+		return "Pacific/Honolulu"
+	case "PRC":
+		return "Asia/Shanghai"
+	case "ROC":
+		return "Asia/Taipei"
+	case "Japan":
+		return "Asia/Tokyo"
+	case "ROK":
+		return "Asia/Seoul"
+	case "GB":
+		return "Europe/London"
+	case "UTC", "UCT", "Etc/UTC", "Etc/UCT", "Universal", "Zulu", "Etc/Universal", "Etc/Zulu":
+		return "UTC"
+	}
+	return z
+}
+
+// CmpSetGoal is PUT /api/threads/:id/goal: work until condition holds,
+// checked after every turn.
+func (c *Client) CmpSetGoal(ctx context.Context, threadID, condition, model string) error {
+	body := map[string]any{"condition": condition}
+	if model != "" {
+		body["model"] = model
+	}
+	return c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(threadID)+"/goal", body, nil)
+}
+
+// CmpSetLoop is PUT /api/threads/:id/loop: prompt leads with an interval.
+func (c *Client) CmpSetLoop(ctx context.Context, threadID, prompt, model string) error {
+	body := map[string]any{"prompt": prompt}
+	if model != "" {
+		body["model"] = model
+	}
+	return c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(threadID)+"/loop", body, nil)
+}

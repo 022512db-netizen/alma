@@ -1,0 +1,721 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"reflect"
+	"runtime"
+	"runtime/debug"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The Settings window (src/pages/SettingsWindow.tsx): a second 980×740
+// window with a floating section list on the left and the active section,
+// over a Save / Close bar, on the right. Edits go to a local copy of the
+// settings; Save writes the changed sections back.
+
+// settingsWindow is the Settings window's state.
+type settingsWindow struct {
+	m2SelRadius float32 // m2: sSelect trigger radius when not swCardRadius
+	win         *mygo.Window
+	opening     bool
+	asking      bool // the unsaved-close confirm is up
+	closeOK     bool // it was answered OK: the next close goes through
+
+	base   uintptr        // the settingsTree local was copied from
+	local  map[string]any // the edited copy of the settings
+	saved  map[string]any // what the backend has, as local started from
+	saving bool
+	search string
+	tab    string
+
+	sel      map[string]*selectState // open Select dropdowns, by id
+	navHover string
+
+	toolPick, visionPick modelPick
+	providers            []api.Provider
+	providersAsked       bool
+
+	// pages holds each section's own state (see pageState), so a
+	// settings_<tab>.go needs no field here. It goes with the window.
+	pages map[string]any
+}
+
+// pageState is a section's state of type T under key, made on first use
+// and kept while the Settings window is open:
+//
+//	st := pageState[mcpState](&a.sw, "mcp")
+func pageState[T any](s *settingsWindow, key string) *T {
+	if s.pages == nil {
+		s.pages = map[string]any{}
+	}
+	if v, ok := s.pages[key].(*T); ok {
+		return v
+	}
+	v := new(T)
+	s.pages[key] = v
+	return v
+}
+
+type settingsTab struct {
+	id, key, fallback string
+	icon              *ui.SVG
+}
+
+// settingsTabs is allSettingsTabs, in order. key is the i18n key of the
+// name, empty where the Electron build hardcodes it.
+var settingsTabs = []settingsTab{
+	{"general", "settings.general.title", "General", snCog},
+	{"providers", "settings.providers.title", "Providers", snBot},
+	{"agents", "settings.agents.title", "Agents", snGitBranch},
+	{"channels", "settings.channels.title", "Channels", nil},
+	{"workspace", "workspace.title", "Projects", snFolderOpen},
+	{"chat", "settings.chat.title", "Chat", snMessageCircleMore},
+	{"imageGen", "settings.imageGen.title", "Image Generation", snImage},
+	{"rtkSavings", "settings.rtk.title", "Token Savings", snZap},
+	{"prompts", "settings.prompts.title", "Prompts", snSparkles},
+	{"memory", "settings.memory.title", "Memory", snBrain},
+	{"activity", "", "Activity Recorder", snActivity},
+	{"computer-use", "", "Computer Use", snCpu},
+	{"appshots", "", "Appshots", snCamera},
+	{"mcp", "settings.mcp.title", "MCP Servers", snPlug},
+	{"skills", "settings.skills.title", "Skills", snWandSparkles},
+	{"plugins", "settings.plugins.title", "Plugins", snPuzzle},
+	{"hooks", "settings.hooks.title", "Hooks", snWebhook},
+	{"whisper", "settings.whisper.title", "Speech", snMic},
+	{"tts", "", "Text-to-Speech", snVolume2},
+	{"people", "", "People", snUsers},
+	{"websearch", "settings.webSearch.title", "Web Search", snSearch},
+	{"chromeRelay", "", "Chrome Relay", snMonitorSmartphone},
+	{"mobileRelay", "settings.mobileRelay.title", "Remote Access", snSmartphone},
+	{"team", "", "Team", snUsers},
+	{"ui", "settings.ui.title", "User Interface", snPalette},
+	{"themeConfig", "settings.themeConfig.title", "Color Scheme", snBrush},
+	{"network", "settings.network.title", "Network", snGlobe},
+	{"keybindings", "settings.keybindings.title", "Keybindings", snKeyboard},
+	{"secrets", "settings.secrets.title", "Secrets", snKeyRound},
+	{"data", "settings.data.title", "Data", snHardDrive},
+	{"personal", "settings.personal.title", "Personal agent", d6UserRoundCheck}, // d6_settings.go
+	{"permissions", "settings.permissions.title", "Permissions", snShield},
+	{"usage", "settings.usage.title", "Usage", snChartColumn},
+	{"about", "settings.about.title", "About", snInfo},
+}
+
+func (t settingsTab) name() string {
+	n := t.fallback
+	if t.key != "" {
+		n = i18n.T(t.key, t.fallback)
+	}
+	if t.id == "mobileRelay" {
+		n += " (Beta)"
+	}
+	return n
+}
+
+// settingsSearchKeywords is SETTINGS_SEARCH_KEYWORDS, keyed as the
+// Electron build keys it (by tab id where they agree).
+var settingsSearchKeywords = map[string]string{
+	"general":           "tool model vision coding agent app icon language default notification herdr 通用 工具模型 视觉 语言 图标 通知 智能体",
+	"providers":         "api key base url model openai anthropic gemini copilot provider 供应商 密钥 模型",
+	"agents":            "agent subagent profile crew 智能体 代理",
+	"channels":          "telegram discord feishu lark weixin wechat bot channel 频道 飞书 微信",
+	"projects":          "project workspace folder 项目 工作区",
+	"chat":              "auto compact context memory message stream 聊天 压缩 上下文 记忆",
+	"image-generation":  "image generation draw picture 图片 生图 画图",
+	"token-savings":     "token savings cost cache rtk 省钱 成本 缓存",
+	"prompts":           "prompt template 提示词 模板",
+	"memory":            "memory recall embedding 记忆 召回",
+	"activity-recorder": "activity recorder screen tracking 活动 录制 屏幕",
+	"computer-use":      "computer use automation control 电脑操作 自动化",
+	"appshots":          "appshot screenshot capture 截图 快照",
+	"mcp-servers":       "mcp server tool protocol 服务器 工具",
+	"secrets":           "secret token api key credential env 密钥 令牌 凭证 环境变量",
+	"skills":            "skill 技能",
+	"plugins":           "plugin extension install update 插件 扩展 更新",
+	"hooks":             "hook event 钩子 事件",
+	"speech":            "speech voice input whisper dictation 语音 输入 听写",
+	"text-to-speech":    "tts read aloud voice output 朗读 语音合成",
+	"people":            "people contact person 联系人 人物",
+	"web-search":        "web search engine 搜索 网络搜索",
+	"chrome-relay":      "chrome relay browser extension 浏览器 中继",
+	"remote-access":     "remote access mobile relay phone 远程 手机 移动",
+	"user-interface":    "ui font size density interface appearance 界面 字体 密度 外观",
+	"color-scheme":      "theme color dark light scheme win98 主题 颜色 深色 浅色 配色",
+	"network":           "network proxy http socks 网络 代理",
+	"keybindings":       "keyboard shortcut hotkey binding 快捷键 键位",
+	"data":              "data export import backup database 数据 导出 导入 备份",
+	"personal":          "personal agent background run routine budget approval dispatch routing 个人 后台 预算 审批 派发 路由",
+	"permissions":       "permission tool approval allow 权限 批准",
+	"usage":             "usage statistics tokens cost 用量 统计 花费",
+	"about":             "about version update release 关于 版本 更新",
+}
+
+// settingsMatch is matchesSettingsSearch: every whitespace-separated term
+// is in the name, the id or the section's keywords.
+func settingsMatch(t settingsTab, query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	hay := strings.ToLower(t.name() + " " + t.id + " " + settingsSearchKeywords[t.id])
+	for _, term := range strings.Fields(q) {
+		if !strings.Contains(hay, term) {
+			return false
+		}
+	}
+	return true
+}
+
+// ---- window ----
+
+// showSettings opens the Settings window on tab (or keeps its tab when
+// empty), or brings it forward when it is open.
+func (a *App) showSettings(tab, anchor string) {
+	if tab != "" {
+		a.settingsTab = tab
+		a.sw.tab = tab
+	}
+	a.settingsAnchor = anchor
+	a.settingsOpen = true
+	if a.sw.win != nil {
+		a.sw.win.Focus()
+		a.sw.win.Invalidate()
+		return
+	}
+	a.openSettingsWindow()
+}
+
+func (a *App) openSettingsWindow() {
+	if a.win == nil || a.sw.opening {
+		return // headless: SettingsView is driven by the tests
+	}
+	a.sw.opening = true
+	a.c3LoginSync(true) // c3_login.go: the login item as the OS has it
+	// Not from inside a frame: the main window's Update runs it next.
+	go a.win.Update(func() {
+		a.sw.opening = false
+		mac := runtime.GOOS == "darwin"
+		opts := mygo.WindowOptions{
+			Title: "Settings", Width: 980, Height: 740, MinWidth: 600, MinHeight: 640,
+			TitleBarStyle:   mygo.TitleBarHidden,
+			BackgroundColor: "light-dark(#ffffff, #282c34)",
+			CornerRadius:    VbWindowCornerRadius(), // SettingsWindow.tsx rounded-[26px] on macOS
+			Content:         ui.View(a.SettingsView),
+		}
+		a.gb1Pageview("/settings") // gb1_analytics.go
+		if mac {
+			opts.TrafficLightPosition = &mygo.Point{X: 20, Y: 20}
+		}
+		w := mygo.NewWindow(opts)
+		a.sw.win = w
+		// handleCloseWindow: unsaved edits ask first; closing then drops the
+		// other clients' theme preview (w8SettingsRestoreTheme).
+		w.OnClose(func(e *mygo.CloseEvent) {
+			if a.sw.closeOK || !a.sw.dirty() {
+				return
+			}
+			e.PreventDefault()
+			if a.sw.asking {
+				return
+			}
+			a.sw.asking = true
+			go func() {
+				r, err := mygo.Dialog.Message(mygo.MessageOptions{
+					Parent:       w,
+					Type:         mygo.MessageWarning,
+					Message:      i18n.T("settings.closeConfirm", "There are unsaved changes. Are you sure you want to close? Unsaved changes will be lost."),
+					Buttons:      []string{i18n.T("common.ok", "OK"), i18n.T("common.cancel", "Cancel")},
+					CancelButton: 1,
+				})
+				a.update(func() {
+					a.sw.asking = false
+					if err == nil && r.Button == 0 && a.sw.win == w {
+						a.w8SettingsRestoreTheme() // w8_shell.go
+						a.sw.closeOK = true
+						w.Close()
+					}
+				})
+			}()
+		})
+		w.OnClosed(func() {
+			a.update(func() {
+				a.sw = settingsWindow{}
+				a.settingsOpen = false
+			})
+		})
+	})
+}
+
+// closeSettings is handleCloseWindow; the window's OnClose asks about
+// unsaved edits.
+func (a *App) closeSettings() {
+	if a.sw.win != nil {
+		a.sw.win.Close()
+		return
+	}
+	a.settingsOpen = false
+	a.sw = settingsWindow{}
+}
+
+// ---- local copy ----
+
+func deepCopy(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(x))
+		for k, e := range x {
+			m[k] = deepCopy(e)
+		}
+		return m
+	case []any:
+		s := make([]any, len(x))
+		for i, e := range x {
+			s[i] = deepCopy(e)
+		}
+		return s
+	}
+	return v
+}
+
+func (s *settingsWindow) begin(tree map[string]any) {
+	if s.local != nil && (s.dirty() || reflect.ValueOf(tree).Pointer() == s.base) {
+		return
+	}
+	s.base = reflect.ValueOf(tree).Pointer()
+	if tree == nil {
+		tree = map[string]any{}
+	}
+	s.saved, _ = deepCopy(tree).(map[string]any)
+	s.local, _ = deepCopy(tree).(map[string]any)
+}
+
+func (s *settingsWindow) dirty() bool {
+	return s.local != nil && !reflect.DeepEqual(s.local, s.saved)
+}
+
+// get reads a dotted path of the local copy, or the renderer's default.
+func (s *settingsWindow) get(path string) any {
+	var cur any = s.local
+	for _, k := range strings.Split(path, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return settingsDefaults[path]
+		}
+		cur = m[k]
+	}
+	if cur == nil {
+		return settingsDefaults[path]
+	}
+	return cur
+}
+
+func (s *settingsWindow) str(path string) string {
+	v, _ := s.get(path).(string)
+	return v
+}
+
+func (s *settingsWindow) on(path string) bool { return truthy(s.get(path)) }
+
+// set writes a dotted path of the local copy, as onUpdate's section
+// spreads do.
+func (s *settingsWindow) set(path string, v any) {
+	if s.local == nil {
+		s.local = map[string]any{}
+	}
+	keys := strings.Split(path, ".")
+	m := s.local
+	for _, k := range keys[:len(keys)-1] {
+		sub, ok := m[k].(map[string]any)
+		if !ok {
+			sub = map[string]any{}
+			m[k] = sub
+		}
+		m = sub
+	}
+	m[keys[len(keys)-1]] = v
+}
+
+// settingsDefaults are the renderer's defaults for settings a fresh
+// profile has not stored yet.
+var settingsDefaults = map[string]any{
+	"general.language":     "en",
+	"general.translateTo":  "auto",
+	"general.appIcon":      "default",
+	"general.windowsShell": "auto",
+
+	"general.herdrNotifications": true, // d1_herdr_notify.go: default on
+}
+
+// save is handleSave: the changed top-level sections go back to the
+// backend, and the main window picks them up.
+func (a *App) saveSettings() {
+	s := &a.sw
+	if !s.dirty() || s.saving {
+		return
+	}
+	patch := map[string]any{}
+	for k, v := range s.local {
+		if !reflect.DeepEqual(v, s.saved[k]) {
+			patch[k] = deepCopy(v)
+		}
+	}
+	s.saving = true
+	client := a.client
+	go func() {
+		var err error
+		if client != nil {
+			err = client.UpdateSettings(a.ctx, patch)
+		}
+		a.update(func() {
+			s.saving = false
+			if err != nil {
+				log.Printf("settings: save: %v", err)
+				a.a2SaveFailed(err) // a2_settings.go: alert() over the Settings window
+				return
+			}
+			s.saved, _ = deepCopy(s.local).(map[string]any)
+			a.applySettings(s.local)
+		})
+	}()
+}
+
+// applySettings takes a saved settings tree into the main window's state.
+func (a *App) applySettings(tree map[string]any) {
+	a.settingsTree, _ = deepCopy(tree).(map[string]any)
+	a.sw.base = reflect.ValueOf(a.settingsTree).Pointer()
+	a.sbApplySettings(a.settingsTree)
+	a.a2OnSettings(a.settingsTree) // a2_update.go
+	if b, err := json.Marshal(tree["general"]); err == nil {
+		var g struct {
+			Theme    string `json:"theme"`
+			Language string `json:"language"`
+		}
+		if json.Unmarshal(b, &g) == nil {
+			if g.Theme != "" {
+				a.themeSetting = g.Theme
+			}
+			fxApplyLanguage(b) // fx_locale.go: "" keeps the detected language
+		}
+	}
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+// ---- view ----
+
+// Measured from the Electron Settings window (ref light-s-general).
+const (
+	swSidebarW    = 200
+	swGutter      = 6.5  // m-2
+	swNavH        = 37.5 // py-3 around the 18px icon
+	swNavIcon     = 18
+	swTitleSize   = 14.625 // text-lg
+	swTitleLH     = 22.75
+	swCardRadius  = 12 // .settings-shell .rounded-* override
+	swCardPad     = 16.25
+	swCardGap     = 19.5
+	swControlH    = 29.25
+	swSidebarRMac = 19.5 // calc(26px - 0.5rem)
+)
+
+// SettingsView builds the Settings window.
+func (a *App) SettingsView(c *ui.Context) {
+	n4Ctx.settings = true
+	defer func() { n4Ctx.settings = false }()
+	p := a.palette(c)
+	s := &a.sw
+	a.w3Begin(p, s.win) // w3_retro.go
+	s.begin(a.settingsTree)
+	if s.tab == "" {
+		s.tab = a.settingsTab
+		if s.tab == "" {
+			s.tab = "general"
+		}
+	}
+	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
+		a.closeSettings()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyS) {
+		a.saveSettings()
+	}
+
+	mac := runtime.GOOS == "darwin"
+	ui.Box(c).Fill().Background(p.Background).Children(func() {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			a.settingsSidebar(c, p, mac)
+			a.settingsMain(c, p)
+		})
+		a.w3SettingsChrome(c) // w3_settings.go: title band, controls, frame
+		if !mac {
+			// Windows/Linux: one hairline inside the bounds is the frame.
+			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Border(1, p.Border).PassThrough()
+		}
+	})
+	a.settingsSelectMenus(c, p)
+	a.w7SettingsPluginUI(c, p) // w7_plugin_ui.go: plugin modals + toaster
+}
+
+func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
+	if w3On() {
+		return // w3_settings.go: the tab strip has the sections
+	}
+	s := &a.sw
+	card := ui.Column(c).Width(swSidebarW).Shrink(0).Margin(swGutter).Clip().
+		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
+	if mac {
+		card.Radius(n1WindowCardRadiusSm()) // n1: c1aaeb42 (was swSidebarRMac)
+	} else {
+		card.Radius(swCardRadius)
+	}
+	if p.Dark {
+		card.Background(p.Background.Mix(p.Sidebar, 0.8)).Border(1, ui.RGBA(255, 255, 255, 0.2))
+	} else {
+		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, ui.RGBA(255, 255, 255, 0.3))
+	}
+	card.Children(func() {
+		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		// macOS System Settings-style search over the section list.
+		ui.Box(c).Padding(0, 9.75, 6.5, 9.75).Shrink(0).Children(func() {
+			ui.Box(c).Children(func() {
+				in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
+					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+					Height(22.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
+					Padding(0, 22.75, 0, 26)
+				if in.Focused() {
+					in.InsetShadow(0, 0, 0, 2, p.Ring.Alpha(0.4))
+				}
+				ui.Icon(c, siSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(8.125).Top(4.875).PassThrough()
+				if s.search != "" {
+					x := ui.ButtonBase(c).Absolute().Right(4.875).Top(5.375).Size(12, 12).Label(i18n.T("common.clear", "Clear"))
+					fg := p.MutedForeground
+					if x.Hovered() {
+						fg = p.Foreground
+					}
+					x.Children(func() { ui.Icon(c, siX).Size(12, 12).TextColor(fg) })
+					if x.Clicked() {
+						s.search = ""
+					}
+				}
+			})
+		})
+		ui.Scroll(c.Key("settings-nav")).Grow(1).Children(func() {
+			found := false
+			for _, t := range settingsTabs {
+				if !settingsMatch(t, s.search) {
+					continue
+				}
+				found = true
+				a.settingsNavRow(c, p, t)
+			}
+			if !found {
+				ui.Text(c, "—").Padding(13, 19.5).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			}
+		})
+	})
+}
+
+type navIconKey struct{}
+
+func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
+	s := &a.sw
+	active := s.tab == t.id
+	name := t.name()
+	h := float32(swNavH)
+	if t.icon == nil {
+		h = 39.5 // the OpenClaw image is 20 tall
+	}
+	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Padding(0, 19.5).Gap(9.75).AlignItems(ui.Center).Label(name)
+	fg := p.SidebarForeground
+	switch {
+	case active:
+		alpha := float32(0.1)
+		if p.Dark {
+			alpha = 0.2
+		}
+		b.Background(p.Primary.Alpha(alpha)).BorderWidth(0, 2, 0, 0).BorderColor(p.Primary)
+		fg = p.Primary
+	case b.Hovered():
+		b.Background(p.SidebarAccent)
+		fg = p.SidebarAccFg
+	}
+	// transition-colors, and the icon's transition-opacity duration-200.
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	op := float32(0.7)
+	if active {
+		op = 1
+	}
+	op = fadeValue(b, navIconKey{}, op, rowDuration)
+	b.Children(func() {
+		if t.icon != nil {
+			ui.Icon(c, t.icon).Size(swNavIcon, swNavIcon).TextColor(fg).Opacity(op)
+		} else {
+			ui.Image(c, theme.OpenClawIcon()).Size(18, 20).Opacity(op)
+		}
+		ui.Text(c, name).Grow(1).TextAlign(ui.Start).FontSize(textSm).FontWeight(500).LineHeight(1.25).
+			LetterSpacing(-0.025 * textSm).TextColor(fg).MaxLines(1).Ellipsis("…")
+		a.a2NavBadge(c, p, t.id) // a2_settings.go
+	})
+	if b.Clicked() {
+		s.tab = t.id
+		a.settingsTab = t.id
+	}
+}
+
+func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	var cur settingsTab
+	for _, t := range settingsTabs {
+		if t.id == s.tab {
+			cur = t
+		}
+	}
+	dirty := s.dirty()
+	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		// Header: the section's icon and name, and the unsaved marker.
+		ui.Row(c).Shrink(0).Padding(13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
+				if cur.icon != nil {
+					ui.Icon(c, cur.icon).Size(swNavIcon, swNavIcon).TextColor(p.Foreground)
+				} else if cur.id != "" {
+					ui.Image(c, theme.OpenClawIcon()).Size(18, 20)
+				}
+				ui.Text(c, cur.name()).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
+			})
+			if dirty {
+				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, i18n.T("settings.unsavedChanges", "Unsaved changes")).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#ea580c"))
+					ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#f97316"))
+				})
+			}
+		})
+		a.w3SettingsStrip(c, p) // w3_settings.go
+		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {
+			ui.Column(c).Padding(19.5).Children(func() {
+				a.settingsTabContent(c, p, s.tab)
+			})
+		})
+		// Bottom action bar.
+		ui.Row(c).Shrink(0).Padding(13, 19.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			status := i18n.T("settings.allSaved", "All changes saved")
+			if dirty {
+				status = i18n.T("settings.unsavedChanges", "Unsaved changes")
+			}
+			ui.Text(c, status).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			ui.Row(c).Gap(9.75).Children(func() {
+				label := i18n.T("common.close", "Close")
+				if dirty {
+					label = i18n.T("common.cancel", "Cancel")
+				}
+				if sButton(c.Key("close"), p, btnOutline, label, s.saving).Clicked() {
+					a.closeSettings()
+				}
+				save := i18n.T("common.save", "Save")
+				if s.saving {
+					save = i18n.T("settings.saving", "Saving...")
+				}
+				if sButton(c.Key("save"), p, btnPrimary, save, !dirty || s.saving).Clicked() {
+					a.saveSettings()
+				}
+			})
+		})
+	})
+}
+
+// settingsTabContent builds the active section.
+func (a *App) settingsTabContent(c *ui.Context, p *theme.Palette, tab string) {
+	if a.a2PageEnter(c, p, tab) { // a2_settings.go: loading, remount on revisit, #anchor
+		return
+	}
+	if page := settingsPages[tab]; page != nil {
+		a.settingsTabBoundary(c, p, tab, page)
+		return
+	}
+	a.settingsPending(c, p, tab)
+}
+
+// settingsTabErrs is each App's caught settings-page panic, and the tab
+// it came from: SettingsWindow's per-tab ErrorBoundary, keyed by
+// activeTab so switching tabs resets it.
+var settingsTabErrs = map[*App][2]string{}
+
+// settingsTabBoundary draws page; a panic in it leaves the rest of the
+// window standing and shows ErrorBoundary's card (Try again re-renders).
+func (a *App) settingsTabBoundary(c *ui.Context, p *theme.Palette, tab string, page func(*App, *ui.Context, *theme.Palette)) {
+	if e, ok := settingsTabErrs[a]; ok {
+		if e[0] == tab {
+			a.settingsTabError(c, p, e[1])
+			return
+		}
+		delete(settingsTabErrs, a)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("settings tab %s: %v\n%s", tab, r, debug.Stack())
+			settingsTabErrs[a] = [2]string{tab, fmt.Sprint(r)}
+			if a.sw.win != nil {
+				a.sw.win.Invalidate()
+			}
+		}
+	}()
+	page(a, c, p)
+}
+
+// settingsTabError is ErrorBoundary's default fallback: rounded-lg border
+// border-destructive/20 bg-destructive/5 p-4, AlertCircle size-5, the
+// message text-sm font-medium, the error text-xs mono muted truncate, and
+// an outline sm Try again.
+func (a *App) settingsTabError(c *ui.Context, p *theme.Palette, e string) {
+	ui.Row(c.Key("tab-error")).Padding(13).Radius(8.125).Border(1, p.Destructive.Alpha(.2)).Background(p.Destructive.Alpha(.05)).
+		Gap(9.75).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, a1iCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(p.Destructive)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(c, i18n.T("settings.tabRenderError", "This settings page failed to load. The error has been reported.")).
+				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start)
+			ui.Text(c, e).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).MaxLines(1).
+				TextColor(p.MutedForeground).TextAlign(ui.Start)
+			ui.Row(c).Margin(9.75, 0, 0, 0).Children(func() {
+				if g5Button(c.Key("retry"), p, g5Btn{v: g5Outline, sm: true, icon: a1iRotateCcw, iconSize: 11.375, iconGap: 4.875}, "Try again").Clicked() {
+					delete(settingsTabErrs, a)
+				}
+			})
+		})
+	})
+}
+
+// settingsPages draws each section by tab id; every settings_<tab>.go
+// registers its own in an init (a map literal naming them would be an
+// initialization cycle through the views that open Settings).
+var settingsPages = map[string]func(*App, *ui.Context, *theme.Palette){}
+
+func init() { settingsPages["general"] = (*App).settingsGeneral }
+
+// settingsPending stands in for a section not drawn natively yet.
+func (a *App) settingsPending(c *ui.Context, p *theme.Palette, tab string) {
+	sCard(c, p, func() {
+		sH3(c, p, tab, 0)
+		sDesc(c, p, "This section opens in the Electron build for now.", 0)
+	})
+}
+
+// invalidateAll redraws the main and Settings windows, after a change
+// both show (the UI language).
+func (a *App) invalidateAll() {
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+	if a.sw.win != nil {
+		a.sw.win.Invalidate()
+	}
+}

@@ -1,0 +1,105 @@
+{
+  "threads": [
+    {
+      "id": "msg-a",
+      "title": "Build fix",
+      "model": "fake:fake-1",
+      "metadata": { "activePath": ["msg-a1", "msg-a2"] },
+      "createdAt": "2026-10-30T10:00:00.000Z",
+      "updatedAt": "2026-10-30T10:00:20.000Z",
+      "messages": [
+        {
+          "id": "msg-a1", "role": "user",
+          "parts": [{ "type": "text", "text": "Fix the build and tidy the config" }],
+          "_parentId": null, "_depth": 0, "_metadata": {}, "_createdAt": "2026-10-30T10:00:00.000Z"
+        },
+        {
+          "id": "msg-a2", "role": "assistant",
+          "parts": [
+            { "type": "step-start" },
+            { "type": "reasoning", "text": "The user wants the build fixed. I should look at the config first, then run the build.", "state": "done", "reasoningDurationMs": 3000 },
+            { "type": "tool-Read", "toolCallId": "call_a1", "state": "output-available", "input": { "file_path": "/repo/src/config/build.ts" }, "output": "export const build = {}\n" },
+            { "type": "tool-Grep", "toolCallId": "call_a2", "state": "output-available", "input": { "pattern": "defineConfig", "path": "/repo" }, "output": "src/vite.config.ts:1:export default defineConfig({" },
+            { "type": "tool-Bash", "toolCallId": "call_a3", "state": "output-available", "input": { "command": "pnpm build", "description": "Build the project" }, "output": { "stdout": "> alma@1.0.0 build\n> vite build\n\nvite v5.4.0 building for production...\n✓ 42 modules transformed.\n✓ built in 1.24s", "stderr": "", "exitCode": 0 } },
+            { "type": "tool-Edit", "toolCallId": "call_a4", "state": "output-available", "input": { "file_path": "/repo/src/config/build.ts", "old_string": "export const build = {}", "new_string": "export const build = {\n    minify: true,\n}" }, "output": "The file /repo/src/config/build.ts has been updated." },
+            { "type": "text", "text": "Done. The build passes now:\n\n- Added `minify` to the build config\n- Verified with `pnpm build`\n\n```ts\nexport const build = { minify: true }\n```", "state": "done" }
+          ],
+          "_parentId": "msg-a1", "_depth": 1,
+          "_metadata": { "model": "fake:fake-1", "usage": { "inputTokens": 1820, "outputTokens": 214, "totalTokens": 2034, "timeToFirstTokenMs": 1200, "streamingDurationMs": 13800 } },
+          "_createdAt": "2026-10-30T10:00:05.000Z"
+        }
+      ]
+    },
+    {
+      "id": "msg-b",
+      "title": "Options",
+      "model": "fake:fake-1",
+      "metadata": { "activePath": ["msg-b1", "msg-b2", "msg-b3", "msg-b4", "msg-b5"] },
+      "createdAt": "2026-10-30T09:00:00.000Z",
+      "updatedAt": "2026-11-01T09:00:10.000Z",
+      "messages": [
+        {
+          "id": "msg-b1", "role": "user",
+          "parts": [{ "type": "text", "text": "What changed in the release?" }],
+          "_parentId": null, "_depth": 0, "_metadata": {}, "_createdAt": "2026-10-30T09:00:00.000Z"
+        },
+        {
+          "id": "msg-b2", "role": "assistant",
+          "parts": [{ "type": "text", "text": "The release adds offline sync and a faster search index.", "state": "done" }],
+          "_parentId": "msg-b1", "_depth": 1, "_metadata": { "model": "fake:fake-1" }, "_createdAt": "2026-10-30T09:00:04.000Z"
+        },
+        {
+          "id": "msg-b3", "role": "assistant",
+          "parts": [{ "type": "text", "text": "---\n\n🗜️ **Context Compacted**" }],
+          "_parentId": "msg-b2", "_depth": 2,
+          "_metadata": { "isCompactionIndicator": true, "compactedMessageCount": 12, "originalTokens": 48210, "compactedTokens": 3120, "compactionSummary": "## Summary\n\nThe user asked about the release. It adds **offline sync** and a faster search index." },
+          "_createdAt": "2026-11-01T08:59:00.000Z"
+        },
+        {
+          "id": "msg-b4", "role": "user",
+          "parts": [{ "type": "text", "text": "Summarize the options" }],
+          "_parentId": "msg-b3", "_depth": 3, "_metadata": {}, "_createdAt": "2026-11-01T09:00:00.000Z"
+        },
+        {
+          "id": "msg-b5", "role": "assistant",
+          "parts": [
+            { "type": "step-start" },
+            { "type": "reasoning", "text": "Two options matter here: sync mode and index size.", "state": "done", "reasoningDurationMs": 2000 },
+            { "type": "text", "text": "## Options\n\n| Option | Default | Notes |\n| --- | --- | --- |\n| `sync` | on | Works offline |\n| `index` | 64 MB | Faster search |\n\nSee the [release notes](https://example.com/notes) for details.", "state": "done" }
+          ],
+          "_parentId": "msg-b4", "_depth": 4,
+          "_metadata": { "model": "fake:fake-1", "usage": { "inputTokens": 900, "outputTokens": 80, "totalTokens": 980 } },
+          "_createdAt": "2026-11-01T09:00:06.000Z"
+        }
+      ]
+    },
+    {
+      "id": "msg-c",
+      "title": "Deploy",
+      "model": "fake:fake-1",
+      "metadata": { "activePath": ["msg-c1", "msg-c2"] },
+      "createdAt": "2026-10-29T09:00:00.000Z",
+      "updatedAt": "2026-10-29T09:00:10.000Z",
+      "messages": [
+        {
+          "id": "msg-c1", "role": "user",
+          "parts": [{ "type": "text", "text": "Deploy it" }],
+          "_parentId": null, "_depth": 0, "_metadata": {}, "_createdAt": "2026-10-29T09:00:00.000Z"
+        },
+        {
+          "id": "msg-c2", "role": "assistant",
+          "parts": [
+            { "type": "step-start" },
+            { "type": "tool-Bash", "toolCallId": "call_c1", "state": "output-error", "input": { "command": "npm run deploy" }, "errorText": "Command failed: exit code 1\nnpm ERR! Missing script: \"deploy\"" },
+            { "type": "tool-WebSearch", "toolCallId": "call_c2", "state": "output-available", "input": { "query": "npm missing script deploy" }, "output": { "results": [] } },
+            { "type": "dynamic-tool", "toolName": "mcp__github__create_issue", "toolCallId": "call_c3", "state": "output-available", "input": { "title": "Add a deploy script", "repo": "alma/app", "labels": ["build"] }, "output": { "number": 42 } },
+            { "type": "text", "text": "There is no `deploy` script yet, so I opened an issue to add one.", "state": "done" }
+          ],
+          "_parentId": "msg-c1", "_depth": 1,
+          "_metadata": { "model": "fake:fake-1", "usage": { "timeToFirstTokenMs": 800, "streamingDurationMs": 4600 } },
+          "_createdAt": "2026-10-29T09:00:05.000Z"
+        }
+      ]
+    }
+  ]
+}

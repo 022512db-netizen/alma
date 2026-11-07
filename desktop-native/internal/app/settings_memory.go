@@ -1,0 +1,930 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// MemorySettings.tsx: the memory switches, retrieval knobs, the sleep
+// card (settings_memory_sleep.go), the memory tool model, the embedding
+// model with its rebuild / local-download panels, statistics, add,
+// search, and the paginated memory list.
+
+func init() {
+	settingsPages["memory"] = (*App).settingsMemory
+	// DEFAULT_SETTINGS.memory in settingsApiService.ts, plus ?? true.
+	for k, v := range map[string]any{"memory.enabled": true, "memory.autoSummarize": true, "memory.autoRetrieve": true,
+		"memory.maxRetrievedMemories": float64(5), "memory.similarityThreshold": 0.1, "memory.queryRewriting": true} {
+		if _, ok := settingsDefaults[k]; !ok {
+			settingsDefaults[k] = v
+		}
+	}
+}
+
+const (
+	memPageSize    = 20
+	memAutoHide    = 3 * time.Second
+	memArchivePage = 25
+)
+
+type memState struct {
+	memories   []api.Memory
+	total      int
+	page       int
+	stats      *api.MemoryStats
+	loaded     bool // !initialLoading
+	refreshing bool
+	threads    map[string]string
+	listSeq    int
+	fetchedOn  bool
+
+	search    string
+	results   []api.Memory
+	rewritten string
+	searching bool
+	searchErr string
+
+	newContent string
+	adding     bool
+	addErr     string
+
+	editID, editText string
+
+	rebuild         api.MemoryRebuildProgress
+	rebuildDoneAt   time.Time
+	needsRebuild    bool
+	startingRebuild bool
+	download        *api.MemoryEmbedProgress
+	downloadDoneAt  time.Time
+
+	embedDlg     bool
+	embedPending string
+	embedPres    presence
+	clearDlg     bool
+	clearPres    presence
+
+	sock *api.Socket
+
+	tool  modelPick
+	embed memEmbed
+	sl    memSleep
+}
+
+// memWS is the /ws/memory socket both components open; one here.
+func (a *App) memConnect(st *memState) {
+	if st.sock != nil {
+		st.sock.Close()
+		st.sock = nil
+	}
+	if a.client == nil {
+		return
+	}
+	sock := &api.Socket{URL: a.client.WSURL("/ws/memory")}
+	sock.OnEvent = func(ev api.Event) { a.update(func() { a.memEvent(st, ev) }) }
+	st.sock = sock
+	go sock.Run(a.ctx)
+}
+
+func (a *App) memEvent(st *memState, ev api.Event) {
+	switch ev.Type {
+	case "memory-rebuild-progress":
+		var d api.MemoryRebuildProgress
+		if json.Unmarshal(ev.Data, &d) != nil {
+			return
+		}
+		st.rebuild = d
+		if d.Status == "completed" {
+			st.needsRebuild = false
+			st.rebuildDoneAt = time.Now()
+		}
+	case "local-embedding-progress":
+		var d api.MemoryEmbedProgress
+		if json.Unmarshal(ev.Data, &d) != nil {
+			return
+		}
+		st.download = &d
+		if d.Status == "ready" || d.Status == "error" {
+			st.downloadDoneAt = time.Now()
+		}
+	default:
+		a.memSleepEvent(st, ev)
+	}
+}
+
+// memErr is error.message as the renderer shows it.
+func memErr(err error) string { return err.Error() }
+
+func (a *App) memFetchList(st *memState, refresh bool, page int) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	if refresh {
+		st.refreshing = true
+	}
+	st.listSeq++
+	seq := st.listSeq
+	go func() {
+		items, total, err := client.MemoryList(a.ctx, memPageSize, page*memPageSize)
+		var names map[string]string
+		if err == nil {
+			// Fetch only the threads referenced by the loaded memories.
+			seen := map[string]bool{}
+			var ids []string
+			for _, m := range items {
+				if m.ThreadID != "" && !seen[m.ThreadID] {
+					seen[m.ThreadID] = true
+					ids = append(ids, m.ThreadID)
+				}
+			}
+			names = map[string]string{}
+			if len(ids) > 0 {
+				if ts, terr := client.MemoryThreads(a.ctx, ids); terr == nil {
+					for _, t := range ts {
+						names[t.ID] = t.Title
+					}
+				}
+			}
+		} else {
+			log.Printf("Failed to fetch memories: %v", err)
+		}
+		a.update(func() {
+			st.refreshing = false
+			st.loaded = true
+			if err != nil || seq != st.listSeq {
+				return
+			}
+			st.memories, st.total, st.threads = items, total, names
+		})
+	}()
+}
+
+func (a *App) memFetchStats(st *memState) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		s, err := client.MemoryStats(a.ctx)
+		a.update(func() {
+			if err == nil {
+				st.stats = s
+			}
+		})
+	}()
+}
+
+// memRefresh is fetchMemories() + fetchStats() at the current page.
+func (a *App) memRefresh(st *memState) {
+	a.memFetchList(st, false, st.page)
+	a.memFetchStats(st)
+}
+
+func (a *App) memSearch(st *memState) {
+	q := st.search
+	if a.client == nil || strings.TrimSpace(q) == "" {
+		return
+	}
+	st.searching, st.searchErr, st.results, st.rewritten = true, "", nil, ""
+	client := a.client
+	go func() {
+		res, rewritten, fail, err := client.MemorySearch(a.ctx, q)
+		a.update(func() {
+			st.searching = false
+			switch {
+			case err != nil:
+				st.searchErr = memErr(err)
+			case fail != "":
+				st.searchErr = fail
+			default:
+				st.results, st.rewritten = res, rewritten
+				a.gb1Track("memory_searched", map[string]any{"results_count": len(res)}) // gb1_analytics.go
+			}
+		})
+	}()
+}
+
+func (a *App) memAdd(st *memState) {
+	content := st.newContent
+	if a.client == nil || strings.TrimSpace(content) == "" {
+		return
+	}
+	st.adding, st.addErr = true, ""
+	client := a.client
+	go func() {
+		fail, err := client.MemoryAdd(a.ctx, content)
+		a.update(func() {
+			st.adding = false
+			switch {
+			case err != nil:
+				st.addErr = memErr(err)
+			case fail != "":
+				st.addErr = fail
+			default:
+				a.gb1Track("memory_added", map[string]any{"source": "manual"}) // gb1_analytics.go
+				st.newContent = ""
+				a.memRefresh(st)
+			}
+		})
+	}()
+}
+
+func (a *App) memUpdate(st *memState, id string) {
+	text := st.editText
+	if a.client == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	client := a.client
+	go func() {
+		err := client.MemoryUpdate(a.ctx, id, text)
+		a.update(func() {
+			if err != nil {
+				log.Printf("Failed to update memory: %v", err)
+				return
+			}
+			st.editID, st.editText = "", ""
+			a.memFetchList(st, false, st.page)
+		})
+	}()
+}
+
+func (a *App) memDelete(st *memState, id string) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		err := client.MemoryDelete(a.ctx, id)
+		a.update(func() {
+			if err != nil {
+				log.Printf("Failed to delete memory: %v", err)
+				return
+			}
+			a.memRefresh(st)
+		})
+	}()
+}
+
+func (a *App) memClearAll(st *memState) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		err := client.MemoryClear(a.ctx)
+		a.update(func() {
+			if err != nil {
+				log.Printf("Failed to clear memories: %v", err)
+				return
+			}
+			a.memRefresh(st)
+		})
+	}()
+}
+
+func (a *App) memRebuild(st *memState) {
+	a.gb1Track("memory_embedding_rebuild_clicked", nil) // gb1_analytics.go
+	client := a.client
+	if client == nil {
+		return
+	}
+	st.startingRebuild = true
+	go func() {
+		err := client.MemoryRebuild(a.ctx)
+		a.update(func() {
+			st.startingRebuild = false
+			if err != nil {
+				log.Printf("Failed to start rebuild: %v", err)
+			}
+		})
+	}()
+}
+
+func (a *App) memCancelRebuild() {
+	if client := a.client; client != nil {
+		go func() {
+			if err := client.MemoryCancelRebuild(a.ctx); err != nil {
+				log.Printf("Failed to cancel rebuild: %v", err)
+			}
+		}()
+	}
+}
+
+// memSelectEmbedding is handleEmbeddingModelSelect.
+func (a *App) memSelectEmbedding(st *memState, value string) {
+	if value == a.sw.str("memory.embeddingModel") {
+		return
+	}
+	if st.stats != nil && st.stats.Total > 0 {
+		st.embedPending, st.embedDlg = value, true
+		return
+	}
+	a.memSaveEmbedding(st, value)
+}
+
+// memSaveEmbedding is saveEmbeddingModel: set it locally and PUT the
+// settings right away to learn whether a rebuild is needed.
+func (a *App) memSaveEmbedding(st *memState, value string) {
+	s := &a.sw
+	if value == "" {
+		s.set("memory.embeddingModel", "") // a2: saveEmbeddingModel stores an empty string
+	} else {
+		s.set("memory.embeddingModel", value)
+	}
+	client := a.client
+	if client == nil {
+		return
+	}
+	full, _ := deepCopy(s.local).(map[string]any)
+	go func() {
+		needs, err := client.MemorySaveSettings(a.ctx, full)
+		a.update(func() {
+			if err != nil {
+				log.Printf("Failed to save embedding model setting: %v", err)
+				return
+			}
+			st.needsRebuild = needs
+			if needs {
+				st.rebuild = api.MemoryRebuildProgress{Status: "idle"}
+			}
+		})
+	}()
+}
+
+// ---- page ----
+
+func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	s := &a.sw
+	st := pageState[memState](s, "memory")
+	enabled := s.on("memory.enabled")
+	now := c.Now()
+
+	page := ui.Column(c.Key("memory-page")).Gap(19.5)
+	if g3Mounted(page) {
+		// A fresh mount, as React remounts the page.
+		a.gb1Track("memory_settings_viewed", nil) // gb1_analytics.go
+		if st.sock != nil {
+			st.sock.Close()
+		}
+		*st = memState{}
+		st.rebuild.Status = "idle"
+		st.tool.path = "memory.toolModel"
+		st.tool.placeholder = T("settings.toolModel.useDefault", "Use Default Tool Model")
+		a.memConnect(st)
+		if client := a.client; client != nil {
+			go func() {
+				needs, err := client.MemoryNeedsRebuild(a.ctx)
+				if err != nil {
+					log.Printf("Failed to check embedding rebuild status: %v", err)
+					return
+				}
+				if needs {
+					a.update(func() { st.needsRebuild = true })
+				}
+			}()
+		}
+		a.memSleepMount(st)
+		a.memEmbedMount(st)
+	}
+	if enabled && !st.fetchedOn {
+		st.fetchedOn = true
+		a.memRefresh(st)
+	} else if !enabled {
+		st.fetchedOn = false
+	}
+	// The completed / ready banners hide themselves after 3s.
+	if st.rebuild.Status == "completed" && !st.rebuildDoneAt.IsZero() {
+		if left := memAutoHide - now.Sub(st.rebuildDoneAt); left <= 0 {
+			st.rebuild = api.MemoryRebuildProgress{Status: "idle"}
+			st.rebuildDoneAt = time.Time{}
+		} else {
+			c.After(left)
+		}
+	}
+	if st.download != nil && !st.downloadDoneAt.IsZero() {
+		if left := memAutoHide - now.Sub(st.downloadDoneAt); left <= 0 {
+			st.download, st.downloadDoneAt = nil, time.Time{}
+		} else {
+			c.After(left)
+		}
+	}
+
+	page.Children(func() {
+		// Memory master toggle.
+		sCard(c, p, func() {
+			sH3(c, p, T("settings.memory.memoryFeature", "Memory Feature"), 13)
+			memCheckRow(c, p, s, "memory.enabled", T("settings.memory.enableMemory", "Enable Memory"), T("settings.memory.enableMemoryDesc", ""))
+		})
+		if !enabled {
+			return
+		}
+		// Retrieval.
+		sCard(c, p, func() {
+			sH3(c, p, T("settings.memory.retrieval", "Memory Retrieval"), 13)
+			sStack(c, 19.5, func() {
+				memCheckRow(c, p, s, "memory.autoRetrieve", T("settings.memory.autoRetrieve", "Auto Retrieve Memories"), T("settings.memory.autoRetrieveDesc", ""))
+				if !s.on("memory.autoRetrieve") {
+					return
+				}
+				ui.Column(c).Gap(19.5).Margin(0, 0, 0, 22.75).Children(func() {
+					memCheckRow(c, p, s, "memory.queryRewriting", T("settings.memory.queryRewriting", "Query Rewriting"), T("settings.memory.queryRewritingDesc", ""))
+					ui.Column(c.Key("max")).Children(func() {
+						n := memNum(s.get("memory.maxRetrievedMemories"), 5)
+						sLabel(c, p, T("settings.memory.maxRetrievedMemories", "Max Retrieved Memories")+": "+g3FormatNum(n)).Margin(0, 0, 6.5, 0)
+						if v, ok := memSlider(c, p, n, 1, 20, 1); ok {
+							s.set("memory.maxRetrievedMemories", v)
+						}
+						sDesc(c, p, T("settings.memory.maxRetrievedMemoriesDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					})
+					ui.Column(c.Key("sim")).Children(func() {
+						v := memNum(s.get("memory.similarityThreshold"), 0.1)
+						sLabel(c, p, fmt.Sprintf("%s: %d%%", T("settings.memory.similarityThreshold", "Similarity Threshold"), int(math.Round(v*100)))).Margin(0, 0, 6.5, 0)
+						if nv, ok := memSlider(c, p, v, 0, 1, 0.05); ok {
+							s.set("memory.similarityThreshold", nv)
+						}
+						ui.Row(c).Justify(ui.SpaceBetween).Margin(3.25, 0, 0, 0).Children(func() {
+							sDesc(c, p, T("settings.memory.looseMatch", "Loose (0%)"), 0)
+							sDesc(c, p, T("settings.memory.strictMatch", "Strict (100%)"), 0)
+						})
+						sDesc(c, p, T("settings.memory.similarityThresholdDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					})
+				})
+			})
+		})
+		// Summarization.
+		sCard(c, p, func() {
+			sH3(c, p, T("settings.memory.summarization", "Memory Summarization"), 13)
+			memCheckRow(c, p, s, "memory.autoSummarize", T("settings.memory.autoSummarize", "Auto Summarize Conversations"), T("settings.memory.autoSummarizeDesc", ""))
+		})
+		a.memSleepCard(c, p, st)
+		// Memory tool model.
+		sCard(c, p, func() {
+			sH3(c, p, T("settings.toolModel.memoryToolModel", "Memory Tool Model"), 6.5)
+			sDesc(c, p, T("settings.toolModel.memoryToolModelDesc", ""), 13)
+			a.modelSelector(c, p, &st.tool, false)
+		})
+		// Embedding model.
+		sCard(c, p, func() {
+			sH3(c, p, T("settings.memory.embeddingModel", "Embedding Model"), 6.5)
+			sDesc(c, p, T("settings.memory.embeddingModelDesc", ""), 13)
+			a.memEmbedSelector(c, p, st)
+			a.memEmbedPanels(c, p, st)
+		})
+		if st.stats != nil {
+			a.memStatsCard(c, p, st)
+		}
+		a.memAddCard(c, p, st)
+		a.memSearchCard(c, p, st)
+		a.memListCard(c, p, st)
+	})
+
+	// Embedding model change confirmation.
+	cancelEmbed := func() { st.embedDlg, st.embedPending = false, "" }
+	g3AlertDialog(c, p, "memory-embed-dlg", &st.embedPres, st.embedDlg, cancelEmbed,
+		T("settings.memory.confirmEmbeddingChange", "Change Embedding Model?"), T("settings.memory.confirmEmbeddingChangeDesc", ""), func() {
+			if g3AlertButton(c.Key("cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {
+				cancelEmbed()
+			}
+			if memAlertAction(c.Key("ok"), p, T("common.confirm", "Confirm")).Clicked() && st.embedDlg {
+				v := st.embedPending
+				st.embedDlg, st.embedPending = false, ""
+				a.memSaveEmbedding(st, v)
+			}
+		})
+	// Clear all (window.confirm in the renderer).
+	cancelClear := func() { st.clearDlg = false }
+	g3AlertDialog(c, p, "memory-clear-dlg", &st.clearPres, st.clearDlg, cancelClear,
+		T("settings.memory.clearAll", "Clear All"), T("settings.memory.clearAllConfirm", ""), func() {
+			if g3AlertButton(c.Key("cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {
+				cancelClear()
+			}
+			if g3AlertButton(c.Key("ok"), p, true, T("settings.memory.clearAll", "Clear All")).Clicked() && st.clearDlg {
+				st.clearDlg = false
+				a.memClearAll(st)
+			}
+		})
+}
+
+// memCheckRow is the space-y-4 label-with-Checkbox over its ml-7 hint.
+func memCheckRow(c *ui.Context, p *theme.Palette, s *settingsWindow, path, label, desc string) {
+	ui.Column(c.Key(path)).Gap(13).Children(func() {
+		on := s.on(path)
+		if sCheckbox(c, p, label, on, false) {
+			s.set(path, !on)
+		}
+		sHint(c, p, desc, 0)
+	})
+}
+
+// memEmbedPanels are the download / rebuild panels under the picker.
+func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
+	T := i18n.T
+	muted := p.MutedForeground
+	xs := func(s string, col ui.Color) ui.Element {
+		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
+	}
+	primaryPanel := func(fn func()) { memPanel(c, p.Primary.Alpha(0.05), p.Primary.Alpha(0.2), fn) }
+	okPanel := func(label string) {
+		memPanel(c, memEmerald.c500.Alpha(0.05), memEmerald.c500.Alpha(0.2), func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, siMemCheck).Size(16.25, 16.25).Shrink(0).TextColor(memEmerald.text600(p).Alpha(0.7))
+				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(memEmerald.text700(p).Alpha(0.8))
+			})
+		})
+	}
+	failPanel := func(title, detail string, retry bool) {
+		memPanel(c, memRed.c500.Alpha(0.1), memRed.c500.Alpha(0.3), func() {
+			ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+				ui.Icon(c, siMemTriangleAlert).Size(16.25, 16.25).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(memRed.c500)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(memRed.text600(p))
+					if detail != "" {
+						xs(detail, muted).Margin(3.25, 0, 0, 0)
+					}
+					if retry {
+						b := memButton(c.Key("retry"), p, memBtnOutline, memBtnSm, siMemRefreshCw, 6.5-4.875, false, T("settings.memory.retry", "Retry"), false).
+							Margin(9.75, 0, 0, 0).AlignSelf(ui.Start)
+						if b.Clicked() {
+							a.memRebuild(st)
+						}
+					}
+				})
+			})
+		})
+	}
+	rebuildBtn := func(extra func(ui.Element)) {
+		icon, label := siMemRefreshCw, T("settings.memory.rebuildEmbeddings", "Rebuild Embeddings")
+		if st.startingRebuild {
+			icon, label = siMemLoader2, T("settings.memory.starting", "Starting...")
+		}
+		b := memButton(c.Key("rebuild"), p, memBtnOutline, memBtnSm, icon, 6.5-4.875, st.startingRebuild, label, st.startingRebuild)
+		if extra != nil {
+			extra(b)
+		}
+		if b.Clicked() && !st.startingRebuild {
+			a.memRebuild(st)
+		}
+	}
+
+	if d := st.download; d != nil {
+		switch d.Status {
+		case "downloading":
+			primaryPanel(func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
+					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, siMemDownload).Size(13, 13).TextColor(p.Primary.Alpha(0.8))
+						ui.Text(c, T("settings.memory.downloadingModel", "Downloading model…")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Primary.Alpha(0.8))
+					})
+					t := g3FormatNum(d.Progress) + "%"
+					if d.Speed != nil && *d.Speed > 0 {
+						t += " · " + activityBytes(*d.Speed) + "/s"
+					}
+					xs(t, muted)
+				})
+				memProgress(c, p, d.Progress)
+				if d.LoadedBytes != nil && d.TotalBytes != nil && *d.TotalBytes > 0 {
+					xs(activityBytes(*d.LoadedBytes)+" / "+activityBytes(*d.TotalBytes), muted).Margin(4.875, 0, 0, 0)
+				}
+			})
+		case "loading":
+			primaryPanel(func() {
+				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					memSpinner(c, 13, p.Primary.Alpha(0.7))
+					ui.Text(c, T("settings.memory.loadingModel", "Loading model into memory…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Primary.Alpha(0.8))
+				})
+			})
+		case "ready":
+			okPanel(T("settings.memory.modelReady", "Local model ready"))
+		case "error":
+			failPanel(T("settings.memory.downloadFailed", "Model download failed"), d.Error, false)
+		}
+	}
+
+	idle := st.rebuild.Status == "idle" || st.rebuild.Status == ""
+	switch {
+	case st.needsRebuild && idle:
+		memPanel(c, memYellow.c500.Alpha(0.1), memYellow.c500.Alpha(0.3), func() {
+			ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+				ui.Icon(c, siMemTriangleAlert).Size(16.25, 16.25).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(memYellow.c500)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.Text(c, T("settings.memory.embeddingModelChanged", "Embedding model has changed")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(memYellow.text600(p))
+					xs(T("settings.memory.rebuildRequired", ""), muted).Margin(3.25, 0, 0, 0)
+					rebuildBtn(func(b ui.Element) {
+						b.Margin(9.75, 0, 0, 0).AlignSelf(ui.Start)
+						if b.Hovered() && !st.startingRebuild {
+							b.Background(memYellow.c500.Alpha(0.1)).Border(1, memYellow.c500.Alpha(0.5))
+						}
+					})
+				})
+			})
+		})
+	case !st.needsRebuild && idle && st.stats != nil && st.stats.Total > 0:
+		ui.Row(c).Margin(13, 0, 0, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			xs(T("settings.memory.manualRebuildDesc", ""), muted).Shrink(1).MinWidth(0)
+			rebuildBtn(nil)
+		})
+	}
+	switch st.rebuild.Status {
+	case "rebuilding":
+		primaryPanel(func() {
+			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
+				ui.Text(c, T("settings.memory.rebuilding", "Rebuilding embeddings...")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Primary.Alpha(0.8))
+				xs(fmt.Sprintf("%s / %s", g3FormatNum(st.rebuild.Current), g3FormatNum(st.rebuild.Total)), muted)
+			})
+			pct := float64(0)
+			if st.rebuild.Total > 0 {
+				pct = st.rebuild.Current / st.rebuild.Total * 100
+			}
+			memProgress(c, p, pct)
+			ui.Row(c).Justify(ui.End).Margin(6.5, 0, 0, 0).Children(func() {
+				if memButton(c.Key("cancel"), p, memBtnGhost, memBtnSm, siMemX, 3.25-4.875, false, T("settings.memory.cancel", "Cancel"), false).Clicked() {
+					a.memCancelRebuild()
+				}
+			})
+		})
+	case "completed":
+		okPanel(T("settings.memory.rebuildCompleted", "Embedding rebuild completed successfully!"))
+	case "error":
+		failPanel(T("settings.memory.rebuildFailed", "Embedding rebuild failed"), st.rebuild.Error, true)
+	}
+}
+
+func (a *App) memStatsCard(c *ui.Context, p *theme.Palette, st *memState) {
+	T := i18n.T
+	sCard(c, p, func() {
+		sH3(c, p, T("settings.memory.statistics", "Statistics"), 13)
+		ui.Row(c).Gap(13).Children(func() {
+			box := func(v float64, label string) {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(13).Radius(swCardRadius).Border(1, p.Border.Alpha(0.4)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, g3FormatNum(v)).FontSize(19.5).FontWeight(500).LineHeight(26.0 / 19.5).TextColor(p.Foreground)
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0).TextAlign(ui.Center)
+				})
+			}
+			box(st.stats.Total, T("settings.memory.totalMemories", "Total Memories"))
+			box(st.stats.BySource["auto"], T("settings.memory.autoGenerated", "Auto Generated"))
+			box(st.stats.BySource["manual"], T("settings.memory.manuallyAdded", "Manually Added"))
+		})
+	})
+}
+
+func (a *App) memAddCard(c *ui.Context, p *theme.Palette, st *memState) {
+	T := i18n.T
+	sCard(c, p, func() {
+		sH3(c, p, T("settings.memory.addMemory", "Add Memory"), 13)
+		sStack(c, 13, func() {
+			g3Textarea(c.Key("add"), p, &st.newContent, T("settings.memory.addMemoryPlaceholder", "Enter a memory you want the AI to remember..."), 0).
+				MinHeight(100).Radius(swCardRadius)
+			if st.addErr != "" {
+				memErrorBox(c, p, st.addErr)
+			}
+			label := T("settings.memory.addMemoryButton", "Add Memory")
+			if st.adding {
+				label = T("settings.memory.adding", "Adding...")
+			}
+			b := memButton(c.Key("add-btn"), p, memBtnPrimary, memBtnDefault, siMemPlus, 6.5, false, label, st.adding || strings.TrimSpace(st.newContent) == "").FillWidth()
+			if b.Clicked() {
+				a.memAdd(st)
+			}
+		})
+	})
+}
+
+func (a *App) memSearchCard(c *ui.Context, p *theme.Palette, st *memState) {
+	T := i18n.T
+	sCard(c, p, func() {
+		sH3(c, p, T("settings.memory.searchMemories", "Search Memories"), 13)
+		sStack(c, 13, func() {
+			ui.Row(c).Gap(6.5).Children(func() {
+				in := g3ShellInput(c.Key("search"), p, &st.search, T("settings.memory.searchPlaceholder", "Search by semantic similarity...")).Grow(1).MinWidth(0)
+				if in.Submitted() {
+					a.memSearch(st)
+				}
+				icon := siMemSearch
+				if st.searching {
+					icon = siMemLoader2
+				}
+				b := memButton(c.Key("search-btn"), p, memBtnPrimary, memBtnDefault, icon, 0, st.searching, "", st.searching || strings.TrimSpace(st.search) == "").Padding(0, 8.45)
+				b.Label(T("settings.memory.searchMemories", "Search Memories"))
+				if b.Clicked() {
+					a.memSearch(st)
+				}
+			})
+			if st.searchErr != "" {
+				memErrorBox(c, p, st.searchErr)
+			}
+			if st.rewritten != "" {
+				ui.Box(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.4)).Background(p.Muted.Alpha(0.3)).Children(func() {
+					ui.Row(c).Wrap().Children(func() {
+						ui.Text(c, T("settings.memory.rewrittenAs", "Searched as:")+" ").FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+						ui.Text(c, "\""+st.rewritten+"\"").FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground)
+					})
+				})
+			}
+			if len(st.results) > 0 {
+				ui.Column(c).Gap(6.5).Margin(13, 0, 0, 0).Children(func() {
+					ui.Text(c, fmt.Sprintf("%s (%d)", T("settings.memory.searchResults", "Search Results"), len(st.results))).
+						FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.MutedForeground)
+					for _, m := range st.results {
+						ui.Row(c.Key("r"+m.ID)).Padding(9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
+							ui.Text(c, m.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0)
+							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 0, 6.5).Shrink(0).Children(func() {
+								memDurabilityChip(c, p, m.Metadata.Durability, "", 4.875)
+								ui.Text(c, fmt.Sprintf("%d%% %s", int(math.Round(m.Score*100)), T("settings.memory.match", "match"))).
+									FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+							})
+						})
+					}
+				})
+			}
+		})
+	})
+}
+
+// memDurabilityChip is the temporary (stone) / permanent (slate) chip.
+func memDurabilityChip(c *ui.Context, p *theme.Palette, durability, label string, px float32) ui.Element {
+	temp := durability == "temporary"
+	var edge, fg, bg ui.Color
+	switch {
+	case temp && p.Dark:
+		edge, fg, bg = ui.Hex("#44403b").Alpha(0.4), ui.Hex("#79716b"), ui.Hex("#292524").Alpha(0.2)
+	case temp:
+		edge, fg, bg = ui.Hex("#e7e5e4").Alpha(0.5), ui.Hex("#a6a09b"), ui.Hex("#fafaf9").Alpha(0.3)
+	case p.Dark:
+		edge, fg, bg = ui.Hex("#314158").Alpha(0.4), ui.Hex("#62748e"), ui.Hex("#1d293d").Alpha(0.2)
+	default:
+		edge, fg, bg = ui.Hex("#e2e8f0").Alpha(0.5), ui.Hex("#90a1b9"), ui.Hex("#f8fafc").Alpha(0.3)
+	}
+	icon := siMemInfinity
+	if temp {
+		icon = siMemClock
+	}
+	chip := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, px).Radius(4).Border(1, edge).Background(bg)
+	chip.Children(func() {
+		ui.Icon(c, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg)
+		if label != "" {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1)
+		}
+	})
+	return chip
+}
+
+func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState) {
+	T := i18n.T
+	muted := p.MutedForeground
+	sCard(c, p, func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 13, 0).Children(func() {
+			sH3(c, p, T("settings.memory.memoryList", "Memory List"), 0)
+			ui.Row(c).Gap(6.5).Children(func() {
+				r := memButton(c.Key("refresh"), p, memBtnOutline, memBtnSm, siMemRefreshCw, 0, st.refreshing, "", st.refreshing)
+				r.Label("Refresh")
+				if r.Clicked() {
+					a.memFetchList(st, true, st.page)
+				}
+				cl := memButton(c.Key("clear"), p, memBtnDestructive, memBtnSm, siMemTrash2, 3.25, false, T("settings.memory.clearAll", "Clear All"), len(st.memories) == 0)
+				if cl.Clicked() {
+					st.clearDlg = true
+				}
+			})
+		})
+		switch {
+		case !st.loaded:
+			ui.Text(c, T("settings.memory.loading", "Loading memories...")).Padding(26, 0).TextAlign(ui.Center).FontSize(13).LineHeight(czDenLH()).TextColor(muted)
+		case len(st.memories) == 0:
+			ui.Column(c).Padding(26, 0).AlignItems(ui.Center).Children(func() {
+				col := ui.Hex("#d1d5dc")
+				if p.Dark {
+					col = ui.Hex("#4a5565")
+				}
+				ui.Icon(c, siMemBrain).Size(39, 39).TextColor(col).Margin(0, 0, 9.75, 0)
+				ui.Text(c, T("settings.memory.noMemories", "")).FontSize(13).LineHeight(czDenLH()).TextAlign(ui.Center).TextColor(muted)
+			})
+		default:
+			ui.Column(c).Gap(9.75).Children(func() {
+				for _, m := range st.memories {
+					a.memItem(c, p, st, m)
+				}
+			})
+			if st.total > memPageSize {
+				a.memPagination(c, p, st)
+			}
+		}
+	})
+}
+
+func (a *App) memItem(c *ui.Context, p *theme.Palette, st *memState, m api.Memory) {
+	T := i18n.T
+	muted := p.MutedForeground
+	bg, edge := ui.Hex("#f9fafb"), ui.Hex("#e5e7eb")
+	if p.Dark {
+		bg, edge = ui.Hex("#1e2939"), ui.Hex("#364153")
+	}
+	ui.Column(c.Key("m"+m.ID)).Padding(13).Radius(swCardRadius).Background(bg).Border(1, edge).Children(func() {
+		if st.editID == m.ID {
+			sStack(c, 9.75, func() {
+				g3Textarea(c.Key("edit"), p, &st.editText, "", 0).MinHeight(80).Radius(swCardRadius)
+				ui.Row(c).Gap(6.5).Justify(ui.End).Children(func() {
+					x := memButton(c.Key("x"), p, memBtnGhost, memBtnSm, siMemX, 0, false, "", false)
+					x.Label(T("common.cancel", "Cancel"))
+					if x.Clicked() {
+						st.editID, st.editText = "", ""
+					}
+					ok := memButton(c.Key("ok"), p, memBtnPrimary, memBtnSm, siMemCheck, 0, false, "", false)
+					ok.Label(T("common.save", "Save"))
+					if ok.Clicked() {
+						a.memUpdate(st, m.ID)
+					}
+				})
+			})
+			return
+		}
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Margin(0, 0, 6.5, 0).Children(func() {
+			ui.Text(c, m.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).Padding(0, 13, 0, 0)
+			ui.Row(c).Gap(3.25).Shrink(0).Children(func() {
+				if g3GhostIcon(c.Key("edit"), p, siMemEdit2, 13, "Edit", muted, p.Foreground, p.Muted.Alpha(0.5)).Clicked() {
+					st.editID, st.editText = m.ID, m.Content
+				}
+				if g3GhostIcon(c.Key("del"), p, siMemTrash2, 13, "Delete", muted, p.Destructive, p.Muted.Alpha(0.5)).Clicked() {
+					a.memDelete(st, m.ID)
+				}
+			})
+		})
+		ui.Row(c).Wrap().Gap(6.5).AlignItems(ui.Center).Children(func() {
+			src := T("settings.memory.manual", "Manual")
+			if m.Metadata.Source == "auto" {
+				src = T("settings.memory.auto", "Auto")
+			}
+			ui.Box(c).Padding(1.625, 6.5).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() {
+				ui.Text(c, src).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+			})
+			durLabel, durTip := T("settings.memory.permanent", "Permanent"), T("settings.memory.permanentDesc", "")
+			if m.Metadata.Durability == "temporary" {
+				durLabel, durTip = T("settings.memory.temporary", "Temporary"), T("settings.memory.temporaryDesc", "")
+			}
+			memDurabilityChip(c.Key("dur"), p, m.Metadata.Durability, durLabel, 6.5).Tooltip(durTip)
+			ui.Text(c, memDate(m.CreatedAt)).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+			if m.Metadata.AccessCount > 0 {
+				ui.Text(c, T("settings.memory.accessedTimes", "Accessed {{count}} times", "count", g3FormatNum(m.Metadata.AccessCount))).
+					FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+			}
+			if m.ThreadID != "" || m.MessageID != "" {
+				var tip []string
+				if m.ThreadID != "" {
+					title := st.threads[m.ThreadID]
+					if title == "" {
+						title = m.ThreadID
+					}
+					tip = append(tip, "Thread: "+title)
+				}
+				if m.MessageID != "" {
+					tip = append(tip, "Message: #"+memLast(m.MessageID, 8))
+				}
+				chip := ui.ButtonBase(c.Key("chat")).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(4).Border(1, p.Border.Alpha(0.6)).
+					Label(T("settings.memory.fromChat", "From chat")).Tooltip(strings.Join(tip, "\n"))
+				chip.Children(func() {
+					ui.Icon(c, siMemMessageSquare).Size(9.75, 9.75).Shrink(0).TextColor(muted)
+					ui.Text(c, T("settings.memory.fromChat", "From chat")).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+					if m.ThreadID != "" {
+						ui.Text(c, "#"+memLast(m.ThreadID, 6)).Font(theme.FontMono).FontSize(8.125).LineHeight(lhXs).TextColor(muted).Opacity(0.7)
+					}
+				})
+				if chip.Clicked() && m.ThreadID != "" {
+					a.openThread(m.ThreadID)
+				}
+			}
+		})
+	})
+}
+
+func (a *App) memPagination(c *ui.Context, p *theme.Palette, st *memState) {
+	totalPages := (st.total + memPageSize - 1) / memPageSize
+	start := st.page*memPageSize + 1
+	end := min((st.page+1)*memPageSize, st.total)
+	go2 := func(n int) {
+		st.page = n
+		a.memFetchList(st, false, n)
+	}
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(13, 3.25, 0, 3.25).Children(func() {
+		ui.Text(c, fmt.Sprintf("%d-%d of %d", start, end, st.total)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Row(c).Gap(3.25).Children(func() {
+			if memButton(c.Key("prev"), p, memBtnOutline, memBtnSm, nil, 0, false, "←", st.page == 0).Clicked() {
+				go2(st.page - 1)
+			}
+			ui.Text(c, fmt.Sprintf("%d / %d", st.page+1, totalPages)).Padding(0, 9.75).AlignSelf(ui.Center).
+				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			if memButton(c.Key("next"), p, memBtnOutline, memBtnSm, nil, 0, false, "→", st.page+1 >= totalPages).Clicked() {
+				go2(st.page + 1)
+			}
+		})
+	})
+}
