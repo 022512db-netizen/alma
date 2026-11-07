@@ -182,6 +182,8 @@ final class LocalASRTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(unloads.value, 1)
         XCTAssertNil(watch.model, "nothing keeps the model once dictation ends")
+        XCTAssertTrue(LogStore.shared.snapshot().contains { $0.category == "dictation" && $0.message.hasPrefix("SenseVoice loaded in") },
+                      "the log says what the dictation cost")
         XCTAssertEqual(r.late, "甲")
         r.stop()
         try? await Task.sleep(for: .milliseconds(50))
@@ -297,6 +299,7 @@ final class LocalASRTests: XCTestCase {
         r.stop()
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(LocalRecognizers.isLoaded(.senseVoice), "the model goes when dictation ends")
+        print("ALMA_ASR " + (LogStore.shared.snapshot().last { $0.message.hasPrefix("SenseVoice") }?.message ?? "no log"))
         XCTAssertNotNil(words)
         XCTAssertTrue(words?.contains("黑白颠倒") ?? false)
         XCTAssertLessThan(wait, 0.3, "letting go reads only the tail")

@@ -776,13 +776,22 @@ final class RescoredPipe: DictationPipe, @unchecked Sendable {
         // Both at once: Apple settling its last words, SenseVoice reading
         // the last stretch.
         let live = self.live
-        let settling = Task { await live.finish() }
+        let clock = ContinuousClock()
+        let start = clock.now
+        let settling = Task { () -> (String?, Duration) in
+            let words = await live.finish()
+            return (words, clock.now - start)
+        }
+        let rescorer = self.rescorer
         if let words = await rescorer.finish(within: Self.deadline) {
             settling.cancel()
+            Log.dictation.info("Let go: SenseVoice in \(AppMemory.ms(clock.now - start)) ms (last \(String(format: "%.1f", rescorer.tailSeconds)) s), sent SenseVoice's words")
             return words
         }
-        let apple = await settling.value
-        return rescorer.late ?? apple
+        let (apple, settled) = await settling.value
+        let late = rescorer.late
+        Log.dictation.info("Let go: SenseVoice not ready in \(AppMemory.ms(clock.now - start)) ms (last \(String(format: "%.1f", rescorer.tailSeconds)) s), Apple settled in \(AppMemory.ms(settled)) ms, sent \(late == nil ? "Apple's" : "SenseVoice's") words")
+        return late ?? apple
     }
 
     func stop() {

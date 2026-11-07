@@ -15,6 +15,7 @@ enum Log {
     static let chat = LogChannel("chat")
     static let app = LogChannel("app")
     static let view = LogChannel("view")
+    static let dictation = LogChannel("dictation")
 
     /// One line that says which phone, which OS and which build wrote the
     /// log that follows; the first thing a copied log shows.

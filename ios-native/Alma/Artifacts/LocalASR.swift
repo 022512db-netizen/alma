@@ -766,6 +766,25 @@ final class StreamingPipe: DictationPipe, @unchecked Sendable {
 
 // MARK: - Re-reading Apple's words (the Alma engine)
 
+enum AppMemory {
+    /// What the system counts against the app (Xcode's memory gauge, and
+    /// what jetsam goes by), in MB.
+    static var footprint: Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint >> 20) : -1
+    }
+
+    static func ms(_ d: Duration) -> Int {
+        Int(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
+    }
+}
+
 /// SenseVoice reading the same audio Apple's transcriber hears, so the
 /// words that are sent are SenseVoice's: on 100 clips of real speech
 /// (WenetSpeech test_net and ASCEND's Mandarin–English mix) it got 8.7% of
@@ -802,6 +821,12 @@ final class Rescorer: @unchecked Sendable {
     private var final: String?
     private var converter: (format: AVAudioFormat, converter: AVAudioConverter)?
     private var began = false
+    // What a dictation cost, for the log: memory in MB before the model
+    // and at its height, how long loading and the last stretch took.
+    private var memoryBefore = 0
+    private var memoryHeld = 0
+    private var loadTime: Duration?
+    private var tail = 0.0
 
     /// A stretch is closed at a pause of `pause` seconds once it is
     /// `softCut` seconds long, and at `hardCut` seconds regardless.
@@ -827,11 +852,23 @@ final class Rescorer: @unchecked Sendable {
     /// Load the model, behind the microphone: audio gathers meanwhile.
     func begin() {
         let load = self.load
-        lock.withLock { began = true }
+        let before = AppMemory.footprint
+        lock.withLock {
+            began = true
+            memoryBefore = before
+        }
         queue.async { [weak self] in
+            let clock = ContinuousClock()
+            let start = clock.now
             let reader = try? load()
+            let took = clock.now - start
+            let held = AppMemory.footprint
             guard let self else { return }
-            self.lock.withLock { self.reader = reader }
+            self.lock.withLock {
+                self.reader = reader
+                self.loadTime = reader == nil ? nil : took
+                self.memoryHeld = max(self.memoryHeld, held)
+            }
             self.cutIfDue()
         }
     }
@@ -917,6 +954,7 @@ final class Rescorer: @unchecked Sendable {
     func finish(within limit: Duration) async -> String? {
         let tail: [Float] = lock.withLock {
             closed = true
+            tail = Double(pending.count) / Double(Self.rate)
             return pending
         }
         return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
@@ -938,6 +976,9 @@ final class Rescorer: @unchecked Sendable {
         }
     }
 
+    /// Seconds of audio left to read when the reader let go.
+    var tailSeconds: Double { lock.withLock { tail } }
+
     /// SenseVoice's words, if they arrived after `finish(within:)` gave up.
     var late: String? { lock.withLock { final } }
 
@@ -951,8 +992,17 @@ final class Rescorer: @unchecked Sendable {
         // Behind the load and any reading in flight; the reader goes too,
         // or it would keep the model alive.
         queue.async { [weak self] in
-            if let self { self.lock.withLock { self.reader = nil } }
+            let held = AppMemory.footprint
+            let costs = self.map { me in
+                me.lock.withLock {
+                    me.reader = nil
+                    return (me.memoryBefore, max(me.memoryHeld, held), me.loadTime)
+                }
+            }
             unload?()
+            guard unload != nil, let (before, peak, loadTime) = costs else { return }
+            let load = loadTime.map { "loaded in \(AppMemory.ms($0)) ms" } ?? "not loaded"
+            Log.dictation.info("SenseVoice \(load); memory \(before) MB before, \(peak) MB while dictating, \(AppMemory.footprint) MB after letting it go")
         }
     }
 
