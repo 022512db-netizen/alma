@@ -57,6 +57,15 @@ func writeBundle(c *Config, dir, bin string, icns []byte, car *assetCatalog, res
 	if err := copyResources(res, filepath.Join(contents, "Resources")); err != nil {
 		return "", err
 	}
+	for _, f := range c.MacOS.Frameworks {
+		dst := filepath.Join(contents, "Frameworks", filepath.Base(f))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return "", err
+		}
+		if err := copyResource(c.path(f), dst); err != nil {
+			return "", fmt.Errorf("macos.frameworks %s: %w", f, err)
+		}
+	}
 	langs, err := c.languages()
 	if err != nil {
 		return "", err

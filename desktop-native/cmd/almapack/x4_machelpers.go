@@ -14,7 +14,7 @@ import (
 
 // The macOS helper apps origin's electron-builder.yml ships as
 // extraResources: CalTool (calendar, EventKit), SimTool (iOS simulator
-// live view) and HapticTool (trackpad haptics). The server finds them at
+// live view), HapticTool (trackpad haptics) and Alma Computer Use. The server finds them at
 // process.resourcesPath/<X>.app (ALMA_RESOURCES_PATH: alma-server/resources)
 // and calendarDateSources.ts also at getAppPath()/caltool/CalTool.app
 // (ALMA_APP_PATH: alma-server, which the sidecar sets), so CalTool is
@@ -27,6 +27,9 @@ var x4MacHelpers = []x4MacHelper{
 	{"caltool", "CalTool.app"},
 	{"simtool", "SimTool.app"},
 	{"haptictool", "HapticTool.app"},
+	// Computer Use and Appshots (internal/asdaemon, the computer-use MCP
+	// server): origin builds it in build:native-helpers.
+	{"computer-use", "Alma Computer Use.app"},
 }
 
 // x4StageMacHelpers builds each helper from the repo's sources (its

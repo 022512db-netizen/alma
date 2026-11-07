@@ -27414,9 +27414,10 @@ Never:
         // Ensure the bundled computer-use MCP server is registered before the
         // client starts — this way the first init picks it up. See
         // electron/mcp-servers/computer-use-register.ts for the rationale.
-        // The headless server has no screen to drive, so it never adds it.
+        // The headless server has no screen to drive, so it never adds it;
+        // the native desktop app's server (ALMA_NATIVE_BUNDLE) does.
         try {
-            if (process.env.ALMA_HEADLESS !== '1') {
+            if (process.env.ALMA_HEADLESS !== '1' || process.env.ALMA_NATIVE_BUNDLE === '1') {
                 const { registerComputerUseMCPServer } = await import('./mcp-servers/computer-use-register');
                 registerComputerUseMCPServer();
             }

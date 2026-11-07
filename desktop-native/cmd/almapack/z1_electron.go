@@ -195,6 +195,15 @@ func z1FileVersion(ver string) string {
 // (after x4Config, which may replace the windows map with the signing
 // command).
 func (p *packer) z1Config(cfg map[string]any) error {
+	if p.goos == "darwin" && p.z1.takeover {
+		dir := filepath.Join(p.proj, "z1")
+		if err := z1SquirrelStub(dir); err != nil {
+			return err
+		}
+		mac := cfg["macos"].(map[string]any)
+		mac["frameworks"] = []string{filepath.Join(dir, "Squirrel.framework")}
+		return nil
+	}
 	if p.goos != "windows" {
 		return nil
 	}
@@ -404,3 +413,57 @@ func z1Or(s, def string) string {
 	}
 	return s
 }
+
+// Squirrel.Mac's ShipIt, which installs the update for Electron Alma,
+// relaunches the app by running the ShipIt of the bundle it installed,
+// Contents/Frameworks/Squirrel.framework/Resources/ShipIt, as
+// `ShipIt ___launch___ <app>`. The native app has no Squirrel: without
+// this stand-in the posix_spawn fails and Alma, quit for "Restart Now",
+// never comes back. It opens the app it is in; signing the app signs it
+// (a framework without code: an Info.plist and the script).
+func z1SquirrelStub(dir string) error {
+	fw := filepath.Join(dir, "Squirrel.framework")
+	if err := os.RemoveAll(fw); err != nil {
+		return err
+	}
+	res := filepath.Join(fw, "Versions", "A", "Resources")
+	if err := os.MkdirAll(res, 0o755); err != nil {
+		return err
+	}
+	if err := os.Symlink("A", filepath.Join(fw, "Versions", "Current")); err != nil {
+		return err
+	}
+	if err := os.Symlink(filepath.Join("Versions", "Current", "Resources"), filepath.Join(fw, "Resources")); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(res, "Info.plist"), []byte(z1SquirrelPlist), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(res, "ShipIt"), []byte(z1ShipIt), 0o755)
+}
+
+// z1ShipIt opens the app holding it: $0 is
+// <app>/Contents/Frameworks/Squirrel.framework/Resources/ShipIt.
+const z1ShipIt = `#!/bin/sh
+# Alma (native): Squirrel.Mac's ShipIt runs this to relaunch Alma after
+# installing the update over Electron Alma (cmd/almapack/z1_electron.go).
+exec /usr/bin/open "${0%/Contents/Frameworks/*}"
+`
+
+const z1SquirrelPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.yetone.alma.squirrel-relaunch</string>
+	<key>CFBundleName</key>
+	<string>Squirrel</string>
+	<key>CFBundlePackageType</key>
+	<string>FMWK</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+</dict>
+</plist>
+`

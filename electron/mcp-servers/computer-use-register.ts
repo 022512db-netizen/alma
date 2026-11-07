@@ -89,6 +89,12 @@ function resolveBundledScript(): string | null {
  * which matches how build:headless is run.
  */
 function resolveNodeCommand(): { command: string; prefixArgs: string[]; env?: Record<string, string> } {
+    // The native desktop app runs this server on its bundled Node
+    // (Contents/Resources/alma-server/runtime): the entry runs the script
+    // with it. Electron's entry (its own executable as Node) is replaced.
+    if (process.env.ALMA_NATIVE_BUNDLE === '1') {
+        return { command: process.execPath, prefixArgs: [] };
+    }
     if (app.isPackaged) {
         return {
             command: process.execPath,

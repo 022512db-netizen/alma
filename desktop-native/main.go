@@ -17,6 +17,13 @@ import (
 )
 
 func main() {
+	if exe, err := os.Executable(); err == nil {
+		// z1_runasnode.go: Electron-era helpers (computer-use MCP) run
+		// Alma as Node; they must not start a second app.
+		if code, ok := sidecar.Z1RunAsNode(exe, os.Args[1:]); ok {
+			os.Exit(code)
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--self-test" {
 		os.Exit(selfTest(os.Args[2:])) // selftest.go
 	}

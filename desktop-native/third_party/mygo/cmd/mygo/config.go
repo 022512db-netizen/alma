@@ -200,6 +200,10 @@ type MacOS struct {
 	// for a helper that needs com.apple.security.cs.allow-jit under the
 	// hardened runtime. Other code keeps the entitlements it is signed with.
 	HelperEntitlements map[string]string `json:"helperEntitlements"`
+	// Frameworks are bundles copied into Contents/Frameworks before the app
+	// is signed, which signs them with it, e.g. a framework another
+	// updater expects to find there.
+	Frameworks []string `json:"frameworks"`
 	// InfoPlist holds extra keys for the Info.plist of the bundle, which
 	// replace MyGo's own, e.g. usage descriptions for apps whose pages use
 	// the camera or the microphone:
