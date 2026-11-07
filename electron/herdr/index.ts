@@ -455,6 +455,26 @@ class HerdrService {
         return this.claudeDirsCache.dirs;
     }
 
+    /**
+     * The same folders for a synchronous lookup: the half-minute cache,
+     * refreshed in the background once stale. `ps -E` over every running
+     * Claude can take seconds; run per pane (asksPerson maps over all of
+     * them) it held the server's event loop for minutes at startup. It runs
+     * inline only once, before anything is cached.
+     */
+    private claudeConfigDirsNow(): string[] {
+        if (!this.claudeDirsCache) {
+            this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), claudeProcessConfigDirs()) };
+        } else if (Date.now() - this.claudeDirsCache.at > 30_000) {
+            this.claudeDirsCache.at = Date.now(); // one refresh at a time
+            void claudeProcessConfigDirsAsync().then(
+                dirs => (this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), dirs) }),
+                () => {}
+            );
+        }
+        return this.claudeDirsCache.dirs;
+    }
+
     /** Tells herdr the sessions of pi panes without herdr's pi extension (see pi-session.ts). */
     private namePiSessions(snapshot: unknown): void {
         // A session Alma named is looked at again: a pi that began a newer one
@@ -693,7 +713,7 @@ class HerdrService {
         let known = this.claudeFiles.get(s.value);
         if (!known || (!known.file && now - known.at > 30_000) || (known.file && !fs.existsSync(known.file))) {
             const cwd = p.foreground_cwd || p.cwd || undefined;
-            known = { file: findClaudeTranscript(s.value, cwd) ?? findClaudeTranscript(s.value, cwd, undefined, claudeProcessConfigDirs()), at: now };
+            known = { file: findClaudeTranscript(s.value, cwd) ?? findClaudeTranscript(s.value, cwd, undefined, this.claudeConfigDirsNow()), at: now };
             this.claudeFiles.set(s.value, known);
         }
         if (!known.file) return false;
@@ -744,7 +764,7 @@ class HerdrService {
         }
         if (s.agent !== 'claude') return { error: 'unsupported_agent' };
         const file =
-            findClaudeTranscript(s.value, p.cwd ?? undefined) ?? findClaudeTranscript(s.value, p.cwd ?? undefined, undefined, claudeProcessConfigDirs());
+            findClaudeTranscript(s.value, p.cwd ?? undefined) ?? findClaudeTranscript(s.value, p.cwd ?? undefined, undefined, this.claudeConfigDirsNow());
         if (!file) return { error: 'transcript_not_found' };
         return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
     }
