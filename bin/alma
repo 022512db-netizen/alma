@@ -585,8 +585,7 @@ async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
 
-    if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
-        console.log(`Alma CLI — manage your Alma app
+    const MAIN_HELP = `Alma CLI — manage your Alma app
 
 Usage:
   alma status                          Check if Alma is running
@@ -824,7 +823,32 @@ Usage:
   alma help                            Show this help
 
 Environment:
-  ALMA_API_URL    API base URL (default: http://localhost:23001)`);
+  ALMA_API_URL    API base URL (default: http://localhost:23001)`;
+
+    if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
+        console.log(MAIN_HELP);
+        return;
+    }
+
+    // `alma <cmd> … --help` prints that command's usage and stops. Commands that
+    // take free text (personal dispatch, herdr new/send, cron add, …) would
+    // otherwise run with "--help" as their task. A few commands print their own,
+    // richer help for a lone --help and keep doing so; terminal and tui hand
+    // their words to a shell or program, where --help belongs to that program.
+    const SELF_HELP = new Set(['threads', 'calendar']);
+    const PASSTHROUGH = new Set(['terminal', 'term', 'tui']);
+    const helpFlagAt = args.findIndex((a, i) => i > 0 && (a === '--help' || a === '-h'));
+    const selfHelp = SELF_HELP.has(cmd) && helpFlagAt === args.length - 1 && args.length <= 2;
+    const threadSearchHelp = cmd === 'thread' && args[1] === 'search' && args.length === 3 && helpFlagAt === 2;
+    if (helpFlagAt > 0 && !selfHelp && !threadSearchHelp && !PASSTHROUGH.has(cmd)) {
+        const words = args.slice(0, helpFlagAt).filter(a => !a.startsWith('-'));
+        const linesFor = n => {
+            const prefix = `  alma ${words.slice(0, n).join(' ')}`;
+            return MAIN_HELP.split('\n').filter(l => l.startsWith(prefix) && /^[\s|]/.test(l.slice(prefix.length)));
+        };
+        let lines = [];
+        for (let n = words.length; n >= 1 && !lines.length; n--) lines = linesFor(n);
+        console.log(lines.length ? `Usage:\n${lines.join('\n')}` : `No usage for "alma ${words.join(' ')}". See \`alma help\`.`);
         return;
     }
 
