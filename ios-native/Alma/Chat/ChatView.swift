@@ -422,10 +422,21 @@ struct ChatView: View {
         return height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport)
     }
 
+    /// Where `bottomBand` puts the composer: in a `safeAreaBar` on iOS
+    /// 26.1+, which only takes touches inside its own frame.
+    private static var composerInBar: Bool {
+        if #available(iOS 26.1, *) { return true }
+        return false
+    }
+
     /// Back to the end of the conversation, floating just above the composer.
+    /// In a bar (iOS 26.1+) it floats over the page instead: offset above
+    /// the bar it drew but never got the tap, which went to the rows under
+    /// it. Before 26.1 it rides on the band, whose fade would otherwise be
+    /// drawn over it.
     @ViewBuilder
-    private var toEndButton: some View {
-        if !follow {
+    private func toEndButton(inBand: Bool) -> some View {
+        if !follow, inBand != Self.composerInBar {
             Button {
                 Haptics.selection()
                 pinToBubble = false
@@ -445,8 +456,10 @@ struct ChatView: View {
             .buttonStyle(.pressable)
             .padding(.trailing, 16)
             // Its bottom 8pt above the band's top.
-            .offset(y: -(36 + 8))
+            .padding(.bottom, inBand ? 0 : 8)
+            .offset(y: inBand ? -(36 + 8) : 0)
             .transition(.scale(scale: 0.6).combined(with: .opacity))
+            .accessibilityLabel("Scroll to bottom")
         }
     }
 
@@ -840,6 +853,13 @@ struct ChatView: View {
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        // Inside the safe area, so above the composer's bar.
+        // Aligned to the composer's column, as on the band.
+        .overlay(alignment: .bottom) {
+            toEndButton(inBand: false)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .readableColumn()
+        }
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
@@ -848,7 +868,7 @@ struct ChatView: View {
                 .readableColumn()
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.
-                .overlay(alignment: .topTrailing) { toEndButton }
+                .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
