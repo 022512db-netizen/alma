@@ -1,1 +1,4 @@
 "Send ${text} to Alma" = "Send ${text} to Alma";
+
+/* The button atop an agent chat that loads the page before the first row (AgentPaneView.swift). */
+"Load earlier messages" = "Load earlier messages";

@@ -1,2 +1,5 @@
 /* The Send Message shortcut's summary (AlmaIntents.swift). */
 "Send ${text} to Alma" = "把 ${text} 发给 Alma";
+
+/* The button atop an agent chat that loads the page before the first row (AgentPaneView.swift). */
+"Load earlier messages" = "加载更早的消息";

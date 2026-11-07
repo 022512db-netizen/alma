@@ -382,12 +382,9 @@ private struct AgentChatView: View {
     /// How far the end sits below the reading area, kept out of view state
     /// so scrolling doesn't redraw the page every frame.
     @State private var endGap = Gap()
-    /// Bumped when "Load earlier" starts: the rows on screen stay put while
-    /// the page lands above them (iOS 18+).
-    @State private var holdToken = 0
-    /// The height of "Load earlier" and the rows it loaded: the only part
-    /// that grows above the reader. Rows streaming in at the end don't count.
-    @State private var olderHeight: CGFloat = 0
+    /// Keeps the rows on screen where they are while "Load earlier" lands
+    /// a page above them.
+    @State private var prependHold = PrependHold()
     final class Gap {
         var value: CGFloat = 0
         /// Where the end sits in the scroll view, to measure again when the
@@ -671,7 +668,7 @@ private struct AgentChatView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if model.hasOlder {
-                            Button { loadOlder(proxy) } label: {
+                            Button { loadOlder() } label: {
                                 if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
                             }
                             .frame(maxWidth: .infinity)
@@ -682,12 +679,15 @@ private struct AgentChatView: View {
                             restartLine(after: group)
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { olderHeight = $0 }
                     // Tool calls and thinking between two messages fold into one line.
-                    ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
-                        AgentChatGroupView(group: group).id(group.id)
-                        restartLine(after: group)
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
+                            AgentChatGroupView(group: group).id(group.id)
+                            restartLine(after: group)
+                        }
                     }
+                    // Rows from "Load earlier" land above it.
+                    .holdsPlace(prependHold)
                     ForEach(model.sending) { item in
                         AgentChatItemView(item: item).id(item.id)
                             .transition(.offset(y: 10).combined(with: .opacity))
@@ -703,6 +703,7 @@ private struct AgentChatView: View {
                 // padding, against the anchor holding the true end.
                 .padding(.bottom, 11)
                 .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom") }
+                .background { ScrollViewFinder { prependHold.attach($0) } }
                 // Where the end of the conversation sits in the reading area,
                 // on every scroll and every growth.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
@@ -719,7 +720,7 @@ private struct AgentChatView: View {
                 viewport = $0
                 measureEnd()
             }
-            .chatScrollAnchor(following: following || model.loadingOlder)
+            .chatScrollAnchor(following: following)
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
             .onScrollDrag { dragging in following = dragging ? false : endGap.value <= 2 }
@@ -728,18 +729,20 @@ private struct AgentChatView: View {
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges()
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
-            .holdOnPrepend(holdToken, loading: model.loadingOlder, above: olderHeight)
             .environment(\.herdrPaneID, model.paneID)
             #if DEBUG
             .task {
                 // "Load earlier" for a simulator run: ALMA_DEV_LOAD_OLDER=1
-                // puts the first row on top, then loads.
-                guard ProcessInfo.processInfo.environment["ALMA_DEV_LOAD_OLDER"] == "1" else { return }
+                // puts the first row on top, then loads; =N loads N pages,
+                // one after another.
+                guard let n = ProcessInfo.processInfo.environment["ALMA_DEV_LOAD_OLDER"].flatMap(Int.init), n > 0 else { return }
                 try? await Task.sleep(for: .seconds(5))
                 following = false
                 if let first = model.items.first?.id { proxy.scrollTo(first, anchor: .top) }
-                try? await Task.sleep(for: .seconds(3))
-                loadOlder(proxy)
+                for _ in 0..<n {
+                    try? await Task.sleep(for: .seconds(3))
+                    loadOlder()
+                }
             }
             #endif
             .onChange(of: model.appendCount) { _, _ in
@@ -748,6 +751,14 @@ private struct AgentChatView: View {
                 // that, a jump, not an animation: items stream in every
                 // second while the agent works.
                 if #unavailable(iOS 18), following { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            // Back to the end: the anchor there takes over.
+            .onChange(of: following) { _, now in
+                if now { prependHold.end() }
+            }
+            // The history started over: what was held is gone.
+            .onChange(of: model.olderCount) { old, now in
+                if now < old { prependHold.end() }
             }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
@@ -784,26 +795,14 @@ private struct AgentChatView: View {
         }
     }
 
-    /// Loads the page before the first row and keeps the reader on the
-    /// row that was on top: rows loaded above it otherwise push it off.
-    private func loadOlder(_ proxy: ScrollViewProxy) {
-        guard let backend = app.backend else { return }
-        let top = model.items.first?.id
-        // Following, the end is anchored and nothing on screen moves anyway.
-        if !following { holdToken += 1 }
-        Task {
-            await model.loadOlder(backend)
-            // iOS 18+ holds the offset itself; the jump below landed the old
-            // first row at the top edge, a button's height off where it was.
-            if #available(iOS 18, *) { return }
-            guard let top else { return }
-            let split = min(model.olderCount, model.items.count)
-            // A loaded tool call can join that row's group, which then goes
-            // by the earlier id.
-            let groups = AgentChatGroup.grouping(model.items[..<split]) + AgentChatGroup.grouping(model.items[split...])
-            let id = groups.first { $0.items.contains { $0.id == top } }?.id ?? top
-            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
-        }
+    /// Loads the page before the first row. Reading back (not following),
+    /// the rows on screen stay where they are: the hold moves the offset by
+    /// whatever lands above, in the same layout pass. Following, the end is
+    /// anchored and nothing on screen moves anyway.
+    private func loadOlder() {
+        guard let backend = app.backend, model.hasOlder, !model.loadingOlder else { return }
+        if !following { prependHold.hold() }
+        Task { await model.loadOlder(backend) }
     }
 
     private func measureEnd() {
@@ -1979,62 +1978,5 @@ struct RailProbe: UIViewRepresentable {
             }
             return nil
         }
-    }
-}
-
-private extension View {
-    /// See `HoldOnPrepend`.
-    @ViewBuilder
-    func holdOnPrepend(_ token: Int, loading: Bool, above: CGFloat) -> some View {
-        if #available(iOS 18, *) {
-            self.modifier(HoldOnPrepend(token: token, loading: loading, above: above))
-        } else {
-            self
-        }
-    }
-}
-
-/// While older rows load above, every growth of that part moves the offset
-/// by the same amount, so what the reader was looking at stays where it was
-/// on screen. The lazy stack measures the new rows over a few passes; the
-/// hold follows each one until the reader scrolls, or a moment after the
-/// page has landed. Only the part above counts: rows streaming in at the
-/// end grow the content too, and following them pulled the page off.
-@available(iOS 18, *)
-private struct HoldOnPrepend: ViewModifier {
-    let token: Int
-    let loading: Bool
-    /// The height of everything above the latest page.
-    let above: CGFloat
-    @State private var position = ScrollPosition()
-    @State private var offset: CGFloat = 0
-    @State private var hold: (offset: CGFloat, above: CGFloat, until: Date)?
-
-    func body(content: Content) -> some View {
-        content
-            .scrollPosition($position)
-            // `scrollTo(y:)` counts from the content's top; the offset
-            // counts from under the top inset (the title bar).
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, now in offset = now }
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting { hold = nil }
-            }
-            .onChange(of: token) { _, _ in
-                hold = (offset, above, .distantFuture)
-            }
-            .onChange(of: above) { _, now in
-                guard let h = hold else { return }
-                guard Date() < h.until else {
-                    hold = nil
-                    return
-                }
-                let target = h.offset + now - h.above
-                hold = (target, now, h.until)
-                // Not inside this layout-driven update (see PastEndWatch).
-                DispatchQueue.main.async { position.scrollTo(y: target) }
-            }
-            .onChange(of: loading) { _, now in
-                if !now, let h = hold { hold = (h.offset, h.above, Date().addingTimeInterval(1.5)) }
-            }
     }
 }

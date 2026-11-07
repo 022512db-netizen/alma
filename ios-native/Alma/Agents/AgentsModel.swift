@@ -788,10 +788,14 @@ final class AgentChatModel {
         guard let r = try? await backend.get(chatPath(before: start)), let page = HerdrChatPage(r.json?["page"]) else { return }
         // The pane moved to another session meanwhile: this page is the old one's.
         guard asked == generation else { return }
-        let fresh = page.items.filter { index[$0.id] == nil }
+        // Each id once: a row twice in a ForEach is undefined, and a page
+        // can overlap what is already here.
+        var seen = Set(index.keys)
+        let fresh = page.items.filter { seen.insert($0.id).inserted }
+        start = page.start
+        guard !fresh.isEmpty else { return }
         replace(with: fresh + items)
         olderCount += fresh.count
-        start = page.start
     }
 
     private func setQueued(_ list: [HerdrQueuedMessage]) {
@@ -848,8 +852,10 @@ final class AgentChatModel {
     }
 
     private func replace(with list: [HerdrChatItem]) {
+        var seen = Set<String>()
+        let list = list.filter { seen.insert($0.id).inserted }
         items = list
-        index = Dictionary(list.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
         // A fresh page: only what it plainly holds is matched.
         let said = Set(list.suffix(20).filter { $0.kind == .user }.map { Self.normalized($0.text ?? "") })
         sending.removeAll { said.contains(Self.normalized($0.text ?? "")) }
