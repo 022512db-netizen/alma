@@ -244,9 +244,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         var redialNow = false
         while (coroutineContext.isActive) {
             var heard = false
-            val s = try { backend.socket("/ws/herdr") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            // delta=1: after one whole snapshot the Mac sends what changed
+            // (HerdrSnapshotDelta); a Mac too old for it sends whole ones.
+            val s = try { backend.socket("/ws/herdr?delta=1") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             if (s != null) {
                 socket = s
+                rawSnapshot = null
                 try {
                     for (m in s.messages) {
                         val text = (m as? SocketMessage.Text)?.text ?: continue
@@ -254,12 +257,17 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                         wait = 1.0
                         heard = true
                         connected = true
-                        apply(json)
+                        if (!apply(json)) {
+                            // Out of step: a new socket starts with a whole snapshot.
+                            s.close()
+                            break
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
                 }
+                rawSnapshot = null
                 if (socket === s) socket = null
             }
             if (!coroutineContext.isActive) return
@@ -279,23 +287,30 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
-    private fun apply(j: JsonValue) {
+    /** The last whole snapshot this socket holds, and its seq, for deltas. */
+    private var rawSnapshot: JsonValue? = null
+    private var snapshotSeq = 0.0
+
+    /** False when a delta doesn't fit what is held. */
+    private fun apply(j: JsonValue): Boolean {
         when (j["type"]?.string) {
             "snapshot" -> {
                 val raw = j["snapshot"] ?: JsonValue.Null
-                val snap = HerdrSnapshot.from(raw)
-                if (snap != snapshot || !live) {
-                    if (snap.panes.map { it.id }.toSet() != snapshot.panes.map { it.id }.toSet() || !live) {
-                        cache?.prune(snap.panes.map { it.id }.toSet())
-                    }
-                    snapshot = snap
-                    cache?.save(raw)
+                rawSnapshot = raw
+                snapshotSeq = j["seq"]?.double ?: 0.0
+                take(raw)
+            }
+            "snapshot_delta" -> {
+                val seq = j["seq"]?.double
+                val prev = rawSnapshot
+                val raw = if (seq != null && seq == snapshotSeq + 1 && prev != null) HerdrSnapshotDelta.apply(j, prev) else null
+                if (raw == null) {
+                    rawSnapshot = null
+                    return false
                 }
-                live = true
-                forgetUnfinishedReads()
-                clearSettledNotifications()
-                AgentNotifications.sync(this)
-                followRestarts()
+                rawSnapshot = raw
+                snapshotSeq = seq!!
+                take(raw)
             }
             "herdr" -> {
                 herdrOnline = j["online"]?.bool ?: true
@@ -308,6 +323,23 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             // Status changes reach the phone as push notifications.
             else -> {}
         }
+        return true
+    }
+
+    private fun take(raw: JsonValue) {
+        val snap = HerdrSnapshot.from(raw)
+        if (snap != snapshot || !live) {
+            if (snap.panes.map { it.id }.toSet() != snapshot.panes.map { it.id }.toSet() || !live) {
+                cache?.prune(snap.panes.map { it.id }.toSet())
+            }
+            snapshot = snap
+            cache?.save(raw)
+        }
+        live = true
+        forgetUnfinishedReads()
+        clearSettledNotifications()
+        AgentNotifications.sync(this)
+        followRestarts()
     }
 
     // Actions

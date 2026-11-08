@@ -140,15 +140,23 @@ final class AgentsModel {
         var redialNow = false
         while !Task.isCancelled {
             var heard = false
-            if let s = try? await backend.socket(path: "/ws/herdr") {
+            // delta=1: after one whole snapshot the Mac sends what changed
+            // (HerdrSnapshotDelta); a Mac too old for it sends whole ones.
+            if let s = try? await backend.socket(path: "/ws/herdr?delta=1") {
                 socket = s
+                rawSnapshot = nil
                 for await m in s.messages {
                     guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                     delay = 1
                     heard = true
                     connected = true
-                    apply(json)
+                    if !apply(json) {
+                        // Out of step: a new socket starts with a whole snapshot.
+                        await s.close()
+                        break
+                    }
                 }
+                rawSnapshot = nil
                 socket = nil
             }
             guard !Task.isCancelled else { return }
@@ -168,23 +176,28 @@ final class AgentsModel {
         }
     }
 
-    private func apply(_ j: JSONValue) {
+    /// The last whole snapshot this socket holds, and its seq, for deltas.
+    private var rawSnapshot: JSONValue?
+    private var snapshotSeq: Double = 0
+
+    /// False when a delta doesn't fit what is held.
+    @discardableResult
+    func apply(_ j: JSONValue) -> Bool {
         switch j["type"]?.string {
         case "snapshot":
             let raw = j["snapshot"] ?? .null
-            let snap = HerdrSnapshot(raw)
-            if snap != snapshot || !live {
-                if Set(snap.panes.map(\.id)) != Set(snapshot.panes.map(\.id)) || !live {
-                    cache?.prune(keeping: Set(snap.panes.map(\.id)))
-                }
-                snapshot = snap
-                cache?.save(snapshot: raw)
+            rawSnapshot = raw
+            snapshotSeq = j["seq"]?.double ?? 0
+            take(raw)
+        case "snapshot_delta":
+            guard let seq = j["seq"]?.double, seq == snapshotSeq + 1, let prev = rawSnapshot,
+                  let raw = HerdrSnapshotDelta.apply(j, to: prev) else {
+                rawSnapshot = nil
+                return false
             }
-            live = true
-            forgetUnfinishedReads()
-            clearSettledNotifications()
-            followRestarts()
-            activity?.sync(snapshot)
+            rawSnapshot = raw
+            snapshotSeq = seq
+            take(raw)
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
             herdrOfflineReason = herdrOnline ? nil : j["reason"]?.string
@@ -193,6 +206,23 @@ final class AgentsModel {
             // Status changes reach the phone as push notifications.
             break
         }
+        return true
+    }
+
+    private func take(_ raw: JSONValue) {
+        let snap = HerdrSnapshot(raw)
+        if snap != snapshot || !live {
+            if Set(snap.panes.map(\.id)) != Set(snapshot.panes.map(\.id)) || !live {
+                cache?.prune(keeping: Set(snap.panes.map(\.id)))
+            }
+            snapshot = snap
+            cache?.save(snapshot: raw)
+        }
+        live = true
+        forgetUnfinishedReads()
+        clearSettledNotifications()
+        followRestarts()
+        activity?.sync(snapshot)
     }
 
     /// The snapshot came from the Mac, not the disk cache.
