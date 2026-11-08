@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { isPathWithin } from './pathContainment';
 
 /**
  * Metadata for a curated local embedding model.
@@ -444,11 +445,15 @@ export class LocalEmbeddingService {
     }
 
     /**
-     * Delete a downloaded model from the cache.
+     * Delete a downloaded model from the cache. Only models on the curated
+     * list can be deleted: the id becomes a directory under the cache, and a
+     * raw id (`..`, `a/../../x`) would otherwise reach a recursive rm outside
+     * it. Returns false for an unknown id.
      */
-    deleteModel(modelIdOrHfId: string): void {
+    deleteModel(modelIdOrHfId: string): boolean {
         const info = this.resolveModel(modelIdOrHfId);
-        const hfId = info?.huggingfaceId ?? modelIdOrHfId;
+        if (!info || !this.cacheDir) return false;
+        const hfId = info.huggingfaceId;
 
         // Unload if currently resident
         if (this.resident.has(hfId)) {
@@ -460,11 +465,13 @@ export class LocalEmbeddingService {
         const dashedDir = path.join(this.cacheDir, `models--${hfId.replace('/', '--')}`);
 
         for (const dir of [directDir, dashedDir]) {
+            if (!isPathWithin(this.cacheDir, dir) || path.resolve(dir) === path.resolve(this.cacheDir)) continue;
             if (fs.existsSync(dir)) {
                 fs.rmSync(dir, { recursive: true, force: true });
                 console.log(`[LocalEmbedding] Deleted model cache: ${dir}`);
             }
         }
+        return true;
     }
 
     /**

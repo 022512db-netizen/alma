@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isPathWithin } from './pathContainment';
 import { isShadowRootName, resolveInsideWorkspace } from './workspaceShadow';
 import fs from 'node:fs/promises';
 import { watch as fsWatch, type Dirent, type FSWatcher } from 'node:fs';
@@ -447,7 +448,7 @@ export async function getFileContent(workspacePath: string, relativePath: string
     const remoteHostId = workspacePath ? resolveHostIdForPath(workspacePath) : null;
     if (remoteHostId) {
         const remotePath = path.posix.isAbsolute(relativePath) ? relativePath : path.posix.join(workspacePath, relativePath);
-        if (!path.posix.isAbsolute(relativePath) && !path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+        if (!path.posix.isAbsolute(relativePath) && !isPathWithin(workspacePath, remotePath, path.posix)) {
             throw new Error('Path traversal detected');
         }
         const daemon = getRemoteDaemon(remoteHostId);
@@ -473,7 +474,7 @@ export async function getFileContent(workspacePath: string, relativePath: string
         // Security check: ensure relative paths stay within the workspace
         const resolvedPath = path.resolve(fullPath);
         const resolvedWorkspace = path.resolve(workspacePath);
-        if (!resolvedPath.startsWith(resolvedWorkspace)) {
+        if (!isPathWithin(resolvedWorkspace, resolvedPath)) {
             throw new Error('Path traversal detected');
         }
     }

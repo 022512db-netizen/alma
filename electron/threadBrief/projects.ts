@@ -561,9 +561,15 @@ export async function reviseSuggestion(id: string, feedback: string, broadcast: 
     return revised;
 }
 
-export function dismissSuggestion(id: string, broadcast: Broadcast): ProjectSuggestion | null {
+/**
+ * Dismiss a suggestion. An accepted one already became a workspace; turning it
+ * back into "dismissed" would leave the workspace link behind a status that
+ * says it was never taken, so that answers 'accepted' and changes nothing.
+ */
+export function dismissSuggestion(id: string, broadcast: Broadcast): ProjectSuggestion | null | 'accepted' {
     const row = databaseService.getProjectSuggestion(id);
     if (!row) return null;
+    if (row.status === 'accepted') return 'accepted';
     const suggestion = { ...rowToSuggestion(row), status: 'dismissed' as const, updatedAt: new Date().toISOString() };
     persist(suggestion, row.signature);
     broadcast('project_suggestion_updated', suggestion);

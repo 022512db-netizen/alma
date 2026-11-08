@@ -206,16 +206,24 @@ class ChromeRelayManager {
     // -------------------------
 
     handleConnection(ws: WebSocket): void {
-        // If there is an existing connection, close it
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.close();
+        // If there is an existing connection, close it. Requests in flight
+        // went out on that socket and can no longer be answered.
+        const previous = this.ws;
+        if (previous && previous !== ws) {
+            this.rejectPending('Chrome extension reconnected');
+            if (previous.readyState === WebSocket.OPEN || previous.readyState === WebSocket.CONNECTING) {
+                previous.close();
+            }
         }
         this.ws = ws;
         this.attachedTabs = [];
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    handleMessage(data: any): void {
+    handleMessage(data: any, from?: WebSocket): void {
+        // A replaced socket's late messages (status, pong) describe a
+        // connection that is gone.
+        if (from && from !== this.ws) return;
         // Response to a pending request
         if (data.id && this.pendingRequests.has(data.id)) {
             const pending = this.pendingRequests.get(data.id)!;
@@ -260,14 +268,22 @@ class ChromeRelayManager {
         }
     }
 
-    handleDisconnect(): void {
+    /**
+     * `ws` is the socket that closed. A socket that was already replaced by
+     * a newer connection closes late (handleConnection closes it), and its
+     * close must not clear the connection that replaced it.
+     */
+    handleDisconnect(ws?: WebSocket): void {
+        if (ws && ws !== this.ws) return;
         this.ws = null;
         this.attachedTabs = [];
+        this.rejectPending('Chrome extension disconnected');
+    }
 
-        // Reject all pending requests
+    private rejectPending(reason: string): void {
         for (const [id, pending] of this.pendingRequests) {
             clearTimeout(pending.timer);
-            pending.reject(new Error('Chrome extension disconnected'));
+            pending.reject(new Error(reason));
             this.pendingRequests.delete(id);
         }
     }

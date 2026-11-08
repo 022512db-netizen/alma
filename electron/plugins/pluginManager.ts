@@ -829,7 +829,12 @@ export default _default;
 
         await this.deactivatePlugin(id);
 
+        // A plugin that failed to activate was never active, so
+        // deactivatePlugin left its 'error' status and message behind; a
+        // disabled plugin reads as disabled.
         plugin.enabled = false;
+        plugin.status = 'disabled';
+        plugin.error = undefined;
         plugin.updatedAt = new Date().toISOString();
 
         if (this.savePluginState) {

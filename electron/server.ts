@@ -122,7 +122,7 @@ import { createHostedProviderToolMiddleware, withHostedProviderTools } from './t
 import { ptcSessionManager } from './tools/ptcSession';
 import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
-import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
+import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { secretsService } from './services/secretsService';
@@ -435,6 +435,7 @@ import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
+import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry } from './pathContainment';
 import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
@@ -4233,6 +4234,15 @@ export class APIServer {
         const formBody = express.urlencoded({ limit: '50mb', extended: true });
         this.app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
         this.app.use((req, res, next) => (rawBody(req) ? next() : formBody(req, res, next)));
+        // Express 5 leaves req.body undefined when a request has no body, and
+        // handlers written for Express 4 destructure it (`const { x } =
+        // req.body`), which turned a missing body into a 500 TypeError instead
+        // of their own 400. Give them the empty object Express 4 did. A
+        // route-level express.raw() still parses a body that is there.
+        this.app.use((req, _res, next) => {
+            if (req.body === undefined && !rawBody(req)) req.body = {};
+            next();
+        });
         // Serve persisted gallery binaries with timing logs
         fs.mkdirSync(this.galleryCacheDir, { recursive: true });
         this.app.use(
@@ -7088,6 +7098,8 @@ export class APIServer {
         this.app.get('/api/memories/stats', this.getMemoryStats.bind(this));
         this.app.get('/api/memories/embedding-model', this.getStoredEmbeddingModel.bind(this));
         this.app.get('/api/memories/rebuild-progress', this.getRebuildProgress.bind(this));
+        // Before /api/memories/:id, which would take "archive" as a memory id.
+        this.app.get('/api/memories/archive', this.listMemoryArchive.bind(this));
         this.app.get('/api/memories/:id', this.getMemory.bind(this));
         this.app.post('/api/memories', this.createMemory.bind(this));
         this.app.post('/api/memories/search', this.searchMemories.bind(this));
@@ -7100,7 +7112,6 @@ export class APIServer {
         this.app.post('/api/memories/sleep/run', this.runMemorySleepCycle.bind(this));
         this.app.post('/api/memories/sleep/preview', this.previewMemorySleepCycle.bind(this));
         this.app.post('/api/memories/sleep/cancel', this.cancelMemorySleepCycle.bind(this));
-        this.app.get('/api/memories/archive', this.listMemoryArchive.bind(this));
         this.app.post('/api/memories/archive/:id/restore', this.restoreMemoryArchiveEntry.bind(this));
         this.app.put('/api/memories/:id', this.updateMemory.bind(this));
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
@@ -8010,8 +8021,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const cfg = this.activityRecorderService?.getConfig();
                 const allowedRoot = cfg?.outputDir;
                 if (!allowedRoot) return res.status(503).json({ error: 'recorder not configured' });
-                const resolved = path.resolve(filePath);
-                if (!resolved.startsWith(path.resolve(allowedRoot))) {
+                const resolved = realPathWithin(allowedRoot, path.resolve(filePath));
+                if (!resolved) {
                     return res.status(403).json({ error: 'forbidden path' });
                 }
                 if (!fs.existsSync(resolved)) return res.status(404).json({ error: 'not found' });
@@ -8147,7 +8158,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         this.app.post('/api/cron/jobs/:id/toggle', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
-            const job = this.cronService.toggleJob(req.params.id, req.body.enabled);
+            const enabled = req.body?.enabled;
+            if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled (boolean) is required' });
+            const job = this.cronService.toggleJob(req.params.id, enabled);
             if (!job) return res.status(404).json({ error: 'Job not found' });
             res.json(job);
         });
@@ -16673,13 +16686,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 chromeRelayManager.handleConnection(ws);
                 ws.on('message', data => {
                     try {
-                        chromeRelayManager.handleMessage(JSON.parse(data.toString()));
+                        chromeRelayManager.handleMessage(JSON.parse(data.toString()), ws);
                     } catch (error) {
                         console.error('Chrome Relay message error:', error);
                     }
                 });
                 ws.on('close', () => {
-                    chromeRelayManager.handleDisconnect();
+                    chromeRelayManager.handleDisconnect(ws);
                     console.log('Chrome Relay extension disconnected');
                 });
             } else if (path.startsWith('/ws/terminal/')) {
@@ -26416,6 +26429,9 @@ Never:
             if (!parsed || !providerRegistry.isPluginProvider(parsed.providerId)) {
                 return res.status(400).json({ error: 'This endpoint serves plugin providers only (model format: plugin:<pluginId>:<providerId>:<modelId>)' });
             }
+            if (!providerRegistry.get(parsed.providerId)) {
+                return res.status(404).json({ error: `Provider '${parsed.providerId}' not found` });
+            }
 
             const refs = Array.isArray(images) ? images.filter((s): s is string => typeof s === 'string' && s.startsWith('data:')) : [];
             const dataUrl = await this.generateImageViaPluginProvider(
@@ -26716,7 +26732,9 @@ Never:
     private deleteLocalEmbeddingModel(req: express.Request, res: express.Response) {
         try {
             const { modelId } = req.params;
-            localEmbeddingService.deleteModel(modelId);
+            if (!localEmbeddingService.deleteModel(modelId)) {
+                return res.status(404).json({ error: `Unknown model: ${modelId}` });
+            }
             res.json({ success: true });
         } catch (error: any) {
             console.error('Error deleting local embedding model:', error);
@@ -27122,6 +27140,20 @@ Never:
     }
 
     /**
+     * The `:name` route param, or null after answering 400. The name becomes a
+     * file name under the people directory; Express decodes `%2F`, so an
+     * unchecked `..%2F..%2FSOUL` read, wrote or deleted files outside it.
+     */
+    private personNameParam(req: express.Request, res: express.Response): string | null {
+        const name = req.params.name;
+        if (!isSafePathSegment(name)) {
+            res.status(400).json({ error: 'Invalid person name' });
+            return null;
+        }
+        return name;
+    }
+
+    /**
      * Find avatar file for a person. Priority: manual upload > platform-specific auto-cached.
      */
     private findPersonAvatarPath(name: string): string | null {
@@ -27169,7 +27201,8 @@ Never:
 
     private async getPerson(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
             const person = this.readPersonFile(name);
             if (!person) return res.status(404).json({ error: 'Person not found' });
             res.json(person);
@@ -27181,8 +27214,9 @@ Never:
 
     private async putPerson(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
-            const { content, frontmatter } = req.body as { content: string; frontmatter: Record<string, string> };
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
+            const { content, frontmatter } = (req.body ?? {}) as { content?: string; frontmatter?: Record<string, string> };
             const dir = this.getPeopleDir();
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             const fmStr = this.buildFrontmatter(frontmatter || {});
@@ -27250,7 +27284,8 @@ Never:
 
     private async deletePerson(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
             const dir = this.getPeopleDir();
             const mdPath = path.join(dir, `${name}.md`);
             if (fs.existsSync(mdPath)) fs.unlinkSync(mdPath);
@@ -27268,7 +27303,8 @@ Never:
 
     private async getPersonAvatar(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
             const avatarPath = this.findPersonAvatarPath(name);
             if (!avatarPath) return res.status(404).json({ error: 'Avatar not found' });
             res.setHeader('Content-Type', 'image/jpeg');
@@ -27281,8 +27317,9 @@ Never:
 
     private async uploadPersonAvatar(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
-            const { data } = req.body as { data: string }; // base64 string
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
+            const { data } = (req.body ?? {}) as { data?: string }; // base64 string
             if (!data) return res.status(400).json({ error: 'No image data provided' });
             const dir = this.getPeopleDir();
             await fs.promises.mkdir(dir, { recursive: true });
@@ -27298,7 +27335,8 @@ Never:
 
     private async deletePersonAvatar(req: express.Request, res: express.Response) {
         try {
-            const { name } = req.params;
+            const name = this.personNameParam(req, res);
+            if (name === null) return;
             const dir = this.getPeopleDir();
             // Delete all avatar files (manual + platform-specific)
             for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg', 'avatar.team.jpg']) {
@@ -29181,7 +29219,7 @@ Never:
     private async updateCustomTheme(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const updates = req.body;
+            const updates = req.body ?? {};
 
             // If name is being updated, check for duplicates
             if (updates.name) {
@@ -29925,7 +29963,7 @@ Never:
             // Remote workspace: fetch the bytes through the daemon and serve them.
             if (workspace.remoteHostId) {
                 const remotePath = path.posix.join(workspace.path, filePath);
-                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
+                if (!isPathWithin(workspace.path, remotePath, path.posix)) {
                     return res.status(403).json({ error: 'Access denied' });
                 }
                 try {
@@ -30259,10 +30297,14 @@ Never:
         }
     }
 
+    private resolveWorkspaceEntry(workspace: { path: string; remoteHostId?: string | null }, rel: unknown, allowRoot = false): string | null {
+        return resolveWorkspaceEntry(workspace.path, !!workspace.remoteHostId, rel, allowRoot);
+    }
+
     private async createWorkspaceDirectory(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { dirPath } = req.body;
+            const { dirPath } = req.body ?? {};
 
             if (!dirPath) {
                 return res.status(400).json({ error: 'Directory path is required' });
@@ -30273,23 +30315,14 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (workspace.remoteHostId) {
-                const remotePath = path.posix.join(workspace.path, dirPath);
-                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
-                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
-                }
-                await getRemoteDaemon(workspace.remoteHostId).call('mkdir', { path: remotePath, recursive: true });
-                return res.json({ success: true, path: dirPath });
+            const fullPath = this.resolveWorkspaceEntry(workspace, dirPath, true);
+            if (!fullPath) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
-            const fullPath = path.join(workspace.path, dirPath);
-
-            // Security check: ensure path is within workspace
-            const resolvedPath = path.resolve(fullPath);
-            const resolvedWorkspacePath = path.resolve(workspace.path);
-
-            if (!resolvedPath.startsWith(resolvedWorkspacePath)) {
-                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            if (workspace.remoteHostId) {
+                await getRemoteDaemon(workspace.remoteHostId).call('mkdir', { path: fullPath, recursive: true });
+                return res.json({ success: true, path: dirPath });
             }
 
             await fs.promises.mkdir(fullPath, { recursive: true });
@@ -30306,7 +30339,7 @@ Never:
     private async renameWorkspaceFile(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { oldPath, newName } = req.body;
+            const { oldPath, newName } = req.body ?? {};
 
             if (!oldPath || !newName) {
                 return res.status(400).json({ error: 'Old path and new name are required' });
@@ -30317,28 +30350,16 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (workspace.remoteHostId) {
-                const remoteOld = path.posix.join(workspace.path, oldPath);
-                const remoteNew = path.posix.join(path.posix.dirname(remoteOld), newName);
-                const root = path.posix.resolve(workspace.path);
-                if (!path.posix.resolve(remoteOld).startsWith(root) || !path.posix.resolve(remoteNew).startsWith(root)) {
-                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
-                }
-                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: remoteOld, to: remoteNew });
-                return res.json({ success: true, newPath: path.posix.relative(workspace.path, remoteNew) });
+            const p = workspace.remoteHostId ? path.posix : path;
+            const fullOldPath = this.resolveWorkspaceEntry(workspace, oldPath);
+            const fullNewPath = fullOldPath && typeof newName === 'string' ? joinWithin(p.dirname(fullOldPath), newName, p) : null;
+            if (!fullOldPath || !fullNewPath || !isPathWithin(workspace.path, fullNewPath, p) || fullNewPath === p.resolve(workspace.path)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
-            const fullOldPath = path.join(workspace.path, oldPath);
-            const parentDir = path.dirname(fullOldPath);
-            const fullNewPath = path.join(parentDir, newName);
-
-            // Security check: ensure paths are within workspace
-            const resolvedOldPath = path.resolve(fullOldPath);
-            const resolvedNewPath = path.resolve(fullNewPath);
-            const resolvedWorkspacePath = path.resolve(workspace.path);
-
-            if (!resolvedOldPath.startsWith(resolvedWorkspacePath) || !resolvedNewPath.startsWith(resolvedWorkspacePath)) {
-                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            if (workspace.remoteHostId) {
+                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: fullOldPath, to: fullNewPath });
+                return res.json({ success: true, newPath: path.posix.relative(workspace.path, fullNewPath) });
             }
 
             await fs.promises.rename(fullOldPath, fullNewPath);
@@ -30355,7 +30376,7 @@ Never:
     private async copyWorkspaceFile(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { sourcePath, destinationPath } = req.body;
+            const { sourcePath, destinationPath } = req.body ?? {};
 
             if (!sourcePath || !destinationPath) {
                 return res.status(400).json({ error: 'Source and destination paths are required' });
@@ -30366,33 +30387,21 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            const fullSourcePath = this.resolveWorkspaceEntry(workspace, sourcePath);
+            const fullDestPath = this.resolveWorkspaceEntry(workspace, destinationPath);
+            if (!fullSourcePath || !fullDestPath) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
             if (workspace.remoteHostId) {
                 const daemon = getRemoteDaemon(workspace.remoteHostId);
-                const remoteSource = path.posix.join(workspace.path, sourcePath);
-                const remoteDest = path.posix.join(workspace.path, destinationPath);
-                const root = path.posix.resolve(workspace.path);
-                if (!path.posix.resolve(remoteSource).startsWith(root) || !path.posix.resolve(remoteDest).startsWith(root)) {
-                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
-                }
-                const stat = await daemon.call<{ type: string }>('stat', { path: remoteSource });
+                const stat = await daemon.call<{ type: string }>('stat', { path: fullSourcePath });
                 if (stat.type === 'directory') {
                     return res.status(400).json({ error: 'Copying directories is not supported on remote workspaces yet' });
                 }
-                const file = await daemon.call<{ b64: string }>('readFile', { path: remoteSource });
-                await daemon.call('writeFile', { path: remoteDest, b64: file.b64, mkdirp: true });
+                const file = await daemon.call<{ b64: string }>('readFile', { path: fullSourcePath });
+                await daemon.call('writeFile', { path: fullDestPath, b64: file.b64, mkdirp: true });
                 return res.json({ success: true, destinationPath });
-            }
-
-            const fullSourcePath = path.join(workspace.path, sourcePath);
-            const fullDestPath = path.join(workspace.path, destinationPath);
-
-            // Security check
-            const resolvedSourcePath = path.resolve(fullSourcePath);
-            const resolvedDestPath = path.resolve(fullDestPath);
-            const resolvedWorkspacePath = path.resolve(workspace.path);
-
-            if (!resolvedSourcePath.startsWith(resolvedWorkspacePath) || !resolvedDestPath.startsWith(resolvedWorkspacePath)) {
-                return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
             const stats = await fs.promises.stat(fullSourcePath);
@@ -30415,7 +30424,7 @@ Never:
     private async moveWorkspaceFile(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { sourcePath, destinationPath } = req.body;
+            const { sourcePath, destinationPath } = req.body ?? {};
 
             if (!sourcePath || !destinationPath) {
                 return res.status(400).json({ error: 'Source and destination paths are required' });
@@ -30426,27 +30435,15 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (workspace.remoteHostId) {
-                const remoteSource = path.posix.join(workspace.path, sourcePath);
-                const remoteDest = path.posix.join(workspace.path, destinationPath);
-                const root = path.posix.resolve(workspace.path);
-                if (!path.posix.resolve(remoteSource).startsWith(root) || !path.posix.resolve(remoteDest).startsWith(root)) {
-                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
-                }
-                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: remoteSource, to: remoteDest });
-                return res.json({ success: true, destinationPath });
+            const fullSourcePath = this.resolveWorkspaceEntry(workspace, sourcePath);
+            const fullDestPath = this.resolveWorkspaceEntry(workspace, destinationPath);
+            if (!fullSourcePath || !fullDestPath) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
-            const fullSourcePath = path.join(workspace.path, sourcePath);
-            const fullDestPath = path.join(workspace.path, destinationPath);
-
-            // Security check
-            const resolvedSourcePath = path.resolve(fullSourcePath);
-            const resolvedDestPath = path.resolve(fullDestPath);
-            const resolvedWorkspacePath = path.resolve(workspace.path);
-
-            if (!resolvedSourcePath.startsWith(resolvedWorkspacePath) || !resolvedDestPath.startsWith(resolvedWorkspacePath)) {
-                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            if (workspace.remoteHostId) {
+                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: fullSourcePath, to: fullDestPath });
+                return res.json({ success: true, destinationPath });
             }
 
             await fs.promises.rename(fullSourcePath, fullDestPath);
@@ -30474,26 +30471,17 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (workspace.remoteHostId) {
-                const remotePath = path.posix.join(workspace.path, filePath);
-                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
-                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
-                }
-                await getRemoteDaemon(workspace.remoteHostId).call('rm', { path: remotePath, recursive: true });
-                return res.json({ success: true });
-            }
-
-            const fullPath = path.join(workspace.path, filePath);
-
-            // Security check
-            const resolvedPath = path.resolve(fullPath);
-            const resolvedWorkspacePath = path.resolve(workspace.path);
-
-            if (!resolvedPath.startsWith(resolvedWorkspacePath)) {
+            const fullPath = this.resolveWorkspaceEntry(workspace, filePath);
+            if (!fullPath) {
                 return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
-            const stats = await fs.promises.stat(fullPath);
+            if (workspace.remoteHostId) {
+                await getRemoteDaemon(workspace.remoteHostId).call('rm', { path: fullPath, recursive: true });
+                return res.json({ success: true });
+            }
+
+            const stats = await fs.promises.lstat(fullPath);
             if (stats.isDirectory()) {
                 await fs.promises.rm(fullPath, { recursive: true });
             } else {
@@ -30567,6 +30555,11 @@ Never:
             const stopped = await previewServerManager.stopServer(id);
 
             if (!stopped) {
+                // Stop first, so a server left over from a deleted workspace can
+                // still be stopped; only then tell an unknown id apart.
+                if (!databaseService.getWorkspaceById(id)) {
+                    return res.status(404).json({ error: 'Workspace not found' });
+                }
                 return res.status(404).json({ error: 'No preview server running for this workspace' });
             }
 
@@ -31224,7 +31217,7 @@ Rules:
     private async createGitWorktree(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { branch, path: targetPath, createBranch = true, useWorktrunk = false, runSetup = true } = req.body;
+            const { branch, path: targetPath, createBranch = true, useWorktrunk = false, runSetup = true } = req.body ?? {};
 
             if (!branch) {
                 return res.status(400).json({ error: 'Branch name is required' });
@@ -31273,6 +31266,8 @@ Rules:
                 createdAt: now,
                 updatedAt: now,
             });
+            // Other windows learn about it the same way as POST /api/workspaces.
+            this.broadcastThreadSync('workspace_created', newWorkspace);
 
             // Run dependency setup if requested
             let setupResult: worktrunkService.DependencySetupResult | null = null;
@@ -31295,7 +31290,7 @@ Rules:
     private async deleteGitWorktree(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { worktreePath, force = false, deleteWorkspace: deleteWorkspaceEntry = true } = req.body;
+            const { worktreePath, force = false, deleteWorkspace: deleteWorkspaceEntry = true } = req.body ?? {};
 
             if (!worktreePath) {
                 return res.status(400).json({ error: 'Worktree path is required' });
@@ -31312,11 +31307,13 @@ Rules:
 
             // Delete the linked workspace entry if requested
             if (deleteWorkspaceEntry) {
-                // Find workspace with this path and parentWorkspaceId
-                const allWorkspaces = databaseService.getAllWorkspaces({ includeHiddenTemporary: true });
+                // Find workspace with this path and parentWorkspaceId. Worktree
+                // workspaces are left out of getAllWorkspaces by default, so ask
+                // for them — otherwise the row outlives its folder.
+                const allWorkspaces = databaseService.getAllWorkspaces({ includeHiddenTemporary: true, includeWorktrees: true, includeArchived: true });
                 const worktreeWorkspace = allWorkspaces.find(w => w.path === worktreePath && w.parentWorkspaceId === id);
-                if (worktreeWorkspace) {
-                    databaseService.deleteWorkspace(worktreeWorkspace.id);
+                if (worktreeWorkspace && databaseService.deleteWorkspace(worktreeWorkspace.id)) {
+                    this.broadcastThreadSync('workspace_deleted', { id: worktreeWorkspace.id });
                 }
             }
 
@@ -31688,15 +31685,21 @@ ${result.logs}
     private async resolveConflict(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { filePath, content } = req.body;
+            const { filePath, content } = req.body ?? {};
 
             const workspace = databaseService.getWorkspaceById(id);
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (!filePath || content === undefined) {
+            if (!filePath || typeof filePath !== 'string' || typeof content !== 'string') {
                 return res.status(400).json({ error: 'filePath and content are required' });
+            }
+            // The path comes from the client and the tree from a git checkout
+            // (which can carry symlinks): it must land inside the repository.
+            const target = realPathWithin(workspace.path, filePath);
+            if (!target || target === path.resolve(workspace.path)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
             await gitService.resolveConflict(workspace.path, filePath, content);
@@ -31819,7 +31822,9 @@ ${result.logs}
                 }
 
                 // Delete the workspace entry
-                databaseService.deleteWorkspace(id);
+                if (databaseService.deleteWorkspace(id)) {
+                    this.broadcastThreadSync('workspace_deleted', { id });
+                }
 
                 if (action === 'archive') {
                     // Archive (delete) threads associated with this workspace
@@ -32647,7 +32652,12 @@ ${result.logs}
     private async updateSkill(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { enabled, sortOrder } = req.body;
+            const { enabled, sortOrder } = req.body ?? {};
+
+            if (enabled === undefined && sortOrder === undefined) {
+                res.status(400).json({ error: 'enabled or sortOrder is required' });
+                return;
+            }
 
             let skill: Skill | null = null;
 
@@ -33117,7 +33127,10 @@ ${result.logs}
 
     private updateHooksConfig(req: express.Request, res: express.Response) {
         try {
-            const { config } = req.body;
+            const { config } = req.body ?? {};
+            if (!config || typeof config !== 'object' || Array.isArray(config)) {
+                return res.status(400).json({ error: 'config (object) is required' });
+            }
             hooksManager.saveConfig(config);
             res.json({ config: hooksManager.getConfig() });
         } catch (error) {
@@ -34466,6 +34479,11 @@ Return a JSON array of 4-5 suggestion strings.`;
         return path.join(this.whisperModelsDir, `ggml-${modelId}.bin`);
     }
 
+    /** True when `modelId` names a single file in the models directory. */
+    private isValidWhisperModelId(modelId: unknown): modelId is string {
+        return isSafePathSegment(modelId) && isPathWithin(this.whisperModelsDir, this.getWhisperModelPath(modelId));
+    }
+
     private getWhisperModelUrl(modelId: string): string {
         return `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${modelId}.bin`;
     }
@@ -34673,6 +34691,11 @@ Return a JSON array of 4-5 suggestion strings.`;
     private async deleteWhisperModel(req: express.Request, res: express.Response) {
         try {
             const { modelId } = req.params;
+            // The id becomes part of a file name: refuse anything that is not
+            // one (an id with ../ deleted .bin files outside the directory).
+            if (!this.isValidWhisperModelId(modelId)) {
+                return res.status(400).json({ error: `Invalid model ID: ${modelId}` });
+            }
             const modelPath = this.getWhisperModelPath(modelId);
 
             // Cancel if currently downloading
@@ -34815,9 +34838,12 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
-    private async getTodosApi(_req: express.Request, res: express.Response) {
+    private async getTodosApi(req: express.Request, res: express.Response) {
         try {
-            const todos = getTodos();
+            // An HTTP request carries no tool-call context, so getTodos() alone
+            // is always empty here; ?threadId= reads that thread's list.
+            const threadId = typeof req.query.threadId === 'string' && req.query.threadId ? req.query.threadId : null;
+            const todos = threadId ? getTodosForThread(threadId) : getTodos();
             return res.json({ todos });
         } catch (error) {
             return res.status(500).json({ error: String(error) });

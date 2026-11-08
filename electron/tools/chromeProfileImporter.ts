@@ -439,6 +439,9 @@ export async function listHistory(opts: ListHistoryOptions): Promise<{ success: 
     if (!catalogFor(opts.source)) {
         return { success: false, error: `Unknown browser source: ${opts.source}`, entries: [] };
     }
+    if (typeof opts.profilePath !== 'string' || !opts.profilePath) {
+        return { success: false, error: 'profilePath is required', entries: [] };
+    }
     const historyDb = path.join(opts.profilePath, 'History');
     if (!fs.existsSync(historyDb)) {
         return { success: false, error: 'This profile has no History database.', entries: [] };

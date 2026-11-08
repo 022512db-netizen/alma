@@ -31,10 +31,24 @@ import {
 } from './service';
 import type { GenerateSmallText } from './extractor';
 
+/** Service errors that are the caller's fault, by message, with their status. */
+const CLIENT_ERRORS: Record<string, number> = {
+    'crystal not found': 404,
+    'invalid slot': 400,
+    'only seeds occupy slots': 400,
+    'unknown crystal type': 400,
+    'field not in this type checklist': 400,
+};
+
+export function crystalErrorStatus(err: unknown): number {
+    const e = err as { message?: string; code?: string };
+    if (e.code === 'slots_full' || e.code === 'not_ready') return 409;
+    return (e.message && CLIENT_ERRORS[e.message]) || 500;
+}
+
 function fail(res: Response, err: unknown): void {
     const e = err as { message?: string; code?: string; validation?: unknown };
-    const status = e.code === 'slots_full' || e.code === 'not_ready' ? 409 : 500;
-    res.status(status).json({ error: e.message ?? String(err), code: e.code, validation: e.validation });
+    res.status(crystalErrorStatus(err)).json({ error: e.message ?? String(err), code: e.code, validation: e.validation });
 }
 
 export function registerCrystalRoutes(app: Application, deps: { broadcast: Broadcast; generateSmallText: GenerateSmallText }): void {
@@ -234,7 +248,15 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             const raw = await deps.generateSmallText(system, prompt);
             if (!raw) return res.status(503).json({ error: 'no model available for prefill' });
             const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-            const parsed = JSON.parse(cleaned) as Record<string, { value?: string; sources?: string[] } | null>;
+            let parsed: Record<string, { value?: string; sources?: string[] } | null> | null = null;
+            try {
+                parsed = JSON.parse(cleaned);
+            } catch {
+                // Not JSON: answered below as a bad upstream reply, not a 500.
+            }
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return res.status(502).json({ error: 'model gave no usable answer' });
+            }
             const validTags = new Set(sources.map(s => s.tag));
             const filled: string[] = [];
             for (const field of emptyFields) {

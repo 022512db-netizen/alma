@@ -451,7 +451,7 @@ export function setSlot(id: string, slot: number | null): CrystalRow {
     if (!crystal) throw new Error('crystal not found');
     if (crystal.origin !== 'seed' && slot !== null) throw new Error('only seeds occupy slots');
     if (slot !== null) {
-        if (slot < 1 || slot > THRESHOLDS.seedSlots) throw new Error('invalid slot');
+        if (!Number.isInteger(slot) || slot < 1 || slot > THRESHOLDS.seedSlots) throw new Error('invalid slot');
         const clash = activeSeeds().find(s => s.slot === slot && s.id !== id);
         if (clash) throw Object.assign(new Error('slots_full'), { code: 'slots_full' });
         crystal.dormant = 0;

@@ -8465,8 +8465,11 @@ export class DatabaseService {
         }
 
         const now = new Date().toISOString();
+        // The Omit<> above is type-only: an HTTP body arrives as is. Never let
+        // it rewrite the key or the creation time.
+        const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...fields } = updates as Partial<CustomTheme>;
         const updateData: Partial<NewCustomTheme> = {
-            ...updates,
+            ...fields,
             updatedAt: now,
         };
 

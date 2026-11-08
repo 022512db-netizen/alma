@@ -93,6 +93,7 @@ export function registerThreadBriefRoutes(app: Application, deps: { broadcast: B
     app.post('/api/project-suggestions/:id/dismiss', (req: Request, res: Response) => {
         const dismissed = dismissSuggestion(req.params.id, deps.broadcast);
         if (!dismissed) return res.status(404).json({ error: 'not found' });
+        if (dismissed === 'accepted') return res.status(409).json({ error: 'suggestion already accepted' });
         res.json(dismissed);
     });
 

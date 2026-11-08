@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { resolveHostIdForPath, buildRemoteGitArgs } from './remote/remoteHostService';
+import { realPathWithin } from './pathContainment';
 
 // Types
 export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'ignored' | 'conflicted';
@@ -115,7 +116,9 @@ async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedEx
             if (allowedExitCodes.includes(exitCode)) {
                 resolve(stdout);
             } else {
-                reject(new Error(stderr || `Git command failed with code ${exitCode}`));
+                // Some failures (`git commit` with nothing staged) explain
+                // themselves on stdout only; keep that over a bare exit code.
+                reject(new Error(stderr.trim() || stdout.trim() || `Git command failed with code ${exitCode}`));
             }
         });
 
@@ -686,7 +689,7 @@ export async function getDiffStats(workspacePath: string): Promise<DiffStats> {
 
 // Get branches
 export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
-    const output = await runGit(workspacePath, ['branch', '-a', '--format=%(HEAD)%(refname:short)%00%(upstream:short)%00%(refname:rstrip=-3)']);
+    const output = await runGit(workspacePath, ['branch', '-a', '--format=%(HEAD)%(refname:short)%00%(upstream:short)%00%(refname:rstrip=-2)']);
     const lines = output.split('\n').filter(line => line.length > 0);
     const branches: GitBranch[] = [];
 
@@ -695,6 +698,7 @@ export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
         const current = nameWithHead.startsWith('*');
         // %(HEAD) outputs '*' for current branch and ' ' for others, so always remove the first char
         const name = nameWithHead.substring(1);
+        // rstrip=-2 keeps the first two components: "refs/remotes" or "refs/heads".
         const isRemote = remoteInfo === 'refs/remotes';
 
         branches.push({
@@ -1350,13 +1354,18 @@ export async function getConflictedFiles(workspacePath: string): Promise<Conflic
 
 // Resolve a conflict by writing the resolved content
 export async function resolveConflict(workspacePath: string, filePath: string, resolvedContent: string): Promise<void> {
-    const fullPath = path.join(workspacePath, filePath);
+    // Never write outside the repository, including through a symlink the
+    // checkout carries.
+    const fullPath = realPathWithin(workspacePath, filePath);
+    if (!fullPath || fullPath === path.resolve(workspacePath)) {
+        throw new Error('Access denied: path traversal detected');
+    }
 
     // Write the resolved content
     fs.writeFileSync(fullPath, resolvedContent, 'utf-8');
 
     // Stage the resolved file
-    await runGit(workspacePath, ['add', filePath]);
+    await runGit(workspacePath, ['add', '--', filePath]);
 }
 
 // Continue the rebase after resolving conflicts

@@ -544,6 +544,8 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         }
         const updated = databaseService.updateWorkspace(id, { pinnedReferences: JSON.stringify(pins) });
         if (!updated) return res.status(404).json({ error: 'Workspace not found' });
+        // Like every other workspace-row write, so other windows drop stale pins.
+        deps.broadcast('workspace_updated', databaseService.getWorkspaceById(id));
         return res.json({ own: pins, effective: databaseService.getWorkspacePinnedReferences(id) });
     });
 

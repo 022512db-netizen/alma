@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
@@ -121,5 +123,26 @@ describe('isEmbeddingRuntimeError', () => {
         expect(isEmbeddingRuntimeError(new TypeError('fetch failed'))).toBe(false);
         const notFound = new Error('Could not locate file: "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model.onnx".');
         expect(isEmbeddingRuntimeError(notFound)).toBe(false);
+    });
+});
+
+describe('LocalEmbeddingService.deleteModel', () => {
+    it('refuses ids outside the curated list and touches nothing', () => {
+        const svc = new LocalEmbeddingService({ inProcess: true });
+        svc.initialize();
+        const cacheDir = svc.getCacheDir();
+        const sentinel = path.join(path.dirname(cacheDir), 'ct-keep');
+        fs.mkdirSync(sentinel, { recursive: true });
+        try {
+            for (const id of ['../ct-keep', '..', 'models--x', '', '../../etc']) {
+                expect(svc.deleteModel(id)).toBe(false);
+            }
+            expect(fs.existsSync(sentinel)).toBe(true);
+            expect(fs.existsSync(cacheDir)).toBe(true);
+            // A curated id is accepted even when nothing is cached.
+            expect(svc.deleteModel(AVAILABLE_LOCAL_MODELS[0].id)).toBe(true);
+        } finally {
+            fs.rmSync(sentinel, { recursive: true, force: true });
+        }
     });
 });

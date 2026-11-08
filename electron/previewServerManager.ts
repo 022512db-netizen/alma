@@ -1,4 +1,5 @@
 import { spawn, ChildProcess } from 'node:child_process';
+import { isPathWithin } from './pathContainment';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -319,7 +320,7 @@ export class PreviewServerManager {
                     // Ensure the file is within the workspace
                     const resolvedWorkspace = path.resolve(workspacePath);
                     const resolvedFile = path.resolve(filePath);
-                    if (!resolvedFile.startsWith(resolvedWorkspace)) {
+                    if (!isPathWithin(resolvedWorkspace, resolvedFile)) {
                         res.writeHead(403);
                         res.end('Forbidden');
                         return;

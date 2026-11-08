@@ -318,7 +318,11 @@ class ThemeManager {
      * Get the currently applied theme ID
      */
     getCurrentThemeId(): string | null {
-        return this.currentThemeId;
+        // Only a theme that is still registered: uninstalling (or disabling)
+        // the plugin that provides the applied theme leaves no theme to
+        // report. The id is kept, so a plugin reload that registers the
+        // theme again reports it again.
+        return this.currentThemeId && this.themes.has(this.currentThemeId) ? this.currentThemeId : null;
     }
 
     /**
