@@ -332,7 +332,7 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	case strings.Contains(pt.MediaType, "image"):
 		// relative inline-block my-2 group/img, with the Annotate & Edit
 		// button that shows on hover at top-2 right-2.
-		box := ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start) // w5: inline-block, so the button sits on the image
+		box := ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start).MaxWidthPercent(100) // w5: inline-block, so the button sits on the image
 		hov := box.Hovered()
 		box.Children(func() {
 			a.msgImage(c, p, ts, pt.URL, pt.Filename, wh*.6, radiusXl, true)

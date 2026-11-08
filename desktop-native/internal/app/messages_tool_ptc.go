@@ -373,7 +373,7 @@ func (a *App) msgToolImagesView(c *ui.Context, p *theme.Palette, pt *api.Part, i
 	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
 		a.msgSectionTitle(c, p, "toolBlock.result", "Result")
 		for i, im := range img.images {
-			ui.Column(c.Key(fmt.Sprint("img", i))).AlignItems(ui.Start).Children(func() {
+			ui.Column(c.Key(fmt.Sprint("img", i))).AlignItems(ui.Start).MaxWidthPercent(100).Children(func() {
 				a.msgImage(c, p, nil, im.url, "", 360, 8.125, true)
 			})
 		}

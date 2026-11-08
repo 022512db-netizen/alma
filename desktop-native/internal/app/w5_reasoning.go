@@ -161,7 +161,7 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 				Enter: &ui.Motion{Y: -6.5}, Exit: &ui.Motion{Y: -6.5}})
 		body.Children(func() {
 			markdown.View(c, rp.Text, a.w5ReasonOptions(p))
-			ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).Children(func() {
+			ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
 				a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
 			})
 		})
