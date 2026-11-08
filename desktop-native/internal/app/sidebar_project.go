@@ -735,7 +735,10 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 	hdr := ui.Row(c.Key("sbProjHdr")).Height(26).Shrink(0).Margin(0, 0, 3.25, 0).PaddingX(6.5).AlignItems(ui.Center)
 	hov := hdr.Hovered()
 	hdr.Children(func() {
-		ui.Row(c).Gap(3.25).PaddingStart(14.25).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			// The column Pinned's chevron takes holds the Projects mode's
+			// icon, so the header doesn't start with a gap.
+			ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
 			label := i18n.T("workspace.selectDirectory", "Add Project")
 			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
