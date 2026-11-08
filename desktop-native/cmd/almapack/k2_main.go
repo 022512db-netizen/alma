@@ -70,6 +70,9 @@ func (p *packer) k2Prepare() error {
 	if p.goos == "windows" && !p.k2.explicit["installer"] {
 		p.installer = true
 	}
+	if err := p.m12PinNode(); err != nil { // m12_macos12.go
+		return err
+	}
 	if p.k2.fetchNode != "" {
 		if p.k2.explicit["node"] {
 			return fmt.Errorf("-node and -fetch-node: give one")
@@ -78,7 +81,7 @@ func (p *packer) k2Prepare() error {
 		if err != nil {
 			return err
 		}
-		p.node = node
+		p.node, p.m12.nodeVersion = node, strings.TrimPrefix(p.k2.fetchNode, "v")
 	}
 	return p.k2EnsureCLI()
 }

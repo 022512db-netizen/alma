@@ -219,6 +219,8 @@ func (p *packer) stage() error {
 			return err
 		}
 		abi, _ = output("", node, "-p", "process.versions.modules")
+	} else if v := p.m12.nodeVersion; v != "" { // m12_macos12.go: fetched for the target
+		nodeVersion, abi = "v"+v, m12NodeABI[m12Major(v)]
 	}
 	logf("Bundling Node %s (ABI %s) from %s", nodeVersion, abi, node)
 
@@ -275,6 +277,12 @@ func (p *packer) stage() error {
 		installArgs = append(installArgs, "--os="+platform, "--cpu="+arch)
 		installArgs = append(installArgs, "--force") // k2: npm refuses a named dependency of another cpu (whisper's platform package) without it
 		env = append(env, "npm_config_platform="+platform, "npm_config_arch="+arch)
+		if nodeVersion != "" {
+			// m12: prebuild-install picks the ABI of the Node that runs it
+			// (the host's) unless told the target's; better-sqlite3 would
+			// then load nowhere when the two differ.
+			env = append(env, "npm_config_target="+strings.TrimPrefix(nodeVersion, "v"), "npm_config_runtime=node")
+		}
 	}
 	npmBin, npmArgs := npm[0], append(npm[1:len(npm):len(npm)], installArgs...)
 	logf("npm install %s", strings.Join(sortedPairs(deps), " "))
@@ -383,7 +391,7 @@ func (p *packer) stage() error {
 		"out":        filepath.Join(p.out, "app"),
 		"urlSchemes": []string{"alma"},
 		"macos": map[string]any{
-			"minimumSystemVersion": "12.0",
+			"minimumSystemVersion": macMinimumSystemVersion, // m12_macos12.go
 			"entitlements":         ent,
 			// The bundled Node runs JavaScript under the hardened runtime:
 			// it needs Electron's JIT and library-validation exemptions.

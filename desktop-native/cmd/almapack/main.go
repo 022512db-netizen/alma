@@ -44,9 +44,10 @@ type packer struct {
 
 	proj string // generated mygo project
 
-	k2 k2Opts // k2_main.go
-	x4 x4Opts // x4_*.go
-	z1 z1Opts // z1_electron.go
+	k2  k2Opts  // k2_main.go
+	x4  x4Opts  // x4_*.go
+	z1  z1Opts  // z1_electron.go
+	m12 m12Opts // m12_macos12.go
 }
 
 func main() {
@@ -75,11 +76,15 @@ func run() error {
 	p.k2Flags()
 	p.x4Flags()
 	p.z1Flags()
+	p.m12Flags()
 	flag.Parse()
 	if done, err := p.k2Parsed(); done {
 		return err
 	}
 	if done, err := p.x4Parsed(); done { // x4_sign.go
+		return err
+	}
+	if done, err := p.m12Parsed(); done { // m12_macos12.go
 		return err
 	}
 
@@ -149,6 +154,11 @@ func run() error {
 	}
 	if err := p.k2CheckArch(app); err != nil {
 		return err
+	}
+	if p.goos == "darwin" {
+		if err := m12CheckApp(app); err != nil { // m12_macos12.go
+			return err
+		}
 	}
 	if p.goos == "darwin" {
 		if err := p.notarize(app); err != nil {

@@ -639,8 +639,32 @@ and its helpers copied verbatim. Logs are in `z1-out/e2e/`.
   Both can share one feed.
 - When cross packaging (`-target` ≠ host), `-node` must be a Node for the
   target, or use `-fetch-node`. Only prebuilt natives work, and nothing is load-checked.
-- The bundled Node is whatever `-node` or PATH gives. Pin it to the Node
-  that `build:server` targets.
+- On Windows and Linux the bundled Node is whatever `-node`, `-fetch-node`
+  or PATH gives. On macOS it is always Node 22 (`darwinNodeVersion` in
+  `cmd/almapack/m12_macos12.go`): Node 23 and later are built for macOS
+  13.5, and Alma runs on macOS 12. A `-fetch-node` of another major becomes
+  `darwinNodeVersion`, and so does a `-node`/PATH Node of another major when
+  it runs on this machine. A cross build tells npm the target Node
+  (`npm_config_target`), so better-sqlite3's prebuilt is for ABI 127, not the
+  ABI of the host's Node.
+- **macOS 12 floor (m12).** mygo links the executable with
+  `-macos=<minimumSystemVersion>`, because Go 1.27's linker writes 13.0
+  otherwise. After the build, almapack reads every Mach-O's
+  `LC_BUILD_VERSION`/`LC_VERSION_MIN_MACOSX` and fails if one needs a newer
+  macOS than Info.plist's `LSMinimumSystemVersion` (`-check-macos-min
+  Alma.app` runs only this check). The exceptions are listed in
+  `m12LateBinaries`: they load only when their feature is used, and on an
+  older macOS that feature says why:
+  - Bun (13.0) handles code runs, previews, plugins and sherpa TTS
+    (`electron/bunPath.ts`);
+  - onnxruntime (13.3) handles local embedding models
+    (`localEmbeddingUnsupportedReason`);
+  - whisper.node (15.0) handles speech input;
+  - sqlite-vec (13.0/14.0) handles memory vector search, which is turned off
+    when it does not load;
+  - font-list's helpers (13.1/15.0) fall back to `system_profiler`;
+  - the Computer Use helper (13.0) is refused by `internal/asdaemon` before
+    it spawns.
 - Delta updates: `almapack release` writes `<artifact>.blockmap`
   (content-defined chunks, SHA-256 each) next to every zip, dmg, installer
   and AppImage. The updater keeps the installed

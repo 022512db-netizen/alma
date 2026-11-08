@@ -231,6 +231,16 @@ func buildPlatform(c *Config, goos, goarch string, opts buildOptions) ([]string,
 		// A GUI app, not a console one.
 		ldflags += " -H=windowsgui"
 	}
+	env := []string{"GOOS=" + goos}
+	if goos == "darwin" {
+		// The executable says the oldest macOS it runs on is the
+		// Info.plist's: Go's internal linker otherwise writes its own
+		// floor (13.0 as of Go 1.27), and macOS 12 refuses to start the
+		// app. A cgo build links with clang, which reads the variable.
+		min := c.MacOS.MinimumSystemVersion
+		ldflags += " -macos=" + min
+		env = append(env, "MACOSX_DEPLOYMENT_TARGET="+min)
+	}
 	ldflags += extraLDFlags()
 	compile := func(arch, out string) error {
 		t := con.start("Compiling " + goos + "/" + arch)
@@ -251,7 +261,7 @@ func buildPlatform(c *Config, goos, goarch string, opts buildOptions) ([]string,
 			if overlay != "" {
 				flags = append(flags, "-overlay", overlay)
 			}
-			return goBuild(context.Background(), c, t, out, []string{"GOOS=" + goos, "GOARCH=" + arch}, flags...)
+			return goBuild(context.Background(), c, t, out, append(env[:len(env):len(env)], "GOARCH="+arch), flags...)
 		}()
 		return t.end(err, "Compiled "+goos+"/"+arch)
 	}
