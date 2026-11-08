@@ -11,10 +11,13 @@ import (
 // The on-device "Read Aloud" endpoints (ttsSpeechApiClient.ts).
 
 // TTSModelStatus is GET /api/tts/speech/model-status.
+// Zh/En: a voice can read that language (the active MLX engine, or the
+// sherpa model on disk); Available: an MLX engine is active or sherpa runs.
 type TTSModelStatus struct {
-	Zh        bool `json:"zh"`
-	En        bool `json:"en"`
-	Available bool `json:"available"`
+	Zh        bool   `json:"zh"`
+	En        bool   `json:"en"`
+	Available bool   `json:"available"`
+	Engine    string `json:"engine,omitempty"`
 }
 
 // TTSEvent is one /api/tts/speech/events SSE message.

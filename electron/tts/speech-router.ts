@@ -125,3 +125,37 @@ export class SpeechRouter {
         return backend.synth(text);
     }
 }
+
+export interface SpeechStatusInput {
+    /** sherpa can run here (bun + worker script + sherpa-onnx-node all present). */
+    sherpaAvailable: boolean;
+    /** Which sherpa voice models (MeloTTS zh / Kokoro en) are on disk. */
+    sherpaModels: { zh: boolean; en: boolean };
+    /** The MLX engine that reads right now (SpeechRouter.activeMlxEngine()), or null. */
+    activeEngine: MlxEngineId | null;
+}
+
+export interface SpeechStatus {
+    zh: boolean;
+    en: boolean;
+    /** On-device speech can read: an MLX engine is active, or sherpa can run. */
+    available: boolean;
+    /** The engine that reads now. */
+    engine: SpeechEngineId;
+}
+
+/**
+ * GET /api/tts/speech/model-status. Every MLX engine (CosyVoice 2/3, Qwen3)
+ * reads Chinese and English, so while one is active both voices are usable
+ * whatever sherpa models are on disk — and speech is available even where
+ * sherpa can't run (the native app's bundle has no sherpa-onnx-node).
+ */
+export function speechStatus({ sherpaAvailable, sherpaModels, activeEngine }: SpeechStatusInput): SpeechStatus {
+    const mlx = activeEngine !== null;
+    return {
+        zh: mlx || sherpaModels.zh,
+        en: mlx || sherpaModels.en,
+        available: mlx || sherpaAvailable,
+        engine: activeEngine ?? 'sherpa',
+    };
+}

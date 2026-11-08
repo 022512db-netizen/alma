@@ -6862,6 +6862,10 @@ export class APIServer {
         this.app.post('/api/tts/speech/ensure-model', async (req, res) => {
             try {
                 const lang = req.body?.lang === 'en' ? 'en' : 'zh';
+                if (await sherpaTts.sherpaDownloadUseless()) {
+                    res.json({ ok: true });
+                    return;
+                }
                 await sherpaTts.ensureModel(lang);
                 res.json({ ok: true });
             } catch (error: unknown) {
@@ -6947,9 +6951,9 @@ export class APIServer {
             }
         });
 
-        // Which on-device voice models are present on disk.
+        // Which voices can read now (the active MLX engine, or sherpa models on disk) and whether on-device speech works.
         this.app.get('/api/tts/speech/model-status', async (_req, res) => {
-            res.json({ ...sherpaTts.getModelStatus(), available: await sherpaTts.isSherpaAvailable() });
+            res.json(await sherpaTts.getSpeechStatus());
         });
 
         // SSE stream of model download progress / ready / error events.

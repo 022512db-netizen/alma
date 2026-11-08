@@ -79,3 +79,16 @@ func TestGc1TTSEngineEventDecode(t *testing.T) {
 		t.Fatalf("events %+v", got)
 	}
 }
+
+// The Discord report (0.4.506, macOS 27.2): CosyVoice read fine while the
+// page said "not available" — model-status now answers for the MLX engine.
+func TestTTSModelStatusMlxEngine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"zh":true,"en":true,"available":true,"engine":"cosyvoice2"}`)
+	}))
+	defer srv.Close()
+	s, err := NewClient(srv.URL).TTSModelStatus(context.Background())
+	if err != nil || !s.Zh || !s.En || !s.Available || s.Engine != "cosyvoice2" {
+		t.Fatalf("status %+v %v", s, err)
+	}
+}

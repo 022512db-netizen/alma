@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SpeechRouter, type MlxBackend } from './speech-router';
+import { SpeechRouter, speechStatus, type MlxBackend } from './speech-router';
 import type { MlxEngineId, SpeechEngineId } from './mlx/engines';
 
 const clip = (rate: number, n = 100) => ({ sampleRate: rate, samples: new Float32Array(n).fill(0.1) });
@@ -141,5 +141,40 @@ describe('SpeechRouter fallback', () => {
         expect(router.activeMlxEngine()).toBeNull();
         router.reset('cosyvoice2');
         expect(router.activeMlxEngine()).toBe('cosyvoice2');
+    });
+});
+
+describe('speechStatus (GET /api/tts/speech/model-status)', () => {
+    it('is available with both voices while an MLX engine reads, even where sherpa cannot run', () => {
+        // The native app on Apple Silicon: no sherpa-onnx-node in the bundle, CosyVoice installed.
+        expect(speechStatus({ sherpaAvailable: false, sherpaModels: { zh: true, en: false }, activeEngine: 'cosyvoice2' })).toEqual({
+            zh: true,
+            en: true,
+            available: true,
+            engine: 'cosyvoice2',
+        });
+    });
+
+    it('reports sherpa models and availability when no MLX engine is active', () => {
+        expect(speechStatus({ sherpaAvailable: true, sherpaModels: { zh: false, en: true }, activeEngine: null })).toEqual({
+            zh: false,
+            en: true,
+            available: true,
+            engine: 'sherpa',
+        });
+    });
+
+    it('is unavailable when neither an MLX engine nor sherpa can read', () => {
+        expect(speechStatus({ sherpaAvailable: false, sherpaModels: { zh: true, en: false }, activeEngine: null })).toMatchObject({
+            available: false,
+            engine: 'sherpa',
+        });
+    });
+
+    it('follows the router: an engine in its failure cooldown no longer counts', async () => {
+        const { router } = setup('cosyvoice2', { cosyvoice2: backend({ start: async () => Promise.reject(new Error('boom')) }) });
+        expect(speechStatus({ sherpaAvailable: false, sherpaModels: { zh: false, en: false }, activeEngine: router.activeMlxEngine() }).available).toBe(true);
+        await router.synth('hi');
+        expect(speechStatus({ sherpaAvailable: false, sherpaModels: { zh: false, en: false }, activeEngine: router.activeMlxEngine() }).available).toBe(false);
     });
 });

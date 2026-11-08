@@ -194,6 +194,7 @@ func (a *App) gc1EngineSection(c *ui.Context, p *theme.Palette, s *settingsWindo
 					// select shows the server's engine, the saved one.
 					gc1TtsSet(s, map[string]any{"engine": v})
 					a.gc1TtsRefresh(st)
+					a.ttsRefresh(pageState[ttsState](s, "tts")) // the engine decides which voices read
 				}
 			})
 		})
@@ -227,6 +228,7 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 			a.update(func() {
 				delete(st.busy, id)
 				a.gc1TtsRefresh(st)
+				a.ttsRefresh(pageState[ttsState](&a.sw, "tts"))
 			})
 		}()
 	}

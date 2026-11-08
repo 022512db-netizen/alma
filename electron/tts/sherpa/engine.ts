@@ -30,6 +30,7 @@ import {
 } from './models';
 import { sherpaWorker } from './worker-client';
 import { createSpeechRuntime, type SpeechRuntime } from '../mlx/runtime';
+import { speechStatus, type SpeechStatus } from '../speech-router';
 import type { SynthResult } from '../mlx/worker-client';
 
 /** Build the sherpa OfflineTts config for a language (sent to the worker). */
@@ -239,6 +240,29 @@ export function getModelStatus(): TtsModelStatus {
         zh: ttsModelPresentForLang('zh'),
         en: ttsModelPresentForLang('en'),
     };
+}
+
+/**
+ * What Read Aloud can do right now: the voices usable per language and
+ * whether on-device speech works at all — through the active MLX engine or
+ * sherpa. Gating on sherpa alone reported "not available" on Macs where
+ * CosyVoice was reading fine (the native bundle ships no sherpa-onnx-node).
+ */
+export async function getSpeechStatus(): Promise<SpeechStatus> {
+    return speechStatus({
+        sherpaAvailable: await isSherpaAvailable(),
+        sherpaModels: getModelStatus(),
+        activeEngine: speechRuntime().activeEngine(),
+    });
+}
+
+/**
+ * True when ensure-model should skip the sherpa download: an MLX engine
+ * reads every language and sherpa can't run here, so the files would never
+ * be used.
+ */
+export async function sherpaDownloadUseless(): Promise<boolean> {
+    return speechRuntime().activeEngine() !== null && !(await isSherpaAvailable());
 }
 
 export function anyModelPresent(): boolean {

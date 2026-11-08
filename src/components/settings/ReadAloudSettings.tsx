@@ -96,8 +96,11 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
             .subscribeEvents(event => {
                 if (!mountedRef.current) return;
                 if ('engine' in event) {
-                    if (event.type !== 'engine-progress') void refreshEngines();
-                    else
+                    if (event.type !== 'engine-progress') {
+                        // An engine installed/removed/failed changes which voices can read.
+                        void refreshEngines();
+                        refreshStatus();
+                    } else
                         void refreshEngines(
                             prev =>
                                 prev && {
@@ -180,8 +183,12 @@ export function ReadAloudSettings({ settings, onUpdate }: ReadAloudSettingsProps
                     onSelect={engine => {
                         updateTts({ engine });
                         void refreshEngines();
+                        refreshStatus();
                     }}
-                    onChanged={() => void refreshEngines()}
+                    onChanged={() => {
+                        void refreshEngines();
+                        refreshStatus();
+                    }}
                 />
             )}
 

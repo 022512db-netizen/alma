@@ -10,9 +10,13 @@ import { fetchWithTimeout } from './fetchWithTimeout';
 export type SpeechLang = 'zh' | 'en';
 
 export interface TtsModelStatus {
+    /** A Chinese / English voice can read: the active MLX engine, or the sherpa model on disk. */
     zh: boolean;
     en: boolean;
+    /** On-device speech works: an MLX engine is active or sherpa can run. */
     available: boolean;
+    /** The engine reading now (absent from older servers). */
+    engine?: SpeechEngineId;
 }
 
 export interface TtsDownloadEvent {

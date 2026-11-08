@@ -296,6 +296,10 @@ func (a *App) ttsSubscribe(st *ttsState) {
 			a.update(func() {
 				if ev.Engine != "" { // gc1_tts_engines.go: an engine-* event
 					a.gc1TtsSettingsEvent(ev)
+					if ev.Type != "engine-progress" {
+						// An engine installed/removed/failed changes which voices can read.
+						a.ttsRefresh(st)
+					}
 					return
 				}
 				switch ev.Type {
