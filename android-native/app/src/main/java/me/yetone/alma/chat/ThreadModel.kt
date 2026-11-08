@@ -47,9 +47,16 @@ class ThreadModel private constructor(
     private val app: AppModel,
     private val draftNoProject: Boolean = false,
 ) {
+    /** The computer this conversation lives on. Everything it sends, fetches
+     *  or keeps goes there: once the phone has switched away, the model's
+     *  late work finds no connection rather than another computer's. */
+    val pairingId: String? = app.pairing?.id
+    private val liveApi get() = app.apiFor(pairingId)
+    private val liveSocket get() = app.socketFor(pairingId)
+
     var threadId by mutableStateOf(threadId); private set
     var thread by mutableStateOf<ChatThread?>(null); private set
-    val workspace = WorkspaceModel(threadId, app)
+    val workspace = WorkspaceModel(threadId, app, pairingId)
     var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
     var isGenerating by mutableStateOf(false); private set
     var loaded by mutableStateOf(false); private set
@@ -94,7 +101,7 @@ class ThreadModel private constructor(
             // Orders live rows that land before the first fetch does.
             takeServerPath(it.activePath)
         }
-        Log.chat.info("model init $threadId seeded=${thread != null} api=${app.api != null}")
+        Log.chat.info("model init $threadId seeded=${thread != null} api=${liveApi != null}")
         load()
     }
 
@@ -164,7 +171,7 @@ class ThreadModel private constructor(
         localSkillIds = if (id in localSkillIds) localSkillIds - id else localSkillIds + id
         val ids = localSkillIds
         if (!ensureCreated()) return
-        val api = app.api ?: return
+        val api = liveApi ?: return
         try {
             api.updateThread(threadId, JsonValue.of("skillIds" to ids))
             thread = thread?.copy(skillIds = ids)
@@ -189,7 +196,7 @@ class ThreadModel private constructor(
     private var compactionBaseline: Set<String>? = null
 
     suspend fun compact() {
-        val api = app.api
+        val api = liveApi
         if ((draftId != null && thread == null) || api == null || messages.size <= 1) {
             updateCompaction(Compaction.Nothing)
             return
@@ -263,10 +270,27 @@ class ThreadModel private constructor(
         if (!loaded) loadJob?.cancel()
     }
 
+    /** The phone switched to another computer: this model is done. What
+     *  was on its way to this one (sent and not yet acknowledged, or failed
+     *  and waiting for Retry) is held in this computer's outbox, which sends
+     *  it when the computer is back on screen (`restoreOutbox`). */
+    fun detach() {
+        loadJob?.cancel()
+        for (j in ackWatches.values) j.cancel()
+        ackWatches.clear()
+        val waiting = unacked.values.toList() + listOfNotNull(pendingSend)
+        // A draft never created on the computer has no thread to send into.
+        if (draftId == null || thread != null) {
+            for (p in waiting) SendOutbox.hold(pairingId, threadId, p.optimisticId, p.text)
+        }
+        unacked.clear()
+        pendingSend = null
+    }
+
     val needsLoad: Boolean get() = draftId == null && (!loaded || loadError != null)
 
     private suspend fun fetch() {
-        val api = app.api
+        val api = liveApi
         if (api == null) {
             Log.chat.error("fetch $threadId skipped: no api")
             return
@@ -356,8 +380,8 @@ class ThreadModel private constructor(
             fail("Couldn't send the photo to your computer: ${e.message}")
             return
         }
-        if (optimisticId != null) SendOutbox.put(threadId, optimisticId, text)
-        val socket = app.socket
+        if (optimisticId != null) SendOutbox.put(pairingId, threadId, optimisticId, text)
+        val socket = liveSocket
         if (socket == null) {
             Log.chat.error("send: no thread socket")
             fail(RelayError.NotConnected().message ?: "Not connected")
@@ -382,7 +406,7 @@ class ThreadModel private constructor(
 
     private suspend fun uploadInlineImages(files: List<FileAttachment>): List<FileAttachment> {
         if (files.none { it.dataURL.startsWith("data:image/") }) return files
-        val api = app.api ?: throw RelayError.NotConnected()
+        val api = liveApi ?: throw RelayError.NotConnected()
         val out = files.toMutableList()
         for ((i, f) in files.withIndex()) {
             if (!f.dataURL.startsWith("data:image/")) continue
@@ -415,7 +439,7 @@ class ThreadModel private constructor(
     }
 
     private fun acknowledge(optimisticId: String) {
-        SendOutbox.remove(threadId, optimisticId)
+        SendOutbox.remove(pairingId, threadId, optimisticId)
         if (unacked.remove(optimisticId) == null) return
         ackWatches.remove(optimisticId)?.cancel()
         Log.chat.info("send acknowledged $optimisticId")
@@ -431,11 +455,18 @@ class ThreadModel private constructor(
         }
     }
 
-    private fun restoreOutbox(snapshot: List<ChatMessage>) {
+    private suspend fun restoreOutbox(snapshot: List<ChatMessage>) {
         val landed = snapshot.mapNotNull { it.metadata.optimisticId }.toSet()
-        for (e in SendOutbox.entries(threadId)) {
-            if (e.id in landed) { SendOutbox.remove(threadId, e.id); continue }
+        for (e in SendOutbox.entries(pairingId, threadId)) {
+            if (e.id in landed) { SendOutbox.remove(pairingId, threadId, e.id); continue }
             if (unacked[e.id] != null || pendingSend?.optimisticId == e.id || messages.any { it.id == e.id }) continue
+            if (e.held) {
+                // Left behind by a switch, not failed: it goes now.
+                Log.chat.info("send ${e.id} held by a switch; sending to its computer")
+                SendOutbox.remove(pairingId, threadId, e.id)
+                send(e.text, emptyList())
+                continue
+            }
             Log.chat.error("send ${e.id} restored from the outbox: never reached the Mac")
             mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList()))
             pendingSend = PendingSend(e.id, e.text, emptyList(), MAX_AUTO_RESENDS)
@@ -460,13 +491,13 @@ class ThreadModel private constructor(
             }
             Log.chat.error("send $id never reached the Mac; resending")
             messages = messages.filter { it.id != id }
-            SendOutbox.remove(threadId, id)
+            SendOutbox.remove(pairingId, threadId, id)
             send(p.text, p.files, p.attempt + 1, p.replyTo)
         }
     }
 
     suspend fun retry(assistantMessageId: String) {
-        val socket = app.socket ?: return
+        val socket = liveSocket ?: return
         isGenerating = true
         lastError = null
         runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, retryOfMessageId = assistantMessageId)) }
@@ -485,7 +516,7 @@ class ThreadModel private constructor(
         if (p != null) {
             pendingSend = null
             messages = messages.filter { it.id != p.optimisticId }
-            SendOutbox.remove(threadId, p.optimisticId)
+            SendOutbox.remove(pairingId, threadId, p.optimisticId)
             send(p.text, p.files, replyTo = p.replyTo)
             return
         }
@@ -521,7 +552,7 @@ class ThreadModel private constructor(
      *  row to say. */
     suspend fun delete(m: ChatMessage): String? {
         if (m.isOptimistic) return null
-        val api = app.api ?: return RelayError.NotConnected().message
+        val api = liveApi ?: return RelayError.NotConnected().message
         try {
             api.deleteMessage(m.id)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -555,7 +586,7 @@ class ThreadModel private constructor(
      *  first; the Mac's answer (and its message_updated to every client)
      *  settles it, and a failure puts the old list back. */
     suspend fun toggleReaction(messageId: String, emoji: String) {
-        val api = app.api ?: return
+        val api = liveApi ?: return
         val current = messages.firstOrNull { it.id == messageId } ?: return
         val before = current.metadata.reactions
         val add = before.none { it.emoji == emoji }
@@ -579,7 +610,7 @@ class ThreadModel private constructor(
     }
 
     suspend fun switchVersion(messageId: String, direction: String) {
-        val api = app.api ?: return
+        val api = liveApi ?: return
         try {
             api.switchVersion(messageId, direction).let { takeServerPath(it) }
             fetch()
@@ -599,7 +630,7 @@ class ThreadModel private constructor(
         get() = messages.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
 
     suspend fun stop() {
-        val socket = app.socket ?: return
+        val socket = liveSocket ?: return
         runCatching { socket.stopGeneration(threadId) }
     }
 

@@ -40,7 +40,9 @@ import me.yetone.alma.pairing.PairingStore
 import me.yetone.alma.relay.RelayError
 import me.yetone.alma.relay.RelayTunnel
 import me.yetone.alma.relay.TunnelRoute
+import me.yetone.alma.chat.SendOutbox
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.PairingScoped
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import java.time.Instant
@@ -119,10 +121,22 @@ class AppModel {
     var requestedPush = false
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
-    var selectedModel by mutableStateOf<String?>(Defaults.string("composer.model"))
-    fun updateSelectedModel(v: String?) { selectedModel = v; Defaults.set("composer.model", v) }
-    var reasoningEffort by mutableStateOf<String?>(Defaults.string("composer.effort"))
-    fun updateReasoningEffort(v: String?) { reasoningEffort = v; Defaults.set("composer.effort", v) }
+    /** The model and effort picked for the computer on screen: each
+     *  computer has its own providers, so each keeps its own pick. */
+    var selectedModel by mutableStateOf<String?>(null); private set
+    fun updateSelectedModel(v: String?) { selectedModel = v; PairingScoped.set(PairingScoped.MODEL, pairing?.id, v) }
+    var reasoningEffort by mutableStateOf<String?>(null); private set
+    fun updateReasoningEffort(v: String?) { reasoningEffort = v; PairingScoped.set(PairingScoped.EFFORT, pairing?.id, v) }
+    private fun loadComposerPicks() {
+        selectedModel = PairingScoped.get(PairingScoped.MODEL, pairing?.id)
+        reasoningEffort = PairingScoped.get(PairingScoped.EFFORT, pairing?.id)
+    }
+
+    /** The connection to [pairingId], while it is the computer on screen.
+     *  Work begun for one computer asks through these, so after a switch it
+     *  finds nothing instead of reaching the next computer. */
+    fun apiFor(pairingId: String?): AlmaApi? = if (pairingId == pairing?.id) api else null
+    fun socketFor(pairingId: String?): ThreadSocket? = if (pairingId == pairing?.id) socket else null
 
     // Notifications (see PushNotifications.kt)
 
@@ -236,6 +250,8 @@ class AppModel {
         me.yetone.alma.support.DevFlags.env("ALMA_DEV_SWITCH")?.let { id ->
             scope.launch { kotlinx.coroutines.delay(3000); switchTo(id) }
         }
+        PairingScoped.migrate(pairing?.id)
+        loadComposerPicks()
         if (pairing != null) connect()
     }
 
@@ -255,6 +271,7 @@ class AppModel {
         disconnect()
         resetMacState()
         pairing = p
+        loadComposerPicks()
         connect()
     }
 
@@ -270,6 +287,8 @@ class AppModel {
             scope.launch { runCatching { api.backend.delete("/api/mobile/push-devices/" + java.net.URLEncoder.encode(token, "UTF-8")) } }
         }
         PairingStore.remove(id)
+        PairingScoped.forget(id)
+        me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
         pairings = PairingStore.loadAll()
         if (!isActive) return
         val next = pairings.firstOrNull()
@@ -279,6 +298,7 @@ class AppModel {
             disconnect()
             resetMacState()
             pairing = null
+            loadComposerPicks()
         }
     }
 
@@ -290,7 +310,11 @@ class AppModel {
         generatingIds = emptySet()
         personalRuns.reset()
         requestedThreadId = null
+        requestedPush = false
         landOnAnswerThreadId = null
+        visibleThread = null
+        pushCapable = null
+        movedToLocal = null
         status = ConnectionStatus.Unpaired
     }
 
@@ -326,7 +350,7 @@ class AppModel {
             launch { qs.start() }
             events.collect { if (isActive) handleQuestion(it) }
         }
-        val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id))
+        val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id), pairing.id)
         this.agents = agents
         agents.start()
         scope.launch { bootstrap() }
@@ -355,7 +379,12 @@ class AppModel {
         backend = null
         route = null
         api = null
+        // The conversations stay with their computer: what was still on its
+        // way there is held in its outbox and goes out when it is back on
+        // screen (ThreadModel.detach), never to the computer switched to.
+        for (m in threadModels.values.distinct()) m.detach()
         threadModels.clear()
+        modelHolds.clear()
     }
 
     /** Foreground / network change: the tunnel is usually dead by now. */
@@ -405,6 +434,10 @@ class AppModel {
             }
             status = ConnectionStatus.Online
             bootstrapRetryDelayMs = 2_000L
+            // Messages a switch left behind for this computer go out now,
+            // not when their chat is next opened: loading the model sends
+            // them (ThreadModel.restoreOutbox).
+            for (id in SendOutbox.heldThreadIds(pairing?.id)) if (threadModels[id] == null) threadModel(id)
             learnMacName(api)
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
@@ -504,9 +537,10 @@ class AppModel {
         return id
     }
 
-    fun adoptDraft(m: ThreadModel, id: String) { threadModels[id] = m }
+    fun adoptDraft(m: ThreadModel, id: String) { if (m.pairingId == pairing?.id) threadModels[id] = m }
 
     fun attach(m: ThreadModel) {
+        if (m.pairingId != pairing?.id) return
         threadModels[m.threadId] = m
         m.draftId?.let { threadModels[it] = m }
     }
@@ -540,8 +574,8 @@ class AppModel {
         if (d != null && threadModels[d] === m) threadModels.remove(d)
     }
 
-    suspend fun createThread(title: String, workspaceId: String? = null, noProject: Boolean = false): ChatThread {
-        val api = api ?: throw RelayError.NotConnected()
+    suspend fun createThread(title: String, workspaceId: String? = null, noProject: Boolean = false, pairingId: String? = pairing?.id): ChatThread {
+        val api = apiFor(pairingId) ?: throw RelayError.NotConnected()
         var t = api.createThread(title, selectedModel, reasoningEffort, workspaceId, noProject)
         // A computer from before `noProject` still files the chat under its
         // default project: take it back out. Not fatal: the row exists, and
@@ -549,7 +583,7 @@ class AppModel {
         if (noProject && workspaceId == null && t.workspaceId != null &&
             runCatching { api.updateThread(t.id, JsonValue.Obj(mapOf("workspaceId" to JsonValue.Null, "skipUpdatedAt" to JsonValue.Bool(true)))) }.isSuccess
         ) t = t.copy(workspaceId = null)
-        upsert(t)
+        if (pairingId == pairing?.id) upsert(t)
         return t
     }
 

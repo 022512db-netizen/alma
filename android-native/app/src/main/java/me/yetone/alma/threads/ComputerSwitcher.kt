@@ -1,0 +1,92 @@
+// The computer whose Alma the thread list drives, in the list's navigation
+// bar: the title opens a menu of every paired computer (the one on screen
+// checked) and Add a Device. Picking one switches the whole app to it, as
+// Settings' device list does.
+
+package me.yetone.alma.threads
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.RouteTitle
+import me.yetone.alma.design.*
+import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.support.Haptics
+
+/** The menu's rows: every computer, then Add a Device. */
+internal fun computerMenuItems(app: AppModel, add: () -> Unit): List<MenuItem> =
+    app.pairings.map { p ->
+        MenuItem(p.title, "desktopcomputer", checked = p.id == app.pairing?.id) {
+            if (p.id != app.pairing?.id) {
+                Haptics.selection()
+                app.switchTo(p.id)
+            }
+        }
+    } + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+
+/** The bar's title. With more than one computer it names the one on screen. */
+@Composable
+fun ComputerTitle(app: AppModel, title: String) {
+    var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    val several = app.pairings.size > 1
+    Box {
+        RouteTitle(
+            app, if (several) app.pairing?.title ?: title else title, chevron = app.pairing != null,
+            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = app.pairing != null) {
+                Haptics.selection()
+                open = true
+            },
+        )
+        IosMenu(open, { open = false }, computerMenuItems(app) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = Alignment.TopCenter)
+    }
+    if (adding) AddDeviceSheet(app) { adding = false }
+}
+
+/** A sidebar's bar has no room for a title: the computer gets a row of its
+ *  own above the list, only once there is more than one to pick from. */
+@Composable
+fun ComputerRow(app: AppModel, modifier: Modifier = Modifier) {
+    if (app.pairings.size < 2) return
+    var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(
+            Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                Haptics.selection()
+                open = true
+            }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Sym("desktopcomputer", 15.dp, Theme.Text.secondary)
+            Spacer(Modifier.width(7.dp))
+            RouteTitle(app, app.pairing?.title ?: "", chevron = true)
+        }
+        IosMenu(open, { open = false }, computerMenuItems(app) { adding = true }, offset = DpOffset(0.dp, 30.dp))
+    }
+    if (adding) AddDeviceSheet(app) { adding = false }
+}
+
+@Composable
+private fun AddDeviceSheet(app: AppModel, done: () -> Unit) {
+    IosSheet(onDismiss = done, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            PairingView(app, onDone = done)
+        }
+    }
+}

@@ -28,6 +28,7 @@ import me.yetone.alma.R
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.PairingScoped
 import java.time.Instant
 import java.util.UUID
 
@@ -176,41 +177,46 @@ internal class ComposerAttachment(
  *  kept across launches; attachments (already on the computer, or still
  *  going up) last while the app runs. */
 internal object AgentComposerDrafts {
-    private const val key = "agent.composer.drafts"
     private val kept = HashMap<String, Pair<String, List<ComposerAttachment>>>()
 
-    private fun all(): MutableMap<String, String> =
-        (runCatching { Defaults.json(key)?.obj }.getOrNull() ?: emptyMap())
+    /** Pane ids are only unique on one computer: the drafts are kept per
+     *  computer (PairingScoped), by the computer the pane is on. */
+    private fun keptKey(pairingId: String?, pane: String) = "${pairingId.orEmpty()}/$pane"
+
+    private fun all(pairingId: String?): MutableMap<String, String> =
+        (runCatching { PairingScoped.get(PairingScoped.AGENT_DRAFTS, pairingId)?.let { JsonValue.parse(it) }?.obj }.getOrNull() ?: emptyMap())
             .mapNotNull { (k, v) -> v.string?.let { k to it } }.toMap().toMutableMap()
 
-    fun load(pane: String): Pair<String, List<ComposerAttachment>> {
-        kept[pane]?.let { return it }
-        return (all()[pane] ?: "") to emptyList()
+    fun load(pairingId: String?, pane: String): Pair<String, List<ComposerAttachment>> {
+        kept[keptKey(pairingId, pane)]?.let { return it }
+        return (all(pairingId)[pane] ?: "") to emptyList()
     }
 
-    fun save(pane: String, text: String, attachments: List<ComposerAttachment>) {
-        if (text.isEmpty() && attachments.isEmpty()) kept.remove(pane) else kept[pane] = text to attachments
-        saveText(pane, text)
+    fun save(pairingId: String?, pane: String, text: String, attachments: List<ComposerAttachment>) {
+        val k = keptKey(pairingId, pane)
+        if (text.isEmpty() && attachments.isEmpty()) kept.remove(k) else kept[k] = text to attachments
+        saveText(pairingId, pane, text)
     }
 
-    fun saveText(pane: String, text: String) {
-        val all = runCatching { all() }.getOrNull() ?: return
+    fun saveText(pairingId: String?, pane: String, text: String) {
+        val all = runCatching { all(pairingId) }.getOrNull() ?: return
         if (text.isBlank()) {
             if (all.remove(pane) == null) return
         } else {
             if (all[pane] == text) return
             all[pane] = text
         }
-        runCatching { Defaults.setJson(key, JsonValue.wrap(all)) }
+        runCatching { PairingScoped.set(PairingScoped.AGENT_DRAFTS, pairingId, if (all.isEmpty()) null else JsonValue.wrap(all).text) }
     }
 
     /** An upload that ends after the composer has gone lands in the kept draft.
      *  Attachments are shared objects, so a path set on one shows in both;
      *  only a dropped one needs taking out here. */
-    fun drop(pane: String, id: String) {
-        val draft = kept[pane] ?: return
+    fun drop(pairingId: String?, pane: String, id: String) {
+        val k = keptKey(pairingId, pane)
+        val draft = kept[k] ?: return
         val list = draft.second.filter { it.id != id }
-        if (draft.first.isEmpty() && list.isEmpty()) kept.remove(pane) else kept[pane] = draft.first to list
+        if (draft.first.isEmpty() && list.isEmpty()) kept.remove(k) else kept[k] = draft.first to list
     }
 }
 

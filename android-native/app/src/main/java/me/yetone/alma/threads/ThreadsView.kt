@@ -54,7 +54,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.compositeOver
 import me.yetone.alma.app.RouteBadge
-import me.yetone.alma.app.RouteTitle
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.ScreenLiveView
 import androidx.compose.ui.semantics.contentDescription
@@ -285,6 +284,7 @@ fun ThreadsView(app: AppModel) {
                     // Chrome above the list: the layout switch and, while refreshing,
                     // the spinner. Search floats along the bottom (60a7e7e2).
                     Spacer(Modifier.height(5.5.dp))
+                    if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
                     if (app.threadsLoaded && app.threads.isNotEmpty()) {
                         SegmentedPicker(
                             ThreadsLayout.entries, layout, { it.label },
@@ -423,7 +423,7 @@ fun ThreadsView(app: AppModel) {
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
-                    title = if (sidebar) null else ({ RouteTitle(app, if (personalHome) "Chats" else "Alma") }),
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma") }),
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
                     // Settings and the computer's screen share one glass group, as on iOS.

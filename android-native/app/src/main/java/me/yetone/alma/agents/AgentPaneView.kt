@@ -1321,14 +1321,14 @@ private fun AgentComposer(
     var draftFocus by remember { mutableIntStateOf(0) }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
-        val draft = AgentComposerDrafts.load(pane.id)
+        val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
         if (text.isEmpty()) text = draft.first
         if (attachments.isEmpty()) attachments.addAll(draft.second)
     }
-    LaunchedEffect(text) { AgentComposerDrafts.saveText(pane.id, text) }
+    LaunchedEffect(text) { AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
     val latestText by rememberUpdatedState(text)
     DisposableEffect(pane.id) {
-        onDispose { AgentComposerDrafts.save(pane.id, latestText, attachments.toList()) }
+        onDispose { AgentComposerDrafts.save(agents.pairingId, pane.id, latestText, attachments.toList()) }
     }
     val dictation = remember { Dictation() }
     val startDictation = rememberDictationStarter(dictation)
@@ -1351,7 +1351,7 @@ private fun AgentComposer(
      *  A path lands in both by itself: they share the attachment. */
     fun dropped(id: String) {
         attachments.removeAll { it.id == id }
-        AgentComposerDrafts.drop(pane.id, id)
+        AgentComposerDrafts.drop(agents.pairingId, pane.id, id)
     }
 
     suspend fun upload(image: Bitmap?, body: ByteArray, mime: String, name: String? = null) {
@@ -1484,7 +1484,7 @@ private fun AgentComposer(
         val attached = attachments.toList()
         text = ""
         attachments.clear()
-        AgentComposerDrafts.save(pane.id, "", emptyList())
+        AgentComposerDrafts.save(agents.pairingId, pane.id, "", emptyList())
         // The session never shows the command, so neither does the chat.
         val shown = if (pane.commandShowsOnScreen(message)) null else chat?.send(message)
         Haptics.notify(Haptics.Notify.Success)

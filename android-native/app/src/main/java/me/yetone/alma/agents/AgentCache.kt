@@ -23,6 +23,9 @@ class AgentCache(val dir: File) {
     fun save(chat: JsonValue, pane: String) = write(chat, chatFile(pane))
 
     /** Chats of panes that are gone. */
+    /** A forgotten computer's folder goes with it. */
+    fun clear() { io.execute { dir.deleteRecursively() } }
+
     fun prune(keeping: Set<String>) {
         val keep = keeping.map { chatFile(it) }.toSet()
         io.execute {

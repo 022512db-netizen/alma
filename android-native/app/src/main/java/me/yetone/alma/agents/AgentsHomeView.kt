@@ -70,7 +70,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var starting by remember { mutableStateOf<String?>(null) }
     var startError by remember { mutableStateOf<String?>(null) }
     /** The one workspace shown, or empty for all of them. */
-    var selected by remember { mutableStateOf(Defaults.string("agents.workspace") ?: "") }
+    var selected by remember { mutableStateOf(me.yetone.alma.support.PairingScoped.get(me.yetone.alma.support.PairingScoped.AGENT_WORKSPACE, app.pairing?.id) ?: "") }
     var chatSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortChats"))) }
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
     var creatingWorkspace by remember { mutableStateOf(false) }
@@ -84,7 +84,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     fun select(id: String) {
         selected = id
-        Defaults.set("agents.workspace", id)
+        me.yetone.alma.support.PairingScoped.set(me.yetone.alma.support.PairingScoped.AGENT_WORKSPACE, app.pairing?.id, id)
     }
 
     val agents = app.agents

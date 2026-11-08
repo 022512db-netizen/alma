@@ -173,6 +173,8 @@ private const val MAX_VIDEO_BYTES = 15 * 1024 * 1024
  *  leaving the chat doesn't drop them. Held while the app runs (eeaf2a20). */
 private object KeptAttachments {
     val byThread = mutableMapOf<String, List<ComposerAttachment>>()
+    /** Per computer, like the text. */
+    fun key(pairingId: String?, threadId: String) = "${pairingId.orEmpty()}/$threadId"
 }
 
 @Composable
@@ -360,8 +362,8 @@ fun ComposerView(model: ThreadModel) {
     // Put the thread's unsent text and attachments back into the field.
     fun restoreDraft() {
         val key = draftKey ?: return
-        if (attachments.isEmpty()) KeptAttachments.byThread[key]?.let { attachments = it }
-        val saved = ComposerDrafts.load(key) ?: return
+        if (attachments.isEmpty()) KeptAttachments.byThread[KeptAttachments.key(model.pairingId, key)]?.let { attachments = it }
+        val saved = ComposerDrafts.load(model.pairingId, key) ?: return
         val (plain, refs) = ComposerReferences.unmaterialize(saved)
         tokens = refs
         text = plain
@@ -589,12 +591,13 @@ fun ComposerView(model: ThreadModel) {
         if (previous == null || previous == text) return@LaunchedEffect
         textChanged(text)
         // Text being edited is the old message, not the draft.
-        if (model.editing == null && draftKey != null) ComposerDrafts.save(draftKey, ComposerReferences.materialize(text, tokens))
+        if (model.editing == null && draftKey != null) ComposerDrafts.save(model.pairingId, draftKey, ComposerReferences.materialize(text, tokens))
     }
     LaunchedEffect(attachments.map { it.id }) {
         val key = draftKey ?: return@LaunchedEffect
         if (model.editing != null) return@LaunchedEffect
-        if (attachments.isEmpty()) KeptAttachments.byThread.remove(key) else KeptAttachments.byThread[key] = attachments
+        val kept = KeptAttachments.key(model.pairingId, key)
+        if (attachments.isEmpty()) KeptAttachments.byThread.remove(kept) else KeptAttachments.byThread[kept] = attachments
     }
     LaunchedEffect(Unit) {
         if (text.isEmpty() && attachments.isEmpty() && model.editing == null) restoreDraft()

@@ -1,0 +1,67 @@
+// Stored state that belongs to one paired computer: its unsent messages,
+// composer drafts, the model picked for it, its herdr workspace. Each lives
+// under `<key>.<pairingId>`, so switching computers never shows (or sends)
+// one computer's work on another. Before several computers could be
+// switched from the thread list these were global; the first launch with
+// this code moves the global values to the computer on screen.
+
+package me.yetone.alma.support
+
+/** The few string preferences the per-computer stores need; tests swap it. */
+interface KeyValue {
+    fun get(key: String): String?
+    fun set(key: String, value: String?)
+    fun contains(key: String): Boolean
+}
+
+object DefaultsKeyValue : KeyValue {
+    override fun get(key: String) = Defaults.string(key)
+    override fun set(key: String, value: String?) = Defaults.set(key, value)
+    override fun contains(key: String) = Defaults.contains(key)
+}
+
+object PairingScoped {
+    /** Every key that is kept per computer. */
+    const val OUTBOX = "chat.outbox"
+    const val DRAFTS = "composer.drafts"
+    const val MODEL = "composer.model"
+    const val EFFORT = "composer.effort"
+    const val AGENT_WORKSPACE = "agents.workspace"
+    const val AGENT_DRAFTS = "agent.composer.drafts"
+    val keys = listOf(OUTBOX, DRAFTS, MODEL, EFFORT, AGENT_WORKSPACE, AGENT_DRAFTS)
+
+    /** Where `MIGRATED` says the global values were already moved. */
+    private const val MIGRATED = "pairingScoped.migrated"
+
+    @Volatile var store: KeyValue = DefaultsKeyValue
+
+    /** `pairingId` null (nothing paired, a dev base URL): the bare key. */
+    fun key(base: String, pairingId: String?): String = if (pairingId.isNullOrEmpty()) base else "$base.$pairingId"
+
+    fun get(base: String, pairingId: String?): String? = store.get(key(base, pairingId))
+    fun set(base: String, pairingId: String?, value: String?) = store.set(key(base, pairingId), value)
+
+    /**
+     * Once: hand the global values to [activeId], the computer they were
+     * written for (only one was ever shown at a time). A value the computer
+     * already has wins; the global key is dropped either way so it can never
+     * be read for another computer.
+     */
+    fun migrate(activeId: String?) {
+        val s = store
+        if (activeId.isNullOrEmpty() || s.get(MIGRATED) == "1") return
+        for (k in keys) {
+            val v = s.get(k) ?: continue
+            val scoped = key(k, activeId)
+            if (!s.contains(scoped)) s.set(scoped, v)
+            s.set(k, null)
+        }
+        s.set(MIGRATED, "1")
+    }
+
+    /** A forgotten computer's stored state goes with it. */
+    fun forget(pairingId: String) {
+        if (pairingId.isEmpty()) return
+        for (k in keys) store.set(key(k, pairingId), null)
+    }
+}

@@ -23,7 +23,7 @@ import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 
-class WorkspaceModel(threadId: String, private val app: AppModel) {
+class WorkspaceModel(threadId: String, private val app: AppModel, private val pairingId: String? = app.pairing?.id) {
     var threadId: String by mutableStateOf(threadId)
         private set
 
@@ -86,7 +86,8 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
     /** A draft chat's server row landed under a different id. */
     fun rebind(threadId: String) { this.threadId = threadId }
 
-    val api: AlmaApi? get() = app.api
+    /** Its computer's connection, while that computer is on screen. */
+    val api: AlmaApi? get() = app.apiFor(pairingId)
 
     val groups: List<FileChangeGroup> get() = FileChangeGroup.group(writes, workspace?.path)
     val hasChanges: Boolean get() = writes.isNotEmpty()
@@ -116,7 +117,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
     // MARK: - Terminals
 
     suspend fun loadTerminals() {
-        val api = app.api
+        val api = this.api
         if (api == null || workspaceId == null) { terminalsLoaded = true; return }
         val list = try { api.terminalSessions(threadId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (list != null) {
@@ -130,7 +131,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
 
     /** Opens a PTY on the Mac (in this workspace) and shows it, on both ends. */
     suspend fun createTerminal() {
-        val api = app.api ?: return
+        val api = this.api ?: return
         val wsId = workspaceId ?: return
         val name = "Terminal ${terminals.size + 1}"
         val id = try { api.createTerminal(wsId, threadId, name) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -142,7 +143,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
 
     /** Kills the Mac's PTY; the terminal_closed broadcast drops it everywhere. */
     suspend fun closeTerminal(id: String) {
-        val api = app.api ?: return
+        val api = this.api ?: return
         try { api.killTerminal(id) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         removeTerminal(id)
     }
@@ -176,7 +177,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
     }
 
     suspend fun loadWorkspace() {
-        val api = app.api
+        val api = this.api
         val id = workspaceId
         if (api == null || id == null) { workspaceMissing = true; return }
         try {
@@ -193,7 +194,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
         val id = workspaceId
         if (id == null) { filesLoaded = true; return }
         // No link to the Mac yet: say so, rather than show the project as empty.
-        val api = app.api
+        val api = this.api
         if (api == null) {
             if (files.isEmpty()) filesError = "Not connected to your computer."
             filesLoaded = true
@@ -211,7 +212,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
     }
 
     suspend fun loadChanges() {
-        val api = app.api ?: return
+        val api = this.api ?: return
         val tid = threadId
         coroutineScope {
             val w = async { try { api.threadFileWrites(tid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } }
@@ -234,7 +235,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel) {
     fun connect() {
         val id = workspaceId ?: return
         if (connectedFor == id) return
-        val backend = app.api?.backend ?: return
+        val backend = this.api?.backend ?: return
         connectedFor = id
         socketLoop = app.scope.launch {
             try {

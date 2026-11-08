@@ -27,7 +27,7 @@ import kotlin.coroutines.coroutineContext
 
 class AgentError(override val message: String) : Exception(message)
 
-class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val cache: AgentCache? = null) {
+class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val cache: AgentCache? = null, /** The computer it drives. */ val pairingId: String? = null) {
     /** null until the Mac answers; false when its Alma has no herdr support. */
     var available by mutableStateOf<Boolean?>(null); private set
     /** Whether herdr is running on the Mac. */
