@@ -106,7 +106,8 @@ export const browserScreenshotTool = tool({
                     {
                         type: 'file' as const,
                         data: { type: 'data' as const, data: result.image_base64 },
-                        mediaType: 'image/jpeg',
+                        // Electron captures JPEG; the native app's browser answers PNG.
+                        mediaType: result.image_base64.startsWith('iVBOR') ? 'image/png' : 'image/jpeg',
                     },
                 ],
             };

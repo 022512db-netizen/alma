@@ -5,6 +5,8 @@ import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWS
 import { toolHooksContext } from './toolHooks';
 import { withOperationTimeout } from './operationTimeout';
 import { iabManager } from './iabManager';
+import { iabNativeHost } from '../iab-native-host';
+import { NativeIabBrowser, NATIVE_BROWSER_FALLBACK_HINT, usesNativeIabBrowser } from './nativeIabBrowser';
 import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 
@@ -185,6 +187,70 @@ const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => 
     });
 };
 
+/** The page's main content as HTML (BrowserRead without a Readability article). An expression. */
+const MAIN_CONTENT_HTML_SCRIPT = `
+    (function() {
+        const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
+        for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el && el.innerHTML.length > 500) return el.innerHTML;
+        }
+        return document.body ? document.body.innerHTML : '';
+    })()
+`;
+
+/** BrowserReadDom's interactive-element listing (a JSON string). An expression. */
+const READ_DOM_SCRIPT = `
+    (function() {
+        const results = [];
+        const interactiveSelectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [contenteditable="true"]';
+        const els = document.querySelectorAll(interactiveSelectors);
+        els.forEach((el, i) => {
+            if (i >= 200) return; // limit to 200 elements
+            const rect = el.getBoundingClientRect();
+            // Skip invisible elements
+            if (rect.width === 0 && rect.height === 0) return;
+            if (window.getComputedStyle(el).display === 'none') return;
+            if (window.getComputedStyle(el).visibility === 'hidden') return;
+
+            const tag = el.tagName.toLowerCase();
+            const entry = { tag };
+
+            if (el.id) entry.id = el.id;
+            if (el.name) entry.name = el.name;
+            if (el.type) entry.type = el.type;
+            if (el.className && typeof el.className === 'string') {
+                const cls = el.className.trim();
+                if (cls) entry.class = cls.length > 80 ? cls.slice(0, 80) + '...' : cls;
+            }
+            if (el.href) entry.href = el.href;
+            if (el.placeholder) entry.placeholder = el.placeholder;
+            if (el.getAttribute('aria-label')) entry.ariaLabel = el.getAttribute('aria-label');
+            if (el.getAttribute('role')) entry.role = el.getAttribute('role');
+
+            const text = (el.textContent || '').trim();
+            if (text && text.length <= 80) entry.text = text;
+            else if (text) entry.text = text.slice(0, 80) + '...';
+
+            if (el.value !== undefined && el.value !== '') entry.value = String(el.value).slice(0, 80);
+            if (el.checked !== undefined) entry.checked = el.checked;
+            if (el.disabled) entry.disabled = true;
+
+            // Build a unique selector hint
+            if (el.id) {
+                entry.selector = '#' + el.id;
+            } else if (el.name) {
+                entry.selector = tag + '[name="' + el.name + '"]';
+            } else if (el.getAttribute('aria-label')) {
+                entry.selector = tag + '[aria-label="' + el.getAttribute('aria-label') + '"]';
+            }
+
+            results.push(entry);
+        });
+        return JSON.stringify(results, null, 2);
+    })()
+`;
+
 /** document.title without a round-trip into the page (never hangs). */
 const pageTitle = (wc: WebContents): string => wc.getTitle();
 
@@ -228,6 +294,9 @@ const currentThread = (): { id: string; title?: string } | undefined => {
 /** A navigation superseded by a redirect/re-navigation is not a failure. */
 const isAbortedLoad = (e: unknown): boolean => e instanceof Error && /ERR_ABORTED|\(-3\)/.test(e.message);
 
+/** The native desktop app's server: pages open in the app's own browser (see nativeIabBrowser.ts). */
+const nativeBrowser = new NativeIabBrowser(iabNativeHost, () => ({ workspaceId: currentWorkspaceId(), threadId: toolHooksContext.getContext()?.threadId }));
+
 class BrowserManager {
     // One target PER thread, so two concurrent turns (or a subagent + its
     // parent) don't fight over the same page's navigation. Keyed by threadId;
@@ -249,7 +318,7 @@ class BrowserManager {
 
     async ensureWindow(): Promise<BrowserWindow> {
         if (process.env.ALMA_HEADLESS === '1') {
-            throw new Error('Browser tools require Electron desktop mode. ' + 'They are not available in headless server mode.');
+            throw new Error(`Browser tools are not available in headless server mode. ${NATIVE_BROWSER_FALLBACK_HINT}`);
         }
 
         await app.whenReady();
@@ -376,6 +445,7 @@ class BrowserManager {
     }
 
     async navigate(url: string): Promise<{ url: string; title: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.navigate(url);
         const visible = await this.navigateInSidebar(url);
         if (visible) return visible;
 
@@ -402,6 +472,7 @@ class BrowserManager {
     }
 
     async click(selector: string): Promise<{ success: boolean; error?: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.click(selector);
         const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(`
@@ -421,6 +492,7 @@ class BrowserManager {
     }
 
     async type(selector: string, text: string, pressEnter = false): Promise<{ success: boolean; error?: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.type(selector, text, pressEnter);
         const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(`
@@ -474,6 +546,7 @@ class BrowserManager {
         title?: string;
         error?: string;
     }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.screenshot();
         const wc = await this.getTarget();
         try {
             const image = await wc.capturePage();
@@ -508,6 +581,12 @@ class BrowserManager {
     }
 
     async readContent(): Promise<{ url: string; title: string; markdown: string; truncated: boolean }> {
+        if (usesNativeIabBrowser()) {
+            const page = await nativeBrowser.readHtml(MAIN_CONTENT_HTML_SCRIPT);
+            const markdown = htmlToMarkdown(page.html);
+            const truncated = markdown.length > MAX_MARKDOWN_CHARS;
+            return { url: page.url, title: page.title, markdown: truncated ? markdown.slice(0, MAX_MARKDOWN_CHARS) + '\n...' : markdown, truncated };
+        }
         const wc = await this.getTarget();
 
         // Inject Readability on a cloned document to preserve the live DOM
@@ -524,18 +603,7 @@ class BrowserManager {
             })()
         `);
 
-        const html =
-            article?.content ??
-            (await wc.executeJavaScript(`
-                (function() {
-                    const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
-                    for (const sel of selectors) {
-                        const el = document.querySelector(sel);
-                        if (el && el.innerHTML.length > 500) return el.innerHTML;
-                    }
-                    return document.body ? document.body.innerHTML : '';
-                })()
-            `));
+        const html = article?.content ?? (await wc.executeJavaScript(MAIN_CONTENT_HTML_SCRIPT));
 
         const markdown = htmlToMarkdown(html);
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
@@ -547,6 +615,7 @@ class BrowserManager {
     }
 
     async goBack(): Promise<{ success: boolean; url: string; title: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.goBack();
         const wc = await this.getTarget();
         if (!wc.canGoBack()) {
             return { success: false, url: wc.getURL(), title: pageTitle(wc) };
@@ -559,6 +628,7 @@ class BrowserManager {
     }
 
     async goForward(): Promise<{ success: boolean; url: string; title: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.goForward();
         const wc = await this.getTarget();
         if (!wc.canGoForward()) {
             return { success: false, url: wc.getURL(), title: pageTitle(wc) };
@@ -571,6 +641,7 @@ class BrowserManager {
     }
 
     async reload(): Promise<{ url: string; title: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.reload();
         const wc = await this.getTarget();
         wc.reload();
         await waitForPageLoad(wc);
@@ -580,63 +651,16 @@ class BrowserManager {
     }
 
     async readDom(): Promise<{ url: string; title: string; elements: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.readDom(READ_DOM_SCRIPT);
         const wc = await this.getTarget();
-        const elements = await wc.executeJavaScript(`
-            (function() {
-                const results = [];
-                const interactiveSelectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [contenteditable="true"]';
-                const els = document.querySelectorAll(interactiveSelectors);
-                els.forEach((el, i) => {
-                    if (i >= 200) return; // limit to 200 elements
-                    const rect = el.getBoundingClientRect();
-                    // Skip invisible elements
-                    if (rect.width === 0 && rect.height === 0) return;
-                    if (window.getComputedStyle(el).display === 'none') return;
-                    if (window.getComputedStyle(el).visibility === 'hidden') return;
-
-                    const tag = el.tagName.toLowerCase();
-                    const entry = { tag };
-
-                    if (el.id) entry.id = el.id;
-                    if (el.name) entry.name = el.name;
-                    if (el.type) entry.type = el.type;
-                    if (el.className && typeof el.className === 'string') {
-                        const cls = el.className.trim();
-                        if (cls) entry.class = cls.length > 80 ? cls.slice(0, 80) + '...' : cls;
-                    }
-                    if (el.href) entry.href = el.href;
-                    if (el.placeholder) entry.placeholder = el.placeholder;
-                    if (el.getAttribute('aria-label')) entry.ariaLabel = el.getAttribute('aria-label');
-                    if (el.getAttribute('role')) entry.role = el.getAttribute('role');
-
-                    const text = (el.textContent || '').trim();
-                    if (text && text.length <= 80) entry.text = text;
-                    else if (text) entry.text = text.slice(0, 80) + '...';
-
-                    if (el.value !== undefined && el.value !== '') entry.value = String(el.value).slice(0, 80);
-                    if (el.checked !== undefined) entry.checked = el.checked;
-                    if (el.disabled) entry.disabled = true;
-
-                    // Build a unique selector hint
-                    if (el.id) {
-                        entry.selector = '#' + el.id;
-                    } else if (el.name) {
-                        entry.selector = tag + '[name="' + el.name + '"]';
-                    } else if (el.getAttribute('aria-label')) {
-                        entry.selector = tag + '[aria-label="' + el.getAttribute('aria-label') + '"]';
-                    }
-
-                    results.push(entry);
-                });
-                return JSON.stringify(results, null, 2);
-            })()
-        `);
+        const elements = await wc.executeJavaScript(READ_DOM_SCRIPT);
         const url = wc.getURL();
         const title = pageTitle(wc);
         return { url, title, elements };
     }
 
     async evaluate(code: string): Promise<{ result: string; error?: string }> {
+        if (usesNativeIabBrowser()) return nativeBrowser.evaluate(code);
         const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(code);

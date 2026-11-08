@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
-import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { applyProxyToSession, networkFetch, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
 
 type SearchEngine = 'google' | 'xiaohongshu';
@@ -162,6 +163,20 @@ const decodeDuckDuckGoRedirect = (input: string): string => {
             }
         }
         return input;
+    } catch {
+        return input;
+    }
+};
+
+/** Bing's `/ck/a?...&u=a1<base64url>` click-tracking links -> the target URL. */
+const decodeBingRedirect = (input: string): string => {
+    try {
+        const parsed = new URL(input);
+        if (!parsed.hostname.toLowerCase().endsWith('bing.com') || parsed.pathname !== '/ck/a') return input;
+        const u = parsed.searchParams.get('u');
+        if (!u || !u.startsWith('a1')) return input;
+        const decoded = Buffer.from(u.slice(2), 'base64url').toString('utf8');
+        return /^https?:\/\//i.test(decoded) ? decoded : input;
     } catch {
         return input;
     }
@@ -503,7 +518,7 @@ function duckDuckGoSerpExtractor(): BaseResult[] {
 
     function isAdContainer(element: Element | null): boolean {
         if (!element) return false;
-        return Boolean(element.closest('#ads, #ads_wrapper, .results--ads'));
+        return Boolean(element.closest('#ads, #ads_wrapper, .results--ads, .result--ad'));
     }
 
     function isSponsored(element: Element | null): boolean {
@@ -752,7 +767,7 @@ const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     const sanitized: BaseResult[] = [];
     const seen = new Set<string>();
     for (const result of rawResults) {
-        const decodedUrl = decodeDuckDuckGoRedirect(result.url);
+        const decodedUrl = decodeBingRedirect(decodeDuckDuckGoRedirect(result.url));
         if (!decodedUrl) continue;
         if (!/^https?:/i.test(decodedUrl)) continue;
         let normalizedUrl = decodedUrl;
@@ -866,6 +881,164 @@ const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, block
     return results;
 };
 
+/** A visited page's markdown -> the result the model sees (truncated, summarized). */
+const enrichFromMarkdown = (result: BaseResult, markdown: string, pageTitle?: string): EnrichedResult => {
+    // If the page is just an anti-bot / "upgrade your browser" / captcha interstitial, don't
+    // store that junk as the content. Keep the title + URL + the (real) SERP-provided
+    // snippet so the citation still points somewhere useful instead of showing the error.
+    if (looksLikeBlockedContent(markdown)) {
+        return {
+            title: pageTitle?.trim() || result.title,
+            url: result.url,
+            snippet: result.snippet,
+            fetchedAt: new Date().toISOString(),
+            error: 'Blocked/compatibility interstitial — no article content extracted',
+        };
+    }
+
+    const truncated = markdown.length > MAX_MARKDOWN_CHARS;
+    const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
+    const summaryInput =
+        limitedMarkdown.length > MAX_MARKDOWN_CHARS_FOR_MODEL ? `${limitedMarkdown.slice(0, MAX_MARKDOWN_CHARS_FOR_MODEL)}\n…` : limitedMarkdown;
+    const snippet = buildSnippet(result.snippet, summaryInput);
+
+    return {
+        title: pageTitle?.trim() || result.title,
+        url: result.url,
+        markdown: limitedMarkdown,
+        summary: buildSummary(summaryInput),
+        snippet,
+        fetchedAt: new Date().toISOString(),
+        truncated,
+        wordCount: limitedMarkdown ? limitedMarkdown.split(/\s+/).filter(Boolean).length : undefined,
+    };
+};
+
+// ---------------------------------------------------------------------------
+// HTTP search (headless server, including the native desktop app's sidecar).
+// There is no BrowserWindow there, so the SERP comes from search pages that
+// render without JavaScript (DuckDuckGo's HTML endpoint, then Bing), parsed
+// with domino — the DOM turndown already ships with — by the same extractors
+// the Electron path runs in the page. Result pages are fetched like headless
+// WebFetch (plain HTTP plus the tool cookie jar).
+// ---------------------------------------------------------------------------
+
+/** WebSearch has no browser engine in this process: search over plain HTTP. */
+const searchesOverHttp = (): boolean => process.env.ALMA_HEADLESS === '1';
+
+type DominoModule = { createWindow(html: string, address?: string): { document: Document } };
+let domino: DominoModule | null = null;
+const parseHtml = (html: string, url: string): Document => {
+    domino ??= _require('@mixmark-io/domino') as DominoModule; // turndown's own DOM, shipped with it
+    return domino.createWindow(html, url).document;
+};
+
+/**
+ * domino's querySelectorAll can answer a live array-like with no forEach (its
+ * class-selector fast path), and the extractors call .forEach on it. Its
+ * prototypes are frozen, so hand the extractors a view whose
+ * querySelectorAll returns a real array.
+ */
+const withArrayQueries = (doc: Document): Document =>
+    new Proxy(doc, {
+        get(target, prop) {
+            if (prop === 'querySelectorAll') return (selector: string) => Array.from(target.querySelectorAll(selector));
+            const value = Reflect.get(target, prop, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
+
+/** Run an in-page extractor (serialized source) against a parsed document. */
+const runExtractorOn = (doc: Document, extractorSource: string): BaseResult[] => {
+    const extractor = new Function('document', `return (${extractorSource})();`) as (d: Document) => unknown;
+    const raw = extractor(withArrayQueries(doc));
+    return Array.isArray(raw) ? (raw as BaseResult[]) : [];
+};
+
+const HTTP_SERP_ENGINES: ReadonlyArray<{ name: string; host: string; url: (q: string) => string; extractor: string }> = [
+    {
+        name: 'DuckDuckGo',
+        host: 'duckduckgo.com',
+        url: q => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
+        extractor: DUCK_SERP_EXTRACTOR_SOURCE,
+    },
+    { name: 'Bing', host: 'bing.com', url: q => `https://www.bing.com/search?q=${encodeURIComponent(q)}`, extractor: BING_SERP_EXTRACTOR_SOURCE },
+];
+
+const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<{ html: string; contentType: string; finalUrl: string }> => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const cookie = toolCookieJar.headerFor(url);
+    const response = await networkFetch(url, {
+        headers: {
+            'User-Agent': USER_AGENT,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            ...(cookie ? { Cookie: cookie } : {}),
+        },
+        redirect: 'follow',
+        signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
+    }
+    const buffer = await response.arrayBuffer();
+    const limited = buffer.byteLength > 2_000_000 ? buffer.slice(0, 2_000_000) : buffer;
+    return { html: new TextDecoder('utf8').decode(limited), contentType: response.headers.get('content-type') ?? '', finalUrl: response.url || url };
+};
+
+/** The first engine that returns organic results wins; errors only surface when every engine failed. */
+const collectSerpResultsHttp = async (query: string, abortSignal?: AbortSignal): Promise<BaseResult[]> => {
+    const errors: string[] = [];
+    for (const engine of HTTP_SERP_ENGINES) {
+        if (abortSignal?.aborted) break;
+        const url = engine.url(query);
+        try {
+            const { html, finalUrl } = await httpGet(url, MAX_VISIT_TIMEOUT_MS, abortSignal);
+            const results = sanitizeSerpResults(runExtractorOn(parseHtml(html, finalUrl), engine.extractor)).filter(r => {
+                // Ads and unresolved tracking links point back at the engine itself.
+                try {
+                    return !new URL(r.url).hostname.toLowerCase().endsWith(engine.host);
+                } catch {
+                    return false;
+                }
+            });
+            console.log(`[WebSearch] ${engine.name} (HTTP) returned ${results.length} results`);
+            if (results.length > 0) return results;
+            errors.push(`${engine.name}: no results`);
+        } catch (error) {
+            if (abortSignal?.aborted) throw error;
+            const message = error instanceof Error ? error.message : String(error);
+            console.warn(`[WebSearch] ${engine.name} (HTTP) failed: ${message}`);
+            errors.push(`${engine.name}: ${message}`);
+        }
+    }
+    if (errors.length > 0 && errors.every(e => !e.endsWith('no results'))) {
+        throw new Error(`Web search failed (${errors.join('; ')}).`);
+    }
+    return [];
+};
+
+const visitAndExtractHttp = async (result: BaseResult, abortSignal?: AbortSignal): Promise<EnrichedResult> => {
+    try {
+        const { html, contentType, finalUrl } = await httpGet(result.url, MAX_VISIT_TIMEOUT_MS, abortSignal);
+        if (contentType && !contentType.toLowerCase().includes('html')) {
+            return enrichFromMarkdown(result, html.trim());
+        }
+        const doc = parseHtml(html, finalUrl);
+        for (const selector of [...SELECTORS_TO_REMOVE, 'nav,header,footer,aside,form']) {
+            Array.from(doc.querySelectorAll(selector)).forEach(el => el.remove());
+        }
+        const main = doc.querySelector('article, main, [role="main"]');
+        const root = main && (main.textContent ?? '').trim().length > 200 ? main : doc.body;
+        return enrichFromMarkdown(result, htmlToMarkdown(root?.innerHTML ?? ''), doc.title);
+    } catch (error) {
+        return {
+            ...result,
+            error: error instanceof Error ? error.message : 'Failed to load page',
+        };
+    }
+};
+
 /**
  * Visit a URL and extract content using Electron BrowserWindow
  * Uses hidden window since no user interaction is needed
@@ -923,37 +1096,7 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
         `);
 
         const htmlContent = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
-        const markdown = htmlToMarkdown(htmlContent);
-
-        // If the page is just an anti-bot / "upgrade your browser" / captcha interstitial, don't
-        // store that junk as the content. Keep the title + URL + the (real) SERP-provided
-        // snippet so the citation still points somewhere useful instead of showing the error.
-        if (looksLikeBlockedContent(markdown)) {
-            return {
-                title: article?.title?.trim() || result.title,
-                url: result.url,
-                snippet: result.snippet,
-                fetchedAt: new Date().toISOString(),
-                error: 'Blocked/compatibility interstitial — no article content extracted',
-            };
-        }
-
-        const truncated = markdown.length > MAX_MARKDOWN_CHARS;
-        const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
-        const summaryInput =
-            limitedMarkdown.length > MAX_MARKDOWN_CHARS_FOR_MODEL ? `${limitedMarkdown.slice(0, MAX_MARKDOWN_CHARS_FOR_MODEL)}\n…` : limitedMarkdown;
-        const snippet = buildSnippet(result.snippet, summaryInput);
-
-        return {
-            title: article?.title?.trim() || result.title,
-            url: result.url,
-            markdown: limitedMarkdown,
-            summary: buildSummary(summaryInput),
-            snippet,
-            fetchedAt: new Date().toISOString(),
-            truncated,
-            wordCount: limitedMarkdown ? limitedMarkdown.split(/\s+/).filter(Boolean).length : undefined,
-        };
+        return enrichFromMarkdown(result, htmlToMarkdown(htmlContent), article?.title);
     } catch (error) {
         return {
             ...result,
@@ -1399,12 +1542,16 @@ const performSearch = async (
     const maxResults = max_results ?? 5;
 
     // Get search engine from settings
-    const searchEngine = getSearchEngineFromSettings();
-    console.log(`[WebSearch] Using search engine: ${searchEngine}`);
+    const http = searchesOverHttp();
+    // Xiaohongshu needs a browser engine (JS-rendered, signed-in); over HTTP the general web search runs instead.
+    const searchEngine: SearchEngine = http ? 'google' : getSearchEngineFromSettings();
+    console.log(`[WebSearch] Using search engine: ${http ? 'HTTP (DuckDuckGo, Bing)' : searchEngine}`);
 
     let serpResults: BaseResult[];
 
-    if (searchEngine === 'xiaohongshu') {
+    if (http) {
+        serpResults = await collectSerpResultsHttp(query, abortSignal);
+    } else if (searchEngine === 'xiaohongshu') {
         const xiaohongshuUrl = buildXiaohongshuSearchUrl(query);
         console.log(`[WebSearch] Search URL: ${xiaohongshuUrl}`);
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
@@ -1435,7 +1582,7 @@ const performSearch = async (
     }
 
     // For other search engines, extract full content
-    const enriched = await Promise.all(filtered.map(candidate => visitAndExtract(candidate)));
+    const enriched = await Promise.all(filtered.map(candidate => (http ? visitAndExtractHttp(candidate, abortSignal) : visitAndExtract(candidate))));
 
     if (include_markdown) {
         return enriched;
@@ -1455,6 +1602,7 @@ const performSearch = async (
 };
 
 export const __webSearchTestUtils = {
+    decodeBingRedirect,
     googleSerpExtractor,
     bingSerpExtractor,
     braveSerpExtractor,
@@ -1523,12 +1671,7 @@ export const webSearchTool = tool({
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
     execute: async ({ query, allowed_domains, blocked_domains, max_results = 5, include_markdown = false }, options) => {
-        if (process.env.ALMA_HEADLESS === '1') {
-            throw new Error(
-                'WebSearch requires Electron desktop mode (uses a browser engine for SERP scraping). ' +
-                    'In headless mode, consider using an MCP-based search tool or API-based search provider instead.'
-            );
-        }
+        // Headless (including the native desktop app's server) searches over HTTP: see searchesOverHttp.
         if (!query.trim()) {
             throw new Error('Search query cannot be empty.');
         }
