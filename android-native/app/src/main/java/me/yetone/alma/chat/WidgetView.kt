@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,13 @@ private object WidgetDocumentCache {
     val heights = HashMap<String, Float>()
     /** Keys the backend could not render (an older Mac without the endpoint). */
     val unsupported = HashSet<String>()
+    /** How many times a widget's renderer died while it was shown (see [WidgetWebView]). */
+    val crashes = HashMap<String, Int>()
+
+    /** After this many renderer deaths the widget stays a plain tool row. */
+    const val MAX_CRASHES = 2
+    /** The desktop's cap on a widget frame (widget-renderer.tsx), in dp. */
+    const val MAX_HEIGHT = 4000f
 
     fun key(html: String, dark: Boolean): String = "${if (dark) "d" else "l"}${html.hashCode()}"
 }
@@ -74,21 +82,12 @@ fun WidgetView(part: Part, html: String) {
     val dark = LocalDark.current
     val key = WidgetDocumentCache.key(html, dark)
     var document by remember(key) { mutableStateOf<String?>(null) }
-    var height by remember(key) { mutableFloatStateOf(0f) }
     var unsupported by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun handle(message: JsonValue) {
         when (message["type"]?.string) {
-            "widget-resize" -> {
-                val h = message["height"]?.double ?: return
-                if (h <= 0) return
-                val next = ceil(h).toFloat()
-                if (abs(next - height) < 1) return
-                height = next
-                WidgetDocumentCache.heights[key] = next
-            }
             "open-link" -> {
                 val s = message["url"]?.string ?: return
                 val uri = runCatching { Uri.parse(s) }.getOrNull() ?: return
@@ -108,17 +107,13 @@ fun WidgetView(part: Part, html: String) {
     val doc = document
     when {
         unsupported -> ToolGroupRow(listOf(part))
-        doc != null -> Box {
-            WidgetWebView(key, doc, { handle(it) }, Modifier.fillMaxWidth().height(max(height, 1f).dp).alpha(if (height > 0) 1f else 0f))
-            if (height == 0f) WidgetPlaceholder()
-        }
+        doc != null -> WidgetFrame(key, doc, { handle(it) }) { ToolGroupRow(listOf(part)) }
         else -> WidgetPlaceholder()
     }
 
     LaunchedEffect(key) {
         val cache = WidgetDocumentCache
         if (key in cache.unsupported) { unsupported = true; return@LaunchedEffect }
-        height = cache.heights[key] ?: 0f
         cache.documents[key]?.let { document = it; return@LaunchedEffect }
         val api = app?.api ?: return@LaunchedEffect
         val body = JsonValue.of("html" to html, "isDark" to dark)
@@ -137,6 +132,42 @@ fun WidgetView(part: Part, html: String) {
         } catch (_: Throwable) {
             // Tunnel hiccup: leave the placeholder; the effect reruns when the row returns.
         }
+    }
+}
+
+/**
+ * A widget document in a web view sized to its content. Its own messages
+ * (resize) are handled here; the rest go to [onMessage]. A widget whose
+ * renderer keeps dying is shown as [fallback] instead.
+ */
+@Composable
+internal fun WidgetFrame(key: String, document: String, onMessage: (JsonValue) -> Unit, fallback: @Composable () -> Unit) {
+    var height by remember(key) { mutableFloatStateOf(WidgetDocumentCache.heights[key] ?: 0f) }
+    var crashes by remember(key) { mutableIntStateOf(WidgetDocumentCache.crashes[key] ?: 0) }
+    if (crashes >= WidgetDocumentCache.MAX_CRASHES) { fallback(); return }
+
+    fun handle(message: JsonValue) {
+        if (message["type"]?.string != "widget-resize") { onMessage(message); return }
+        val h = message["height"]?.double ?: return
+        if (h <= 0) return
+        // A document laid out against its own viewport can report a height
+        // that never settles; the desktop caps the frame at the same height.
+        val next = ceil(h).toFloat().coerceAtMost(WidgetDocumentCache.MAX_HEIGHT)
+        if (abs(next - height) < 1) return
+        height = next
+        WidgetDocumentCache.heights[key] = next
+    }
+
+    Box {
+        // A dead renderer leaves the web view unusable: a new one is built.
+        androidx.compose.runtime.key(crashes) {
+            WidgetWebView(
+                key, document, { handle(it) },
+                onGone = { crashes++; WidgetDocumentCache.crashes[key] = crashes },
+                modifier = Modifier.fillMaxWidth().height(max(height, 1f).dp).alpha(if (height > 0) 1f else 0f),
+            )
+        }
+        if (height == 0f) WidgetPlaceholder()
     }
 }
 
@@ -189,6 +220,11 @@ private object WidgetWebViews {
     fun take(key: String): StaticWebView? =
         views[key]?.takeIf { !it.isAttachedToWindow }?.also { (it.parent as? ViewGroup)?.removeView(it) }
     fun put(key: String, web: StaticWebView) { views[key] = web }
+    /** Its renderer died: never hand it out again. Destroyed now unless a row still shows it (that row's onRelease does it). */
+    fun forget(web: StaticWebView) {
+        views.entries.filter { it.value === web }.map { it.key }.forEach { views.remove(it) }
+        if (!web.isAttachedToWindow) release(web)
+    }
     fun owns(web: StaticWebView): Boolean = views.containsValue(web)
     fun release(web: StaticWebView) { web.removeJavascriptInterface("AlmaWidget"); web.destroy() }
 }
@@ -197,6 +233,7 @@ private object WidgetWebViews {
 private class StaticWebView(context: Context) : WebView(context) {
     var loaded: String? = null
     var onMessage: (JsonValue) -> Unit = {}
+    var onGone: () -> Unit = {}
 
     override fun overScrollBy(deltaX: Int, deltaY: Int, scrollX: Int, scrollY: Int, scrollRangeX: Int, scrollRangeY: Int, maxOverScrollX: Int, maxOverScrollY: Int, isTouchEvent: Boolean) = false
     override fun scrollTo(x: Int, y: Int) {}
@@ -204,10 +241,10 @@ private class StaticWebView(context: Context) : WebView(context) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WidgetWebView(key: String, document: String, onMessage: (JsonValue) -> Unit, modifier: Modifier) {
+private fun WidgetWebView(key: String, document: String, onMessage: (JsonValue) -> Unit, onGone: () -> Unit, modifier: Modifier) {
     AndroidView(
         factory = { ctx ->
-            WidgetWebViews.take(key)?.also { it.onMessage = onMessage } ?: StaticWebView(ctx).apply {
+            WidgetWebViews.take(key)?.also { it.onMessage = onMessage; it.onGone = onGone } ?: StaticWebView(ctx).apply {
                 setBackgroundColor(AColor.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
@@ -236,14 +273,36 @@ private fun WidgetWebView(key: String, document: String, onMessage: (JsonValue) 
                         }
                         return true
                     }
+
+                    /**
+                     * Android kills the WebView renderer under memory pressure
+                     * (a tall flowchart pre-rastered offscreen, several widgets
+                     * kept alive), and a page can crash it. Every WebView it
+                     * served is told; unless each one answers true, Android
+                     * kills the whole app too ("Render process ... wasn't
+                     * handled by all associated webviews, killing application"):
+                     * the chat crashed as soon as a flowchart scrolled in.
+                     */
+                    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        val web = view as? StaticWebView ?: return true
+                        // A kept view off screen is just dropped; a shown one is rebuilt by its row.
+                        val shown = web.isAttachedToWindow
+                        WidgetWebViews.forget(web)
+                        val gone = web.onGone
+                        web.onGone = {}
+                        if (shown) main.post { gone() }
+                        return true
+                    }
                 }
                 this.onMessage = onMessage
+                this.onGone = onGone
                 loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)
                 loaded = document
             }.also { WidgetWebViews.put(key, it) }
         },
         update = { web ->
             web.onMessage = onMessage
+            web.onGone = onGone
             if (web.loaded != document) {
                 web.loaded = document
                 web.loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)

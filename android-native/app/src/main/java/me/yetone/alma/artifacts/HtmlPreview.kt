@@ -19,7 +19,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +87,17 @@ object HtmlPreview {
 /** Where the client reads from; swapped in place when the binding changes. */
 private class WorkspaceTarget(@Volatile var api: AlmaApi?, @Volatile var workspaceId: String?)
 
-private class HtmlPreviewClient(private val target: WorkspaceTarget) : WebViewClient() {
+private class HtmlPreviewClient(private val target: WorkspaceTarget, private val onGone: () -> Unit) : WebViewClient() {
+    /**
+     * The renderer died (memory pressure, or the page crashed it). Unless
+     * every WebView it served answers true, Android kills the app with it;
+     * this view is unusable now, so the host builds a new one.
+     */
+    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+        onGone()
+        return true
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         if (url.host != HtmlPreview.HOST) return null // CDN scripts and the like go to the network.
@@ -135,6 +149,9 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
     target.workspaceId = ws.workspaceId
     val url = HtmlPreview.url(path)
     // What the view last loaded, so recompositions only reload on a change.
+    // Bumped when the renderer dies: a fresh WebView replaces the dead one.
+    var generation by remember { mutableIntStateOf(0) }
+    key(generation) {
     val loaded = remember { arrayOfNulls<Any>(2) }
     AndroidView(
         modifier = modifier.fillMaxSize(),
@@ -151,7 +168,7 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
                 settings.loadWithOverviewMode = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                webViewClient = HtmlPreviewClient(target)
+                webViewClient = HtmlPreviewClient(target) { generation++ }
             }
         },
         update = { web ->
@@ -166,4 +183,5 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
         },
         onRelease = { it.destroy() },
     )
+    }
 }
