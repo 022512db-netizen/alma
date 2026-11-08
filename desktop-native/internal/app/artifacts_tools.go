@@ -19,7 +19,74 @@ import (
 )
 
 // artToolsState is the tab's own state.
-type artToolsState struct{}
+type artToolsState struct {
+	parsed artToolParseCache
+}
+
+// artToolPartKey names a tool part's JSON: a part that changes is decoded
+// into new bytes, so the same bytes are the same part.
+type artToolPartKey struct {
+	typ        string
+	raw, input *byte
+	nRaw, nIn  int
+}
+
+func artToolKey(p *api.Part) (artToolPartKey, bool) {
+	if len(p.Raw) == 0 {
+		return artToolPartKey{}, false
+	}
+	k := artToolPartKey{typ: p.Type, raw: &p.Raw[0], nRaw: len(p.Raw), nIn: len(p.Input)}
+	if len(p.Input) > 0 {
+		k.input = &p.Input[0]
+	}
+	return k, true
+}
+
+// artToolParsed is what a run takes from its part's JSON.
+type artToolParsed struct {
+	name      string
+	startedAt int64
+	hasStart  bool
+	duration  float64
+	hasDur    bool
+	input     string
+}
+
+// artToolParseCache keeps each part's decoded fields between frames: the
+// panel is built every frame, and decoding every part's JSON (output
+// included) each time cost milliseconds a frame on a long thread, all
+// through the dock's open animation. Parts no longer listed are dropped.
+type artToolParseCache struct {
+	cur, next map[artToolPartKey]artToolParsed
+}
+
+func (c *artToolParseCache) get(p *api.Part) artToolParsed {
+	if c == nil {
+		return artToolParse(p)
+	}
+	k, ok := artToolKey(p)
+	if !ok {
+		return artToolParse(p)
+	}
+	v, hit := c.cur[k]
+	if !hit {
+		v = artToolParse(p)
+	}
+	if c.next == nil {
+		c.next = map[artToolPartKey]artToolParsed{}
+	}
+	c.next[k] = v
+	return v
+}
+
+// done ends a pass: what it did not ask for is forgotten.
+func (c *artToolParseCache) done() {
+	if c == nil {
+		return
+	}
+	c.cur, c.next = c.next, c.cur
+	clear(c.next)
+}
 
 func (st *artToolsState) bind(a *App, s *artState)                            {}
 func (st *artToolsState) leave(a *App, s *artState)                           {}
@@ -72,10 +139,16 @@ func artToolActive(state string) bool {
 
 // artToolRuns collects the thread's tool calls: newest first, unsettled
 // calls ahead of finished ones.
-func artToolRuns(msgs []api.Message) []artToolRun {
+func artToolRuns(msgs []api.Message) []artToolRun { return artToolRunsCached(msgs, nil) }
+
+// artToolRunsCached is artToolRuns with the parts' decoded fields kept in
+// cache (nil decodes them all).
+func artToolRunsCached(msgs []api.Message, cache *artToolParseCache) []artToolRun {
+	defer cache.done()
 	var runs []artToolRun
 	for i := range msgs {
-		for _, part := range msgs[i].Message.Parts {
+		for j := range msgs[i].Message.Parts {
+			part := &msgs[i].Message.Parts[j]
 			dynamic := part.Type == "dynamic-tool"
 			if !dynamic && !strings.HasPrefix(part.Type, "tool-") {
 				continue
@@ -83,26 +156,9 @@ func artToolRuns(msgs []api.Message) []artToolRun {
 			if part.ToolCallID == "" {
 				continue
 			}
-			r := artToolRun{callID: part.ToolCallID, state: part.State, errorText: part.ErrorText}
-			var extra struct {
-				ToolName  json.RawMessage `json:"toolName"`
-				StartedAt *float64        `json:"startedAt"`
-				Duration  *float64        `json:"durationMs"`
-			}
-			_ = json.Unmarshal(part.Raw, &extra)
-			if dynamic {
-				r.name = artDynamicToolName(extra.ToolName)
-			} else {
-				r.name = strings.TrimPrefix(part.Type, "tool-")
-			}
-			if extra.StartedAt != nil {
-				r.startedAt, r.hasStart = int64(*extra.StartedAt), true
-			}
-			if extra.Duration != nil {
-				r.duration, r.hasDur = *extra.Duration, true
-			}
-			r.input = artToolInputText(part.Input)
-			runs = append(runs, r)
+			f := cache.get(part)
+			runs = append(runs, artToolRun{callID: part.ToolCallID, state: part.State, errorText: part.ErrorText,
+				name: f.name, startedAt: f.startedAt, hasStart: f.hasStart, duration: f.duration, hasDur: f.hasDur, input: f.input})
 		}
 	}
 	out := make([]artToolRun, 0, len(runs))
@@ -117,6 +173,30 @@ func artToolRuns(msgs []api.Message) []artToolRun {
 		}
 	}
 	return out
+}
+
+// artToolParse decodes a tool part's name, timing and input.
+func artToolParse(part *api.Part) artToolParsed {
+	var r artToolParsed
+	var extra struct {
+		ToolName  json.RawMessage `json:"toolName"`
+		StartedAt *float64        `json:"startedAt"`
+		Duration  *float64        `json:"durationMs"`
+	}
+	_ = json.Unmarshal(part.Raw, &extra)
+	if part.Type == "dynamic-tool" {
+		r.name = artDynamicToolName(extra.ToolName)
+	} else {
+		r.name = strings.TrimPrefix(part.Type, "tool-")
+	}
+	if extra.StartedAt != nil {
+		r.startedAt, r.hasStart = int64(*extra.StartedAt), true
+	}
+	if extra.Duration != nil {
+		r.duration, r.hasDur = *extra.Duration, true
+	}
+	r.input = artToolInputText(part.Input)
+	return r
 }
 
 // artDynamicToolName is extractToolName for a dynamic-tool part.
@@ -261,7 +341,7 @@ const (
 func (a *App) artToolsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	var runs []artToolRun
 	if ts := a.states[s.threadID]; ts != nil && ts.data != nil {
-		runs = artToolRuns(ts.data.Messages)
+		runs = artToolRunsCached(ts.data.Messages, &s.tools.parsed)
 	}
 	ui.Column(c.Key("art-tools")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(6.5, 9.75).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

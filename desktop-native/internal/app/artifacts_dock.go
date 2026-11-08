@@ -180,7 +180,14 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		op = 1
 	}
 	op = box.AnimateWith(artOpacityKey{}, op, artAnimDuration, twEaseOut)
-	s.renderedW = w
+	// The content is laid out at the width the dock settles at, not the
+	// animated one, and the box clips it (the TSX's overflow-hidden): a
+	// reflow of every tab's contents at each frame's width (the Tools tab's
+	// cards, the file tree, the terminal grid) is what made the open and
+	// close animation drop frames on a big thread. Dragging the edge jumps
+	// the width (box.Jump), so there the two are the same.
+	cw := artContentWidth(w, effW)
+	s.renderedW = cw
 	if w < 0.5 && !open {
 		// Closed and settled: nothing to draw, but the terminal and its
 		// sockets stay alive in their state.
@@ -193,7 +200,8 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	}
 	box.Children(func() {
 		if s.contentVisible {
-			ui.Column(c).Fill().Clip().Children(func() {
+			// Left 1 is the box's border.
+			ui.Column(c.Key("art-dock-content")).Width(max(cw-1, 0)).FillHeight().Shrink(0).Clip().Children(func() {
 				a.artTabBar(c, p, s, winW, effW)
 				if !a.artReady() {
 					a.artPreparing(c, p)
@@ -204,6 +212,15 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		}
 		a.artResizeHandle(c, p, s, winW, open)
 	})
+}
+
+// artContentWidth is the width the dock's content is laid out at: the
+// settled width, effW, while the box animates towards or away from it.
+func artContentWidth(w, effW float32) float32 {
+	if effW < 0.5 {
+		return w
+	}
+	return effW
 }
 
 // artPreparing is the "Preparing workspace…" placeholder.
