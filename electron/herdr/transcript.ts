@@ -102,7 +102,11 @@ export class HerdrTranscript {
             const size = fs.fstatSync(fd).size;
             if (end < 0 || end > size) end = size;
             end = completeLinesEnd(fd, end);
-            let chunk = 2 * MB;
+            // Sized to what was asked for, then grown: every item in the chunk
+            // goes back, and a fixed 2 MB made a one-item read (the activity
+            // times, for every pane of a computer watched through the relay)
+            // send up to 2 MB of history each.
+            let chunk = Math.min(2 * MB, Math.max(64 * 1024, want * 8 * 1024));
             for (;;) {
                 let start = Math.max(0, end - chunk);
                 let buf = readAt(fd, start, end - start);

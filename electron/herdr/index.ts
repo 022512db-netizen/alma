@@ -27,7 +27,7 @@ import { PiSessionFinder, piSessionReport } from './pi-session';
 import { paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
-import { HerdrHub, type HerdrStatusChange } from './hub';
+import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
 import { restartAgent, type RestartResult } from './restart';
@@ -50,6 +50,7 @@ import {
     type HerdrTaskWatch,
 } from './watch';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { snapshotSender } from './snapshotDelta';
 import {
     HerdrImageStore,
     HerdrTranscript,
@@ -1294,7 +1295,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
     if (url.pathname === '/ws/herdr') {
         if (!service) return closeUnavailable(ws);
-        serveEvents(service, ws, url.searchParams.get('client') !== 'desktop');
+        serveEvents(service, ws, url.searchParams.get('client') !== 'desktop', url.searchParams.get('delta') === '1');
         return true;
     }
     if (url.pathname === '/ws/herdr/chat') {
@@ -1330,14 +1331,18 @@ function keepAlive(ws: WebSocket): () => void {
     return () => clearInterval(timer);
 }
 
-function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean): void {
+function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: boolean): void {
     // Another computer's Alma watching is no sign the phone app knows the feature.
     if (phone) svc.markPhoneSeen();
-    const send = (message: unknown) => {
+    const sendJson = (message: unknown): boolean => {
         // A phone that can't keep up only misses intermediate states; the
         // next snapshot it receives is complete.
-        if (ws.readyState === ws.OPEN && ws.bufferedAmount < 4 * 1024 * 1024) ws.send(JSON.stringify(message));
+        if (ws.readyState !== ws.OPEN || ws.bufferedAmount >= 4 * 1024 * 1024) return false;
+        ws.send(JSON.stringify(message));
+        return true;
     };
+    // With ?delta=1 snapshots after the first go out as what changed (./snapshotDelta.ts).
+    const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : message => void sendJson(message);
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
     svc.hub.kick();

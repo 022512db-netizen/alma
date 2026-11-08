@@ -104,6 +104,23 @@ describe('HerdrTranscript', () => {
         expect(prev.items.length + page.items.length).toBe(30);
     });
 
+    it('reads a small page for a one-item read, and grows past a long last line', () => {
+        // The activity times read one item per pane; that used to carry 2 MB of history.
+        const lines = Array.from(
+            { length: 5000 },
+            (_, i) => `{"type":"assistant","uuid":"a${i}","message":{"role":"assistant","content":[{"type":"text","text":"${'m'.repeat(400)}${i}"}]}}`
+        );
+        const { transcript } = writeTranscript(...lines);
+        const page = transcript.readBefore(-1, 1);
+        expect(page.items.at(-1)!.id).toBe('a4999');
+        expect(page.end - page.start).toBeLessThanOrEqual(64 * 1024);
+        fs.appendFileSync(
+            transcript.path,
+            `{"type":"assistant","uuid":"long","message":{"role":"assistant","content":[{"type":"text","text":"${'z'.repeat(300_000)}"}]}}\n`
+        );
+        expect(transcript.readBefore(-1, 1).items.at(-1)!.id).toBe('long');
+    });
+
     it('reads everything after an offset the client already holds', () => {
         const lines = Array.from(
             { length: 100 },

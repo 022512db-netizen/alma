@@ -378,7 +378,7 @@ func (s *Store) run(ctx context.Context) {
 // listen is one socket's life; true when it delivered anything.
 func (s *Store) listen(ctx context.Context) bool {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	c, _, err := websocket.Dial(dctx, s.Backend.WSURL("/ws/herdr?client=desktop"), nil)
+	c, _, err := websocket.Dial(dctx, s.Backend.WSURL("/ws/herdr?client=desktop&delta=1"), nil)
 	cancel()
 	if err != nil {
 		return false
@@ -396,6 +396,9 @@ func (s *Store) listen(ctx context.Context) bool {
 		c.CloseNow()
 	}()
 	heard := false
+	// The last snapshot as sent and its number, for the deltas that follow it (delta.go).
+	var raw map[string]any
+	var seq float64
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil {
@@ -406,6 +409,24 @@ func (s *Store) listen(ctx context.Context) bool {
 			continue
 		}
 		heard = true
+		switch j["type"] {
+		case "snapshot":
+			raw, _ = j["snapshot"].(map[string]any)
+			seq, _ = j["seq"].(float64)
+		case "snapshot_delta":
+			n, _ := j["seq"].(float64)
+			var next map[string]any
+			ok := raw != nil && n == seq+1
+			if ok {
+				next, ok = applySnapshotDelta(raw, j)
+			}
+			if !ok {
+				// Doesn't follow what is held here: redial for a whole snapshot.
+				return heard
+			}
+			raw, seq = next, n
+			j = map[string]any{"type": "snapshot", "snapshot": next}
+		}
 		s.apply(j)
 	}
 }
