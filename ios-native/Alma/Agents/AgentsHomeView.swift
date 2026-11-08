@@ -222,7 +222,10 @@ struct AgentsHomeView: View {
 
     @ViewBuilder
     private func rows(online: Bool, offlineReason: String?, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        if !online {
+        if !online, let setup = app.agents?.herdrSetup, setup.phase != .unsupported {
+            CoreSetupRow(setup: setup)
+                .listRowBackground(Color.clear)
+        } else if !online {
             VStack(alignment: .leading, spacing: 4) {
                 Label("herdr isn't running on this computer", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
@@ -1165,5 +1168,40 @@ private struct NewWorkspaceSheet: View {
                 withAnimation(Motion.snappy) { self.error = error.localizedDescription }
             }
         }
+    }
+}
+
+/// herdr isn't running on the computer: install Herdr Core there, or start
+/// it, from here. The computer reports how it goes.
+private struct CoreSetupRow: View {
+    @AppEnvironment private var app
+    let setup: HerdrSetup
+
+    var body: some View {
+        VStack(spacing: 10) {
+            switch setup.phase {
+            case .installing, .starting:
+                ProgressView()
+                Text(setup.phase == .installing ? "Installing Herdr Core…" : "Starting herdr…")
+                    .font(.subheadline.weight(.medium))
+            default:
+                Text(setup.phase == .missing ? "Herdr Core isn't installed" : "herdr isn't running")
+                    .font(.subheadline.weight(.semibold))
+                if let error = setup.error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                }
+                Button(setup.phase == .missing ? "Install Herdr Core" : "Start herdr") {
+                    if setup.phase == .missing { app.agents?.installCore() } else { app.agents?.startCore() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
     }
 }

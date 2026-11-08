@@ -6,6 +6,29 @@ import Foundation
 import Observation
 import UserNotifications
 
+/// Herdr Core on the computer while herdr isn't running there.
+struct HerdrSetup: Equatable {
+    enum Phase: String {
+        case missing, stopped, installing, starting, unsupported
+    }
+
+    var phase: Phase
+    /// What went wrong with the last install or start.
+    var error: String?
+
+    var busy: Bool { phase == .installing || phase == .starting }
+
+    init(phase: Phase, error: String? = nil) {
+        self.phase = phase
+        self.error = error
+    }
+
+    init?(_ j: JSONValue?) {
+        guard let raw = j?["phase"]?.string, let phase = Phase(rawValue: raw) else { return nil }
+        self.init(phase: phase, error: j?["error"]?.string)
+    }
+}
+
 struct AgentError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
@@ -21,6 +44,9 @@ final class AgentsModel {
     /// Why herdr is offline, as the Mac's Alma says: where it looked, or
     /// what failed. nil from an older Alma.
     private(set) var herdrOfflineReason: String?
+    /// Herdr Core on the computer while herdr is offline: whether it can be
+    /// installed or started from here. nil from an older Alma.
+    private(set) var herdrSetup: HerdrSetup?
     private(set) var snapshot = HerdrSnapshot.empty
     /// The socket is open and has said hello.
     private(set) var connected = false
@@ -201,6 +227,7 @@ final class AgentsModel {
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
             herdrOfflineReason = herdrOnline ? nil : j["reason"]?.string
+            herdrSetup = herdrOnline ? nil : HerdrSetup(j["setup"])
             if !herdrOnline { snapshot = .empty; live = true }
         default:
             // Status changes reach the phone as push notifications.
@@ -283,6 +310,33 @@ final class AgentsModel {
 
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
         try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
+    }
+
+    // MARK: Herdr Core
+
+    /// Installs Herdr Core on the computer, which then starts it.
+    func installCore() { setupCall("/api/herdr/setup/install", .installing) }
+
+    /// Starts Herdr Core on the computer.
+    func startCore() { setupCall("/api/herdr/setup/start", .starting) }
+
+    /// The computer says how it goes over /ws/herdr: an install outlasts a
+    /// request, so a request that times out changes nothing here.
+    private func setupCall(_ path: String, _ phase: HerdrSetup.Phase) {
+        guard let before = herdrSetup, !before.busy else { return }
+        herdrSetup = HerdrSetup(phase: phase)
+        Task {
+            do {
+                let r = try await backend.post(path, json: .object([:]))
+                if r.status == 404, herdrSetup?.phase == phase {
+                    herdrSetup = HerdrSetup(phase: before.phase, error: "Update Alma on your computer to do this from here.")
+                }
+            } catch let e as URLError where e.code == .timedOut {
+                // Still under way on the computer.
+            } catch {
+                if herdrSetup?.phase == phase { herdrSetup = HerdrSetup(phase: before.phase, error: error.localizedDescription) }
+            }
+        }
     }
 
     // MARK: Restart
