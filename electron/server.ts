@@ -87,6 +87,7 @@ import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
 import { followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
+import { defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
@@ -7573,6 +7574,11 @@ export class APIServer {
             },
             // The running-tasks list shows the chats it follows: refetched when they change.
             onFollowedChange: () => this.personalAgent?.notifyChanged(),
+            // `alma herdr new` without --agent opens the user's coding agent (Settings → coding agent), not always Claude Code.
+            defaultAgent: () =>
+                defaultHerdrAgent(parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId, id =>
+                    databaseService.getProviderByIdFromDatabaseOnly(id)
+                ),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();

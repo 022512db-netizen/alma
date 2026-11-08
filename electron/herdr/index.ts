@@ -253,6 +253,11 @@ export interface HerdrOptions {
      * moved. Debounced; the running-tasks list refetches on it.
      */
     onFollowedChange?: () => void;
+    /**
+     * The agent a new chat opens when the caller names none: the user's
+     * coding agent setting (see default-agent.ts). Claude Code without it.
+     */
+    defaultAgent?: () => TaskAgent;
 }
 
 export interface HerdrAgentAlert {
@@ -830,6 +835,16 @@ function clampInt(raw: unknown, fallback: number, lo: number, hi: number): numbe
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 }
 
+/** The agent for a new chat when the request names none; a failing setting read means Claude Code. */
+export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): TaskAgent {
+    try {
+        return options.defaultAgent?.() ?? 'claude';
+    } catch (err) {
+        console.warn('[herdr] default agent:', err instanceof Error ? err.message : err);
+        return 'claude';
+    }
+}
+
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
 
@@ -940,7 +955,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     pane: str(b.pane),
                     workspace: str(b.workspace),
                     cwd: str(b.cwd),
-                    agent: agent as TaskAgent | undefined,
+                    agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
                     title: str(b.title),
                 }
             );
