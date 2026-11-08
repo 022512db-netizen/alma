@@ -612,9 +612,11 @@ enum AgentAttention {
         return (working, settled)
     }
 
-    /// An agent at work: a plain shell's busy prompt is not one.
+    /// An agent at work, read from the panes as the desktop does: a plain
+    /// shell's busy prompt is not one, and the tab's own status is the
+    /// Mac's roll-up, which an older herdr leaves out.
     static func isWorking(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> Bool {
-        tab.agentStatus == .working && snapshot.panes(in: tab).contains { $0.agent != nil }
+        snapshot.panes(in: tab).contains { $0.agent != nil && $0.agentStatus == .working }
     }
 }
 

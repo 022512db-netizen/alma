@@ -8,7 +8,7 @@ final class AgentAttentionTests: XCTestCase {
     private static func snapshot(_ statuses: [(tab: String, ws: String, agent: String?, status: String)]) -> HerdrSnapshot {
         var tabs: [JSONValue] = [], panes: [JSONValue] = []
         for s in statuses {
-            tabs.append(.object(["tab_id": .string(s.tab), "workspace_id": .string(s.ws), "agent_status": .string(s.status)]))
+            tabs.append(.object(["tab_id": .string(s.tab), "workspace_id": .string(s.ws)]))
             var pane: [String: JSONValue] = ["pane_id": .string("p" + s.tab), "workspace_id": .string(s.ws), "tab_id": .string(s.tab), "agent_status": .string(s.status)]
             if let a = s.agent { pane["agent"] = .string(a) }
             panes.append(.object(pane))
