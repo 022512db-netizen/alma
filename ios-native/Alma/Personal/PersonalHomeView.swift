@@ -262,6 +262,10 @@ struct PersonalHomeView: View {
         .accessibilityAddTraits(tab == t ? .isSelected : [])
     }
 
+    /// Her face over the conversation: a contact photo's size, not a
+    /// portrait, so the header (and the blur under it) leaves the rows room.
+    static let badge: CGFloat = 56
+
     private var header: some View {
         ZStack(alignment: .top) {
             HStack(spacing: 8) {
@@ -292,25 +296,24 @@ struct PersonalHomeView: View {
                     GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
                 }
             }
-            // Level with her face, below where her murmurs float.
-            .padding(.top, 28)
+            // Level with her face.
+            .padding(.top, (Self.badge - 44) / 2)
             // She is the top of the page; the switch hangs under her.
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 let model = threadId.map { app.threadModel(for: $0) }
-                MascotBadge(model: model)
+                MascotBadge(model: model, size: Self.badge)
                     .overlay(alignment: .topLeading) {
                         // Bottom left on her disc's top right rim, clear of her hair.
                         PersonalMurmurBubble(active: model?.isGenerating ?? false)
                             .frame(width: 0, height: 0, alignment: .bottomLeading)
-                            .offset(x: 76, y: 25)
+                            .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
                     }
                 if !rail { PersonalTabSwitch(tab: $tab) }
             }
         }
-        .padding(.top, 6)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
-        .padding(.bottom, 6)
+        .padding(.bottom, 4)
         // In place of a navigation bar: notes over the window go under it.
         .topChromeHeader()
     }
@@ -337,10 +340,10 @@ private struct PersonalTabSwitch: View {
             withAnimation(Motion.snappy) { tab = t }
         } label: {
             Text(title)
-                .font(.system(size: 15, weight: tab == t ? .semibold : .medium))
+                .font(.system(size: 14, weight: tab == t ? .semibold : .medium))
                 .foregroundStyle(tab == t ? Theme.Personal.ink : Theme.Personal.muted)
-                .padding(.horizontal, 16)
-                .frame(height: 38)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
                 .background {
                     if tab == t {
                         Capsule().fill(Theme.Personal.chip)

@@ -142,8 +142,9 @@ extension View {
     /// top's own on iOS 26.1+: the system's scroll edge effect under a
     /// bar, so both ends come from one renderer (a gradient painted in the
     /// page colour only ever read as a flat wash next to the top's blur).
-    /// Before 26.1 the rows fade into the page. Without `page`, a frosted
-    /// fade.
+    /// Before 26.1 the rows fade into the page, over a short run. Without
+    /// `page`, a frosted fade. (The chat turns the 26.1+ edge effect off
+    /// with `chatScrollEdges(bottom: false)`: the composer sits on the rows.)
     func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
         modifier(BottomBand(page: page, band: band()))
     }
@@ -249,15 +250,17 @@ extension View {
 
     /// The conversation: a firm edge under the title so text never reads
     /// through it, a soft one under the floating composer.
-    @ViewBuilder
     /// `floatingTop`: a soft edge at the top too (the personal conversation,
     /// whose controls float over the rows the way Muse's do: the rows blur
     /// out progressively under them, with no band).
-    func chatScrollEdges(floatingTop: Bool = false) -> some View {
-        if #available(iOS 26, *), floatingTop {
-            self.scrollEdgeEffectStyle(.soft, for: .all)
-        } else if #available(iOS 26, *) {
-            self.scrollEdgeEffectStyle(.hard, for: .top).scrollEdgeEffectStyle(.soft, for: .bottom)
+    /// `bottom: false`: no edge effect under the composer at all; rows run
+    /// on under its glass, as in Messages.
+    @ViewBuilder
+    func chatScrollEdges(floatingTop: Bool = false, bottom: Bool = true) -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectStyle(floatingTop ? .soft : .hard, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .scrollEdgeEffectHidden(!bottom, for: .bottom)
         } else {
             self
         }
@@ -387,8 +390,8 @@ private struct BottomPageFade: View {
     let page: Color
     /// How far above the band the fade starts, and how long it runs: fixed
     /// lengths, so a taller band (the hold-to-talk card) doesn't stretch it.
-    static let lead: CGFloat = 32
-    static let run: CGFloat = 76
+    static let lead: CGFloat = 8
+    static let run: CGFloat = 40
 
     var body: some View {
         VStack(spacing: 0) {

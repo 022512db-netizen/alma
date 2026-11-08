@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 
 struct ComposerView: View {
     @Bindable var model: ThreadModel
+    /// Space under the field: 8pt on the keyboard, none over the home
+    /// indicator's safe area (the chat decides; see ChatView).
+    var bottomGap: CGFloat = 8
     @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
@@ -367,7 +370,7 @@ struct ComposerView: View {
             .animation(Motion.snappy, value: canSend)
             .animation(Motion.snappy, value: model.isGenerating)
             .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.bottom, 8)
+            .padding(.bottom, bottomGap)
             .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
         }
         .animation(Motion.snappy, value: model.editing)

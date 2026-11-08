@@ -188,7 +188,7 @@ struct MascotBadge: View {
     let model: ThreadModel?
     /// Shown in the tag instead of her name (the Routines page).
     var title: String?
-    /// 84 over her conversation; small in the list's Alma row, where she
+    /// 56 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
     var size: CGFloat = 96
     @AppEnvironment private var app
@@ -215,7 +215,7 @@ struct MascotBadge: View {
         // what is going on; the words are for VoiceOver.
         // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
-        let fig = size >= 60 ? size * 90 / 96 : size * 0.98
+        let fig = size >= 56 ? size * 90 / 96 : size * 0.98
         MascotView(mood: mood, pulse: model?.streamTick ?? 0)
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)

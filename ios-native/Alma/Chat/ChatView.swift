@@ -97,6 +97,11 @@ struct ChatView: View {
     @State private var rescueGeneration = 0
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
+    /// The bottom safe area the whole chat sits in: the home indicator's
+    /// strip, or the keyboard while it is up. Until measured, a home
+    /// indicator's (every current iPhone has one), so the composer's bar
+    /// is not resized just after the conversation opens at its end.
+    @State private var outerBottomInset: CGFloat = 34
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
@@ -429,6 +434,15 @@ struct ChatView: View {
         return false
     }
 
+    /// Space under the composer's field. Over the home indicator it rests
+    /// on the safe area itself, as Messages' field does, rather than 8pt
+    /// above it; on the keyboard, or a screen with no indicator, it keeps
+    /// its 8pt.
+    private var composerBottomGap: CGFloat {
+        let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0
+        return !keyboard && outerBottomInset > 0 && outerBottomInset < 50 ? 0 : 8
+    }
+
     /// Back to the end of the conversation, floating just above the composer.
     /// In a bar (iOS 26.1+) it floats over the page instead: offset above
     /// the bar it drew but never got the tap, which went to the rows under
@@ -622,7 +636,10 @@ struct ChatView: View {
                 }
                 .ignoresSafeArea(.container, edges: .horizontal)
                 .onGeometryChange(for: SideInsets.self) { SideInsets(leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing) } action: { sideInsets = $0 }
-                .chatScrollEdges(floatingTop: personalChat)
+                // No fade under the composer: rows run under its glass the
+                // way they do in Messages, instead of a blurred band that
+                // took the last lines of the conversation.
+                .chatScrollEdges(floatingTop: personalChat, bottom: false)
                 .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not
@@ -864,7 +881,7 @@ struct ChatView: View {
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
         .bottomBand(page: Theme.Personal.page) {
-            ComposerView(model: model)
+            ComposerView(model: model, bottomGap: composerBottomGap)
                 .readableColumn()
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.
@@ -873,6 +890,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { outerBottomInset = $0 }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }
