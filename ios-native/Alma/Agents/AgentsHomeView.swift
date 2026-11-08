@@ -72,8 +72,9 @@ struct AgentsHomeView: View {
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
     @State private var startError: String?
-    /// The one workspace shown, or empty for all of them.
-    @AppStorage("agents.workspace") private var selected = ""
+    /// The one workspace shown, or empty for all of them; per paired
+    /// computer, whose herdr names its workspaces w1, w2… like any other.
+    @AppStorage(MacScope.active("agents.workspace")) private var selected = ""
     @AppStorage("agents.sortChats") private var chatSort = AgentSort.herdr
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var creatingWorkspace = false

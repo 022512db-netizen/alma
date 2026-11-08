@@ -24,6 +24,8 @@ struct ThreadsView: View {
     @State private var rail = false
     @State private var reordering = false
     @State private var creatingProject = false
+    /// Pairing another computer, from the device switcher.
+    @State private var addingMac = false
     @State private var rename = RenameDraft()
 
     /// A tapped notification lands on its conversation, whatever was open:
@@ -98,7 +100,9 @@ struct ThreadsView: View {
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
-    @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
+    /// Folded projects, per paired computer (MacScope): workspace ids are each computer's own.
+    private let collapsedKey = MacScope.active("threads.collapsedProjects")
+    @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: MacScope.active("threads.collapsedProjects")) ?? [])
     /// Groups showing every chat rather than the recent five ("Show all").
     /// Only for this look at the card: collapsing the project, or leaving
     /// the list, folds it back to the recent five.
@@ -170,7 +174,7 @@ struct ThreadsView: View {
             // Reopened, the card starts again from the recent five.
             if on { revealed.remove(id) }
         }
-        UserDefaults.standard.set(Array(collapsed).sorted(), forKey: "threads.collapsedProjects")
+        UserDefaults.standard.set(Array(collapsed).sorted(), forKey: collapsedKey)
     }
 
     /// `noProject`: start it in the "No project" group. A plain nil lets
@@ -429,7 +433,8 @@ struct ThreadsView: View {
     @Namespace private var searchZoom
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
     /// The herdr pane or tab open last, for a launch that opens on herdr.
-    @AppStorage("launch.lastAgentPage") private var lastAgentPage = ""
+    /// Per paired computer: herdr's pane and tab ids are each computer's own.
+    @AppStorage(MacScope.active("launch.lastAgentPage")) private var lastAgentPage = ""
     /// The launch page is opened once a run, not each time the list returns.
     private static var launched = false
     /// Safe mode (see LaunchGuard) opens on the list: Alma's conversation
@@ -564,6 +569,16 @@ struct ThreadsView: View {
         }
     }
 
+    /// The device switcher as a button, where the bar has no title for it.
+    private var deviceMenu: some View {
+        Menu {
+            MacSwitcherItems { addingMac = true }
+        } label: {
+            Image(systemName: "desktopcomputer")
+        }
+        .accessibilityLabel(app.switcherTitle ?? "Devices")
+    }
+
     private var desktopButton: some View {
         Button {
             Haptics.selection()
@@ -623,7 +638,11 @@ struct ThreadsView: View {
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
-        .routeTitle(personalHomeShown ? "Chats" : "Alma", menuShown: false, inHeading: split) { EmptyView() }
+        // The title names the computer whose conversations these are, and
+        // switches to another one (or pairs one more).
+        .routeTitle(app.switcherTitle ?? (personalHomeShown ? "Chats" : "Alma"), menuShown: true, inHeading: split) {
+            MacSwitcherItems { addingMac = true }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if narrowBar {
@@ -634,6 +653,11 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                        Menu {
+                            MacSwitcherItems { addingMac = true }
+                        } label: {
+                            Label(app.switcherTitle ?? "Devices", systemImage: "desktopcomputer")
+                        }
                         Button {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
@@ -659,6 +683,7 @@ struct ThreadsView: View {
                 // an overlaid label keeps a button out of the rail, up top.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    deviceMenu
                     Button {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
@@ -673,6 +698,10 @@ struct ThreadsView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
                 ToolbarItem(placement: .topBarLeading) { desktopButton }
+                if split {
+                    // The sidebar's bar has no title to open it from.
+                    ToolbarItem(placement: .topBarLeading) { deviceMenu }
+                }
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -750,6 +779,7 @@ struct ThreadsView: View {
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
+        .addMacSheet($addingMac)
         .sheet(isPresented: $creatingProject) {
             // The new project opens as a new chat in it, and shows in the list.
             NewProjectSheet { ws in newChat(in: ws.id) }

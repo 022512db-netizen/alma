@@ -1194,7 +1194,8 @@ enum ReadMarks {
     @MainActor static func markSeen(_ model: ThreadModel) {
         guard model.loaded, !model.isGenerating,
               let last = model.messages.last, last.role == .assistant, !last.isOptimistic else { return }
-        var seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: String] ?? [:]
+        let key = MacScope.key(seenKey, model.mac)
+        var seen = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         guard seen[model.threadId] != last.id else { return }
         seen[model.threadId] = last.id
         // Bounded: a forgotten mark only means that conversation falls
@@ -1202,7 +1203,7 @@ enum ReadMarks {
         if seen.count > cap {
             for key in seen.keys.shuffled().prefix(seen.count - cap * 3 / 4) where key != model.threadId { seen[key] = nil }
         }
-        UserDefaults.standard.set(seen, forKey: seenKey)
+        UserDefaults.standard.set(seen, forKey: key)
     }
 
     /// The last message is a finished reply this phone has not shown. In a
@@ -1211,15 +1212,18 @@ enum ReadMarks {
     /// make every old conversation jump.
     @MainActor static func hasUnreadReply(_ model: ThreadModel) -> Bool {
         guard !model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
-        let seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: String] ?? [:]
+        let seen = UserDefaults.standard.dictionary(forKey: MacScope.key(seenKey, model.mac)) as? [String: String] ?? [:]
         if let mark = seen[model.threadId] { return mark != last.id }
-        return last.createdAt > since
+        return last.createdAt > since(model.mac)
     }
 
-    private static var since: Date {
-        if let d = UserDefaults.standard.object(forKey: sinceKey) as? Date { return d }
+    /// When this phone started keeping marks for that computer: a computer
+    /// paired later starts from its pairing, not from every old reply.
+    private static func since(_ mac: String?) -> Date {
+        let key = MacScope.key(sinceKey, mac)
+        if let d = UserDefaults.standard.object(forKey: key) as? Date { return d }
         let now = Date()
-        UserDefaults.standard.set(now, forKey: sinceKey)
+        UserDefaults.standard.set(now, forKey: key)
         return now
     }
 }

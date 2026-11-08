@@ -24,7 +24,7 @@ struct PairingView: View {
                 .padding(.bottom, 28)
             Text(onDone == nil ? "Alma" : "Add a Device")
                 .font(.system(size: 34, weight: .bold))
-            Text(onDone == nil ? "Your computer's agent, in your pocket." : "Switch between your devices in Settings.")
+            Text(onDone == nil ? "Your computer's agent, in your pocket." : "Switch between your devices from the title of your chats.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .padding(.top, 6)

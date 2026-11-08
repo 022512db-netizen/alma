@@ -17,6 +17,14 @@ final class ThreadModel {
     /// A draft started in the "No project" group: no default project.
     private let draftNoProject: Bool
     private unowned let app: AppModel
+    /// The paired computer this conversation is on. A model can outlive a
+    /// switch to another computer (a send awaiting its upload, an ack
+    /// watch): it then reaches nothing, rather than the next computer's
+    /// connection, and its outbox entries stay with their own computer.
+    let mac: String?
+    private var onItsMac: Bool { app.pairing?.id == mac }
+    private var api: AlmaAPI? { onItsMac ? app.api : nil }
+    private var socket: ThreadSocket? { onItsMac ? app.socket : nil }
 
     private(set) var thread: ChatThread?
     /// Files and changes panel state; lives with the thread so it keeps
@@ -62,6 +70,7 @@ final class ThreadModel {
         self.draftWorkspaceId = nil
         self.draftNoProject = false
         self.app = app
+        mac = app.pairing?.id
         workspace = WorkspaceModel(threadId: threadId, app: app)
         if let t = app.threads.first(where: { $0.id == threadId }) {
             thread = t
@@ -80,12 +89,17 @@ final class ThreadModel {
         self.draftWorkspaceId = workspaceId
         self.draftNoProject = noProject
         self.app = app
+        mac = app.pairing?.id
         workspace = WorkspaceModel(threadId: draftId, app: app)
         loaded = true
         creation = Task { [weak self] in await self?.createOnServer() ?? false }
     }
 
     private func createOnServer() async -> Bool {
+        guard onItsMac else {
+            lastError = RelayError.notConnected.localizedDescription
+            return false
+        }
         do {
             let t = try await app.createThread(title: ChatThread.untitled, workspaceId: draftWorkspaceId, noProject: draftNoProject)
             thread = t
@@ -136,7 +150,7 @@ final class ThreadModel {
         if !skillIdsSeeded { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?? [] }
         if let i = localSkillIds.firstIndex(of: id) { localSkillIds.remove(at: i) } else { localSkillIds.append(id) }
         let ids = localSkillIds
-        guard await ensureCreated(), let api = app.api else { return }
+        guard await ensureCreated(), let api = self.api else { return }
         do {
             try await api.updateThread(threadId, fields: ["skillIds": .array(ids.map { .string($0) })])
             thread?.skillIds = ids
@@ -162,7 +176,7 @@ final class ThreadModel {
 
     /// `/compact`: fold older turns into a summary on the Mac.
     func compact() async {
-        guard draftId == nil || thread != nil, let api = app.api else {
+        guard draftId == nil || thread != nil, let api = self.api else {
             setCompaction(.nothing)
             return
         }
@@ -239,7 +253,7 @@ final class ThreadModel {
     var needsLoad: Bool { draftId == nil && (!loaded || loadError != nil) }
 
     private func fetch() async {
-        guard let api = app.api else {
+        guard let api = self.api else {
             Log.chat.error("fetch \(self.threadId) skipped: no api")
             return
         }
@@ -329,8 +343,8 @@ final class ThreadModel {
             return
         }
         // From here the text is kept on disk until the Mac acknowledges it.
-        if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text) }
-        guard let socket = app.socket else {
+        if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text, mac: mac) }
+        guard let socket = self.socket else {
             Log.chat.error("send: no thread socket")
             fail(RelayError.notConnected.localizedDescription)
             return
@@ -373,7 +387,7 @@ final class ThreadModel {
     /// endpoint (404) still gets the inline photo.
     private func uploadInlineImages(_ files: [(mediaType: String, dataURL: String, filename: String)]) async throws -> [(mediaType: String, dataURL: String, filename: String)] {
         guard files.contains(where: { $0.dataURL.hasPrefix("data:image/") }) else { return files }
-        guard let api = app.api else { throw RelayError.notConnected }
+        guard let api = self.api else { throw RelayError.notConnected }
         var out = files
         for (i, f) in files.enumerated() where f.dataURL.hasPrefix("data:image/") {
             let data = try await api.imageData(url: f.dataURL)
@@ -425,7 +439,7 @@ final class ThreadModel {
     var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != nil }
 
     private func acknowledge(_ optimisticId: String) {
-        SendOutbox.remove(threadId, id: optimisticId)
+        SendOutbox.remove(threadId, id: optimisticId, mac: mac)
         guard unacked.removeValue(forKey: optimisticId) != nil else { return }
         ackWatches.removeValue(forKey: optimisticId)?.cancel()
         Log.chat.info("send acknowledged \(optimisticId)")
@@ -449,9 +463,9 @@ final class ThreadModel {
     /// longer want it, and the latest one is what Retry resends.
     private func restoreOutbox(snapshot: [ChatMessage]) {
         let landed = Set(snapshot.compactMap(\.metadata.optimisticId))
-        for e in SendOutbox.entries(threadId) {
+        for e in SendOutbox.entries(threadId, mac: mac) {
             if landed.contains(e.id) {
-                SendOutbox.remove(threadId, id: e.id)
+                SendOutbox.remove(threadId, id: e.id, mac: mac)
                 continue
             }
             guard unacked[e.id] == nil, pendingSend?.optimisticId != e.id,
@@ -486,13 +500,13 @@ final class ThreadModel {
             }
             Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
-            SendOutbox.remove(threadId, id: id)
+            SendOutbox.remove(threadId, id: id, mac: mac)
             await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo)
         }
     }
 
     func retry(assistantMessageId: String) async {
-        guard let socket = app.socket else { return }
+        guard let socket = self.socket else { return }
         isGenerating = true
         lastError = nil
         try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
@@ -514,7 +528,7 @@ final class ThreadModel {
         if let p = pendingSend {
             pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
-            SendOutbox.remove(threadId, id: p.optimisticId)
+            SendOutbox.remove(threadId, id: p.optimisticId, mac: mac)
             await send(text: p.text, files: p.files, replyTo: p.replyTo)
             return
         }
@@ -551,7 +565,7 @@ final class ThreadModel {
     /// row to say: the chat's error row offers Retry, which means resend.
     func delete(_ m: ChatMessage) async -> String? {
         guard !m.isOptimistic else { return nil }
-        guard let api = app.api else { return RelayError.notConnected.localizedDescription }
+        guard let api = self.api else { return RelayError.notConnected.localizedDescription }
         do {
             try await api.deleteMessage(m.id)
         } catch {
@@ -584,7 +598,7 @@ final class ThreadModel {
     /// swaps the tail of the active path and the refetch settles the list
     /// through the ledger, so live writes are never clobbered.
     func switchVersion(_ messageId: String, direction: String) async {
-        guard let api = app.api else { return }
+        guard let api = self.api else { return }
         do {
             activePath = try await api.switchVersion(messageId: messageId, direction: direction)
             await fetch()
@@ -597,7 +611,7 @@ final class ThreadModel {
     /// first; the Mac's answer (and its message_updated to every client)
     /// settles it, and a failure puts the old list back.
     func toggleReaction(_ messageId: String, emoji: String) async {
-        guard let api = app.api, let current = messages.first(where: { $0.id == messageId }) else { return }
+        guard let api = self.api, let current = messages.first(where: { $0.id == messageId }) else { return }
         let before = current.metadata.reactions
         let add = !before.contains { $0.emoji == emoji }
         if add, before.count >= MessageReaction.maxPerMessage { return }
@@ -635,7 +649,7 @@ final class ThreadModel {
     }
 
     func stop() async {
-        guard let socket = app.socket else { return }
+        guard let socket = self.socket else { return }
         try? await socket.stopGeneration(threadId: threadId)
     }
 

@@ -10,6 +10,9 @@ import Observation
 final class WorkspaceModel {
     private(set) var threadId: String
     private unowned let app: AppModel
+    /// The paired computer the thread is on; after a switch to another
+    /// one, this panel reaches nothing (see ThreadModel.mac).
+    private let mac: String?
 
     private(set) var workspaceId: String?
     private(set) var workspace: Workspace?
@@ -60,11 +63,12 @@ final class WorkspaceModel {
     init(threadId: String, app: AppModel) {
         self.threadId = threadId
         self.app = app
+        mac = app.pairing?.id
         browser = BrowserLiveModel(app: app)
         screen = ScreenLiveModel(app: app)
     }
 
-    var api: AlmaAPI? { app.api }
+    var api: AlmaAPI? { app.pairing?.id == mac ? app.api : nil }
 
     var groups: [FileChangeGroup] { FileChangeGroup.group(writes, workspacePath: workspace?.path) }
     var hasChanges: Bool { !writes.isEmpty }
@@ -96,7 +100,7 @@ final class WorkspaceModel {
     // MARK: - Terminals
 
     func loadTerminals() async {
-        guard let api = app.api, workspaceId != nil else { terminalsLoaded = true; return }
+        guard let api = self.api, workspaceId != nil else { terminalsLoaded = true; return }
         if let list = try? await api.terminalSessions(threadId: threadId) {
             terminals = list
             if activeTerminalId == nil || !list.contains(where: { $0.id == activeTerminalId }) {
@@ -108,7 +112,7 @@ final class WorkspaceModel {
 
     /// Opens a PTY on the Mac (in this workspace) and shows it, on both ends.
     func createTerminal() async {
-        guard let api = app.api, let wsId = workspaceId else { return }
+        guard let api = self.api, let wsId = workspaceId else { return }
         let name = "Terminal \(terminals.count + 1)"
         if let id = try? await api.createTerminal(workspaceId: wsId, threadId: threadId, name: name) {
             activeTerminalId = id
@@ -118,7 +122,7 @@ final class WorkspaceModel {
 
     /// Kills the Mac's PTY; the terminal_closed broadcast drops it everywhere.
     func closeTerminal(_ id: String) async {
-        guard let api = app.api else { return }
+        guard let api = self.api else { return }
         try? await api.killTerminal(id: id)
         removeTerminal(id)
     }
@@ -152,7 +156,7 @@ final class WorkspaceModel {
     }
 
     func loadWorkspace() async {
-        guard let api = app.api, let id = workspaceId else { workspaceMissing = true; return }
+        guard let api = self.api, let id = workspaceId else { workspaceMissing = true; return }
         do {
             workspace = try await api.workspace(id: id)
             workspaceMissing = false
@@ -164,7 +168,7 @@ final class WorkspaceModel {
     func loadFiles() async {
         guard let id = workspaceId else { filesLoaded = true; return }
         // No link to the Mac yet: say so, rather than show the project as empty.
-        guard let api = app.api else {
+        guard let api = self.api else {
             if files.isEmpty { filesError = "Not connected to your computer." }
             filesLoaded = true
             return
@@ -179,7 +183,7 @@ final class WorkspaceModel {
     }
 
     func loadChanges() async {
-        guard let api = app.api else { return }
+        guard let api = self.api else { return }
         async let w = api.threadFileWrites(threadId: threadId)
         async let s = api.threadDiffStats(threadId: threadId)
         if let w = try? await w { writes = w }
@@ -197,7 +201,7 @@ final class WorkspaceModel {
     // MARK: - Live updates
 
     func connect() {
-        guard let id = workspaceId, connectedFor != id, let backend = app.api?.backend else { return }
+        guard let id = workspaceId, connectedFor != id, let backend = self.api?.backend else { return }
         connectedFor = id
         socketLoop = Task { [weak self] in
             guard let self else { return }

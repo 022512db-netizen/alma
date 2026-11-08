@@ -117,12 +117,34 @@ final class AppModel {
     var landOnAnswerThreadId: String?
     private var pushRegistrationTask: Task<Void, Never>?
 
-    /// Model the composer uses for new threads (persisted per phone).
+    /// Model the composer uses for new threads, kept per paired computer:
+    /// each has its own providers, and one computer's pick was reset
+    /// whenever another lacked it.
     var selectedModel: String? {
-        didSet { UserDefaults.standard.set(selectedModel, forKey: "composer.model") }
+        didSet { saveMacPref(selectedModel, "composer.model") }
     }
     var reasoningEffort: String? {
-        didSet { UserDefaults.standard.set(reasoningEffort, forKey: "composer.effort") }
+        didSet { saveMacPref(reasoningEffort, "composer.effort") }
+    }
+
+    private func saveMacPref(_ value: String?, _ base: String) {
+        // Nothing paired: nothing to keep it for.
+        guard let id = pairing?.id else { return }
+        UserDefaults.standard.set(value, forKey: MacScope.key(base, id))
+    }
+
+    /// The computer on screen's own preferences (MacScope), the ones kept
+    /// before they were per computer moved into it first.
+    private func loadMacPrefs() {
+        MacScope.current = pairing?.id
+        guard let id = pairing?.id else {
+            selectedModel = nil
+            reasoningEffort = nil
+            return
+        }
+        MacScope.adoptLegacy(into: id)
+        selectedModel = UserDefaults.standard.string(forKey: MacScope.key("composer.model", id))
+        reasoningEffort = UserDefaults.standard.string(forKey: MacScope.key("composer.effort", id))
     }
 
     /// Open per-thread models, kept alive while their views are on the stack.
@@ -145,8 +167,6 @@ final class AppModel {
 
     init() {
         Log.app.info("launch \(Log.deviceLine)")
-        selectedModel = UserDefaults.standard.string(forKey: "composer.model")
-        reasoningEffort = UserDefaults.standard.string(forKey: "composer.effort")
         pairings = PairingStore.loadAll()
         pairing = pairings.first { $0.id == PairingStore.activeId } ?? pairings.first
         pendingIntent = IntentInbox.takeEarly()
@@ -162,6 +182,7 @@ final class AppModel {
             }
         }
         #endif
+        loadMacPrefs()
         if pairing != nil { connect() }
     }
 
@@ -184,6 +205,7 @@ final class AppModel {
         disconnect()
         resetMacState()
         pairing = p
+        loadMacPrefs()
         connect()
     }
 
@@ -203,6 +225,7 @@ final class AppModel {
             Task { _ = try? await api.backend.delete("/api/mobile/push-devices/\(token)") }
         }
         PairingStore.remove(id)
+        MacScope.forget(id)
         pairings = PairingStore.loadAll()
         guard isActive else { return }
         if let next = pairings.first {
@@ -211,6 +234,7 @@ final class AppModel {
             disconnect()
             resetMacState()
             pairing = nil
+            loadMacPrefs()
         }
     }
 

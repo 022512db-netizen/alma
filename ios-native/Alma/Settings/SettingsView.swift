@@ -94,7 +94,7 @@ struct SettingsView: View {
                     Text(app.pairings.count > 1 ? "Your Devices" : "Your Device")
                 } footer: {
                     if app.pairings.count > 1 {
-                        Text("Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device.")
+                        Text("Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device.")
                     }
                 }
                 if let p = app.pairing {

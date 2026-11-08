@@ -72,6 +72,8 @@ struct PersonalHomeView: View {
     /// right edge. There Chat | Routines go down that rail, like the list's
     /// buttons do, instead of floating under Alma.
     @State private var rail = false
+    /// Pairing another computer, from the device menu in the header.
+    @State private var addingMac = false
     @State private var threadId: String?
     @State private var failed: String?
     @State private var runs = PersonalRunsModel()
@@ -110,6 +112,7 @@ struct PersonalHomeView: View {
                 }
             }
         }
+        .addMacSheet($addingMac)
         .sheet(isPresented: $showRuns) {
             PersonalRunsSheet(model: runs)
                 .presentationDetents([.medium, .large])
@@ -265,6 +268,20 @@ struct PersonalHomeView: View {
                 if let onSearch {
                     SearchButton(action: onSearch)
                         .zoomSource(PersonalRoute.threads, in: searchZoom)
+                    if app.pairings.count > 1 {
+                        // Whose Alma this is: another computer's, from here.
+                        Menu {
+                            MacSwitcherItems { addingMac = true }
+                        } label: {
+                            Image(systemName: "desktopcomputer")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(Theme.Personal.ink)
+                                .frame(width: 44, height: 44)
+                                .personalGlass(Circle())
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel(app.switcherTitle ?? "Devices")
+                    }
                 } else if let columnButton, !rail {
                     // On the rail the bar's own back button does this.
                     GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)

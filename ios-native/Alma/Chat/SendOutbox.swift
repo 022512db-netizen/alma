@@ -3,7 +3,9 @@
 // back this is the only copy: kept in UserDefaults, it survives the app
 // being closed or killed while the link is down, and the chat restores it
 // as an unsent bubble with Retry (Discord report: a message sent during a
-// ten-minute disconnect was simply gone). Attachments are not kept.
+// ten-minute disconnect was simply gone). Attachments are not kept. Kept
+// per paired computer (MacScope): a message waiting for one computer stays
+// with it while another is on screen, and comes back when it is again.
 
 import Foundation
 
@@ -14,35 +16,35 @@ enum SendOutbox {
         let at: Date
     }
 
-    private static let key = "chat.outbox"
+    private static let base = "chat.outbox"
     /// Older than this, an unsent message is stale enough to drop.
     private static let maxAge: TimeInterval = 7 * 24 * 3600
 
-    static func entries(_ threadId: String) -> [Entry] {
+    static func entries(_ threadId: String, mac: String?, defaults: UserDefaults = .standard) -> [Entry] {
         let cutoff = Date().addingTimeInterval(-maxAge)
-        return (load()[threadId] ?? []).filter { $0.at > cutoff }
+        return (load(mac, defaults)[threadId] ?? []).filter { $0.at > cutoff }
     }
 
-    static func put(_ threadId: String, id: String, text: String) {
+    static func put(_ threadId: String, id: String, text: String, mac: String?, defaults: UserDefaults = .standard) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        var all = load()
+        var all = load(mac, defaults)
         var list = all[threadId] ?? []
         list.removeAll { $0.id == id }
         list.append(Entry(id: id, text: text, at: Date()))
         all[threadId] = list
-        store(all)
+        store(all, mac, defaults)
     }
 
-    static func remove(_ threadId: String, id: String) {
-        var all = load()
+    static func remove(_ threadId: String, id: String, mac: String?, defaults: UserDefaults = .standard) {
+        var all = load(mac, defaults)
         guard var list = all[threadId], list.contains(where: { $0.id == id }) else { return }
         list.removeAll { $0.id == id }
         all[threadId] = list.isEmpty ? nil : list
-        store(all)
+        store(all, mac, defaults)
     }
 
-    private static func load() -> [String: [Entry]] {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return [:] }
+    private static func load(_ mac: String?, _ defaults: UserDefaults) -> [String: [Entry]] {
+        guard let data = defaults.data(forKey: MacScope.key(base, mac)) else { return [:] }
         do {
             return try JSONDecoder().decode([String: [Entry]].self, from: data)
         } catch {
@@ -51,9 +53,9 @@ enum SendOutbox {
         }
     }
 
-    private static func store(_ all: [String: [Entry]]) {
+    private static func store(_ all: [String: [Entry]], _ mac: String?, _ defaults: UserDefaults) {
         do {
-            UserDefaults.standard.set(try JSONEncoder().encode(all), forKey: key)
+            defaults.set(try JSONEncoder().encode(all), forKey: MacScope.key(base, mac))
         } catch {
             // Encoding plain strings and dates cannot fail in practice; the
             // in-memory bubble and Retry still cover this session.

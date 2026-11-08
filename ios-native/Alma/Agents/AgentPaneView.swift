@@ -1386,22 +1386,24 @@ private struct AgentPromptBanner: View {
 /// going up) last while the app runs.
 @MainActor
 private enum AgentComposerDrafts {
-    private static let key = "agent.composer.drafts"
+    /// Per paired computer (MacScope): herdr's pane ids are each computer's own.
+    private static let base = "agent.composer.drafts"
     private static var kept: [String: (text: String, attachments: [AgentComposer.Attachment])] = [:]
 
-    static func load(_ pane: String) -> (text: String, attachments: [AgentComposer.Attachment]) {
-        if let draft = kept[pane] { return draft }
-        let text = (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[pane] ?? ""
+    static func load(_ pane: String, mac: String?) -> (text: String, attachments: [AgentComposer.Attachment]) {
+        if let draft = kept[MacScope.key(pane, mac)] { return draft }
+        let text = (UserDefaults.standard.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[pane] ?? ""
         return (text, [])
     }
 
-    static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment]) {
-        kept[pane] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
-        saveText(pane, text)
+    static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment], mac: String?) {
+        kept[MacScope.key(pane, mac)] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
+        saveText(pane, text, mac: mac)
     }
 
-    static func saveText(_ pane: String, _ text: String) {
+    static func saveText(_ pane: String, _ text: String, mac: String?) {
         let d = UserDefaults.standard
+        let key = MacScope.key(base, mac)
         var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard all.removeValue(forKey: pane) != nil else { return }
@@ -1413,16 +1415,19 @@ private enum AgentComposerDrafts {
     }
 
     /// An upload that ends after the composer has gone lands in the kept draft.
-    static func patch(_ pane: String, _ change: (inout [AgentComposer.Attachment]) -> Void) {
-        guard var draft = kept[pane] else { return }
+    static func patch(_ pane: String, mac: String?, _ change: (inout [AgentComposer.Attachment]) -> Void) {
+        let k = MacScope.key(pane, mac)
+        guard var draft = kept[k] else { return }
         change(&draft.attachments)
-        kept[pane] = draft.text.isEmpty && draft.attachments.isEmpty ? nil : draft
+        kept[k] = draft.text.isEmpty && draft.attachments.isEmpty ? nil : draft
     }
 }
 
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
+    /// The paired computer the pane is on, for its kept draft.
+    private let mac = MacScope.current
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
     var placeholder = "Message"
@@ -1607,7 +1612,7 @@ private struct AgentComposer: View {
             Dictation.prewarm()
             guard !restored else { return }
             restored = true
-            let draft = AgentComposerDrafts.load(pane.id)
+            let draft = AgentComposerDrafts.load(pane.id, mac: mac)
             if text.isEmpty { text = draft.text }
             if attachments.isEmpty { attachments = draft.attachments }
         }
@@ -1626,11 +1631,11 @@ private struct AgentComposer: View {
                 }
                 return
             }
-            AgentComposerDrafts.saveText(pane.id, now)
+            AgentComposerDrafts.saveText(pane.id, now, mac: mac)
         }
         .onDisappear {
             dictation.cancel()
-            AgentComposerDrafts.save(pane.id, text: text, attachments: attachments)
+            AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
         }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
@@ -1778,14 +1783,14 @@ private struct AgentComposer: View {
     /// Lands in the field, or in the kept draft if the chat was left meanwhile.
     private func uploaded(_ id: UUID, _ path: String) {
         if let i = attachments.firstIndex(where: { $0.id == id }) { attachments[i].path = path }
-        AgentComposerDrafts.patch(pane.id) { list in
+        AgentComposerDrafts.patch(pane.id, mac: mac) { list in
             if let i = list.firstIndex(where: { $0.id == id }) { list[i].path = path }
         }
     }
 
     private func dropped(_ id: UUID) {
         attachments.removeAll { $0.id == id }
-        AgentComposerDrafts.patch(pane.id) { $0.removeAll { $0.id == id } }
+        AgentComposerDrafts.patch(pane.id, mac: mac) { $0.removeAll { $0.id == id } }
     }
 
     private func submit() {

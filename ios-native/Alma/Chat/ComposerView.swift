@@ -406,11 +406,11 @@ struct ComposerView: View {
             }
             textChanged(new)
             // Text being edited is the old message, not the draft.
-            if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens)) }
+            if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens), mac: model.mac) }
         }
         .onChange(of: attachments.map(\.id)) {
             guard model.editing == nil, let draftKey else { return }
-            Self.keptAttachments[draftKey] = attachments.isEmpty ? nil : attachments
+            Self.keptAttachments[MacScope.key(draftKey, model.mac)] = attachments.isEmpty ? nil : attachments
         }
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
@@ -674,8 +674,8 @@ struct ComposerView: View {
     /// Put the thread's unsent text and attachments back into the field.
     private func restoreDraft() {
         guard let draftKey else { return }
-        if attachments.isEmpty, let kept = Self.keptAttachments[draftKey] { attachments = kept }
-        guard let saved = ComposerDrafts.load(draftKey) else { return }
+        if attachments.isEmpty, let kept = Self.keptAttachments[MacScope.key(draftKey, model.mac)] { attachments = kept }
+        guard let saved = ComposerDrafts.load(draftKey, mac: model.mac) else { return }
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
         tokens = refs
         text = plain
