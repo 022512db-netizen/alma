@@ -135,11 +135,17 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 	return b.URL(herdr.MediaPath(src))
 }
 
+// hdcImgMaxPx bounds a chat picture's width in pixels (a wide chat column
+// at 2x).
+const hdcImgMaxPx = 2400
+
 // hdcImage is RemoteImage: a picture the chat refers to, opening in the
 // lightbox with every image of the chat beside it.
 func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32) {
 	url := hdcImageURL(ps.sel.Backend, src)
-	pic := a.gwThumb(url)
+	// Sized for where it's drawn, at 2x: up to maxH DIPs tall and as wide as
+	// a chat column gets. The gallery's 480 px tile came out blurred here.
+	pic := a.gwThumbFit(url, hdcImgMaxPx, int(maxH*2))
 	if pic.failed {
 		return
 	}

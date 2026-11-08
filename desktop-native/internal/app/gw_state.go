@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -186,17 +187,26 @@ func (a *App) gwKeepFull(keep ...string) {
 }
 
 // gwThumb is the picture at u scaled to gwThumbPx wide at most.
-func (a *App) gwThumb(u string) *gwPic {
+func (a *App) gwThumb(u string) *gwPic { return a.gwThumbFit(u, gwThumbPx, 0) }
+
+// gwThumbFit is the picture at u scaled down to fit maxW x maxH pixels
+// (0 = no bound on that side). Each size is its own cache entry: a chat
+// picture drawn 260 DIPs tall needs far more pixels than a gallery tile.
+func (a *App) gwThumbFit(u string, maxW, maxH int) *gwPic {
+	key := u
+	if maxW != gwThumbPx || maxH != 0 {
+		key = fmt.Sprintf("%s#%dx%d", u, maxW, maxH)
+	}
 	s := a.gw()
-	if pic := s.thumbs[u]; pic != nil {
+	if pic := s.thumbs[key]; pic != nil {
 		return pic
 	}
 	if a.client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
 		return &gwPic{}
 	}
 	pic := &gwPic{}
-	s.thumbs[u] = pic
-	s.thumbLRU = append(s.thumbLRU, u)
+	s.thumbs[key] = pic
+	s.thumbLRU = append(s.thumbLRU, key)
 	if len(s.thumbLRU) > gwThumbCap {
 		drop := s.thumbLRU[0]
 		s.thumbLRU = s.thumbLRU[1:]
@@ -212,7 +222,7 @@ func (a *App) gwThumb(u string) *gwPic {
 		var src ui.ImageSource
 		var w, h float32
 		if err == nil {
-			src, w, h, err = gwShrink(b)
+			src, w, h, err = gwShrink(b, maxW, maxH)
 		}
 		a.update(func() {
 			if err != nil {
@@ -225,11 +235,13 @@ func (a *App) gwThumb(u string) *gwPic {
 	return pic
 }
 
-// gwShrink decodes b and scales it down to gwThumbPx wide; w, h are the
-// natural size. SVGs keep their vectors. A bitmap keeps only its encoded
+// gwShrink decodes b and scales it down to fit maxW x maxH pixels (0 = no
+// bound); w, h are the natural size. BiLinear, not ApproxBiLinear: the
+// approximate one samples single pixels, so a big screenshot shrunk several
+// times over came out jagged and smeared. SVGs keep their vectors. A bitmap keeps only its encoded
 // bytes on the CPU (ui.Bitmap.ReleasePixels), the GPU its texture: the
 // gallery's 160 decoded thumbnails held some 50 MB of the heap otherwise.
-func gwShrink(b []byte) (ui.ImageSource, float32, float32, error) {
+func gwShrink(b []byte, maxW, maxH int) (ui.ImageSource, float32, float32, error) {
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
 		src, err2 := ui.DecodeImage(b)
@@ -240,10 +252,17 @@ func gwShrink(b []byte) (ui.ImageSource, float32, float32, error) {
 		return src, w, h, nil
 	}
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	if w > gwThumbPx {
-		nw, nh := gwThumbPx, max(1, h*gwThumbPx/w)
+	f := 1.0
+	if maxW > 0 && w > maxW {
+		f = float64(maxW) / float64(w)
+	}
+	if maxH > 0 && h > maxH {
+		f = min(f, float64(maxH)/float64(h))
+	}
+	if f < 1 {
+		nw, nh := max(1, int(float64(w)*f+.5)), max(1, int(float64(h)*f+.5))
 		dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+		draw.BiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 		var buf bytes.Buffer
 		if dst.Opaque() {
 			err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 90})
