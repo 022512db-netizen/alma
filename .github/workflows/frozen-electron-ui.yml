@@ -1,0 +1,42 @@
+name: Frozen Electron UI
+
+# src/ is the retired Electron renderer: the desktop app is desktop-native/
+# since 0.4.491, and src/ only feeds the Web UI (web/) and connected.html.
+# Agents kept "fixing" desktop UI in src/, which ships to nobody. A PR that
+# touches src/ has to say it is for the Web UI. See the top of CLAUDE.md.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  frozen-electron-ui:
+    name: Frozen Electron UI
+    runs-on: ubuntu-latest
+    steps:
+      - name: A PR touching src/ is marked [web-ui]
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' |
+            grep -E '^src/' | grep -vxF 'src/README.md' || true)
+          if [ -z "$files" ]; then
+            echo "No src/ changes."
+            exit 0
+          fi
+          if printf '%s\n%s\n' "$TITLE" "$BODY" | grep -qiF '[web-ui]'; then
+            echo "src/ changes, marked [web-ui]:"
+            echo "$files"
+            exit 0
+          fi
+          echo "::error::This PR changes src/, the retired Electron renderer. The desktop app does not load it: desktop UI changes go in desktop-native/. If this change is for the Web UI (web/) or connected.html, put [web-ui] in the PR title or description."
+          echo "$files" | sed 's/^/  /'
+          exit 1

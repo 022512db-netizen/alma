@@ -4,6 +4,33 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## ⛔ The desktop UI is `desktop-native/` — the Electron UI is retired (READ FIRST)
+
+Since 0.4.491 (2026-11-07) the Alma desktop app every user runs is the
+**native app in `desktop-native/`** (Go + MyGo, drawn on the GPU). Electron
+installs update into it through Electron's own feeds; Electron Alma is no
+longer built or shipped.
+
+| You want to change… | Do it in | Not in |
+| --- | --- | --- |
+| Anything users see in the desktop app (sidebar, chat, composer, settings, dialogs, menus, windows, tray, shortcuts) | `desktop-native/` | `src/` — **the desktop app does not load it**; such a change ships to nobody |
+| The backend (API routes, database, agents, MCP, bots, CLI) | `electron/` — it is the `alma-server` sidecar the native app starts | — |
+| The browser Web UI of `alma-server` (`web/`, `pnpm build:web`) or the project handoff page (`connected.html`, `pnpm build:connected`) | `src/` | — |
+
+- **`src/` is frozen.** It stays only because the Web UI and the handoff page
+  are built from it. Change it only for those, and say so: a PR touching
+  `src/` must carry `[web-ui]` in its title or description, or the
+  **Frozen Electron UI** check fails. A desktop feature or fix that also
+  needs the Web UI is done in `desktop-native/` first.
+- **The Electron shell is dead code**: `electron/main.ts`, `electron/preload.ts`,
+  window/tray/menu/IPC code, electron-vite and electron-builder. Don't fix or
+  extend it; the native app owns those jobs (`desktop-native/internal/app`).
+- Native docs: `desktop-native/PARITY.md` (what the native app covers, with
+  Electron file references for behaviour), `desktop-native/PACKAGING.md`
+  (building, signing, the Electron→native takeover), `desktop-native/ALIGNMENT-BACKLOG.md`.
+- The rules below that talk about React, shadcn/ui, Tailwind or the
+  renderer apply to `src/`, i.e. to the Web UI only.
+
 ## Core Architecture Principle
 
 **Alma must be skill-first architecture! Never depend on or add any built-in tools — this is how it evolves itself.** Skills are self-contained and use CLI commands (e.g. `alma browser`) via `Bash`, never depend on AI tool selection or add new built-in tools.
@@ -60,47 +87,57 @@ stale snapshots. These rules are NON-NEGOTIABLE:
 
 ## Development Commands
 
-- `pnpm dev` or `npm run dev` - Start development server with hot reload
-- `pnpm build` or `npm run build` - Build the app via electron-vite
-- `pnpm package` or `npm run package` - Build and package the app (creates unpacked directory)
-- `pnpm make` or `npm run make` - Build and create distributable installers
-- `pnpm lint` or `npm run lint` - Run ESLint with TypeScript support
-- `pnpm preview` or `npm run preview` - Preview production build
-- `pnpm typecheck` or `npm run typecheck` - Run TypeScript type checking
+Desktop app (native, `desktop-native/`):
+
+- `cd desktop-native && go run .` - Run the app; it attaches to a healthy server on 23001, else starts `alma-server` (`pnpm build:server` first)
+- `cd desktop-native && go test ./...` - Unit tests; `scripts/e2e.sh` - E2E against a headless server
+- `cd desktop-native && scripts/package.sh` - Build a distributable app (see `PACKAGING.md`)
+
+Backend and Web UI (repo root):
+
+- `pnpm build:server` / `pnpm serve` - Build / run the headless `alma-server`
+- `pnpm dev:web` / `pnpm build:web` - The browser Web UI built from `src/`
+- `pnpm lint` - ESLint; `pnpm typecheck` - TypeScript type checking
+
+`pnpm dev`, `pnpm build`, `pnpm package` and `pnpm make` still run the retired
+Electron app (electron-vite / electron-builder). Don't use them to check a
+desktop change.
 
 ## Releasing (MUST follow)
 
 **写完就发版，不要等确认**——攒着不发会漏掉改动。
 
-1. 改动先合进 `main`（PR 的 CI 必须全绿：Unit tests / Native-runtime tests / Workers Builds）；
+1. 改动先合进 `main`（PR 的 CI 必须全绿：Unit tests / Native-runtime tests / Frozen Electron UI / Workers Builds）；
 2. 升 `package.json` 的 `version`，提交信息直接用版本号（例如 `0.4.239`）；
 3. `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`——tag 触发 `.github/workflows/release.yml`，它 dispatch 到 `yetone/alma-releases` 构建四平台并发布；
 4. 发完必须**独立核对**线上，不以 CI 绿灯为准：`pnpm verify:release --version X.Y.Z`（四份 feed 版本一致、每个 url 200 且字节数与 feed 一致），再确认 mac dmg 可挂载、`spctl` 公证通过。
 
 ## Project Architecture
 
-This is a React + TypeScript Electron desktop application built with Vite. The project follows a modern full-stack desktop app structure:
+The desktop app is a native Go program (`desktop-native/`, UI drawn with
+MyGo) with a Node backend (`alma-server`, built from `electron/`) as its
+sidecar; they talk over the HTTP and WebSocket API on port 23001. The
+backend's code still lives in `electron/` for history's sake: it runs under
+Node with `ALMA_HEADLESS=1`, not inside Electron.
 
 ### Core Structure
 
-- **Frontend**: React 18 with TypeScript, React Router v7 for navigation
-- **Desktop Shell**: Electron 30 with main/renderer process separation
-- **Build System**: electron-vite for development and building, electron-builder for packaging
-- **UI Framework**: Tailwind CSS v4 + shadcn/ui components (New York style)
+- **Desktop app**: Go + MyGo (`desktop-native/`, vendored MyGo in `desktop-native/third_party/mygo`)
+- **Backend**: TypeScript on Node (`electron/`, bundled by `pnpm build:server` into `bin/server.mjs`)
+- **Web UI** (frozen, see the top of this file): React 18 + TypeScript + Vite, Tailwind CSS v4 + shadcn/ui, in `src/`
 - **Package Manager**: Uses pnpm (preferred) with lockfile
 
 ### Key Directories
 
-- `src/` - React application code (renderer process)
-    - `pages/` - Route components
-    - `components/` - Reusable React components
-    - `components/ui/` - shadcn/ui component library
-    - `lib/` - Utilities and helpers
-- `electron/` - Electron main and preload process code
-- `out/` - electron-vite build output (main/preload/renderer bundles)
-- `dist-electron/` - Packaged application artifacts created by electron-builder
+- `desktop-native/` - The desktop app
+    - `internal/app/` - Views, windows, tray, menus, the app's state
+    - `internal/sidecar/` - Starting or attaching to `alma-server`
+    - `cmd/almapack/` - Packaging, signing, update feeds
+- `electron/` - The backend (`server.ts`, database, agents, MCP, bots, CLI); its Electron shell (`main.ts`, `preload.ts`, windows/IPC) is retired
+- `src/` - The React renderer, frozen: built only into the Web UI (`web/`) and the handoff page (`connected.html`)
+- `ios-native/`, `android-native/` - The mobile apps
 
-### Architecture Patterns
+### Web UI (`src/`) Architecture Patterns
 
 - **Path Aliases**: Uses `@/` for `src/` directory imports
 - **Component Library**: shadcn/ui with class-variance-authority for component variants
@@ -126,7 +163,7 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 - Set `revalidateOnFocus: false` to avoid unnecessary refetches when window regains focus
 - Use `dedupingInterval` to prevent duplicate requests within a time window
 
-### UI Style Guidelines
+### Web UI (`src/`) Style Guidelines
 
 - **⚠️ Icon-only buttons MUST use an `icon-*` size variant (`size="icon-xs"`, `size="icon"`) — NEVER `size="sm"` + `h-* w-* p-0` className overrides.** The UI-density CSS in `src/index.css` force-inflates every non-icon `[data-slot='button']` with `!important` min-height/padding, so className geometry silently loses and the button renders as a pill/ellipse instead of a square/circle (this bug recurred many times before the `icon-*` exemption existed). The contract: `icon-*` sizes own their exact square geometry and density never touches them; add new fixed-geometry needs as new `icon-*` variants in `button.tsx`, never as per-button counter-`!important` CSS.
 
@@ -179,7 +216,7 @@ This application serves as an AI provider management desktop app that provides u
 
 ### Backend Architecture
 
-- **Express API Server**: Runs in Electron main process on port 23001
+- **Express API Server**: `alma-server`, started (or attached to) by the native app, on port 23001
 - **Database**: SQLite with Better-SQLite3 and Drizzle ORM
 - **WebSocket Support**: For real-time chat thread synchronization
 - **AI SDK Integration**: Uses Vercel AI SDK (@ai-sdk/\*) for provider integrations
@@ -216,28 +253,15 @@ try {
 
 **Location:** Add migrations in the `runMigrations()` method in `electron/database-sqlite.ts`, following the existing pattern.
 
-### Custom Window Controls & Cross-Platform UI
+### Windows, Title Bar, Tray
 
-- **Custom Title Bar**: Uses `titleBarStyle: 'hidden'` for unified cross-platform window chrome
-- **Platform-Specific Behaviors**:
-    - macOS: Hidden title bar with custom traffic light controls
-    - Windows: Title bar overlay with custom controls
-    - Linux: Standard window controls
-- **IPC Communication**: Window control APIs exposed via preload script (`windowControls`, `platform`)
-- **Focus State Management**: Tracks window focus for UI state changes
-
-### UI Layout System
-
-- **Layout Component**: Central layout wrapper with collapsible sidebar and custom title bar
-- **Responsive Sidebar**: Resizable sidebar (200-500px) with collapse functionality
-- **Window Controls Integration**: Custom controls positioned absolute over content area
-- **Settings Window**: Separate modal window for application configuration
+Owned by the native app (`desktop-native/main.go`, `internal/app`). The
+Electron window chrome, preload bridges and IPC are retired.
 
 ### Build & Distribution
 
-- electron-builder configured with DMG/ZIP (macOS), NSIS (Windows), DEB/AppImage (Linux) targets
-- Development uses `electron-vite dev`, which runs the Vite dev server plus Electron with HMR
-- Production builds use `electron-vite build` followed by `electron-builder` for packaging
+- `desktop-native/cmd/almapack` builds every platform's app (dmg/zip on macOS, NSIS installer/zip on Windows, AppImage/deb/rpm/zip on Linux) with `alma-server`, a Node runtime and the native modules inside, and writes Electron-compatible `latest*.yml` feeds
+- Release builds run in `yetone/alma-releases` (see Releasing)
 
 ### API Endpoints & WebSocket Architecture
 
@@ -290,6 +314,6 @@ The Express API server (port 23001) provides the following key endpoints:
 - **Model Format**: Models are referenced as `providerId:modelId` format throughout the app
 - **Streaming Architecture**: Uses Vercel AI SDK's streamText with UIMessage format for real-time chat
 - **Generation Management**: Active generations tracked with AbortController for cancellation
-- **Multi-Window Support**: Separate settings window with IPC communication for window management
+- **Multi-Window Support**: The native app's windows (`desktop-native/internal/app`)
 - **Internationalization**: Uses i18next with language detection, supports EN/JA/ZH locales
 Use 'bd' for task tracking
