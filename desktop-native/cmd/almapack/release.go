@@ -101,8 +101,7 @@ func (p *packer) release(app string) error {
 	}
 	if p.goos == "darwin" && p.dmg {
 		dmg := filepath.Join(rel, nupdate.ArtifactName(p.version, p.goos, p.goarch, "dmg"))
-		os.Remove(dmg)
-		if err := command("", nil, "/usr/bin/hdiutil", "create", "-volname", "Alma", "-srcfolder", app, "-ov", "-format", "UDZO", dmg); err != nil {
+		if err := makeDMG(app, dmg); err != nil {
 			return err
 		}
 		if p.identity != "" {
