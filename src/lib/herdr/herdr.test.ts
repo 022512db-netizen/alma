@@ -352,6 +352,19 @@ describe('agentStatusLine', () => {
         expect(agentStatusLine('✻ Onioning… (22s · ↓ 767 tokens) ────────\n\n────\n❯ \n────')?.text).toBe('Onioning…');
     });
 
+    it('drops cells of earlier frames left on the spinner row', () => {
+        const screen = '✻ Whatchamacalliting… (4s · ↓ 145 tokens)                    22985   else {\n\n────\n❯ \n────';
+        expect(agentStatusLine(screen)).toEqual({ text: 'Whatchamacalliting…', elapsedMs: 4_000, live: true });
+        expect(agentStatusLine('✻ Waiting for 3 background agents to finish      if (x) {\n\n────\n❯ \n────')?.text).toBe(
+            'Waiting for 3 background agents to finish'
+        );
+        expect(agentStatusLine('· Beaming… (3m 12s · ↓ 911 tok       foo()\n\n────\n❯ \n────')).toEqual({
+            text: 'Beaming…',
+            elapsedMs: 192_000,
+            live: true,
+        });
+    });
+
     it('reads compaction, which leaves no transcript item', () => {
         const screen = '❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n';
         expect(agentStatusLine(screen)).toEqual({ text: 'Compacting conversation…', elapsedMs: 40_000, live: true });

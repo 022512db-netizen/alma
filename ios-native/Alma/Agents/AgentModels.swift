@@ -493,6 +493,10 @@ struct AgentStatusLine: Equatable {
             if glyph == "•", !text.contains("interrupt") { return nil }
             // Whatever box drawing shares the row (a rule, a panel's border) is not the status.
             if let box = text.firstMatch(of: /\s*[\u{2500}-\u{257F}].*$/) { text = String(text[..<box.range.lowerBound]) }
+            // Cells of earlier frames can linger on the row ("… (4s · ↓ 145 tokens)    22985   else {"):
+            // the status ends at its counters, or at a wide gap.
+            if let closed = text.firstMatch(of: /\([^()]*(?:\d+s|interrupt|tokens)[^()]*\)/) { text = String(text[..<closed.range.upperBound]) }
+            if let gap = text.firstMatch(of: /\s{3,}/) { text = String(text[..<gap.range.lowerBound]) }
             // The counters in brackets, cut off at the edge when the pane is narrow.
             var elapsed: TimeInterval?
             var live = false

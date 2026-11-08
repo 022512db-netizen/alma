@@ -348,6 +348,13 @@ final class AgentStatusLineTests: XCTestCase {
         XCTAssertEqual(AgentStatusLine.parse(screen)?.text, "Waiting for 3 background agents to finish")
     }
 
+    func testDropsCellsOfEarlierFramesOnTheSpinnerRow() {
+        let line = AgentStatusLine.parse("✻ Whatchamacalliting… (4s · ↓ 145 tokens)                    22985   else {\n\n────\n❯ \n────")
+        XCTAssertEqual(line?.text, "Whatchamacalliting…")
+        XCTAssertEqual(line?.elapsed, 4)
+        XCTAssertEqual(AgentStatusLine.parse("* Waiting for 3 background agents to finish      if (x) {\n\n────\n❯ \n────")?.text, "Waiting for 3 background agents to finish")
+    }
+
     func testCountersAndLiveness() {
         let compacting = AgentStatusLine.parse("✳ Compacting conversation… (1m 40s · ↓ 2.6k tokens)\n\n────\n❯ \n────")
         XCTAssertEqual(compacting, AgentStatusLine(text: "Compacting conversation…", elapsed: 100, live: true))

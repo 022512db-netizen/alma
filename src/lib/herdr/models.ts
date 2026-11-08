@@ -690,6 +690,11 @@ export function agentStatusLine(screen: string): AgentStatusLine | null {
         if (glyph === '•' && !text.includes('interrupt')) return null;
         // Whatever box drawing shares the row (a rule, a panel's border) is not the status.
         text = text.replace(/\s*[\u2500-\u257f].*$/, '');
+        // Cells of earlier frames can linger on the row ("… (4s · ↓ 145 tokens)    22985   else {"):
+        // the status ends at its counters, or at a wide gap.
+        const closed = /\([^()]*(?:\d+s|interrupt|tokens)[^()]*\)/.exec(text);
+        if (closed) text = text.slice(0, closed.index + closed[0].length);
+        text = text.split(/\s{3,}/)[0];
         // The counters in brackets, cut off at the edge when the pane is narrow.
         let elapsedMs: number | null = null;
         let live = false;

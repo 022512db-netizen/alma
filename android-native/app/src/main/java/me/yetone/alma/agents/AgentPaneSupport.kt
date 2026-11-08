@@ -75,6 +75,8 @@ data class AgentStatusLine(
         private const val edge = "│  "
         private val brackets = Regex("""\s*\(([^()]*)\)?\s*$""")
         private val counters = Regex("""\d+s|interrupt|tokens""")
+        private val closedCounters = Regex("""\([^()]*(?:\d+s|interrupt|tokens)[^()]*\)""")
+        private val wideGap = Regex("""\s{3,}""")
         private val boxDrawing = Regex("""\s*[\u2500-\u257F].*$""")
         private val counter = Regex("""^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?""")
 
@@ -97,6 +99,10 @@ data class AgentStatusLine(
                 if (glyph == '•' && !text.contains("interrupt")) return null
                 // Whatever box drawing shares the row (a rule, a panel's border) is not the status.
                 text = text.replace(boxDrawing, "")
+                // Cells of earlier frames can linger on the row ("… (4s · ↓ 145 tokens)    22985   else {"):
+                // the status ends at its counters, or at a wide gap.
+                closedCounters.find(text)?.let { text = text.substring(0, it.range.last + 1) }
+                text = text.split(wideGap, 2)[0]
                 // The counters in brackets, cut off at the edge when the pane is narrow.
                 var elapsed: Double? = null
                 var live = false
