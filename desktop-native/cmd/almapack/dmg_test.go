@@ -1,15 +1,17 @@
 package main
 
 import (
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
 // TestMakeDMGLayout: the disk image shows the app beside an Applications
-// link, with mygo's Finder layout and the app's icon as the volume's.
+// alias with the folder's icon, with mygo's Finder layout and the app's icon as the volume's.
 func TestMakeDMGLayout(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("hdiutil is macOS-only")
@@ -33,8 +35,21 @@ func TestMakeDMGLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer exec.Command("/usr/bin/hdiutil", "detach", "-force", disk).Run()
-	if l, err := os.Readlink(filepath.Join(mnt, "Applications")); err != nil || l != "/Applications" {
-		t.Errorf("Applications link = %q, %v", l, err)
+	apps := filepath.Join(mnt, "Applications")
+	resolved, err := output("", "/usr/bin/osascript", "-l", "JavaScript", "-e",
+		`ObjC.import("Foundation"); function run(a) { return $.NSURL.URLByResolvingAliasFileAtURLOptionsError($.NSURL.fileURLWithPath(a[0]), 0, Ref()).path.js }`, apps)
+	if err != nil || resolved != "/Applications" {
+		t.Errorf("Applications alias resolves to %q, %v", resolved, err)
+	}
+	info, err := output("", "/usr/bin/xattr", "-px", "com.apple.FinderInfo", apps)
+	if b, _ := hex.DecodeString(strings.Join(strings.Fields(info), "")); err != nil || len(b) != 32 ||
+		string(b[:8]) != "fdrpMACS" || b[8]&0x80 == 0 || b[8]&0x04 == 0 {
+		t.Errorf("Applications FinderInfo = %q, %v; want an alias with a custom icon", info, err)
+	}
+	if icns, err := os.ReadFile(applicationsFolderIcon); err == nil {
+		if rsrc, _ := os.ReadFile(apps + "/..namedfork/rsrc"); string(rsrc) != string(iconResourceFork(icns)) {
+			t.Error("Applications lacks the folder icon resource")
+		}
 	}
 	for _, f := range []string{"Alma.app/Contents/Info.plist", ".DS_Store", ".VolumeIcon.icns"} {
 		if !exists(filepath.Join(mnt, f)) {
