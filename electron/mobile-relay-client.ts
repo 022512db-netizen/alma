@@ -146,7 +146,16 @@ const UNKNOWN_TUNNEL_CLOSE = 4404;
  * `registered` says what this socket speaks. An older relay never mentions
  * `proto`, and that means protocol 1.
  */
-const RELAY_PROTOCOL = 2;
+const RELAY_PROTOCOL = 3;
+/**
+ * Relay protocol 3 (alma-relay ≥ 1.4.0): per-stream credit. The relay's
+ * `registered` carries `window`, and it answers what it has passed on to the
+ * phone with `{t:'ack', id, n}`. Response bodies and socket messages to the
+ * phone stop at the window on their own stream, so one phone that stops
+ * reading holds back only its stream — not the agent socket every other
+ * phone, viewer and tunnel shares.
+ */
+const MIN_STREAM_WINDOW = 64 * 1024;
 /** Binary frame kinds: `[kind: u8][idLen: u8][id][payload]`. */
 const BIN = { HCHUNK: 1, HBODY: 2, WBIN: 3, WTEXT: 4 } as const;
 /** Acknowledge streamed request body bytes in batches of about this much. */
@@ -211,8 +220,15 @@ export class MobileRelayClient {
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
     /** Bridged localhost sockets not read while the relay socket is backed up (BRIDGE_HOLD_BYTES). */
-    private heldSockets = new Set<WebSocket>();
+    /** Bridged localhost sockets not being read, and why: 'relay' (socket backed up) and/or 'window' (stream out of credit). */
+    private heldSockets = new Map<WebSocket, Set<'relay' | 'window'>>();
     private holdTimer: NodeJS.Timeout | null = null;
+    /** Protocol 3: the relay's per-stream window (Infinity below 3). */
+    private streamWindow = Infinity;
+    /** Protocol 3: payload bytes sent per stream and not yet acknowledged. */
+    private unacked = new Map<string, number>();
+    /** Protocol 3: who waits for credit on a stream. */
+    private creditWaiters = new Map<string, Array<() => void>>();
     private e2eResponders = new Map<string, RelayE2EResponder>();
     private streamedBodies = new Map<string, StreamedBody>();
     /** Protocol of the current relay socket; 1 until `registered` says otherwise. */
@@ -364,6 +380,7 @@ export class MobileRelayClient {
         }
         this.ws = ws;
         this.proto = 1;
+        this.streamWindow = Infinity;
         let timedOut = false;
         this.clearRegisterTimer();
         this.registerTimer = setTimeout(() => {
@@ -515,6 +532,10 @@ export class MobileRelayClient {
         }
         this.localSockets.clear();
         this.releaseHeld(true);
+        this.unacked.clear();
+        for (const waiters of this.creditWaiters.values()) for (const wake of waiters) wake();
+        this.creditWaiters.clear();
+        for (const socket of [...this.heldSockets.keys()]) this.releaseSocket(socket, 'window');
         for (const responder of this.e2eResponders.values()) responder.destroy();
         this.e2eResponders.clear();
         for (const body of this.streamedBodies.values()) this.failStreamedBody(body, 'Relay connection lost');
@@ -529,12 +550,14 @@ export class MobileRelayClient {
 
     /** Response body bytes for one tunneled HTTP request. */
     private sendHttpChunk(id: string, bytes: Uint8Array): void {
+        this.spend(id, bytes.byteLength);
         if (this.proto >= 2) this.sendBinary(BIN.HCHUNK, id, bytes);
         else this.send({ t: 'hchunk', id, b: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64') });
     }
 
     /** One WebSocket message to the phone on bridged socket `id`. */
     private sendSocketMessage(id: string, data: string | Uint8Array): void {
+        this.spend(id, typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength);
         if (this.proto >= 2) this.sendBinary(typeof data === 'string' ? BIN.WTEXT : BIN.WBIN, id, data);
         else if (typeof data === 'string') this.send({ t: 'wmsg', id, s: data });
         else this.send({ t: 'wmsg', id, b: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') });
@@ -629,26 +652,90 @@ export class MobileRelayClient {
         return true;
     }
 
-    /** Stop reading a bridged localhost socket while the relay socket is backed up. */
-    private holdWhileBackedUp(socket: WebSocket): void {
-        const ws = this.ws;
-        if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount <= BRIDGE_HOLD_BYTES || this.heldSockets.has(socket)) return;
-        socket.pause();
-        this.heldSockets.add(socket);
-        this.holdTimer ??= setInterval(() => this.releaseHeld(false), BRIDGE_POLL_MS);
+    /** Protocol 3: `n` payload bytes went out on stream `id`. */
+    private spend(id: string, n: number): void {
+        if (this.streamWindow === Infinity || n <= 0) return;
+        this.unacked.set(id, (this.unacked.get(id) ?? 0) + n);
     }
 
+    /** Protocol 3: whether stream `id` may send more (always below 3). */
+    private hasCredit(id: string): boolean {
+        return (this.unacked.get(id) ?? 0) < this.streamWindow;
+    }
+
+    /** Resolves once stream `id` may send more, or the stream or connection is gone. */
+    private waitForCredit(id: string): Promise<void> {
+        if (this.hasCredit(id)) return Promise.resolve();
+        return new Promise(resolve => {
+            const waiters = this.creditWaiters.get(id) ?? [];
+            waiters.push(resolve);
+            this.creditWaiters.set(id, waiters);
+        });
+    }
+
+    private onAck(id: string, n: number): void {
+        const unacked = this.unacked.get(id);
+        if (unacked === undefined || !(n > 0)) return;
+        this.unacked.set(id, Math.max(0, unacked - n));
+        if (!this.hasCredit(id)) return;
+        const waiters = this.creditWaiters.get(id);
+        this.creditWaiters.delete(id);
+        for (const wake of waiters ?? []) wake();
+    }
+
+    /** A stream ended: forget its credit and let whoever waits on it go. */
+    private forgetStream(id: string): void {
+        this.unacked.delete(id);
+        const waiters = this.creditWaiters.get(id);
+        this.creditWaiters.delete(id);
+        for (const wake of waiters ?? []) wake();
+    }
+
+    /**
+     * After a bridged localhost socket's message went to the phone on stream
+     * `id`: stop reading it while the relay socket is backed up, or (protocol
+     * 3) while that stream is out of credit.
+     */
+    private holdBridged(socket: WebSocket, id: string): void {
+        const ws = this.ws;
+        if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount > BRIDGE_HOLD_BYTES && this.holdSocket(socket, 'relay')) {
+            this.holdTimer ??= setInterval(() => this.releaseHeld(false), BRIDGE_POLL_MS);
+        }
+        if (!this.hasCredit(id) && this.holdSocket(socket, 'window')) {
+            void this.waitForCredit(id).then(() => this.releaseSocket(socket, 'window'));
+        }
+    }
+
+    /** Pause `socket` for `why`; false if it was already held for that. */
+    private holdSocket(socket: WebSocket, why: 'relay' | 'window'): boolean {
+        let reasons = this.heldSockets.get(socket);
+        if (reasons?.has(why)) return false;
+        if (!reasons) {
+            reasons = new Set();
+            this.heldSockets.set(socket, reasons);
+            socket.pause();
+        }
+        reasons.add(why);
+        return true;
+    }
+
+    /** Drop one reason to hold `socket`; it is read again when none is left. */
+    private releaseSocket(socket: WebSocket, why: 'relay' | 'window'): void {
+        const reasons = this.heldSockets.get(socket);
+        if (!reasons?.delete(why) || reasons.size) return;
+        this.heldSockets.delete(socket);
+        try {
+            socket.resume();
+        } catch {
+            /* closed */
+        }
+    }
+
+    /** Release what the relay socket's backlog held, once it is down to BRIDGE_RELEASE_BYTES (or `force`). */
     private releaseHeld(force: boolean): void {
         const ws = this.ws;
         if (!force && ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount > BRIDGE_RELEASE_BYTES) return;
-        for (const socket of this.heldSockets) {
-            try {
-                socket.resume();
-            } catch {
-                /* closed */
-            }
-        }
-        this.heldSockets.clear();
+        for (const socket of [...this.heldSockets.keys()]) this.releaseSocket(socket, 'relay');
         if (this.holdTimer) {
             clearInterval(this.holdTimer);
             this.holdTimer = null;
@@ -663,8 +750,11 @@ export class MobileRelayClient {
 
     private handleFrame(frame: { t: string } & Record<string, unknown>): void {
         switch (frame.t) {
-            case 'registered':
-                this.proto = Number(frame.proto) >= 2 ? 2 : 1;
+            case 'registered': {
+                const proto = Math.floor(Number(frame.proto));
+                this.proto = proto >= 2 ? Math.min(proto, RELAY_PROTOCOL) : 1;
+                const window = Number(frame.window);
+                this.streamWindow = this.proto >= 3 && Number.isFinite(window) && window > 0 ? Math.max(MIN_STREAM_WINDOW, window) : Infinity;
                 this.clearRegisterTimer();
                 this.dialStartedAt = null;
                 this.lastError = null;
@@ -672,6 +762,10 @@ export class MobileRelayClient {
                 this.setState('connected');
                 this.reconnectDelay = RECONNECT_MIN_MS;
                 relayLog('log', 'Connected to relay server');
+                break;
+            }
+            case 'ack':
+                this.onAck(String(frame.id), Number(frame.n));
                 break;
             case 'error':
                 // The relay's own reason outranks the timeout's guess.
@@ -692,6 +786,7 @@ export class MobileRelayClient {
                     this.send({ t: 'hres', id, status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } });
                     this.sendHttpChunk(id, Buffer.from(E2E_ONLY_MESSAGE));
                     this.send({ t: 'hend', id });
+                    this.forgetStream(id);
                     break;
                 }
                 this.lastPhoneActivityAt = Date.now();
@@ -719,6 +814,7 @@ export class MobileRelayClient {
                     this.httpAborts.delete(String(frame.id));
                     controller.abort();
                 }
+                this.forgetStream(String(frame.id));
                 break;
             }
             case 'wopen': {
@@ -743,6 +839,7 @@ export class MobileRelayClient {
             }
             case 'wclose': {
                 const id = String(frame.id);
+                this.forgetStream(id);
                 const responder = this.e2eResponders.get(id);
                 if (responder) {
                     this.e2eResponders.delete(id);
@@ -796,8 +893,11 @@ export class MobileRelayClient {
             code: this.config.connectCode,
             localPort: this.config.localPort,
             send: data => this.sendSocketMessage(id, data),
-            drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
-            hold: socket => this.holdWhileBackedUp(socket),
+            drain: async () => {
+                await this.waitForDrain(E2E_BACKPRESSURE_LIMIT);
+                await this.waitForCredit(id);
+            },
+            hold: socket => this.holdBridged(socket, id),
             lan: this.config.lan,
             retired: this.config.retired,
             onError: message => relayLog('error', 'E2E tunnel error:', message),
@@ -856,6 +956,8 @@ export class MobileRelayClient {
                     if (!this.httpAborts.has(id)) return; // cancelled mid-stream
                     for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
                         await this.waitForDrain();
+                        await this.waitForCredit(id);
+                        if (!this.httpAborts.has(id)) return;
                         this.sendHttpChunk(id, value.subarray(offset, offset + CHUNK_SIZE));
                     }
                 }
@@ -867,6 +969,7 @@ export class MobileRelayClient {
             }
         } finally {
             this.httpAborts.delete(id);
+            this.forgetStream(id);
             if (streamed) {
                 const body = this.streamedBodies.get(id);
                 this.streamedBodies.delete(id);
@@ -893,10 +996,11 @@ export class MobileRelayClient {
         socket.on('message', (data, isBinary) => {
             const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
             this.sendSocketMessage(id, isBinary ? bytes : bytes.toString('utf8'));
-            this.holdWhileBackedUp(socket);
+            this.holdBridged(socket, id);
         });
 
         socket.on('close', (code, reason) => {
+            this.forgetStream(id);
             if (this.localSockets.has(id)) {
                 this.localSockets.delete(id);
                 this.send({ t: 'wclose', id, code, reason: reason?.toString() });

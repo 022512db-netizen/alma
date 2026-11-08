@@ -395,9 +395,87 @@ describe('MobileRelayClient relay protocol 2', () => {
     const json = (ws: FakeSocket) => ws.sent.filter((s): s is string => typeof s === 'string').map(s => JSON.parse(s));
     const binary = (ws: FakeSocket) => ws.sent.filter((s): s is Buffer => Buffer.isBuffer(s)).map(b => decodeRelayBinaryFrame(b)!);
 
-    it('offers protocol 2 when it registers', async () => {
+    it('offers protocol 3 when it registers', async () => {
         const { c, ws } = await client({});
-        expect(json(ws)[0]).toMatchObject({ t: 'register', proto: 2 });
+        expect(json(ws)[0]).toMatchObject({ t: 'register', proto: 3 });
+        c.stop();
+    });
+
+    it('protocol 3: a response body stops at its stream window and goes on as the relay acks', async () => {
+        const body = Buffer.alloc(200 * 1024, 7);
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(body))
+        );
+        const { c, ws } = await client({ proto: 3, window: 64 * 1024 });
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'GET', path: '/big', headers: {} }));
+        const sent = () =>
+            binary(ws)
+                .filter(f => f.id === 'h1')
+                .reduce((n, f) => n + f.data.length, 0);
+        await vi.waitFor(() => expect(sent()).toBe(64 * 1024));
+        for (let i = 0; i < 20; i++) await flush();
+        expect(sent()).toBe(64 * 1024);
+        ws.emit('message', JSON.stringify({ t: 'ack', id: 'h1', n: 32 * 1024 }));
+        await vi.waitFor(() => expect(sent()).toBe(96 * 1024));
+        await vi.waitFor(() => {
+            ws.emit('message', JSON.stringify({ t: 'ack', id: 'h1', n: 64 * 1024 }));
+            expect(json(ws).some(f => f.t === 'hend' && f.id === 'h1')).toBe(true);
+        });
+        expect(sent()).toBe(body.length);
+        c.stop();
+    });
+
+    it('protocol 3: a cancelled response waiting for credit stops', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(Buffer.alloc(200 * 1024)))
+        );
+        const { c, ws } = await client({ proto: 3, window: 64 * 1024 });
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'GET', path: '/big', headers: {} }));
+        await vi.waitFor(() => expect(binary(ws).length).toBe(2));
+        ws.emit('message', JSON.stringify({ t: 'hcancel', id: 'h1' }));
+        for (let i = 0; i < 20; i++) await flush();
+        expect(binary(ws).length).toBe(2);
+        expect(json(ws).some(f => f.t === 'hend' || f.t === 'herr')).toBe(false);
+        c.stop();
+    });
+
+    it('protocol 3: a bridged socket is held on its window, and only both acks and a drained relay socket resume it', async () => {
+        const { c, ws } = await client({ proto: 3, window: 64 * 1024 });
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w1', path: '/ws/herdr/screen?pane=p' }));
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w2', path: '/ws/herdr/screen?pane=q' }));
+        const [w1, w2] = sockets.slice(-2);
+        w1.emit('message', Buffer.alloc(40 * 1024), true);
+        expect(w1.paused).toBe(false);
+        w1.emit('message', Buffer.alloc(40 * 1024), true);
+        expect(w1.paused).toBe(true);
+        // The other stream keeps flowing.
+        w2.emit('message', Buffer.alloc(40 * 1024), true);
+        expect(w2.paused).toBe(false);
+        // Backed up as well: an ack alone does not resume it.
+        ws.bufferedAmount = 2 * 1024 * 1024;
+        w1.emit('message', Buffer.alloc(1), true);
+        ws.emit('message', JSON.stringify({ t: 'ack', id: 'w1', n: 80 * 1024 + 1 }));
+        await flush();
+        expect(w1.paused).toBe(true);
+        ws.bufferedAmount = 0;
+        await vi.waitFor(() => expect(w1.paused).toBe(false));
+        // Held on the window again; closing the stream lets it go.
+        w1.emit('message', Buffer.alloc(64 * 1024), true);
+        expect(w1.paused).toBe(true);
+        ws.emit('message', JSON.stringify({ t: 'wclose', id: 'w1' }));
+        await flush();
+        expect(w1.paused).toBe(false);
+        c.stop();
+    });
+
+    it('stays on protocol 2 with a relay that offers 2: no window', async () => {
+        const { c, ws } = await client({ proto: 2 });
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w1', path: '/ws/x' }));
+        const w1 = sockets[sockets.length - 1];
+        for (let i = 0; i < 40; i++) w1.emit('message', Buffer.alloc(64 * 1024), true);
+        expect(w1.paused).toBe(false);
         c.stop();
     });
 
