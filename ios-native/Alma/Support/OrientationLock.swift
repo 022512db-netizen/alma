@@ -1,8 +1,8 @@
-// The app is portrait-only on a phone-width window, except the full-screen
-// Mac screen, which may turn with the phone: a desktop is wider than it is
-// tall, and on its side the phone shows it at twice the size. UIKit asks
-// the app delegate what the window may show; this is that answer, widened
-// by the one page that wants more and narrowed back when it goes.
+// A phone-width window turns with the phone, upside down aside. A page may
+// narrow that while it is on show (the simulator view stays upright, the
+// Mac screen's rotate button pins landscape) and hands it back to `base`
+// when it goes. UIKit asks the app delegate what the window may show; this
+// is that answer.
 //
 // A window of regular width is free to turn every way: an iPad, and the
 // inner display of an iPhone Duo, which lies landscape when it is open. The
@@ -13,8 +13,11 @@ import UIKit
 
 @MainActor
 enum OrientationLock {
+    /// What a phone-width window allows when no page narrows it.
+    static let base: UIInterfaceOrientationMask = .allButUpsideDown
+
     /// What the phone-width pages allow (see `supported`).
-    private(set) static var mask: UIInterfaceOrientationMask = .portrait
+    private(set) static var mask: UIInterfaceOrientationMask = base
 
     /// The window's answer: everything for a regular-width window, else
     /// what the pages on show allow.

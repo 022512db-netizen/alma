@@ -21,9 +21,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    /// Portrait on a phone-width window but for the full-screen Mac screen;
-    /// every orientation on a regular-width one: an iPad, an open iPhone Duo
-    /// (see OrientationLock).
+    /// Every way but upside down on a phone-width window, unless a page
+    /// narrows it; every way on an iPad or an open iPhone Duo (see
+    /// OrientationLock).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         OrientationLock.supported(for: window)
     }

@@ -202,7 +202,10 @@ struct SimulatorFullView: View {
             live.start()
             if DevFlags.simulatorPanel { panelShown = true }
         }
-        .onDisappear { live.stop() }
+        .onDisappear {
+            live.stop()
+            OrientationLock.allow(OrientationLock.base)
+        }
     }
 
     // MARK: Picture

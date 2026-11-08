@@ -33,14 +33,19 @@ struct AlmaApp: App {
                     #if DEBUG
                     // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
                     if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
-                    // ALMA_DEV_ORIENTATION=landscape|landscape-left on a Duo:
-                    // held sideways (the rail), on a simulator nobody can
-                    // rotate headless.
-                    if OrientationLock.isDuo, let side = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"],
+                    // ALMA_DEV_ORIENTATION=landscape|landscape-left: held
+                    // sideways (a Duo's rail, a phone on its side), on a
+                    // simulator nobody can rotate headless.
+                    if let side = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"],
                        side.hasPrefix("landscape") {
                         let mask: UIInterfaceOrientationMask = side == "landscape-left" ? .landscapeLeft : .landscapeRight
-                        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-                            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                        // Once the scene is up: asked as it connects, UIKit
+                        // leaves a phone upright.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(800))
+                            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                            }
                         }
                     }
                     #endif

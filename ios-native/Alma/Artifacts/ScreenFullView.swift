@@ -63,7 +63,7 @@ struct ScreenFullView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             live.retain()
-            OrientationLock.allow(.allButUpsideDown)
+            OrientationLock.allow(OrientationLock.base)
             #if DEBUG
             if DevFlags.screenLandscape {
                 Task { @MainActor in
@@ -88,7 +88,7 @@ struct ScreenFullView: View {
         .onDisappear {
             live.release()
             // Fallback for a dismissal that did not come through close().
-            OrientationLock.allow(.portrait)
+            OrientationLock.allow(OrientationLock.base)
         }
     }
 
@@ -99,7 +99,7 @@ struct ScreenFullView: View {
     private func turn() {
         Haptics.selection()
         if OrientationLock.isSideways {
-            OrientationLock.allow(.allButUpsideDown)
+            OrientationLock.allow(OrientationLock.base)
             OrientationLock.request(.portrait)
         } else {
             OrientationLock.allow(.landscape)
@@ -107,12 +107,15 @@ struct ScreenFullView: View {
         }
     }
 
-    /// Narrow the orientation before the cover goes, not after: the chat
-    /// beneath turns upright during the dismissal rather than sitting on its
-    /// side for the length of the animation and then turning.
+    /// Hand the orientation back before the cover goes. Pinned sideways by
+    /// the rotate button, the phone may well be upright under its rotation
+    /// lock: the chat beneath turns upright during the dismissal rather than
+    /// staying on its side. Otherwise it simply follows the phone.
     private func close() {
         Haptics.selection()
-        OrientationLock.allow(.portrait)
+        let pinned = OrientationLock.mask == .landscape
+        OrientationLock.allow(OrientationLock.base)
+        if pinned { OrientationLock.request(.portrait) }
         onClose()
     }
 
