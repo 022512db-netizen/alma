@@ -1,6 +1,7 @@
 // Copied from third_party/mygo/cmd/mygo/dsstore.go (MIT, MyGo contributors):
 // almapack signs the app after mygo builds it, so it makes the disk image
-// itself, with the same Finder layout mygo's own disk images have.
+// itself, with the same Finder layout mygo's own disk images have, plus a
+// background picture (dmgRecords' bg).
 
 package main
 
@@ -281,8 +282,9 @@ const (
 )
 
 // dmgRecords lays out the window of a disk image holding app (the bundle's
-// file name) and an Applications link.
-func dmgRecords(app string) []dsRecord {
+// file name) and an Applications link. bg, when not nil, is a bookmark to
+// the window's background picture on the mounted image.
+func dmgRecords(app string, bg []byte) []dsRecord {
 	bwsp := map[string]any{
 		"ShowStatusBar":         false,
 		"WindowBounds":          fmt.Sprintf("{{%d, %d}, {%d, %d}}", dmgWindowX, dmgWindowY, dmgWindowWidth, dmgWindowHeight),
@@ -312,7 +314,10 @@ func dmgRecords(app string) []dsRecord {
 		"scrollPositionX":      0.0,
 		"scrollPositionY":      0.0,
 	}
-	return []dsRecord{
+	if bg != nil {
+		icvp["backgroundType"] = 2 // picture
+	}
+	recs := []dsRecord{
 		dsLong(".", "vSrn", 1),
 		dsBlob(".", "bwsp", binaryPlist(bwsp)),
 		dsBlob(".", "icvp", binaryPlist(icvp)),
@@ -320,11 +325,17 @@ func dmgRecords(app string) []dsRecord {
 		dsIconLocation(app, dmgAppX, dmgAppY),
 		dsIconLocation("Applications", dmgApplicationsX, dmgApplicationsY),
 	}
+	if bg != nil {
+		// Finder finds the picture by this bookmark ("pBBk"), as dmgbuild
+		// writes it.
+		recs = append(recs, dsBlob(".", "pBBk", bg))
+	}
+	return recs
 }
 
 // writeDSStore writes the layout of a disk image window to path.
-func writeDSStore(path, app string) error {
-	data, err := dsStore(dmgRecords(app))
+func writeDSStore(path, app string, bg []byte) error {
+	data, err := dsStore(dmgRecords(app, bg))
 	if err != nil {
 		return err
 	}

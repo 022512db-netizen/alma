@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"os"
 	"os/exec"
@@ -51,13 +54,27 @@ func TestMakeDMGLayout(t *testing.T) {
 			t.Error("Applications lacks the folder icon resource")
 		}
 	}
-	for _, f := range []string{"Alma.app/Contents/Info.plist", ".DS_Store", ".VolumeIcon.icns"} {
+	for _, f := range []string{"Alma.app/Contents/Info.plist", ".DS_Store", ".VolumeIcon.icns", ".background/background.tiff"} {
 		if !exists(filepath.Join(mnt, f)) {
 			t.Errorf("image lacks %s", f)
 		}
 	}
-	want, _ := dsStore(dmgRecords("Alma.app"))
-	if got, _ := os.ReadFile(filepath.Join(mnt, ".DS_Store")); string(got) != string(want) {
-		t.Error(".DS_Store is not mygo's layout")
+	// The layout's background is a bookmark, which only the image it was
+	// made on can give: take it from the .DS_Store, and see it lead to the
+	// background on the image as mounted here.
+	got, _ := os.ReadFile(filepath.Join(mnt, ".DS_Store"))
+	var bg []byte
+	if i := bytes.Index(got, []byte("pBBkblob")); i >= 0 && i+12 <= len(got) {
+		n := int(binary.BigEndian.Uint32(got[i+8:]))
+		bg = got[i+12 : min(i+12+n, len(got))]
+	}
+	if want, _ := dsStore(dmgRecords("Alma.app", bg)); bg == nil || string(got) != string(want) {
+		t.Error(".DS_Store is not mygo's layout with a background")
+	}
+	resolved, err = output("", "/usr/bin/osascript", "-l", "JavaScript", "-e",
+		`ObjC.import("Foundation"); function run(a) { var d = $.NSData.alloc.initWithBase64EncodedStringOptions(a[0], 0); return $.NSURL.URLByResolvingBookmarkDataOptionsRelativeToURLBookmarkDataIsStaleError(d, 1 << 8, undefined, Ref(), Ref()).path.js }`,
+		base64.StdEncoding.EncodeToString(bg))
+	if want, _ := filepath.EvalSymlinks(filepath.Join(mnt, ".background", "background.tiff")); err != nil || resolved != want {
+		t.Errorf("background bookmark resolves to %q, %v; want %s", resolved, err, want)
 	}
 }

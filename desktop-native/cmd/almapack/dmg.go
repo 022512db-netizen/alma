@@ -1,9 +1,12 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +17,8 @@ import (
 // makeDMG writes app into a compressed disk image at dmg, laid out as
 // mygo's own disk images are (third_party/mygo/cmd/mygo/dmg.go): the app
 // beside Applications, in an icon-view window without toolbar
-// or sidebar, with the app's icon as the volume's.
+// or sidebar, with the app's icon as the volume's, over a background
+// picture that leads from one to the other.
 func makeDMG(app, dmg string) error {
 	work, err := os.MkdirTemp(filepath.Dir(dmg), ".dmg-")
 	if err != nil {
@@ -48,7 +52,19 @@ func makeDMG(app, dmg string) error {
 			return err
 		}
 	}
-	if err := writeDSStore(filepath.Join(src, ".DS_Store"), appName); err != nil {
+	// The background is a TIFF holding both resolutions, which Finder
+	// picks between by the screen's scale.
+	bgDir := filepath.Join(src, ".background")
+	if err := os.Mkdir(bgDir, 0o755); err != nil {
+		return err
+	}
+	for name, b := range map[string][]byte{"bg.png": dmgBackground, "bg@2x.png": dmgBackground2x} {
+		if err := os.WriteFile(filepath.Join(work, name), b, 0o644); err != nil {
+			return err
+		}
+	}
+	if err := command("", nil, "/usr/bin/tiffutil", "-cathidpicheck", filepath.Join(work, "bg.png"), filepath.Join(work, "bg@2x.png"),
+		"-out", filepath.Join(bgDir, "background.tiff")); err != nil {
 		return err
 	}
 	icon := filepath.Join(app, "Contents", "Resources", "AppIcon.icns")
@@ -59,8 +75,21 @@ func makeDMG(app, dmg string) error {
 		}
 	}
 
+	// hdiutil sizes an image to its source folder with little to spare;
+	// what goes in once it is mounted (the Applications icon, ~3 MB, and
+	// the layout) needs room of its own.
+	var size int64
+	if err := filepath.Walk(src, func(_ string, fi os.FileInfo, err error) error {
+		if err == nil {
+			size += (fi.Size() + 4095) &^ 4095
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	size += size/10 + int64(len(appsIcon)) + 16<<20
 	rw := filepath.Join(work, "rw.dmg")
-	if err := hdiutilRetrying("create", "-ov", "-volname", "Alma", "-srcfolder", src,
+	if err := hdiutilRetrying("create", "-ov", "-volname", "Alma", "-srcfolder", src, "-size", fmt.Sprintf("%dk", size>>10),
 		"-fs", "HFS+", "-fsargs", "-c c=64,a=16,e=16", "-format", "UDRW", rw); err != nil {
 		return err
 	}
@@ -82,6 +111,15 @@ func makeDMG(app, dmg string) error {
 		if err := addFinderFlags(mnt, finderHasCustomIcon); err != nil {
 			return err
 		}
+	}
+	// The layout goes in once the image is mounted: it holds a bookmark to
+	// the background as the mounted image has it.
+	bg, err := bookmark(filepath.Join(mnt, ".background", "background.tiff"))
+	if err != nil {
+		return err
+	}
+	if err := writeDSStore(filepath.Join(mnt, ".DS_Store"), appName, bg); err != nil {
+		return err
 	}
 	if appsAlias {
 		if err := setCustomIcon(filepath.Join(mnt, "Applications"), appsIcon); err != nil {
@@ -158,6 +196,31 @@ function run(argv) {
 }`
 	_, err := output("", "/usr/bin/osascript", "-l", "JavaScript", "-e", script, target, path)
 	return err
+}
+
+// The window's background, at 1x and 2x (dmg/background.swift draws
+// them).
+var (
+	//go:embed dmg/background.png
+	dmgBackground []byte
+	//go:embed dmg/background@2x.png
+	dmgBackground2x []byte
+)
+
+// bookmark returns Foundation's bookmark to path.
+func bookmark(path string) ([]byte, error) {
+	const script = `ObjC.import("Foundation");
+function run(argv) {
+	var err = Ref();
+	var data = $.NSURL.fileURLWithPath(argv[0]).bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, undefined, undefined, err);
+	if (data.isNil()) throw new Error("bookmark " + argv[0] + ": " + err[0].localizedDescription.js);
+	return data.base64EncodedStringWithOptions(0).js;
+}`
+	out, err := output("", "/usr/bin/osascript", "-l", "JavaScript", "-e", script, path)
+	if err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(out)
 }
 
 // setCustomIcon gives a file icns as its custom icon: an 'icns' resource in
