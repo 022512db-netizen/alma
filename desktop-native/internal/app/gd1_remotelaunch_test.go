@@ -191,3 +191,30 @@ db.close();`
 	}
 	gd1Eq(t, gd1RemoteLaunchFromJSON(s.readJSON()), gd1RemoteLaunch{OpenOnLaunch: gd1OpenAsk, LastWindow: "local"})
 }
+
+// TestGd1RunLocallyOpensLocal: a client-only computer that was in a host
+// (lastWindow "remote", openOnLaunch the default "lastRemote") and chooses
+// "Run Alma locally" restarts into this computer's window. It used to only
+// turn clientOnly off, so the restart opened the host again with this
+// computer's window hidden, and there was no way back to it.
+func TestGd1RunLocallyOpensLocal(t *testing.T) {
+	row := `{"remoteLaunch":{"openOnLaunch":"lastRemote","clientOnly":true,"lastHostId":"pc","lastWindow":"remote"}}`
+	var relaunched []string
+	prevPatch, prevArgv := gd1PatchDirect, gd1Argv
+	gd1PatchDirect = func(p map[string]any) bool { row = gd1PatchRemoteLaunchJSON(row, p); return true }
+	gd1Argv = func() []string { return []string{"alma", gd1ClientOnlyFlag, "--x"} }
+	t.Cleanup(func() { gd1PatchDirect, gd1Argv = prevPatch, prevArgv })
+	a := &App{}
+	a.gd1.relaunchFn = func(args []string) { relaunched = args }
+
+	a.gd1RunLocally()
+
+	gd1Eq(t, relaunched, []string{"--x"})
+	s := gd1RemoteLaunchFromJSON(row)
+	if gd1ClientOnlyRequested([]string{"alma", "--x"}, s) {
+		t.Fatalf("still client-only: %s", row)
+	}
+	gd1Eq(t, gd1DecideLaunchTarget(s, gd1TestHosts, false), gd1Target{Kind: "local"})
+	// The host stays remembered as the last one (client-only again goes there).
+	gd1Eq(t, s.LastHostID, "pc")
+}

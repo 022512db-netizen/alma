@@ -787,9 +787,12 @@ func (a *App) gd1ConnectClientOnly(hostID, firstErr string) {
 }
 
 // gd1RunLocally is runAlmaLocally: the setting goes off for good and Alma
-// restarts with its own backend.
+// restarts with its own backend, opening this computer's window. Client-only
+// noted the host it was in as lastWindow "remote", and with openOnLaunch
+// "lastRemote" (the default) the restart would open that host again and keep
+// this computer's window hidden: running locally could never be reached.
 func (a *App) gd1RunLocally() {
-	gd1PatchDirect(map[string]any{"clientOnly": false})
+	gd1PatchDirect(map[string]any{"clientOnly": false, "lastWindow": "local"})
 	var args []string
 	for _, arg := range gd1Argv()[1:] {
 		if arg != gd1ClientOnlyFlag {

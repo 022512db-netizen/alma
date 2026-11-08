@@ -653,8 +653,19 @@ func TestE2EGd1ClientOnly(t *testing.T) {
 	a.Gd1Launch()
 	p.until(t, "run locally", 15*time.Second, nil, func() bool { return idle() && len(rig.snap().relaunch) == 1 })
 	r = rig.snap()
-	if !reflect.DeepEqual(r.patches[len(r.patches)-1], map[string]any{"clientOnly": false}) || !reflect.DeepEqual(r.relaunch[0], []string{"--x"}) {
+	if !reflect.DeepEqual(r.patches[len(r.patches)-1], map[string]any{"clientOnly": false, "lastWindow": "local"}) || !reflect.DeepEqual(r.relaunch[0], []string{"--x"}) {
 		t.Fatalf("run locally: %+v %+v", r.patches, r.relaunch)
+	}
+	// The restarted Alma opens this computer's window, not the host
+	// client-only was last in (the row still says lastWindow "remote").
+	rig.mu.Lock()
+	row := rig.direct
+	for _, p := range r.patches {
+		row = gd1PatchRemoteLaunchJSON(row, p)
+	}
+	rig.mu.Unlock()
+	if got := gd1DecideLaunchTarget(gd1RemoteLaunchFromJSON(row), gd1HostRefs(), false); got.Kind != "local" {
+		t.Fatalf("after run locally the launch opens %+v (row %s)", got, row)
 	}
 	// Dismissed (Escape): quit, as the cancel button.
 	q := r.quits
