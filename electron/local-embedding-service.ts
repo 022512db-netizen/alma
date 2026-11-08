@@ -91,6 +91,22 @@ interface EmbeddingBackend {
 /** Error prefix embedding.worker.ts uses when @huggingface/transformers cannot load there. */
 const MODULE_LOAD_FAILED = 'EMBEDDING_MODULE_LOAD_FAILED';
 
+/**
+ * Whether a model load failed because the embedding runtime itself
+ * (@huggingface/transformers, onnxruntime-node, sharp) is missing or does not
+ * load in this build, as opposed to the model failing to download.
+ */
+export function isEmbeddingRuntimeError(err: unknown): boolean {
+    const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND') return true;
+    const message = err instanceof Error ? err.message : String(err);
+    return (
+        message.startsWith(MODULE_LOAD_FAILED) ||
+        /Cannot find (?:package|module) ['"]?(?:@huggingface\/transformers|onnxruntime-node|onnxruntime-common|sharp)\b/.test(message) ||
+        /Could not load the "sharp" module|onnxruntime_binding\.node/.test(message)
+    );
+}
+
 class WorkerBackend implements EmbeddingBackend {
     private worker: Worker | null = null;
     private nextId = 1;

@@ -12,7 +12,7 @@ vi.mock('@huggingface/transformers', () => ({
     pipeline: (...args: unknown[]) => pipelineMock(...args),
 }));
 
-import { LocalEmbeddingService, AVAILABLE_LOCAL_MODELS } from './local-embedding-service';
+import { LocalEmbeddingService, AVAILABLE_LOCAL_MODELS, isEmbeddingRuntimeError } from './local-embedding-service';
 
 function makeExtractor(hfId: string) {
     const fn = vi.fn(async () => ({ data: new Float32Array([0.1, 0.2]) })) as unknown as {
@@ -103,5 +103,23 @@ describe('LocalEmbeddingService model cache', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('isEmbeddingRuntimeError', () => {
+    it('tells a missing runtime from a failed download', () => {
+        const missing = Object.assign(
+            new Error("Cannot find package '@huggingface/transformers' imported from /Applications/Alma.app/Contents/Resources/alma-server/lib/server.mjs"),
+            { code: 'ERR_MODULE_NOT_FOUND' }
+        );
+        expect(isEmbeddingRuntimeError(missing)).toBe(true);
+        // Through the worker the code is gone; the message still says so.
+        expect(isEmbeddingRuntimeError(new Error("EMBEDDING_MODULE_LOAD_FAILED: Cannot find package '@huggingface/transformers'"))).toBe(true);
+        expect(isEmbeddingRuntimeError(new Error("Cannot find module 'onnxruntime-node'"))).toBe(true);
+        expect(isEmbeddingRuntimeError(new Error('Could not load the "sharp" module using the darwin-arm64 runtime'))).toBe(true);
+
+        expect(isEmbeddingRuntimeError(new TypeError('fetch failed'))).toBe(false);
+        const notFound = new Error('Could not locate file: "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model.onnx".');
+        expect(isEmbeddingRuntimeError(notFound)).toBe(false);
     });
 });

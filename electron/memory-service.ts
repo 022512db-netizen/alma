@@ -519,10 +519,20 @@ export class MemoryService {
     // Generate embedding using provider-specific API
     async generateEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
         if (provider.type === 'local') {
-            const { localEmbeddingService } = await import('./local-embedding-service');
+            const { localEmbeddingService, isEmbeddingRuntimeError } = await import('./local-embedding-service');
             try {
                 return await localEmbeddingService.generateEmbedding(text, provider.model);
             } catch (err) {
+                if (isEmbeddingRuntimeError(err)) {
+                    // The runtime is missing from (or broken in) this build: no
+                    // network change helps, so don't send the user chasing one.
+                    const detail = err instanceof Error ? err.message : String(err);
+                    throw new Error(
+                        `Local embedding model "${provider.model}" can't run: this Alma build is missing the local embedding runtime ` +
+                            `(@huggingface/transformers): ${detail}. Update Alma, or switch to a remote embedding provider ` +
+                            `(e.g. SiliconFlow BAAI/bge-m3, OpenAI text-embedding-3-small) in Settings → Memory.`
+                    );
+                }
                 // The local embedding model (e.g. bge-small-en-v1.5) downloads from
                 // HuggingFace on first use. When that download/load fails (offline,
                 // CDN blocked, disk full) the underlying error is an opaque

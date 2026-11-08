@@ -68,7 +68,14 @@ const RUNTIME_PACKAGES = [
     // Faster WebSocket frames; `ws` falls back without them.
     'bufferutil',
     'utf-8-validate',
+    // Local memory embeddings (dynamically imported by local-embedding-service.ts);
+    // brings onnxruntime-node and sharp.
+    '@huggingface/transformers',
 ];
+
+/** Loads @huggingface/transformers and the natives it brings, as the local embedding service does. */
+const TRANSFORMERS_CHECK =
+    "require('onnxruntime-node').listSupportedBackends();require('sharp');import('@huggingface/transformers').then(m=>{if(typeof m.pipeline!=='function')throw new Error('no pipeline export')}).catch(e=>{console.error(e);process.exit(1)})";
 
 function requireFile(file: string, hint: string): string {
     const full = path.join(root, file);
@@ -126,8 +133,24 @@ console.log(
 execFileSync(npm[0], [...npm.slice(1), 'install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], {
     cwd: lib,
     stdio: 'inherit',
+    // onnxruntime-node's postinstall otherwise downloads its CUDA provider on linux/x64.
+    env: { ...process.env, ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' },
 });
 fs.rmSync(path.join(lib, 'package.json'));
+// transformers' Node build never loads onnxruntime-web (its browser backend),
+// nor its own browser builds, wasm and source maps.
+fs.rmSync(path.join(lib, 'node_modules', 'onnxruntime-web'), { recursive: true, force: true });
+const tfDist = path.join(lib, 'node_modules', '@huggingface', 'transformers', 'dist');
+for (const file of fs.existsSync(tfDist) ? fs.readdirSync(tfDist) : []) {
+    if (!file.startsWith('transformers.node.') || file.endsWith('.map')) fs.rmSync(path.join(tfDist, file), { recursive: true, force: true });
+}
+// onnxruntime-node ships every platform's binaries (bin/napi-v3/<platform>/<arch>); keep this one's.
+const ortBin = path.join(lib, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v3');
+for (const platform of fs.existsSync(ortBin) ? fs.readdirSync(ortBin) : []) {
+    for (const cpu of fs.readdirSync(path.join(ortBin, platform))) {
+        if (platform !== 'linux' || cpu !== arch) fs.rmSync(path.join(ortBin, platform, cpu), { recursive: true, force: true });
+    }
+}
 
 // Prove the natives load under the bundled runtime before shipping them.
 execFileSync(
@@ -138,6 +161,7 @@ execFileSync(
     ],
     { cwd: lib, stdio: 'inherit' }
 );
+execFileSync(path.join(stage, 'runtime', 'node'), ['-e', TRANSFORMERS_CHECK], { cwd: lib, stdio: 'inherit' });
 
 // Resources, laid out like the desktop app's Resources dir.
 const resources = path.join(stage, 'resources');

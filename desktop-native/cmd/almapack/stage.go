@@ -22,8 +22,12 @@ import (
 var defaultRuntimePackages = []string{
 	"better-sqlite3", "node-pty", "@napi-rs/canvas", "jieba-wasm", "font-list",
 	"ws", "turndown", "turndown-plugin-gfm", "discord.js", "sqlite-vec",
-	"bufferutil", "utf-8-validate",
+	"bufferutil", "utf-8-validate", "@huggingface/transformers",
 }
+
+// transformersCheck loads @huggingface/transformers and the natives it
+// brings (onnxruntime-node, sharp), which local memory embeddings import.
+const transformersCheck = "require('onnxruntime-node').listSupportedBackends();require('sharp');import('@huggingface/transformers').then(m=>{if(typeof m.pipeline!=='function')throw new Error('no pipeline export');console.log('transformers ok')}).catch(e=>{console.error(e);process.exit(1)})"
 
 // What proves the natives load under the bundled Node, as the server
 // package script checks.
@@ -249,7 +253,9 @@ func (p *packer) stage() error {
 		return err
 	}
 	installArgs := []string{"install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--loglevel=error"}
-	var env []string
+	// onnxruntime-node's postinstall otherwise downloads its CUDA provider
+	// on linux/x64.
+	env := []string{"ONNXRUNTIME_NODE_INSTALL_CUDA=skip"}
 	npm := npmFor(node)
 	if p.native() {
 		// npm runs install scripts with `node` from PATH: the bundled one.
@@ -295,7 +301,13 @@ func (p *packer) stage() error {
 	} else {
 		logf("Not checking the natives load: %s/%s does not run here", p.goos, p.goarch)
 	}
-	pruneNodeModules(filepath.Join(lib, "node_modules"), p.goos)
+	pruneNodeModules(filepath.Join(lib, "node_modules"), p.goos, p.goarch)
+	if p.native() {
+		// After pruning: the binaries left are the ones the app loads.
+		if err := command(lib, nil, node, "-e", transformersCheck); err != nil {
+			return fmt.Errorf("@huggingface/transformers does not load under the bundled Node: %w", err)
+		}
+	}
 
 	// Resources the server reads, laid out like Electron's Resources dir
 	// (ALMA_RESOURCES_PATH points here).
@@ -419,12 +431,37 @@ func sortedPairs(m map[string]string) []string {
 // pruneNodeModules drops what the app never loads: native builds of other
 // platforms (each a Mach-O, PE or ELF file to sign or ship for nothing) and
 // sources of native modules.
-func pruneNodeModules(dir, goos string) {
+func pruneNodeModules(dir, goos, goarch string) {
 	other := map[string][]string{
 		"darwin":  {"win32", "linux"},
 		"windows": {"darwin", "linux"},
 		"linux":   {"darwin", "win32"},
 	}[goos]
+	// onnxruntime-node carries every target's binaries in
+	// bin/napi-v3/<platform>/<arch> (~200 MB) and loads its own by path.
+	platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[goos]
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[goarch]
+	ortBin := filepath.Join(dir, "onnxruntime-node", "bin", "napi-v3")
+	platforms, _ := os.ReadDir(ortBin)
+	for _, pl := range platforms {
+		archs, _ := os.ReadDir(filepath.Join(ortBin, pl.Name()))
+		for _, a := range archs {
+			if pl.Name() != platform || a.Name() != arch {
+				os.RemoveAll(filepath.Join(ortBin, pl.Name(), a.Name()))
+			}
+		}
+	}
+	// transformers' Node build never loads onnxruntime-web, its browser
+	// backend (~90 MB of wasm), nor its own browser builds, wasm (21 MB)
+	// and source maps.
+	os.RemoveAll(filepath.Join(dir, "onnxruntime-web"))
+	tfDist := filepath.Join(dir, "@huggingface", "transformers", "dist")
+	files, _ := os.ReadDir(tfDist)
+	for _, f := range files {
+		if n := f.Name(); !strings.HasPrefix(n, "transformers.node.") || strings.HasSuffix(n, ".map") {
+			os.RemoveAll(filepath.Join(tfDist, n))
+		}
+	}
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
