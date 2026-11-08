@@ -240,7 +240,7 @@ func (c *Client) PjAppIconURL(path string) string {
 
 // PjFetchBytes GETs an absolute URL (an app icon) and returns its body.
 func (c *Client) PjFetchBytes(ctx context.Context, u string) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Own(u), nil)
 	if err != nil {
 		return nil, "", err
 	}

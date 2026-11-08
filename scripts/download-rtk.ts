@@ -103,7 +103,9 @@ async function downloadFile(url: string, dest: string): Promise<void> {
 }
 
 /** One transient CDN/TLS hiccup must not fail a whole platform's release build. */
-async function downloadFileWithRetry(url: string, dest: string, attempts = 6): Promise<void> {
+// GitHub's release downloads fail in bursts of 504s that last minutes, not
+// seconds: retry for about three minutes before giving up.
+async function downloadFileWithRetry(url: string, dest: string, attempts = 8): Promise<void> {
     for (let attempt = 1; ; attempt++) {
         try {
             await downloadFile(url, dest);
@@ -111,7 +113,7 @@ async function downloadFileWithRetry(url: string, dest: string, attempts = 6): P
         } catch (err) {
             if (attempt >= attempts) throw err;
             console.warn(`Download failed (attempt ${attempt}/${attempts}): ${err instanceof Error ? err.message : err} — retrying...`);
-            await new Promise(resolve => setTimeout(resolve, Math.min(2000 * 2 ** (attempt - 1), 30000)));
+            await new Promise(resolve => setTimeout(resolve, Math.min(attempt * 5000, 30000)));
         }
     }
 }

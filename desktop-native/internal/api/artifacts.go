@@ -270,7 +270,7 @@ func (c *Client) ArtExternalBinaryURL(abs string) string {
 
 // ArtFetchBytes GETs a URL built by ArtBinaryURL (up to limit bytes).
 func (c *Client) ArtFetchBytes(ctx context.Context, u string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Own(u), nil)
 	if err != nil {
 		return nil, err
 	}

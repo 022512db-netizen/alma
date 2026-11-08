@@ -67,6 +67,10 @@ func rcServer(t *testing.T, files map[string]string) (*api.Client, *[]string) {
 			uploads = append(uploads, r.Header.Get("X-Alma-Filename")+"="+string(b))
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(api.CmpUploadedFile{FilePath: "/remote/uploads/" + r.Header.Get("X-Alma-Filename"), Size: int64(len(b))})
+		case "/api/attachments/image":
+			_ = json.NewEncoder(w).Encode(api.CmpUploadedImage{URL: "http://localhost:23001/api/gallery/cache/upload-1.jpg"})
+		case "/api/gallery/cache/upload-1.jpg":
+			_, _ = io.WriteString(w, "jpeg")
 		case "/api/fs/browse":
 			p := r.URL.Query().Get("path")
 			if p == "" {
@@ -187,5 +191,95 @@ func TestRcLocalChatIsUntouched(t *testing.T) {
 	_ = os.WriteFile(src, []byte("x"), 0o600)
 	if b, err := a.rcReadFile(context.Background(), src); err != nil || string(b) != "x" {
 		t.Fatalf("local read: %q %v", b, err)
+	}
+}
+
+// A first pick keeps the chat shown until the picked computer's chat has
+// its threads: no empty chat in between.
+func TestRcPickWaitsForTheChat(t *testing.T) {
+	// The prefs are saved in the background: their folder may still be
+	// written when the test ends, so it is not t.TempDir's to check.
+	dir, _ := os.MkdirTemp("", "rcpick")
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(dir, "prefs.json"))
+	r := New()
+	r.post = func(func()) {}
+	k := New()
+	k.rc.parent, k.rc.host = r, "pc"
+	r.rc.kids = map[string]*App{"pc": k}
+
+	r.rcSelect("pc")
+	if r.rc.sel != "" || r.rc.pending != "pc" || r.rcFront() != r {
+		t.Fatalf("switched before the chat loaded: sel=%q pending=%q", r.rc.sel, r.rc.pending)
+	}
+	r.rcSync()
+	if r.rc.sel != "" {
+		t.Fatal("switched while still loading")
+	}
+	k.connected, k.threadsReady = true, true
+	r.rcSync()
+	if r.rc.sel != "pc" || r.rc.pending != "" || r.rcFront() != k {
+		t.Fatalf("loaded chat not shown: sel=%q pending=%q", r.rc.sel, r.rc.pending)
+	}
+
+	// Loaded already: the pick shows it at once; this computer always does.
+	r.rcSelect("")
+	if r.rc.sel != "" || r.rcFront() != r {
+		t.Fatal("this computer's chat not shown")
+	}
+	r.rcSelect("pc")
+	if r.rc.sel != "pc" {
+		t.Fatal("a loaded chat waited")
+	}
+
+	// A chat that never loads is shown after rcPendingMax, not never.
+	k2 := New()
+	k2.rc.parent, k2.rc.host = r, "slow"
+	r.rc.kids["slow"] = k2
+	r.rcSelect("slow")
+	r.rc.pendingAt = time.Now().Add(-rcPendingMax)
+	r.rcSync()
+	if r.rc.sel != "slow" {
+		t.Fatal("a chat that does not load is never shown")
+	}
+
+	// Picking another computer while one loads drops the wait.
+	k2.connected = false
+	r.rcSelect("")
+	k3 := New()
+	k3.rc.parent, k3.rc.host = r, "x"
+	r.rc.kids["x"] = k3
+	r.rcSelect("x")
+	r.rcSelect("")
+	if r.rc.pending != "" || r.rc.sel != "" {
+		t.Fatalf("pending=%q sel=%q", r.rc.pending, r.rc.sel)
+	}
+}
+
+// A remote server names its own files as http://localhost:<port>/api/…:
+// here they are read from that server, not from this computer's.
+func TestRcLoopbackURLsReachTheRemoteServer(t *testing.T) {
+	c, _ := rcServer(t, nil)
+	up, err := c.CmpUploadImage(context.Background(), []byte("x"), "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{up.URL, "http://127.0.0.1:9/api/gallery/cache/upload-1.jpg", "/api/gallery/cache/upload-1.jpg"} {
+		if b, err := msgFetchImage(context.Background(), c, u, ""); err != nil || string(b) != "jpeg" {
+			t.Fatalf("%s: %q %v", u, b, err)
+		}
+	}
+	if got := c.Own(c.Base + "/api/x"); got != c.Base+"/api/x" {
+		t.Fatalf("the tunnel's own address rewritten: %s", got)
+	}
+	if b, _, err := c.GwFetch(context.Background(), up.URL); err != nil || string(b) != "jpeg" { // the Gallery
+		t.Fatalf("gallery: %q %v", b, err)
+	}
+	local := api.NewClient("http://127.0.0.1:23001")
+	if got := local.Own(up.URL); got != up.URL {
+		t.Fatalf("this computer's own URL rewritten: %s", got)
+	}
+	if got := c.Own("https://example.com/api/x"); got != "https://example.com/api/x" {
+		t.Fatalf("a web address rewritten: %s", got)
 	}
 }

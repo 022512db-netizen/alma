@@ -77,7 +77,14 @@ jobs:
       - name: Fetch Electron binary
         # --ignore-scripts skipped electron's postinstall, which is what
         # downloads the runtime binary test:native uses as its Node runtime.
-        run: node node_modules/electron/install.js
+        # GitHub's release downloads fail in bursts of 504s: retry for minutes.
+        run: |
+          for i in 1 2 3 4 5 6 7 8; do
+            node node_modules/electron/install.js && exit 0
+            echo "Electron download failed (attempt $i/8), retrying..."
+            sleep $((i * 15))
+          done
+          exit 1
 
       - name: Build better-sqlite3 against Electron's ABI
         # Only the one native module this suite needs. The full postinstall

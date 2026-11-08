@@ -78,7 +78,7 @@ func (c *Client) GwFetch(ctx context.Context, u string) ([]byte, string, error) 
 	if strings.HasPrefix(u, "/") {
 		u = c.Base + u
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Own(u), nil)
 	if err != nil {
 		return nil, "", err
 	}

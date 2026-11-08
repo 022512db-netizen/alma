@@ -85,8 +85,13 @@ func (a *App) w4OpenAttachment(u string) {
 		abs, err := c.SrcResolveAttachmentPath(a.ctx, u)
 		a.update(func() {
 			if err != nil || abs == "" {
-				external()
+				if !c.Remote { // another computer's localhost is not a page here
+					external()
+				}
 				return
+			}
+			if c.Remote { // that computer's file, opened as this computer's copy (rc_files.go)
+				external = func() { _ = a.rcOpenPath(abs) }
 			}
 			a.w4OpenFileRefLive(abs, external)
 		})

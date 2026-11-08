@@ -426,7 +426,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation, withDiagnosticOperation } from './services/responsivenessDiagnostics';
-import { buildInitialActiveTools, expandActiveToolCompanions, mentionsOverflowArchive } from './tools/activeToolSet';
+import { buildInitialActiveTools, deferredToolsCalled, expandActiveToolCompanions, mentionsOverflowArchive, noteDeferredToolsLoaded } from './tools/activeToolSet';
 import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
@@ -23153,6 +23153,15 @@ Never:
                         // Check if the last step called ToolSearch and discovered new tools
                         if (initialActiveTools && selectedTools) {
                             const lastStep = steps[steps.length - 1];
+                            // A call to a catalog tool this turn left out loads it (activeToolSet.ts).
+                            const activeNow = new Set([...initialActiveTools, ...dynamicallyActivatedTools]);
+                            const calledDeferred = deferredToolsCalled(lastStep?.toolCalls as never, new Set(Object.keys(selectedTools)), activeNow);
+                            if (calledDeferred.size > 0) {
+                                for (const name of calledDeferred.values()) dynamicallyActivatedTools.add(name);
+                                const noted = noteDeferredToolsLoaded(result.messages ?? sanitizedStepMessages, calledDeferred);
+                                if (noted !== (result.messages ?? sanitizedStepMessages)) result.messages = noted;
+                                console.log('[ToolSearch:prepareStep] Loaded tools the model called directly:', Array.from(calledDeferred.values()));
+                            }
                             if (lastStep?.toolCalls) {
                                 for (const toolCall of lastStep.toolCalls) {
                                     if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {

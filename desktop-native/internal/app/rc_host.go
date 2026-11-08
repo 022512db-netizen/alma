@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"log"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -45,7 +46,20 @@ type rcState struct {
 	menu    bool
 	pres    presence
 	forChat bool // the Add computer dialog was opened from the Alma side
+
+	// pending is the computer picked whose chat is still loading: the
+	// window keeps the one it shows until that chat has its threads (or
+	// rcPendingMax passes), so a first pick never flashes an empty chat.
+	pending   string
+	pendingAt time.Time
 }
+
+// rcPendingMax is how long a pick waits for its chat before it shows it
+// anyway (still loading, or with its error).
+const rcPendingMax = 4 * time.Second
+
+// rcReady reports whether a remote chat has what its first frame shows.
+func (a *App) rcReady() bool { return a.connected && a.threadsReady }
 
 // rcRemote reports whether a is a remote chat.
 func (a *App) rcRemote() bool { return a.rc.parent != nil }
@@ -122,9 +136,41 @@ func (a *App) rcSelect(id string) {
 		id = ""
 	}
 	r.rc.menu = false
-	if id != "" && r.rcKid(id) == nil {
+	if id == "" || id == r.rc.sel {
+		r.rc.pending = ""
+		r.rcCommit(id)
 		return
 	}
+	k := r.rcKid(id)
+	if k == nil {
+		return
+	}
+	if k.rcReady() {
+		r.rc.pending = ""
+		r.rcCommit(id)
+		return
+	}
+	r.rc.pending, r.rc.pendingAt = id, time.Now()
+	time.AfterFunc(rcPendingMax, func() { r.update(func() {}) }) // rcSync's timeout check
+	if r.win != nil {
+		r.win.Invalidate()
+	}
+}
+
+// rcPreload starts the chats of the computers that are reachable, so a
+// pick from the menu usually finds its chat loaded.
+func (a *App) rcPreload() {
+	r := a.rcRoot()
+	for _, h := range r.rcHosts().Hosts {
+		if h.Remote && h.Status != nil && h.Status.State == herdr.TunnelReady {
+			r.rcKid(h.ID)
+		}
+	}
+}
+
+// rcCommit shows the computer id's chat ("" = this one's).
+func (a *App) rcCommit(id string) {
+	r := a.rcRoot()
 	r.rc.sel = id
 	if id == "" {
 		artPrefSet(rcSelectedKey, herdr.LocalHostID)
@@ -194,6 +240,9 @@ func (a *App) rcForget(id string) {
 		r.rc.sel = ""
 		artPrefSet(rcSelectedKey, herdr.LocalHostID)
 	}
+	if r.rc.pending == id {
+		r.rc.pending = ""
+	}
 }
 
 // rcSync drops remote chats whose computer was forgotten, and follows
@@ -207,6 +256,14 @@ func (a *App) rcSync() {
 		a.sidebarMode = p.sidebarMode
 		a.incognito = p.incognito
 		return
+	}
+	if id := a.rc.pending; id != "" {
+		if k := a.rc.kids[id]; k == nil {
+			a.rc.pending = ""
+		} else if k.rcReady() || time.Since(a.rc.pendingAt) >= rcPendingMax {
+			a.rc.pending = ""
+			a.rcCommit(id)
+		}
 	}
 	if len(a.rc.kids) == 0 && a.rc.sel == "" {
 		return
@@ -324,10 +381,17 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 			}
 			ui.Text(c, hdsHostName(cur)).FontSize(13.5).FontWeight(600).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-			ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+			if r.rc.pending != "" {
+				g5Spinner(c, 12, p.Foreground.Alpha(0.45)).Shrink(0)
+			} else {
+				ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+			}
 		})
 		if b.Clicked() {
 			r.rc.menu = !r.rc.menu
+			if r.rc.menu {
+				r.rcPreload()
+			}
 		}
 		a.rcHostMenu(c, p, b, st)
 	})
@@ -360,7 +424,9 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 			}
 			b.Children(func() {
 				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-				if h.ID == sel {
+				if h.ID == r.rc.pending {
+					dot.Background(p.Foreground.Alpha(g5Pulse(dot))) // its chat is loading
+				} else if h.ID == sel && r.rc.pending == "" {
 					dot.Background(p.Foreground)
 				}
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {

@@ -85,3 +85,49 @@ export function mentionsOverflowArchive(messages: readonly { role: string; conte
     }
     return false;
 }
+
+/**
+ * A model that calls a tool of the catalog that this turn left out (it knows Read
+ * from its training, or from a skill) gets the SDK's NoSuchToolError, and often
+ * gives up instead of finding it with ToolSearch. Such a call is as good as a
+ * ToolSearch for that tool: the names here are loaded for the next step.
+ */
+export function deferredToolsCalled(
+    toolCalls: readonly { toolName: string; toolCallId?: string; invalid?: boolean; error?: unknown }[] | undefined,
+    catalog: ReadonlySet<string>,
+    active: ReadonlySet<string>
+): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const call of toolCalls ?? []) {
+        if (!call.invalid || !call.toolCallId) continue;
+        const name = (call.error as { toolName?: unknown } | undefined)?.toolName ?? call.toolName;
+        if (typeof name === 'string' && catalog.has(name) && !active.has(name)) out.set(call.toolCallId, name);
+    }
+    return out;
+}
+
+/**
+ * The tool-error results of those calls, reworded: the tool is there now, so the
+ * model calls it again rather than reading "unavailable" as final.
+ */
+export function noteDeferredToolsLoaded<M extends { role: string; content: unknown }>(messages: M[], loaded: ReadonlyMap<string, string>): M[] {
+    if (loaded.size === 0) return messages;
+    let changed = false;
+    const out = messages.map(message => {
+        if (message.role !== 'tool' || !Array.isArray(message.content)) return message;
+        let touched = false;
+        const content = (message.content as Record<string, unknown>[]).map(part => {
+            const name = typeof part?.toolCallId === 'string' ? loaded.get(part.toolCallId) : undefined;
+            if (part?.type !== 'tool-result' || !name) return part;
+            touched = true;
+            return {
+                ...part,
+                output: { type: 'error-text', value: `Tool '${name}' was not loaded yet; it is loaded now. Call it again with the same input.` },
+            };
+        });
+        if (!touched) return message;
+        changed = true;
+        return { ...message, content };
+    });
+    return changed ? out : messages;
+}
