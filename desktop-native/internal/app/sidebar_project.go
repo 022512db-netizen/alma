@@ -11,7 +11,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -501,16 +500,11 @@ func (a *App) sbNewThreadIn(wsID string) {
 // named after it.
 func (a *App) sbAddProject() {
 	c := a.client
-	if c == nil || !mygo.App.IsReady() {
+	if c == nil {
 		return
 	}
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
-		if err != nil || len(paths) == 0 || paths[0] == "" {
-			return
-		}
-		path := paths[0]
-		name := filepath.Base(strings.TrimRight(path, `/\`))
+	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
+		name := rcBase(path)
 		if name == "" || name == "." {
 			name = path
 		}
@@ -519,7 +513,7 @@ func (a *App) sbAddProject() {
 			return
 		}
 		a.update(a.sbFetchWorkspaces)
-	}()
+	}, nil)
 }
 
 // sbProjectCard is the Project-mode card: the drag strip with its
@@ -545,6 +539,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
 		if !collapsed {
 			a.hdsToggle(c, p, 9.25) // Alma/Herdr (hds_toggle.go); m3: pt-[calc(1.25rem-7px)] (ref group y 48.1)
+			a.rcHostBar(c, p)       // whose chat: this computer or another (rc_host.go)
 		}
 		if !collapsed {
 			ui.Column(c).Grow(1).Padding(6.5, 8.125, 8.125, 8.125).Children(func() {

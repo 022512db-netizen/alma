@@ -93,6 +93,10 @@ func (a *App) cmpAddPath(key, path string) {
 		return
 	}
 	mt := cmpMediaType(name)
+	if !strings.HasPrefix(mt, "image/") && a.rcRemote() {
+		a.rcAttachFile(key, path, name, mt, st.Size()) // the chat is on another computer (rc_files.go)
+		return
+	}
 	if !strings.HasPrefix(mt, "image/") {
 		a.update(func() {
 			a.cmpAppend(key, &cmpAtt{name: name, mediaType: mt, size: st.Size(), filePath: path})

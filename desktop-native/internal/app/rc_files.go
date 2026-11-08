@@ -1,0 +1,168 @@
+package app
+
+// A remote chat's files are on its computer: what a message, a workspace
+// or an attachment names is a path there. These read, open and reveal it
+// through that computer's server (GET /api/files-abs-binary), and send
+// this computer's files to it (POST /api/attachments/file) instead of
+// naming a path it can't see. For this computer's chat they are the
+// plain disk and shell calls.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+// rcFileMax is the most a remote file read or upload carries (the
+// server's attachment limit, and the tunnel's body cap).
+const rcFileMax = 50 << 20
+
+// rcAbsURL is the server route that reads the absolute path p on the
+// chat's computer.
+func rcAbsURL(c *api.Client, p string) string {
+	return c.Base + "/api/files-abs-binary?path=" + url.QueryEscape(p)
+}
+
+// rcIsAbs reports whether p is absolute on either kind of computer (the
+// remote one may not be this one's OS).
+func rcIsAbs(p string) bool {
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) ||
+		(len(p) > 2 && p[1] == ':' && (p[2] == '/' || p[2] == '\\'))
+}
+
+// rcJoin joins a relative rel to the directory dir of the chat's computer,
+// with that computer's separator.
+func rcJoin(dir, rel string) string {
+	sep := "/"
+	if !strings.HasPrefix(dir, "/") && strings.Contains(dir, `\`) {
+		sep = `\`
+		rel = strings.ReplaceAll(rel, "/", `\`)
+	}
+	return strings.TrimRight(dir, `/\`) + sep + strings.TrimLeft(rel, `/\`)
+}
+
+// rcReadFile reads the file p names on the chat's computer.
+func (a *App) rcReadFile(ctx context.Context, p string) ([]byte, error) {
+	if !a.rcRemote() {
+		return os.ReadFile(p)
+	}
+	c := a.client
+	if c == nil {
+		return nil, os.ErrNotExist
+	}
+	return c.ArtFetchBytes(ctx, rcAbsURL(c, p), rcFileMax)
+}
+
+// rcBase is the last element of a path of either kind of computer.
+func rcBase(p string) string {
+	p = strings.TrimRight(p, `/\`)
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// rcLocalCopy downloads the remote file p into this computer's cache,
+// where the system can open or show it; the same file goes to the same
+// place, so opening it twice does not pile up copies.
+func (a *App) rcLocalCopy(p string) (string, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	b, err := a.rcReadFile(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(a.rcHostID() + "\x00" + p))
+	dir := filepath.Join(os.TempDir(), "alma-remote", hex.EncodeToString(sum[:8]))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name := rcBase(p)
+	if name == "" || name == "." || name == ".." {
+		name = "file"
+	}
+	out := filepath.Join(dir, name)
+	if err := os.WriteFile(out, b, 0o600); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// rcOpenPath opens the file p in the system's app for it: a remote chat's
+// file is fetched first.
+func (a *App) rcOpenPath(p string) error {
+	if !a.rcRemote() {
+		return mygo.Shell.OpenPath(p)
+	}
+	go func() {
+		local, err := a.rcLocalCopy(p)
+		if err != nil {
+			a.update(func() { a.rcFileError(p, err) })
+			return
+		}
+		a.update(func() { _ = mygo.Shell.OpenPath(local) })
+	}()
+	return nil
+}
+
+// rcReveal shows the file p in Finder / Explorer: a remote chat's file as
+// its fetched copy.
+func (a *App) rcReveal(p string) {
+	if !a.rcRemote() {
+		mygo.Shell.ShowItemInFolder(p)
+		return
+	}
+	go func() {
+		local, err := a.rcLocalCopy(p)
+		if err != nil {
+			a.update(func() { a.rcFileError(p, err) })
+			return
+		}
+		a.update(func() { mygo.Shell.ShowItemInFolder(local) })
+	}()
+}
+
+func (a *App) rcFileError(p string, err error) {
+	a.showError(fmt.Sprintf(i18n.T("remoteChat.fileFailed", "Couldn't get %[1]q from %[2]s: %[3]v"), rcBase(p), a.rcHostName(), err))
+}
+
+// rcAttachFile sends a file of this computer to the remote chat's
+// computer, and attaches it there by the path it got.
+func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
+	cl := a.client
+	if cl == nil {
+		return
+	}
+	if size > rcFileMax {
+		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 50MB limit", name)) })
+		return
+	}
+	at := &cmpAtt{name: name, mediaType: mediaType, size: size, uploading: true}
+	a.update(func() { a.cmpAppend(key, at) })
+	go func() {
+		data, err := os.ReadFile(path)
+		var up api.CmpUploadedFile
+		if err == nil {
+			up, err = cl.CmpUploadFile(a.ctx, data, mediaType, name)
+		}
+		a.update(func() {
+			if err != nil || up.FilePath == "" {
+				a.cmpRemoveAtt(key, at.id)
+				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+				return
+			}
+			at.filePath, at.uploading = up.FilePath, false
+		})
+	}()
+}

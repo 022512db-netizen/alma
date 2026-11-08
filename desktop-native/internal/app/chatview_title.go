@@ -249,7 +249,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
 			})
 			if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
-				mygo.Shell.ShowItemInFolder(ws.Path)
+				a.rcReveal(ws.Path) // rc_files.go
 			}
 		}
 		if ws.IsSession && ws.Path != "" {

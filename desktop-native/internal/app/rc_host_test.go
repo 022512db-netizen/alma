@@ -1,0 +1,191 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+func TestRcPathHelpers(t *testing.T) {
+	for _, c := range []struct {
+		p   string
+		abs bool
+	}{
+		{"/Users/a/x.png", true}, {`C:\Users\a\x.png`, true}, {"C:/a", true},
+		{`\\server\share\f`, true}, {"x.png", false}, {"img/x.png", false}, {"C:", false},
+	} {
+		if got := rcIsAbs(c.p); got != c.abs {
+			t.Errorf("rcIsAbs(%q) = %v, want %v", c.p, got, c.abs)
+		}
+	}
+	for _, c := range [][3]string{
+		{"/Users/a/proj", "img/x.png", "/Users/a/proj/img/x.png"},
+		{"/Users/a/proj/", "/img/x.png", "/Users/a/proj/img/x.png"},
+		{`C:\proj`, "img/x.png", `C:\proj\img\x.png`},
+		{`C:\proj\`, "x.png", `C:\proj\x.png`},
+	} {
+		if got := rcJoin(c[0], c[1]); got != c[2] {
+			t.Errorf("rcJoin(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	for _, c := range [][2]string{
+		{"/a/b/c.txt", "c.txt"}, {`C:\a\b\`, "b"}, {"c.txt", "c.txt"}, {"/a/b/", "b"},
+	} {
+		if got := rcBase(c[0]); got != c[1] {
+			t.Errorf("rcBase(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
+}
+
+// rcServer is a remote computer's server: it reads files by absolute path,
+// takes uploads and lists folders.
+func rcServer(t *testing.T, files map[string]string) (*api.Client, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var uploads []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/files-abs-binary":
+			body, ok := files[r.URL.Query().Get("path")]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = io.WriteString(w, body)
+		case "/api/attachments/file":
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			uploads = append(uploads, r.Header.Get("X-Alma-Filename")+"="+string(b))
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(api.CmpUploadedFile{FilePath: "/remote/uploads/" + r.Header.Get("X-Alma-Filename"), Size: int64(len(b))})
+		case "/api/fs/browse":
+			p := r.URL.Query().Get("path")
+			if p == "" {
+				p = "/home/u"
+			}
+			parent := "/home"
+			_ = json.NewEncoder(w).Encode(api.FsListing{Path: p, Parent: &parent, Home: "/home/u",
+				Entries: []api.FsEntry{{Name: "proj", Path: p + "/proj"}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := api.NewClient(srv.URL)
+	c.Remote = true
+	return c, &uploads
+}
+
+func TestRcFetchImageReadsTheRemoteComputer(t *testing.T) {
+	c, _ := rcServer(t, map[string]string{
+		"/remote/ws/img/a.png": "rel",
+		"/remote/abs.png":      "abs",
+	})
+	ctx := context.Background()
+	if b, err := msgFetchImage(ctx, c, "img/a.png", "/remote/ws"); err != nil || string(b) != "rel" {
+		t.Fatalf("relative: %q %v", b, err)
+	}
+	if b, err := msgFetchImage(ctx, c, "file:///remote/abs.png", ""); err != nil || string(b) != "abs" {
+		t.Fatalf("file URL: %q %v", b, err)
+	}
+	if _, err := msgFetchImage(ctx, c, "img/a.png", ""); err == nil {
+		t.Fatal("a relative path with no workspace must fail, not read this computer")
+	}
+	// A path that exists only here is not read from this disk.
+	local := filepath.Join(t.TempDir(), "here.png")
+	_ = os.WriteFile(local, []byte("local"), 0o600)
+	if b, err := msgFetchImage(ctx, c, local, ""); err == nil {
+		t.Fatalf("remote chat read this computer's file: %q", b)
+	}
+}
+
+func TestRcReadFileAndLocalCopy(t *testing.T) {
+	c, _ := rcServer(t, map[string]string{"/remote/notes.txt": "hello"})
+	a := New()
+	a.rc.parent = New()
+	a.client = c
+	b, err := a.rcReadFile(context.Background(), "/remote/notes.txt")
+	if err != nil || string(b) != "hello" {
+		t.Fatalf("rcReadFile: %q %v", b, err)
+	}
+	p, err := a.rcLocalCopy("/remote/notes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(p)
+	if got, _ := os.ReadFile(p); string(got) != "hello" || filepath.Base(p) != "notes.txt" {
+		t.Fatalf("local copy %s = %q", p, got)
+	}
+	again, _ := a.rcLocalCopy("/remote/notes.txt")
+	if again != p {
+		t.Fatalf("the same file went to two places: %s, %s", p, again)
+	}
+	if _, err := a.rcReadFile(context.Background(), "/remote/missing"); err == nil {
+		t.Fatal("missing remote file read without error")
+	}
+}
+
+func TestRcAttachFileUploads(t *testing.T) {
+	c, uploads := rcServer(t, nil)
+	a := New()
+	a.rc.parent = New()
+	a.client = c
+	ui := make(chan func(), 8)
+	a.post = func(fn func()) { ui <- fn }
+	a.cmpInit()
+	src := filepath.Join(t.TempDir(), "doc.txt")
+	_ = os.WriteFile(src, []byte("body"), 0o600)
+
+	a.rcAttachFile("k", src, "doc.txt", "text/plain", 4)
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case fn := <-ui:
+			fn()
+		case <-deadline:
+			t.Fatal("upload never finished")
+		}
+		if l := a.cmp.atts["k"]; len(l) == 1 && !l[0].uploading {
+			if l[0].filePath != "/remote/uploads/doc.txt" {
+				t.Fatalf("filePath = %q", l[0].filePath)
+			}
+			break
+		}
+	}
+	if len(*uploads) != 1 || (*uploads)[0] != "doc.txt=body" {
+		t.Fatalf("uploads = %v", *uploads)
+	}
+}
+
+func TestRcFsBrowse(t *testing.T) {
+	c, _ := rcServer(t, nil)
+	l, err := c.FsBrowse(context.Background(), "")
+	if err != nil || l.Path != "/home/u" || len(l.Entries) != 1 || l.Entries[0].Path != "/home/u/proj" {
+		t.Fatalf("home: %+v %v", l, err)
+	}
+	l, err = c.FsBrowse(context.Background(), "/srv/a b")
+	if err != nil || l.Path != "/srv/a b" {
+		t.Fatalf("path: %+v %v", l, err)
+	}
+}
+
+func TestRcLocalChatIsUntouched(t *testing.T) {
+	a := New()
+	if a.rcRemote() || a.rcRoot() != a || a.rcFront() != a {
+		t.Fatal("this computer's chat is its own front")
+	}
+	src := filepath.Join(t.TempDir(), "x.txt")
+	_ = os.WriteFile(src, []byte("x"), 0o600)
+	if b, err := a.rcReadFile(context.Background(), src); err != nil || string(b) != "x" {
+		t.Fatalf("local read: %q %v", b, err)
+	}
+}

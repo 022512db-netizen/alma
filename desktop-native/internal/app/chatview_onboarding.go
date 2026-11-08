@@ -638,6 +638,10 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 // runs the update checks, the first-launch gate, the Space×7 replay and
 // the Christmas music.
 func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
+	if a.rc.parent != nil { // updates, onboarding: this computer's (rc_host.go)
+		a.cvMainCover(c, p)
+		return
+	}
 	st := a.cvApp()
 	if !st.started {
 		st.started = true

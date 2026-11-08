@@ -40,9 +40,14 @@ import (
 // RemotePrefix is HERDR_REMOTE_PREFIX.
 const RemotePrefix = "/api/herdr-remote/"
 
+// ChatPrefix reaches a remembered computer's whole Alma API (chat, its
+// workspaces, files, artifacts…): the remote Chat drives that computer's
+// Alma as this window drives its own. Same per-launch token as herdr's.
+const ChatPrefix = "/api/alma-remote/"
+
 const (
 	rmtLogMax   = 512 * 1024
-	rmtBodyMax  = 30 << 20
+	rmtBodyMax  = 100 << 20
 	rmtLanFile  = "herdr-remote-lan.json"
 	rmtLogFile  = "herdr-remote.log"
 	rmtInfoWait = 30 * time.Second
@@ -454,8 +459,12 @@ func (m *RemoteHosts) Base() string {
 }
 
 var (
-	rmtPathRE  = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
-	rmtAllowRE = []*regexp.Regexp{
+	// The remote Chat: any of the host's own API and sockets, not the
+	// remote tunnels of that host (no hopping on to a third computer).
+	rmtChatAllowRE = regexp.MustCompile(`^/(api|ws)/[A-Za-z0-9]`)
+	rmtChatDenyRE  = regexp.MustCompile(`^/api/(herdr-remote|alma-remote)(/|$)`)
+	rmtPathRE      = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
+	rmtAllowRE     = []*regexp.Regexp{
 		regexp.MustCompile(`^/api/herdr/[^/]`),
 		regexp.MustCompile(`^/ws/herdr(/[a-z]+)?$`),
 		regexp.MustCompile(`^/ws/screen$`),
@@ -467,10 +476,15 @@ var (
 // ParsePath is parseRemotePath: `<token>/<host><rest>` after the prefix,
 // rest one of herdr's own paths.
 func (m *RemoteHosts) ParsePath(pathAndQuery string) (host, rest string, ok bool) {
-	if !strings.HasPrefix(pathAndQuery, RemotePrefix) {
+	chat := strings.HasPrefix(pathAndQuery, ChatPrefix)
+	if !chat && !strings.HasPrefix(pathAndQuery, RemotePrefix) {
 		return "", "", false
 	}
-	g := rmtPathRE.FindStringSubmatch(pathAndQuery[len(RemotePrefix):])
+	prefix := RemotePrefix
+	if chat {
+		prefix = ChatPrefix
+	}
+	g := rmtPathRE.FindStringSubmatch(pathAndQuery[len(prefix):])
 	if g == nil || subtle.ConstantTimeCompare([]byte(g[1]), []byte(m.token)) != 1 {
 		return "", "", false
 	}
@@ -479,6 +493,12 @@ func (m *RemoteHosts) ParsePath(pathAndQuery string) (host, rest string, ok bool
 	// Decoded and normalised the way the host's router will see it.
 	decoded, err := url.PathUnescape(pathname)
 	if err != nil || strings.Contains(decoded, "..") || strings.Contains(decoded, `\`) {
+		return "", "", false
+	}
+	if chat {
+		if rmtChatAllowRE.MatchString(decoded) && !rmtChatDenyRE.MatchString(decoded) {
+			return g[2], rest, true
+		}
 		return "", "", false
 	}
 	for _, re := range rmtAllowRE {

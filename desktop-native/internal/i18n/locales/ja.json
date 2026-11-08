@@ -4781,6 +4781,15 @@
             "newChannelPlaceholder": "新しいチャンネル"
         }
     },
+    "remoteChat": {
+        "fileFailed": "%[2]s から %[1]q を取得できませんでした：%[3]v",
+        "browse": {
+            "title": "フォルダを選択",
+            "up": "上へ",
+            "home": "ホーム",
+            "choose": "選択"
+        }
+    },
     "herdr": {
         "notify": {
             "needsYou": "入力が必要です",

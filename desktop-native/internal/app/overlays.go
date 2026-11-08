@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -16,6 +17,10 @@ import (
 
 // navigate enters id ("" = new chat), recording where we came from.
 func (a *App) navigate(id string) {
+	if a.rc.parent != nil && herdr.IsAgentsPath(id) { // herdr is this computer's side (rc_host.go)
+		a.rc.parent.navigate(id)
+		return
+	}
 	if id == a.cvRoute() {
 		return
 	}

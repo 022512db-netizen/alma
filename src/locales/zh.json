@@ -4899,6 +4899,15 @@
             "newChannelPlaceholder": "新频道"
         }
     },
+    "remoteChat": {
+        "fileFailed": "无法从 %[2]s 获取 %[1]q：%[3]v",
+        "browse": {
+            "title": "选择文件夹",
+            "up": "上一级",
+            "home": "主目录",
+            "choose": "选择"
+        }
+    },
     "herdr": {
         "notify": {
             "needsYou": "需要你回复",

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -475,16 +474,9 @@ func (a *App) cvSuggestionDialog(c *ui.Context, p *theme.Palette, t *cvIndT) {
 }
 
 func (a *App) cvSuggPickFolder(d *cvSuggDlg) {
-	if !mygo.App.IsReady() {
-		return
-	}
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
-		if err != nil || len(paths) == 0 || paths[0] == "" {
-			return
-		}
-		a.update(func() { d.loc = paths[0] })
-	}()
+	a.rcPickDir(func(dir string) { // rc_browse.go: the chat's computer's folders
+		a.update(func() { d.loc = dir })
+	}, nil)
 }
 
 func (a *App) cvSuggRevise(t *cvIndT) {

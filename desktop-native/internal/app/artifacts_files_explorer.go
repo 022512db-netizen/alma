@@ -336,7 +336,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		st.renameOpen, st.renamePath, st.renameVal = true, n.Path, n.Name
 	}
 	if m.Item(artRevealLabel()).Chosen() {
-		artRevealInFolder(s.wsPath, n.Path)
+		a.artRevealInFolder(s.wsPath, n.Path)
 	}
 	m.Separator()
 	if m.Item(i18n.T("fileExplorer.contextMenu.copyRelativePath", "Copy Relative Path")).Chosen() {
@@ -359,11 +359,11 @@ func artRevealLabel() string {
 }
 
 // artRevealInFolder shows wsPath/rel in the file manager.
-func artRevealInFolder(wsPath, rel string) {
+func (a *App) artRevealInFolder(wsPath, rel string) {
 	if !mygo.App.IsReady() || wsPath == "" {
 		return
 	}
-	mygo.Shell.ShowItemInFolder(strings.TrimSuffix(wsPath, "/") + "/" + rel)
+	a.rcReveal(rcJoin(wsPath, rel)) // rc_files.go: a remote chat's workspace is there
 }
 
 // artMentionPath is "Mention in chat": @path into the thread's composer.

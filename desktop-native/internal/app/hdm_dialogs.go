@@ -76,6 +76,11 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				m.adding = false
+				if a.rc.forChat { // added from the Alma side: its chat shows (rc_host.go)
+					a.rc.forChat = false
+					a.rcSelect(h.ID)
+					return
+				}
 				if reg != nil {
 					reg.Select(h.ID)
 				}

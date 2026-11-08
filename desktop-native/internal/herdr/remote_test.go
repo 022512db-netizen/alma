@@ -624,6 +624,22 @@ func TestRemoteProxyPaths(t *testing.T) {
 			t.Errorf("allowed %s", p)
 		}
 	}
+	// The remote Chat's prefix reaches the host's whole API, never its
+	// own remote tunnels, and still checks the token and the path.
+	chat := ChatPrefix + m.token + "/0123456789abcdef"
+	for _, p := range []string{"/api/threads", "/api/threads/abc?x=1", "/ws/threads", "/api/messages/m1/reactions", "/api/herdr/info", "/ws/artifacts/term"} {
+		if h, rest, ok := m.ParsePath(chat + p); !ok || h != "0123456789abcdef" || rest != p {
+			t.Errorf("chat refused %s", p)
+		}
+	}
+	for _, p := range []string{"/", "/index.html", "/api/", "/api/alma-remote/x/0123456789abcdef/api/threads", "/api/herdr-remote/x", "/api/a%2f..%2fb", "/__alma_e2e__"} {
+		if _, _, ok := m.ParsePath(chat + p); ok {
+			t.Errorf("chat allowed %s", p)
+		}
+	}
+	if _, _, ok := m.ParsePath(ChatPrefix + "wrong-token/0123456789abcdef/api/threads"); ok {
+		t.Error("chat: wrong token")
+	}
 	if _, _, ok := m.ParsePath(RemotePrefix + "wrong-token/0123456789abcdef/api/herdr/info"); ok {
 		t.Error("wrong token")
 	}
@@ -683,6 +699,7 @@ func TestRemoteProxyEndToEnd(t *testing.T) {
 		base + RemotePrefix + "nope/" + id + "/api/herdr/info":           "not_found",
 		base + RemotePrefix + token + "/ffffffffffffffff/api/herdr/info": "unknown_host",
 		base + RemotePrefix + token + "/" + id + "/api/herdr/fail":       "host_unreachable",
+		base + ChatPrefix + "nope/" + id + "/api/threads":                "not_found",
 	} {
 		res, err := http.Get(path)
 		if err != nil {

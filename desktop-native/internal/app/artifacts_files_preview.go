@@ -194,7 +194,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 		}
 		if w1ShowReveal(s, v, st.editing) { // FilePreview: revealTarget && !isEditing && !missing
 			if btn.build(c.Key("pv-reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
-				c1ArtReveal(s, v.path)
+				a.c1ArtReveal(s, v.path)
 			}
 		}
 		if !st.editing {

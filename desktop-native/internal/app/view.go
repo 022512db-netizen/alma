@@ -67,6 +67,9 @@ func (a *App) palette(c *ui.Context) *theme.Palette {
 
 // View builds the main window.
 func (a *App) View(c *ui.Context) {
+	if a.rcView(c) { // another computer's chat shows (rc_host.go)
+		return
+	}
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	p := a.palette(c)
@@ -100,6 +103,9 @@ func (a *App) View(c *ui.Context) {
 		if !a.gwcHideChrome() {
 			// toasts over the capture dialog (lz_gwcap.go)
 			a.lzToastCards(c, p)
+			if a.rc.parent != nil {
+				a.rc.parent.lzToastCards(c, p) // this computer's toasts
+			}
 			a.gwmChrome(c, p) // window controls + Win98 trail (gwmine_controls.go)
 			w3Frame(c)        // w3_retro.go
 		}
@@ -112,6 +118,7 @@ func (a *App) View(c *ui.Context) {
 	a.azIgOverlay(c, p)  // infographic fullscreen (az_infographic.go)
 	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)
 	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
+	a.rcOverlays(c, p)   // this computer's dialogs over the Alma side (rc_host.go)
 	a.hdSeenFrame()      // a herdr pane left is marked read (hdc_seen.go)
 	a.w8DragLayer(c)     // a dragged reference chip's copy (w8_dnd.go)
 }

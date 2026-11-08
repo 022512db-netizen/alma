@@ -145,14 +145,14 @@ func (a *App) c1ArtInWorkspace(v *artFileView) bool {
 
 // c1ArtReveal is the header's reveal: the absolute path itself outside
 // the workspace.
-func c1ArtReveal(s *artState, path string) {
+func (a *App) c1ArtReveal(s *artState, path string) {
 	if c1ArtIsAbs(path) {
 		if mygo.App.IsReady() {
-			mygo.Shell.ShowItemInFolder(path)
+			a.rcReveal(path)
 		}
 		return
 	}
-	artRevealInFolder(s.wsPath, path)
+	a.artRevealInFolder(s.wsPath, path)
 }
 
 // c1ArtCodeRows are the source view's rows to build: those on screen, and

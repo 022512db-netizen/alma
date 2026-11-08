@@ -58,7 +58,7 @@ func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
 func (a *App) w4OpenDocChip(path string) {
 	a.w4OpenFileRefLive(path, func() {
 		if mygo.App.IsReady() {
-			_ = mygo.Shell.OpenPath(path)
+			_ = a.rcOpenPath(path) // rc_files.go
 		}
 	})
 }

@@ -57,9 +57,11 @@ type App struct {
 	socket *api.Socket
 	ctx    context.Context
 	cancel context.CancelFunc
-	hds    hdsState // herdr side (hds_state.go)
-	n3a    n3aState // replies, reactions, herdr chat cards (n3a_state.go)
-	y2     y2State  // typing indicator: compaction result, analysis stages (y2_origin.go)
+	hds    hdsState      // herdr side (hds_state.go)
+	rc     rcState       // the Alma side on another computer (rc_host.go)
+	rcb    rcBrowseState // its folder browser (rc_browse.go)
+	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)
+	y2     y2State       // typing indicator: compaction result, analysis stages (y2_origin.go)
 
 	backendErr string
 	connected  bool
@@ -207,6 +209,15 @@ func (a *App) SetBackendError(err error) { a.backendErr = err.Error() }
 // Close stops background work.
 func (a *App) Close() {
 	a.cancel()
+	for id := range a.rc.kids {
+		a.rc.kids[id].Close()
+	}
+	if a.rc.parent != nil {
+		if a.socket != nil {
+			a.socket.Close()
+		}
+		return
+	}
 	a.asClose() // Appshots: disarm the daemon's tap (as_service.go)
 	a.z5LayoutResetDrop()
 	if a.socket != nil {

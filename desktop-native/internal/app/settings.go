@@ -179,6 +179,10 @@ func settingsMatch(t settingsTab, query string) bool {
 // showSettings opens the Settings window on tab (or keeps its tab when
 // empty), or brings it forward when it is open.
 func (a *App) showSettings(tab, anchor string) {
+	if a.rc.parent != nil { // Settings are this computer's (rc_host.go)
+		a.rc.parent.showSettings(tab, anchor)
+		return
+	}
 	if tab != "" {
 		a.settingsTab = tab
 		a.sw.tab = tab

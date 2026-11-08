@@ -553,7 +553,7 @@ func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
 	}
 	open := func() {
 		if mygo.App.IsReady() {
-			go func() { _ = mygo.Shell.OpenPath(r.path) }()
+			_ = a.rcOpenPath(r.path) // rc_files.go
 		}
 	}
 	b := ui.ButtonBase(c).Padding(6.5, 8.125).Gap(8.125).AlignItems(ui.Center).Radius(8.125).
@@ -577,7 +577,7 @@ func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
 			reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
 		}
 		if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
-			mygo.Shell.ShowItemInFolder(r.path)
+			a.rcReveal(r.path)
 		}
 		mn.Separator()
 		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {

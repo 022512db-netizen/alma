@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -672,19 +671,13 @@ func cmpWsToggleRow(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc s
 // then create (or find) the project and choose it.
 func (a *App) cmpWsPickDirectory(key string) {
 	w := a.cmpWs()
-	if !mygo.App.IsReady() || a.client == nil {
+	if a.client == nil {
 		return
 	}
 	w.picking = true
 	cl := a.client
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true})
-		if err != nil || len(paths) == 0 || paths[0] == "" {
-			a.update(func() { w.picking = false })
-			return
-		}
-		dir := paths[0]
-		name := filepath.Base(dir)
+	a.rcPickDir(func(dir string) { // rc_browse.go: the chat's computer's folders
+		name := rcBase(dir)
 		if name == "" || name == "." || name == string(filepath.Separator) {
 			name = dir
 		}
@@ -715,7 +708,7 @@ func (a *App) cmpWsPickDirectory(key string) {
 			w.p.gen++
 			a.cmpWsLoad(true, nil)
 		})
-	}()
+	}, func() { w.picking = false })
 }
 
 // cmpWsCreateFields is what Main.tsx's submit carries onto the new

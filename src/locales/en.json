@@ -4914,6 +4914,15 @@
             "newChannelPlaceholder": "new channel"
         }
     },
+    "remoteChat": {
+        "fileFailed": "Couldn't get %[1]q from %[2]s: %[3]v",
+        "browse": {
+            "title": "Choose a folder",
+            "up": "Up",
+            "home": "Home",
+            "choose": "Choose"
+        }
+    },
     "herdr": {
         "notify": {
             "needsYou": "Needs your input",

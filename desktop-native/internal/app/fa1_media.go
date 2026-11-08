@@ -25,7 +25,7 @@ func (a *App) fa1DataDownload(c *ui.Context, p *theme.Palette, name, url string)
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Children(func() { ui.Icon(c, apIDownload).Size(16, 16).TextColor(fg) })
 	if b.Clicked() {
-		if data, err := msgFetchImage(a.ctx, nil, url, ""); err == nil {
+		if data, err := msgFetchImage(a.ctx, a.client, url, ""); err == nil {
 			a.cvTeamLightboxDownload(&cvTeamLbImg{filename: name}, data)
 		}
 	}

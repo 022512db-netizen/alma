@@ -1,0 +1,455 @@
+package app
+
+// The remote Chat: this window drives the Alma Chat of a remembered
+// computer the way it drives its own, as Herdr drives that computer's
+// agents. Each remembered computer the user picks gets its own App, a
+// "remote chat", whose client and /ws/threads socket go through the herdr
+// tunnel's loopback proxy (herdr.ChatPrefix). Its threads, ledgers and
+// caches are its own, so nothing of one computer's chat can leak into
+// another's; the window shows the picked computer's App in place of this
+// computer's on the Alma side, and the Herdr side stays this App's.
+//
+// What belongs to this computer stays with the local App: Settings, the
+// menus and tray, global shortcuts, plugins, the in-app browser,
+// updates, capture, analytics. A remote chat hands those to its parent
+// (rcRoot).
+
+import (
+	"encoding/json"
+	"log"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// rcSelectedKey is the computer the Alma side shows ("" or "local": this
+// one), kept across launches.
+const rcSelectedKey = "alma.chat.host"
+
+type rcState struct {
+	// On a remote chat: its parent (this computer's App) and the
+	// remembered computer it drives.
+	parent *App
+	host   string
+
+	// On this computer's App: the computer the Alma side shows ("" =
+	// this one), and the remote chats made so far.
+	sel     string
+	kids    map[string]*App
+	loaded  bool
+	menu    bool
+	pres    presence
+	forChat bool // the Add computer dialog was opened from the Alma side
+}
+
+// rcRemote reports whether a is a remote chat.
+func (a *App) rcRemote() bool { return a.rc.parent != nil }
+
+// rcRoot is this computer's App: a itself, or a remote chat's parent.
+func (a *App) rcRoot() *App {
+	if a.rc.parent != nil {
+		return a.rc.parent
+	}
+	return a
+}
+
+// rcFront is the App whose chat the window shows: the selected remote
+// chat on the Alma side, else a.
+func (a *App) rcFront() *App {
+	r := a.rcRoot()
+	if r.rc.sel == "" || r.hdsOn() {
+		return r
+	}
+	if k := r.rcKid(r.rc.sel); k != nil {
+		return k
+	}
+	return r
+}
+
+// rcHostID is the id of the computer a's chat is on (herdr.LocalHostID
+// for this one).
+func (a *App) rcHostID() string {
+	if a.rc.parent != nil {
+		return a.rc.host
+	}
+	return herdr.LocalHostID
+}
+
+// rcLoad reads the remembered pick, once, after the local backend is up.
+func (a *App) rcLoad() {
+	if a.rc.loaded || a.rc.parent != nil {
+		return
+	}
+	a.rc.loaded = true
+	var sel string
+	artPrefGet(rcSelectedKey, &sel)
+	if sel == herdr.LocalHostID {
+		sel = ""
+	}
+	a.rc.sel = sel
+}
+
+// rcHosts is the computers the Alma side can show: the herdr registry's.
+func (a *App) rcHosts() herdr.HostsState {
+	r := a.rcRoot()
+	if r.hds.reg == nil {
+		return herdr.HostsState{}
+	}
+	return r.hds.reg.State()
+}
+
+// rcHost is the remembered computer id, nil when it is gone.
+func (a *App) rcHost(id string) *herdr.Host {
+	st := a.rcHosts()
+	for i := range st.Hosts {
+		if st.Hosts[i].ID == id {
+			return &st.Hosts[i]
+		}
+	}
+	return nil
+}
+
+// rcSelect shows the computer id's chat on the Alma side (LocalHostID or
+// "" for this one).
+func (a *App) rcSelect(id string) {
+	r := a.rcRoot()
+	if id == herdr.LocalHostID {
+		id = ""
+	}
+	r.rc.menu = false
+	if id != "" && r.rcKid(id) == nil {
+		return
+	}
+	r.rc.sel = id
+	if id == "" {
+		artPrefSet(rcSelectedKey, herdr.LocalHostID)
+	} else {
+		artPrefSet(rcSelectedKey, id)
+	}
+	if r.hdsOn() {
+		r.navigate(r.hdsSidePath(false))
+	}
+	if r.win != nil {
+		r.win.Invalidate()
+	}
+}
+
+// rcKid is the remote chat of the remembered computer id, made (and
+// connected) the first time; nil when id is not remembered.
+func (a *App) rcKid(id string) *App {
+	r := a.rcRoot()
+	if k := r.rc.kids[id]; k != nil {
+		return k
+	}
+	reg := r.hds.reg
+	if reg == nil || r.client == nil {
+		return nil
+	}
+	st := reg.State()
+	if !st.Ready {
+		// The remembered list is not read yet: keep the pick, show this
+		// computer until it is.
+		return nil
+	}
+	if r.rcHost(id) == nil || id == herdr.LocalHostID {
+		return nil
+	}
+	token, _, _, err := hdmRemote().Info()
+	if err != nil || token == "" {
+		log.Printf("remote chat %s: %v", id, err)
+		return nil
+	}
+	k := New()
+	k.rc.parent = r
+	k.rc.host = id
+	k.win = r.win
+	k.post = r.post
+	k.themeSetting = r.themeSetting
+	k.settingsTree = r.settingsTree
+	k.sidebarMode = r.sidebarMode
+	k.sidebarShown = r.sidebarShown
+	k.sidebarWidth = r.sidebarWidth
+	k.sb.width = r.sb.width
+	if r.rc.kids == nil {
+		r.rc.kids = map[string]*App{}
+	}
+	r.rc.kids[id] = k
+	k.rcConnect(hdmRemote().Base() + herdr.ChatPrefix + token + "/" + id)
+	return k
+}
+
+// rcForget drops the remote chat of a forgotten computer.
+func (a *App) rcForget(id string) {
+	r := a.rcRoot()
+	if k := r.rc.kids[id]; k != nil {
+		delete(r.rc.kids, id)
+		k.Close()
+	}
+	if r.rc.sel == id {
+		r.rc.sel = ""
+		artPrefSet(rcSelectedKey, herdr.LocalHostID)
+	}
+}
+
+// rcSync drops remote chats whose computer was forgotten, and follows
+// the parent's window-wide UI state (theme, the settings the chat reads,
+// the sidebar).
+func (a *App) rcSync() {
+	if a.rc.parent != nil {
+		p := a.rc.parent
+		a.themeSetting = p.themeSetting
+		a.settingsTree = p.settingsTree
+		a.sidebarMode = p.sidebarMode
+		a.incognito = p.incognito
+		return
+	}
+	if len(a.rc.kids) == 0 && a.rc.sel == "" {
+		return
+	}
+	st := a.rcHosts()
+	if !st.Ready {
+		return
+	}
+	for id := range a.rc.kids {
+		if a.rcHost(id) == nil {
+			a.rcForget(id)
+		}
+	}
+	if a.rc.sel != "" && a.rcHost(a.rc.sel) == nil {
+		a.rc.sel = ""
+	}
+}
+
+// rcConnect is Connect for a remote chat: only the chat's own sync, the
+// host's models and its chat settings; this computer's services stay
+// with the parent.
+func (a *App) rcConnect(base string) {
+	client := api.NewClient(base)
+	client.Remote = true
+	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
+	sock.OnEvent = func(ev api.Event) { a.update(func() { a.handleEvent(ev) }) }
+	sock.OnConnect = func() {
+		a.update(func() {
+			a.connected = true
+			a.refreshAll()
+		})
+		go a.loadModels(client)
+		go a.rcLoadChatSettings(client)
+	}
+	sock.OnClose = func(error) { a.update(func() { a.connected = false }) }
+	a.client = client
+	a.socket = sock
+	go sock.Run(a.ctx)
+}
+
+// rcLoadChatSettings reads what of the host's settings is about its
+// chat: the default and favorite models and the tool model are the
+// host's (its providers); the rest of the window's settings are this
+// computer's.
+func (a *App) rcLoadChatSettings(c *api.Client) {
+	s, err := c.Settings(a.ctx)
+	if err != nil {
+		log.Printf("remote chat settings: %v", err)
+		return
+	}
+	var chat struct {
+		DefaultModel string `json:"defaultModel"`
+	}
+	var fav []string
+	_ = json.Unmarshal(s["chat"], &chat)
+	_ = json.Unmarshal(s["favoriteModels"], &fav)
+	tm, tmErr := c.ToolModel(a.ctx)
+	a.update(func() {
+		a.defaultModel = chat.DefaultModel
+		a.favoriteModel = fav
+		if tmErr == nil {
+			a.toolModel, a.toolModelKnown = tm, true
+		}
+	})
+}
+
+// rcHostName is the name of the computer a's chat is on.
+func (a *App) rcHostName() string {
+	if a.rc.parent == nil {
+		return hdsHostName(nil)
+	}
+	if h := a.rcHost(a.rc.host); h != nil {
+		return hdsHostName(h)
+	}
+	return ""
+}
+
+// rcHostBar is the Alma side's computer: shown once there is another
+// computer to drive, it names the one the chat is on and switches it.
+func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
+	r := a.rcRoot()
+	st := a.rcHosts()
+	remote := false
+	for _, h := range st.Hosts {
+		if h.Remote {
+			remote = true
+			break
+		}
+	}
+	if !remote && r.rc.sel == "" {
+		return
+	}
+	front := a.rcFront()
+	var cur *herdr.Host
+	if front.rc.parent != nil {
+		cur = front.rcHost(front.rc.host)
+	}
+	ui.Row(c.Key("rc-head")).Shrink(0).Height(28).Margin(0, 8, 2, 8).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c.Key("rc-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
+			Label(hdsHostName(cur))
+		if look := hdsLookOf(cur); look != nil && look.text != "" {
+			szTitleTip(c, p, b, look.text)
+		}
+		if b.Hovered() || r.rc.menu {
+			b.Background(p.Foreground.Alpha(0.04))
+		}
+		b.Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			if look := hdsLookOf(cur); look != nil && look.icon != nil {
+				fg := p.MutedForeground
+				if look.tone == "error" {
+					fg = p.Destructive.Alpha(0.8)
+				}
+				ui.Icon(c, look.icon).Size(12, 12).Shrink(0).TextColor(fg)
+			}
+			ui.Text(c, hdsHostName(cur)).FontSize(13.5).FontWeight(600).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
+				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
+			ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+		})
+		if b.Clicked() {
+			r.rc.menu = !r.rc.menu
+		}
+		a.rcHostMenu(c, p, b, st)
+	})
+}
+
+// rcHostMenu lists this computer and the remembered ones; a pick shows
+// that computer's chat.
+func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st herdr.HostsState) {
+	r := a.rcRoot()
+	hdsPopover(c, p, anchor, &r.rc.menu, &r.rc.pres, 208, false, func() {
+		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
+		var away []string
+		remote := false
+		sel := r.rc.sel
+		if sel == "" {
+			sel = herdr.LocalHostID
+		}
+		for i := range st.Hosts {
+			h := st.Hosts[i]
+			if h.Remote {
+				remote = true
+				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
+					away = append(away, h.ID)
+				}
+			}
+			b := ui.ButtonBase(c.Key("rc-host-"+h.ID)).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+				Label(hdsHostName(&h))
+			if b.Hovered() {
+				b.Background(p.Muted)
+			}
+			b.Children(func() {
+				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
+				if h.ID == sel {
+					dot.Background(p.Foreground)
+				}
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(c, hdsHostName(&h)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					hdsRouteLine(c, p, &h)
+				})
+				if n := r.rcUnread(h.ID); n > 0 {
+					ui.Text(c, strconv.Itoa(n)).Padding(0, 4.875).Radius(5).Background(p.Muted).FontSize(11).FontWeight(500).
+						FontFeatures("tnum").TextColor(p.Foreground).NoWrap()
+				}
+			})
+			if b.Clicked() && r.rc.menu {
+				r.rcSelect(h.ID)
+			}
+		}
+		hdsPopSep(c, p)
+		if len(away) > 0 && hdsPopItem(c, p, "rc-reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && r.rc.menu {
+			r.rc.menu = false
+			for _, id := range away {
+				r.hds.reg.Reconnect(id)
+			}
+		}
+		add := hdsPopItem(c, p, "rc-add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, !st.CanRemember)
+		if !st.CanRemember {
+			szTitleTip(c, p, add, i18n.T("herdr.host.noKeychain", "This computer can't store keys safely, so it can't remember other computers."))
+		}
+		if add.Clicked() && r.rc.menu && st.CanRemember {
+			r.rc.menu = false
+			r.rc.forChat = true
+			r.hdmOpenAdd()
+		}
+		if remote && hdsPopItem(c, p, "rc-manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && r.rc.menu {
+			r.rc.menu = false
+			r.hds.hdm.managing = true
+		}
+	})
+}
+
+// rcUnread is the unread chats on the computer id (only computers whose
+// chat was opened know theirs).
+func (a *App) rcUnread(id string) int {
+	r := a.rcRoot()
+	if id == herdr.LocalHostID {
+		return r.hdsAlmaUnread()
+	}
+	if k := r.rc.kids[id]; k != nil {
+		return k.hdsAlmaUnread()
+	}
+	return 0
+}
+
+// rcView draws the window for a when its chat is not the one shown: the
+// front remote chat builds the Alma side.
+func (a *App) rcView(c *ui.Context) bool {
+	if a.rc.parent != nil {
+		return false
+	}
+	a.rcLoad()
+	a.rcSync()
+	f := a.rcFront()
+	if f == a {
+		return false
+	}
+	f.rcSync()
+	f.View(c)
+	// This computer's window-wide work still runs every frame.
+	a.menusSync()
+	a.gb1Frame()
+	a.hdSeenFrame()
+	return true
+}
+
+// rcOverlays draws this computer's dialogs and boxes over the Alma side,
+// whichever computer's chat shows: Add / Manage computers (herdr's
+// sidebar draws them on its side), and a remote chat's parent's plugin
+// and prompt-app boxes.
+func (a *App) rcOverlays(c *ui.Context, p *theme.Palette) {
+	if a.rcRemote() {
+		a.rcBrowseDialog(c, p) // rc_browse.go
+	}
+	r := a.rcRoot()
+	if r.hds.reg != nil && !r.hdsOn() {
+		r.hdmDialogs(c, p, r.hdsSelected())
+	}
+	if !r.hds.hdm.adding {
+		r.rc.forChat = false
+	}
+	if r != a {
+		r.qwPlOverlays(c, p)
+		r.qwPaOverlays(c, p)
+	}
+}

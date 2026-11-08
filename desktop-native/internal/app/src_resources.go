@@ -606,7 +606,7 @@ func (a *App) srcOutputRow(c *ui.Context, p *theme.Palette, key string, r *srcOu
 			}
 			if srcMenuAction(c, p, "reveal", srcIcFolderOpen, artRevealLabel()) {
 				if mygo.App.IsReady() {
-					mygo.Shell.ShowItemInFolder(r.Path)
+					a.rcReveal(r.Path)
 				}
 				done()
 			}
@@ -631,7 +631,7 @@ func srcOpenPath(a *App, path string) {
 	if !mygo.App.IsReady() {
 		return
 	}
-	if err := mygo.Shell.OpenPath(path); err != nil {
+	if err := a.rcOpenPath(path); err != nil { // rc_files.go
 		a.showError(err.Error())
 	}
 }

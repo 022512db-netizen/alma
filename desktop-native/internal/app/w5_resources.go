@@ -215,7 +215,7 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	}
 	openExternally := func() {
 		if mygo.App.IsReady() {
-			go func() { _ = mygo.Shell.OpenPath(path) }()
+			_ = a.rcOpenPath(path) // rc_files.go
 		}
 	}
 	canReview := ws != ""
@@ -251,7 +251,7 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 				reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
 			}
 			if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
-				mygo.Shell.ShowItemInFolder(path)
+				a.rcReveal(path)
 			}
 			mn.Separator()
 			if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
@@ -313,7 +313,7 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 			openExternal(u)
 			return
 		}
-		go func() { _ = mygo.Shell.OpenPath(u) }()
+		_ = a.rcOpenPath(u) // rc_files.go
 	}
 	a.w5CardShell(c, p, func() { ui.Icon(c, srcIcGlobe).Size(18, 18).TextColor(p.MutedForeground) }, title, u, nil, sub,
 		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), open, nil, "", func(mn *ui.Menu) {

@@ -276,11 +276,16 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	} else if a.routeAlive(route) {
 		a.hds.lastAlma = route
 	}
-	if a.hds.reg == nil {
+	r := a.rcRoot() // a remote chat's ⌘⇧A goes to this computer's herdr
+	if r.hds.reg == nil {
 		return
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)) {
-		a.navigate(a.hdsSidePath(!agents))
+		if agents {
+			a.navigate(a.hdsSidePath(false))
+		} else {
+			r.navigate(r.hdsSidePath(true))
+		}
 	}
 }
 

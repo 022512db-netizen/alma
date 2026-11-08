@@ -64,23 +64,24 @@ func (a *App) hdsThumbAt(c *ui.Context, agents bool) float32 {
 // hdsToggle is the toggle under the drag strip; top is the extra top
 // padding (the project sidebar's shorter strip).
 func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
-	if a.hds.reg == nil {
+	r := a.rcRoot() // a remote chat's toggle is this computer's (rc_host.go)
+	if r.hds.reg == nil {
 		return
 	}
 	hdsBitmaps()
-	agents := herdr.IsAgentsPath(a.cvRoute())
+	agents := herdr.IsAgentsPath(r.cvRoute())
 	waiting := 0
 	if !agents {
-		if sel := a.hdsSelected(); sel.Store != nil {
+		if sel := r.hdsSelected(); sel.Store != nil {
 			act := sel.Activity.State()
 			waiting = herdr.AttentionCount(sel.State.Snapshot, &act)
 		}
 	}
 	almaUnread := 0
 	if agents {
-		almaUnread = a.hdsAlmaUnread()
+		almaUnread = r.rcUnread(r.rc.sel)
 	}
-	thumbAt := a.hdsThumbAt(c, agents)
+	thumbAt := r.hdsThumbAt(c, agents)
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8.125, 4.875, 8.125).Children(func() {
 		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Background(p.Foreground.Alpha(0.045)).
 			InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04)).
@@ -116,7 +117,8 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, lab
 		Radius(8).Label(label)
 	hovered := b.Hovered()
 	if b.Clicked() && !on {
-		a.navigate(a.hdsSidePath(side))
+		r := a.rcRoot()
+		r.navigate(r.hdsSidePath(side))
 	}
 	sc := float32(1)
 	if b.Pressed() {

@@ -17,6 +17,9 @@ import (
 type Client struct {
 	Base string
 	HTTP *http.Client
+	// Remote: the server is another computer's (through the herdr
+	// tunnel), so a path it names is not on this computer's disk.
+	Remote bool
 }
 
 // NewClient returns a client for base, e.g. http://127.0.0.1:23001.
@@ -303,4 +306,31 @@ func (c *Client) SearchThreads(ctx context.Context, q string) ([]ThreadSearchRes
 	}
 	var out []ThreadSearchResult
 	return out, c.do(ctx, http.MethodGet, "/api/search/threads?q="+url.QueryEscape(q), nil, &out)
+}
+
+// FsEntry is a folder GET /api/fs/browse lists.
+type FsEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// FsListing is GET /api/fs/browse's answer: the folders in Path on the
+// server's computer.
+type FsListing struct {
+	Path      string    `json:"path"`
+	Parent    *string   `json:"parent"`
+	Home      string    `json:"home"`
+	Entries   []FsEntry `json:"entries"`
+	Truncated bool      `json:"truncated"`
+}
+
+// FsBrowse lists the folders in path on the server's computer ("" = its
+// home folder).
+func (c *Client) FsBrowse(ctx context.Context, path string) (FsListing, error) {
+	var out FsListing
+	p := "/api/fs/browse"
+	if path != "" {
+		p += "?path=" + url.QueryEscape(path)
+	}
+	return out, c.do(ctx, http.MethodGet, p, nil, &out)
 }
