@@ -4,6 +4,7 @@
 // subtitle drops symbols, so the title is drawn here.
 
 import SwiftUI
+import UIKit
 
 private struct RouteTitle<MenuContent: View>: ViewModifier {
     @AppEnvironment private var app
@@ -19,29 +20,39 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// The heading has scrolled out of sight: the bar carries the title
     /// again, small, so the screen never goes untitled.
     var headingGone = false
+    /// The width left between the bar's buttons, once measured.
+    @State private var room: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    if inHeading {
-                        ZStack {
-                            // Holds the place, or the bar draws the title itself.
-                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-                            if headingGone {
-                                compact.transition(.opacity.combined(with: .offset(y: 4)))
-                            }
-                        }
-                        .animation(Motion.snappy, value: headingGone)
-                    } else if menuShown {
-                        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark) }
-                            .buttonStyle(.plain)
-                    } else {
-                        RouteTitleLabel(title: title, chevron: false, route: route, mark: mark)
-                    }
+                    // A menu's label takes its full width whatever the
+                    // bar offers, and ran on under the buttons: a long
+                    // name is cut to the room between them instead.
+                    principal
+                        .background(TitleRoom { room = $0 })
                 }
             }
+    }
+
+    @ViewBuilder private var principal: some View {
+        if inHeading {
+            ZStack {
+                // Holds the place, or the bar draws the title itself.
+                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                if headingGone {
+                    compact.transition(.opacity.combined(with: .offset(y: 4)))
+                }
+            }
+            .animation(Motion.snappy, value: headingGone)
+        } else if menuShown {
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark, maxWidth: room) }
+                .buttonStyle(.plain)
+        } else {
+            RouteTitleLabel(title: title, chevron: false, route: route, mark: mark, maxWidth: room)
+        }
     }
 
     private var route: TunnelRoute? { app.shownRoute }
@@ -50,10 +61,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// glyph: the heading keeps that.
     @ViewBuilder private var compact: some View {
         if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: nil, mark: mark) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: nil, mark: mark, maxWidth: room) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: nil, mark: mark)
+            RouteTitleLabel(title: title, chevron: false, route: nil, mark: mark, maxWidth: room)
         }
     }
 }
@@ -64,8 +75,14 @@ private struct RouteTitleLabel: View {
     let route: TunnelRoute?
     var large = false
     var mark: String?
+    /// The most the label may take; the name truncates to fit.
+    var maxWidth: CGFloat?
 
     var body: some View {
+        WidthCap(width: maxWidth) { content }
+    }
+
+    private var content: some View {
         HStack(spacing: large ? 7 : 5) {
             if let mark {
                 Image(mark)
@@ -91,6 +108,102 @@ private struct RouteTitleLabel: View {
         .foregroundStyle(Theme.Text.primary)
         .animation(Motion.snappy, value: route)
         .contentShape(Rectangle())
+    }
+}
+
+/// Offers its content no more than `width`, so a title's text truncates
+/// rather than running on under the bar's buttons. A menu offers its
+/// label no width at all, which a plain `frame(maxWidth:)` passes on.
+private struct WidthCap: Layout {
+    let width: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: capped(proposal))
+    }
+
+    private func capped(_ p: ProposedViewSize) -> ProposedViewSize {
+        guard let width else { return p }
+        return ProposedViewSize(width: min(p.width ?? width, width), height: p.height)
+    }
+}
+
+/// The width between a navigation bar's leading and trailing buttons. The
+/// bar centres a title that fits and slides one that doesn't into the gap,
+/// so the whole gap is the title's.
+private struct TitleRoom: UIViewRepresentable {
+    let report: (CGFloat?) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.report = report
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.report = report
+        // The bar's buttons may have changed with the page around it.
+        probe.measureSoon()
+    }
+
+    final class Probe: UIView {
+        var report: ((CGFloat?) -> Void)?
+        private var reported: CGFloat??
+        /// Clear of the glass around a group of buttons, as far as the
+        /// bar keeps its own title from them.
+        private static let gap: CGFloat = 16
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            measureSoon()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            measureSoon()
+        }
+
+        /// After the bar has laid its buttons out.
+        func measureSoon() {
+            DispatchQueue.main.async { [weak self] in self?.measure() }
+        }
+
+        private func measure() {
+            guard window != nil,
+                  let bar = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UINavigationBar }).first,
+                  let item = bar.topItem else { return }
+            let leading = item.leadingItemGroups.flatMap(\.barButtonItems) + (item.leftBarButtonItems ?? [])
+            let trailing = item.trailingItemGroups.flatMap(\.barButtonItems) + (item.rightBarButtonItems ?? [])
+            func frames(_ items: [UIBarButtonItem]) -> [CGRect] {
+                items.filter { !$0.isHidden }.compactMap { $0.frame(in: bar) }.filter { !$0.isNull && !$0.isEmpty }
+            }
+            var left = frames(leading).map(\.maxX).max()
+            // The back button is the system's own, with no item to ask:
+            // a round glass button at the bar's leading margin.
+            if bar.backItem != nil, !item.hidesBackButton {
+                left = max(left ?? 0, bar.layoutMargins.left + 44)
+            }
+            let right = frames(trailing).map(\.minX).min()
+            var room: CGFloat?
+            if left != nil || right != nil {
+                let gap = (right ?? bar.bounds.maxX - bar.layoutMargins.right) - (left ?? bar.layoutMargins.left)
+                room = max(0, (gap - 2 * Self.gap).rounded(.down))
+            }
+            guard reported != .some(room) else { return }
+            reported = .some(room)
+            report?(room)
+        }
     }
 }
 
