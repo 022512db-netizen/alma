@@ -4,7 +4,9 @@
 //	cd cmd/almapack/dmg && swift background.swift
 //
 // A quiet paper-white field with a soft arc from the app (180,190) to
-// Applications (480,185), the icon centres dmg_dsstore.go places.
+// Applications (480,185), the icon centres dmg_dsstore.go places, under a
+// line saying what to do, in English and Chinese (a background has no
+// locale).
 import AppKit
 
 let w: CGFloat = 660, h: CGFloat = 400
@@ -56,6 +58,22 @@ func draw(_ scale: CGFloat, _ name: String) {
     ctx.addLine(to: tip)
     ctx.addLine(to: CGPoint(x: tip.x - len * cos(a + spread), y: tip.y - len * sin(a + spread)))
     ctx.strokePath()
+
+    // The hint, centred above the icons.
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+    let centred = NSMutableParagraphStyle()
+    centred.alignment = .center
+    for (text, y, size, weight, alpha) in [
+        ("Drag Alma to Applications to install", 62.0, 17.0, NSFont.Weight.semibold, 0.78),
+        ("将 Alma 拖到 Applications，即可完成安装", 88.0, 13.0, NSFont.Weight.regular, 0.5),
+    ] {
+        NSString(string: text).draw(in: CGRect(x: 0, y: y, width: w, height: 24), withAttributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: weight),
+            .foregroundColor: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: alpha),
+            .paragraphStyle: centred,
+        ])
+    }
+    NSGraphicsContext.current = nil
 
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     rep.size = NSSize(width: w, height: h) // 72 dpi at 1x, 144 at 2x
