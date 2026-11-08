@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -114,9 +115,12 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 		// fails (NVIDIA, VMs, containers).
 		_ = os.Setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 	}
+	name := programName()
+	setPrgname(name)
 	if !gtkInitCheck(0, 0) {
 		return errors.New("mygo: cannot open display (is DISPLAY or WAYLAND_DISPLAY set?)")
 	}
+	setProgramClass(name)
 	var x11Type func() uintptr
 	b.onX11 = bind(libGDK, &x11Type, "gdk_x11_display_get_type") && gTypeCheckInstanceIsA(gdkDisplayGetDefault(), x11Type()) &&
 		bind(libGDK, &b.wmName, "gdk_x11_screen_get_window_manager_name")
@@ -379,3 +383,46 @@ func (a appController) ClearRecentDocuments() error {
 }
 
 func (appController) SetJumpList(platform.JumpList) error { return nil }
+
+// The process is named after its executable: the name is the window's
+// Wayland app_id and X11 WM_CLASS, which docks, bars and window rules
+// match against the desktop entry (alma.desktop, icon alma). Left to
+// GLib, it comes from argv[0], and an AppImage's runtime starts AppRun
+// with the image's own path as argv[0], so the window came up as
+// "Alma.AppImage".
+
+// programName is the executable's name, "" when it cannot be found.
+func programName() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return executableName(exe)
+}
+
+// executableName is the name of the file path runs, through symlinks
+// (AppRun is one to the executable).
+func executableName(path string) string {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r
+	}
+	return filepath.Base(path)
+}
+
+// setPrgname sets GLib's program name, the app_id and WM_CLASS name;
+// before gtk_init, which would set it from argv[0].
+func setPrgname(name string) {
+	var set func(*byte)
+	if name != "" && bind(libGLib, &set, "g_set_prgname") {
+		set(cs(name))
+	}
+}
+
+// setProgramClass sets the WM_CLASS class to the same name; after
+// gtk_init, which resets it to the capitalized program name.
+func setProgramClass(name string) {
+	var set func(*byte)
+	if name != "" && bind(libGDK, &set, "gdk_set_program_class") {
+		set(cs(name))
+	}
+}
