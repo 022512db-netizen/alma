@@ -391,14 +391,26 @@ func (a *App) srcResourcesButton(c *ui.Context, p *theme.Palette) {
 
 // srcResourcesDockSlot is the button in the dock header's slot
 // ([data-dock-header-slot], flex items-center pr-1).
-func (a *App) srcResourcesDockSlot(c *ui.Context, p *theme.Palette) {
+// srcResourcesDockSlotW is the room the dock header's slot takes: the
+// button and its 3.25 right padding, or 0 while it is empty. The tab bar
+// subtracts it before deciding what fits, as Electron's ResizeObserver
+// on the strip does; leaving it out clipped the last tab under the
+// button's count badge instead of folding it into "…".
+func (a *App) srcResourcesDockSlotW() float32 {
 	if a.current == "" {
+		return 0
+	}
+	if outs, srcs := a.srcResources(); len(outs)+len(srcs) == 0 {
+		return 0
+	}
+	return 22.75 + 3.25
+}
+
+func (a *App) srcResourcesDockSlot(c *ui.Context, p *theme.Palette) {
+	if a.srcResourcesDockSlotW() == 0 {
 		return
 	}
 	outs, srcs := a.srcResources()
-	if len(outs)+len(srcs) == 0 {
-		return
-	}
 	ui.Row(c.Key("src-res-slot")).AlignItems(ui.Center).Padding(0, 3.25, 0, 0).Shrink(0).Children(func() {
 		a.srcResourcesTrigger(c, p, outs, srcs)
 	})

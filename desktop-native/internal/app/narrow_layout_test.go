@@ -39,6 +39,13 @@ func narrowPart(t *testing.T, m map[string]any) api.Part {
 // open or closed.
 func narrowTester(t *testing.T, w int, dock bool) *ui.Tester {
 	t.Helper()
+	_, tt := narrowApp(t, w, dock)
+	return tt
+}
+
+// narrowApp is narrowTester with its app.
+func narrowApp(t *testing.T, w int, dock bool) (*App, *ui.Tester) {
+	t.Helper()
 	a, ts := liveApp()
 	a.sidebarShown = true
 	s := a.artS()
@@ -83,7 +90,7 @@ func narrowTester(t *testing.T, w int, dock bool) *ui.Tester {
 		tt.Advance(500e6)
 	}
 	tt.Frame()
-	return tt
+	return a, tt
 }
 
 func narrowFind(t *testing.T, tt *ui.Tester, s string) ui.Rect {

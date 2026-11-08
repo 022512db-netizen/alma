@@ -373,9 +373,9 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			padL = v
 		}
 	}
-	// The strip's room: the dock less the padding, the border and the
-	// pin and close buttons.
-	right := float32(22.75)
+	// The strip's room: the dock less the padding, the border, the
+	// Outputs & Sources slot and the pin and close buttons.
+	right := float32(22.75) + a.srcResourcesDockSlotW()
 	if a.current != "" {
 		right += 22.75
 	}
