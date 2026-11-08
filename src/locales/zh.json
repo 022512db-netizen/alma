@@ -5033,6 +5033,13 @@
             "workspaceAction": "关闭工作区",
             "failed": "无法关闭：{{error}}"
         },
+        "setup": {
+            "missing": "未安装 Herdr Core",
+            "install": "安装 Herdr Core",
+            "start": "启动 herdr",
+            "installing": "正在安装 Herdr Core…",
+            "starting": "正在启动 herdr…"
+        },
         "empty": {
             "connecting": "正在连接…",
             "unreachable": "无法连接 {{name}}",

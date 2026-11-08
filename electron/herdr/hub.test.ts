@@ -43,6 +43,27 @@ describe('HerdrHub', () => {
         expect(got.filter(m => m.type === 'snapshot')).toHaveLength(3);
     });
 
+    it("sends Herdr Core's setup with herdr offline, again when it changes, and not once herdr answers", async () => {
+        vi.useFakeTimers();
+        const snaps: (Record<string, unknown> | null)[] = [null, pane('idle')];
+        const hub = new HerdrHub(fakeClient(snaps as Record<string, unknown>[]));
+        let phase: 'stopped' | 'starting' = 'stopped';
+        hub.setSetup(() => ({ phase }));
+        const got: HerdrHubMessage[] = [];
+        hub.join(m => got.push(m));
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        phase = 'starting';
+        hub.announce();
+        expect(await hub.check()).toBe(true);
+        hub.stop();
+
+        const herdr = got.filter(m => m.type === 'herdr');
+        expect(herdr[0]).toMatchObject({ online: false, setup: { phase: 'stopped' } });
+        expect(herdr[1]).toMatchObject({ online: false, setup: { phase: 'starting' } });
+        expect(herdr[herdr.length - 1]).toEqual({ type: 'herdr', online: true });
+    });
+
     it('greets a new listener with the state it missed', async () => {
         vi.useFakeTimers();
         const hub = new HerdrHub(fakeClient([pane('idle')]));

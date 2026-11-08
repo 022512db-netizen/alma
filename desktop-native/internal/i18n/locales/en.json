@@ -5049,6 +5049,13 @@
             "workspaceAction": "Close workspace",
             "failed": "Couldn't close it: {{error}}"
         },
+        "setup": {
+            "missing": "Herdr Core isn't installed",
+            "install": "Install Herdr Core",
+            "start": "Start herdr",
+            "installing": "Installing Herdr Core…",
+            "starting": "Starting herdr…"
+        },
         "empty": {
             "connecting": "Connecting…",
             "unreachable": "Can't reach {{name}}",

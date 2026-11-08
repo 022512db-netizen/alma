@@ -1,0 +1,232 @@
+import { execFile } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+/**
+ * Herdr Core on this computer: whether it is installed, and installing and
+ * starting it, so the agents work without the user setting herdr up by hand.
+ *
+ * Herdr Core (`hc`) is the small daemon Herdr.app runs on; Alma reads it
+ * directly, so the app isn't needed. It installs with its own script into
+ * `~/.local/bin/herdr-core` (Windows: `%LOCALAPPDATA%\Programs\herdr-core`),
+ * which checks the download's sha256 and, on macOS, its signature.
+ *
+ * Installing only happens when the user asks (a button). Starting happens
+ * on its own: once when Alma starts, and whenever coding work needs herdr.
+ */
+
+export const INSTALL_SH = 'https://releases.herdr.dev/core/install.sh';
+export const INSTALL_PS1 = 'https://releases.herdr.dev/core/install.ps1';
+
+/**
+ * What the agents' sidebar shows when herdr isn't running: `missing` offers
+ * to install Herdr Core, `stopped` to start it; `installing` and `starting`
+ * are under way. `unsupported`: no Herdr Core build for this computer.
+ */
+export type HerdrSetupPhase = 'missing' | 'stopped' | 'installing' | 'starting' | 'unsupported';
+
+export interface HerdrSetupState {
+    phase: HerdrSetupPhase;
+    /** What went wrong with the last install or start. */
+    error?: string;
+}
+
+/** How long a started core counts as starting while its socket comes up. */
+const START_GRACE_MS = 15_000;
+
+export type Run = (file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
+
+export interface CoreSetupOptions {
+    platform?: NodeJS.Platform;
+    arch?: string;
+    home?: string;
+    env?: NodeJS.ProcessEnv;
+    exists?: (file: string) => boolean;
+    run?: Run;
+    /** Asks for the state to be sent again. */
+    onChange?: () => void;
+}
+
+const defaultRun: Run = (file, args, opts) =>
+    new Promise((resolve, reject) => {
+        execFile(file, args, { timeout: opts.timeout, env: opts.env, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+            if (err) {
+                const why =
+                    String(stderr || '')
+                        .trim()
+                        .split('\n')
+                        .filter(Boolean)
+                        .pop() || err.message;
+                reject(new Error(readableError(why)));
+            } else resolve({ stdout: String(stdout), stderr: String(stderr) });
+        });
+    });
+
+/** hc reports a failure as JSON (`{"error":{"message":…}}`); the message is what the user reads. */
+export function readableError(line: string): string {
+    try {
+        const e = (JSON.parse(line) as { error?: { message?: unknown } }).error;
+        if (e && typeof e.message === 'string' && e.message) return e.message;
+    } catch {
+        /* not JSON */
+    }
+    return line;
+}
+
+/** Whether Herdr Core has a build for this computer (its install scripts' targets). */
+export function coreSupported(platform: NodeJS.Platform, arch: string): boolean {
+    if (platform === 'win32') return arch === 'x64';
+    if (platform === 'darwin' || platform === 'linux') return arch === 'x64' || arch === 'arm64';
+    return false;
+}
+
+/**
+ * Where Herdr Core's binary may be, most likely first: where its install
+ * script puts it, then `herdr-core` on PATH. A bare `hc` is not looked
+ * for on PATH: other tools are called that too.
+ */
+export function coreBinaryCandidates(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv): string[] {
+    const out: string[] = [];
+    const win = platform === 'win32';
+    const exe = win ? 'herdr-core.exe' : 'herdr-core';
+    if (env.HC_INSTALL_DIR) out.push(path.join(env.HC_INSTALL_DIR, exe));
+    if (win) {
+        const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+        out.push(path.win32.join(local, 'Programs', 'herdr-core', exe));
+    } else {
+        out.push(path.join(home, '.local', 'bin', exe));
+    }
+    const sep = win ? ';' : ':';
+    for (const dir of (env.PATH || env.Path || '').split(sep)) {
+        if (dir && (win ? path.win32 : path.posix).isAbsolute(dir)) out.push((win ? path.win32 : path.posix).join(dir, exe));
+    }
+    if (!win) out.push('/opt/homebrew/bin/herdr-core', '/usr/local/bin/herdr-core');
+    return [...new Set(out)];
+}
+
+export class HerdrCoreSetup {
+    private readonly platform: NodeJS.Platform;
+    private readonly arch: string;
+    private readonly home: string;
+    private readonly env: NodeJS.ProcessEnv;
+    private readonly exists: (file: string) => boolean;
+    private readonly run: Run;
+    private readonly onChange: () => void;
+    private busy: 'installing' | 'starting' | null = null;
+    private error: string | undefined;
+    private pending: Promise<boolean> | null = null;
+    private binaryCache: { at: number; file: string | null } | null = null;
+    /** When the core last started: until herdr answers, it is still starting. */
+    private startedAt = 0;
+    private graceTimer: NodeJS.Timeout | null = null;
+
+    constructor(opts: CoreSetupOptions = {}) {
+        this.platform = opts.platform ?? process.platform;
+        this.arch = opts.arch ?? process.arch;
+        this.home = opts.home ?? os.homedir();
+        this.env = opts.env ?? process.env;
+        this.exists = opts.exists ?? (f => fs.existsSync(f));
+        this.run = opts.run ?? defaultRun;
+        this.onChange = opts.onChange ?? (() => {});
+    }
+
+    /** Herdr Core's binary, or null when it isn't installed. Looked up again after a while. */
+    binary(): string | null {
+        const now = Date.now();
+        if (this.binaryCache && now - this.binaryCache.at < 5_000) return this.binaryCache.file;
+        const file = coreBinaryCandidates(this.platform, this.home, this.env).find(f => this.exists(f)) ?? null;
+        this.binaryCache = { at: now, file };
+        return file;
+    }
+
+    state(): HerdrSetupState {
+        const starting = !this.busy && !this.error && Date.now() - this.startedAt < START_GRACE_MS;
+        const phase: HerdrSetupPhase =
+            this.busy ?? (starting ? 'starting' : this.binary() ? 'stopped' : coreSupported(this.platform, this.arch) ? 'missing' : 'unsupported');
+        return this.error && !this.busy ? { phase, error: this.error } : { phase };
+    }
+
+    /** Installs Herdr Core with its own script, then starts it. */
+    install(): Promise<boolean> {
+        if (this.pending) return this.pending;
+        if (!coreSupported(this.platform, this.arch)) {
+            this.error = `Herdr Core has no build for ${this.platform} ${this.arch}`;
+            this.onChange();
+            return Promise.resolve(false);
+        }
+        return this.track('installing', async () => {
+            if (this.platform === 'win32') {
+                await this.run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${INSTALL_PS1} | iex`], {
+                    timeout: 5 * 60_000,
+                    env: this.env,
+                });
+            } else {
+                await this.run('/bin/sh', ['-c', `curl -fsSL ${INSTALL_SH} | sh`], { timeout: 5 * 60_000, env: this.env });
+            }
+            this.binaryCache = null;
+            const bin = this.binary();
+            if (!bin) throw new Error('the installer finished, but herdr-core is not where it said');
+            // The install scripts don't start the core.
+            this.busy = 'starting';
+            this.onChange();
+            await this.startWith(bin);
+        });
+    }
+
+    /** Starts Herdr Core when it is installed; false when it isn't or didn't start. */
+    start(): Promise<boolean> {
+        if (this.pending) return this.pending;
+        const bin = this.binary();
+        if (!bin) return Promise.resolve(false);
+        return this.track('starting', () => this.startWith(bin));
+    }
+
+    private track(phase: 'installing' | 'starting', work: () => Promise<void>): Promise<boolean> {
+        this.busy = phase;
+        this.error = undefined;
+        this.onChange();
+        this.pending = work().then(
+            () => {
+                // Started: the socket takes a moment to answer.
+                this.startedAt = Date.now();
+                if (this.graceTimer) clearTimeout(this.graceTimer);
+                this.graceTimer = setTimeout(() => this.onChange(), START_GRACE_MS);
+                this.graceTimer.unref?.();
+                return true;
+            },
+            (err: unknown) => {
+                this.error = err instanceof Error ? err.message : String(err);
+                console.warn(`[herdr] Herdr Core ${phase === 'installing' ? 'install' : 'start'} failed:`, this.error);
+                return false;
+            }
+        );
+        return this.pending.finally(() => {
+            this.busy = null;
+            this.pending = null;
+            this.onChange();
+        });
+    }
+
+    /**
+     * `herdr-core server start`, from the login shell on macOS and Linux: the
+     * core hands its environment to every terminal it opens, and Alma's own
+     * (opened from the Dock) has no PATH to the user's claude or codex.
+     */
+    private async startWith(bin: string): Promise<void> {
+        if (this.platform === 'win32') {
+            await this.run(bin, ['server', 'start'], { timeout: 30_000, env: this.env });
+            return;
+        }
+        const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';
+        const quoted = `'${bin.replace(/'/g, `'\\''`)}'`;
+        try {
+            await this.run(shell, ['-ilc', `exec ${quoted} server start`], { timeout: 30_000, env: this.env });
+        } catch (err) {
+            // A login shell that fails (a broken rc file, no such shell) shouldn't keep herdr down.
+            await this.run(bin, ['server', 'start'], { timeout: 30_000, env: this.env }).catch(() => {
+                throw err;
+            });
+        }
+    }
+}

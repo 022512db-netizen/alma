@@ -183,6 +183,26 @@ type Restart struct {
 // Running is quitting or reopening.
 func (r Restart) Running() bool { return r.Phase == RestartQuitting || r.Phase == RestartReopening }
 
+// SetupPhase is how far Herdr Core is from running on a host.
+type SetupPhase string
+
+const (
+	// SetupMissing: not installed; the host's Alma can install it.
+	SetupMissing SetupPhase = "missing"
+	// SetupStopped: installed, not running; the host's Alma can start it.
+	SetupStopped     SetupPhase = "stopped"
+	SetupInstalling  SetupPhase = "installing"
+	SetupStarting    SetupPhase = "starting"
+	SetupUnsupported SetupPhase = "unsupported"
+)
+
+// Setup is Herdr Core's setup on a host, as its Alma says.
+type Setup struct {
+	Phase SetupPhase
+	// Error is what went wrong with the last install or start.
+	Error string
+}
+
 // State is one host's agents (AgentsState). A State and everything in it is
 // never mutated once published: read it freely from any goroutine.
 type State struct {
@@ -191,6 +211,9 @@ type State struct {
 	HerdrOnline bool
 	// OfflineReason is why herdr is offline, as the host's Alma says.
 	OfflineReason string
+	// Setup is where setting up Herdr Core on the host stands while herdr
+	// is offline; zero when the host's Alma doesn't say (an older one).
+	Setup Setup
 	Snapshot      Snapshot
 	// Seq changes whenever Snapshot does (the TS compares identities).
 	Seq uint64
@@ -448,10 +471,17 @@ func (s *Store) apply(j map[string]any) {
 		if r, ok := j["reason"].(string); ok && !online {
 			reason = r
 		}
+		var setup Setup
+		if m, ok := j["setup"].(map[string]any); ok && !online {
+			ph, _ := m["phase"].(string)
+			msg, _ := m["error"].(string)
+			setup = Setup{Phase: SetupPhase(ph), Error: msg}
+		}
 		s.update(func(st *State) {
 			st.Connected = true
 			st.HerdrOnline = online
 			st.OfflineReason = reason
+			st.Setup = setup
 			if !online {
 				st.Snapshot = Snapshot{}
 				st.Seq++
@@ -489,6 +519,41 @@ func (s *Store) RPC(ctx context.Context, method string, params map[string]any) (
 		return nil, &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 	}
 	return j["result"], nil
+}
+
+// InstallCore asks the host's Alma to install Herdr Core and start it.
+// Progress and failure come back over /ws/herdr as State.Setup.
+func (s *Store) InstallCore(ctx context.Context) error {
+	return s.setupCall(ctx, "/api/herdr/setup/install")
+}
+
+// StartCore asks the host's Alma to start Herdr Core.
+func (s *Store) StartCore(ctx context.Context) error {
+	return s.setupCall(ctx, "/api/herdr/setup/start")
+}
+
+func (s *Store) setupCall(ctx context.Context, path string) error {
+	// An install downloads Herdr Core: longer than the API's usual minute.
+	b := *s.Backend
+	b.HTTP = &http.Client{Timeout: 6 * time.Minute}
+	if s.Backend.HTTP != nil {
+		b.HTTP.Transport = s.Backend.HTTP.Transport
+	}
+	r, err := b.Post(ctx, path, map[string]any{})
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		msg, _ := jobj(jobj(r.JSON)["error"])["message"].(string)
+		if msg == "" {
+			msg, _ = jobj(r.JSON)["error"].(string)
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("The computer answered with HTTP %d.", r.Status)
+		}
+		return &AgentError{msg}
+	}
+	return nil
 }
 
 // Prompt sends text to the pane's agent; one herdr never saw ready gets it

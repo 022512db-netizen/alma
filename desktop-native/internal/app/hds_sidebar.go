@@ -5,6 +5,8 @@ package app
 // (HerdrSidebar.tsx, motion.tsx).
 
 import (
+	"context"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -725,6 +727,40 @@ func hdsPlaceholder(c *ui.Context, p *theme.Palette, title, detail string, spinn
 	})
 }
 
+// hdsSetupPlaceholder stands in for the agents while herdr is offline and
+// the host's Alma can set up Herdr Core: install it (the user's click) or
+// start it. False when the host's Alma doesn't offer that.
+func (a *App) hdsSetupPlaceholder(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
+	st := sel.State
+	store := sel.Store
+	action := func(label string, call func(context.Context) error) func() {
+		return func() {
+			if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: label}).Margin(9.75, 0, 0, 0).Clicked() {
+				go func() {
+					if err := call(context.Background()); err != nil {
+						log.Printf("herdr: setting up Herdr Core: %v", err)
+					}
+				}()
+			}
+		}
+	}
+	switch st.Setup.Phase {
+	case herdr.SetupMissing:
+		hdsPlaceholder(c, p, i18n.T("herdr.setup.missing", "Herdr Core isn't installed"), st.Setup.Error, false,
+			action(i18n.T("herdr.setup.install", "Install Herdr Core"), store.InstallCore))
+	case herdr.SetupStopped:
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.offline", "herdr isn't running"), st.Setup.Error, false,
+			action(i18n.T("herdr.setup.start", "Start herdr"), store.StartCore))
+	case herdr.SetupInstalling:
+		hdsPlaceholder(c, p, i18n.T("herdr.setup.installing", "Installing Herdr Core…"), "", true, nil)
+	case herdr.SetupStarting:
+		hdsPlaceholder(c, p, i18n.T("herdr.setup.starting", "Starting herdr…"), "", true, nil)
+	default:
+		return false
+	}
+	return true
+}
+
 func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds
 	st := sel.State
@@ -740,6 +776,9 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	if st.Available == herdr.AvailNo {
 		hdsPlaceholder(c, p, i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."), "", false, nil)
+		return
+	}
+	if !st.HerdrOnline && a.hdsSetupPlaceholder(c, p, sel) {
 		return
 	}
 	if !st.HerdrOnline {

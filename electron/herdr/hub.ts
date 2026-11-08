@@ -1,6 +1,7 @@
 import os from 'os';
 import { HerdrClient, socketPresent } from './client';
 import { mergeSnapshots, type coreSnapshot } from './core-snapshot';
+import type { HerdrSetupState } from './core-setup';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
 export interface HerdrStatusChange {
@@ -18,7 +19,7 @@ export interface HerdrStatusChange {
 export type HerdrHubMessage =
     | { type: 'snapshot'; snapshot: unknown }
     /** `reason` says why herdr is offline: where Alma looked, or what went wrong. */
-    | { type: 'herdr'; online: boolean; reason?: string }
+    | { type: 'herdr'; online: boolean; reason?: string; setup?: HerdrSetupState }
     | { type: 'status'; change: HerdrStatusChange };
 
 interface SnapPane {
@@ -102,6 +103,7 @@ export class HerdrHub {
     private coreEvents = new EventStream();
     private refreshing = false;
     private stopped = true;
+    private setup: (() => HerdrSetupState | undefined) | null = null;
 
     constructor(
         readonly client: HerdrClient,
@@ -135,7 +137,7 @@ export class HerdrHub {
     /** Registers a listener and returns its first messages and a way to leave. */
     join(listener: Listener): { initial: HerdrHubMessage[]; leave: () => void } {
         this.listeners.add(listener);
-        const initial: HerdrHubMessage[] = [{ type: 'herdr', online: this.online, reason: this.offlineReason }];
+        const initial: HerdrHubMessage[] = [this.herdrMessage()];
         if (this.snapshot) initial.push({ type: 'snapshot', snapshot: this.snapshot });
         return { initial, leave: () => this.listeners.delete(listener) };
     }
@@ -262,7 +264,33 @@ export class HerdrHub {
             this.status.clear();
             this.snapshotJson = null;
         }
-        this.broadcast({ type: 'herdr', online: on, reason: this.offlineReason });
+        this.broadcast(this.herdrMessage());
+    }
+
+    /**
+     * Where setting up Herdr Core stands, sent with `herdr` while it is
+     * offline: what the sidebar offers in its place (install, start).
+     */
+    setSetup(setup: () => HerdrSetupState | undefined): void {
+        this.setup = setup;
+    }
+
+    /** Sends the `herdr` message again: the setup changed. */
+    announce(): void {
+        this.broadcast(this.herdrMessage());
+    }
+
+    /** Reads herdr now; true when it answers. */
+    async check(): Promise<boolean> {
+        if (this.stopped) return false;
+        while (this.refreshing) await new Promise(r => setTimeout(r, 50));
+        await this.refresh();
+        return this.online;
+    }
+
+    private herdrMessage(): HerdrHubMessage {
+        const setup = this.online ? undefined : this.setup?.();
+        return { type: 'herdr', online: this.online, reason: this.offlineReason, ...(setup ? { setup } : {}) };
     }
 
     private broadcast(message: HerdrHubMessage): void {

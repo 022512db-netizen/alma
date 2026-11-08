@@ -4915,6 +4915,13 @@
             "workspaceAction": "ワークスペースを閉じる",
             "failed": "閉じられませんでした：{{error}}"
         },
+        "setup": {
+            "missing": "Herdr Core がインストールされていません",
+            "install": "Herdr Core をインストール",
+            "start": "herdr を起動",
+            "installing": "Herdr Core をインストール中…",
+            "starting": "herdr を起動中…"
+        },
         "empty": {
             "connecting": "接続中…",
             "unreachable": "{{name}} に接続できません",

@@ -1,0 +1,180 @@
+import path from 'path';
+import { describe, expect, it, vi } from 'vitest';
+import { coreBinaryCandidates, coreSupported, HerdrCoreSetup, INSTALL_PS1, INSTALL_SH, readableError, type Run } from './core-setup';
+
+const HOME = '/Users/u';
+const BIN = path.join(HOME, '.local', 'bin', 'herdr-core');
+
+function setup(opts: { files?: string[]; run?: Run; platform?: NodeJS.Platform; arch?: string; env?: NodeJS.ProcessEnv } = {}) {
+    const files = new Set(opts.files ?? []);
+    const onChange = vi.fn();
+    const run = vi.fn(opts.run ?? (async () => ({ stdout: '', stderr: '' })));
+    const s = new HerdrCoreSetup({
+        platform: opts.platform ?? 'darwin',
+        arch: opts.arch ?? 'arm64',
+        home: HOME,
+        env: opts.env ?? { SHELL: '/bin/zsh', PATH: '/usr/bin:/bin' },
+        exists: f => files.has(f),
+        run,
+        onChange,
+    });
+    return { s, run, onChange, files };
+}
+
+describe('Herdr Core setup', () => {
+    it('knows which computers Herdr Core has builds for', () => {
+        expect(coreSupported('darwin', 'arm64')).toBe(true);
+        expect(coreSupported('linux', 'x64')).toBe(true);
+        expect(coreSupported('win32', 'x64')).toBe(true);
+        expect(coreSupported('win32', 'arm64')).toBe(false);
+        expect(coreSupported('freebsd', 'x64')).toBe(false);
+    });
+
+    it('looks where the install scripts put it, then for herdr-core on PATH, never for a bare hc', () => {
+        const unix = coreBinaryCandidates('darwin', HOME, { PATH: '/usr/bin:relative' });
+        expect(unix[0]).toBe(BIN);
+        expect(unix).toContain('/usr/bin/herdr-core');
+        expect(unix.some(f => f.endsWith('/hc') || f.includes('relative'))).toBe(false);
+        const win = coreBinaryCandidates('win32', 'C:\\Users\\u', { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local', Path: 'C:\\bin' });
+        expect(win[0]).toBe('C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe');
+        expect(win).toContain('C:\\bin\\herdr-core.exe');
+    });
+
+    it("reads hc's JSON failure as its message", () => {
+        expect(readableError('{"error":{"kind":"usage","message":"the socket path is too long"}}')).toBe('the socket path is too long');
+        expect(readableError('curl: (6) Could not resolve host')).toBe('curl: (6) Could not resolve host');
+    });
+
+    it('says missing, stopped or unsupported', () => {
+        expect(setup().s.state()).toEqual({ phase: 'missing' });
+        expect(setup({ files: [BIN] }).s.state()).toEqual({ phase: 'stopped' });
+        expect(setup({ platform: 'win32', arch: 'arm64' }).s.state()).toEqual({ phase: 'unsupported' });
+    });
+
+    it('starts the core from the login shell, so its terminals get the PATH to claude and codex', async () => {
+        const { s, run } = setup({ files: [BIN] });
+        expect(await s.start()).toBe(true);
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(run.mock.calls[0][0]).toBe('/bin/zsh');
+        expect(run.mock.calls[0][1]).toEqual(['-ilc', `exec '${BIN}' server start`]);
+    });
+
+    it('starts the core directly when the login shell fails', async () => {
+        const { s, run } = setup({
+            files: [BIN],
+            run: async file => {
+                if (file === '/bin/zsh') throw new Error('zshrc: bad');
+                return { stdout: '', stderr: '' };
+            },
+        });
+        expect(await s.start()).toBe(true);
+        expect(run.mock.calls[1][0]).toBe(BIN);
+        expect(run.mock.calls[1][1]).toEqual(['server', 'start']);
+    });
+
+    it("doesn't start what isn't installed", async () => {
+        const { s, run } = setup();
+        expect(await s.start()).toBe(false);
+        expect(run).not.toHaveBeenCalled();
+    });
+
+    it('keeps a failed start for the sidebar, and forgets it on the next try', async () => {
+        let fail = true;
+        const { s } = setup({
+            files: [BIN],
+            run: async () => {
+                if (fail) throw new Error('no core for you');
+                return { stdout: '', stderr: '' };
+            },
+        });
+        expect(await s.start()).toBe(false);
+        expect(s.state()).toEqual({ phase: 'stopped', error: 'no core for you' });
+        fail = false;
+        expect(await s.start()).toBe(true);
+        expect(s.state()).toEqual({ phase: 'starting' });
+    });
+
+    it('counts a started core as starting while its socket comes up, then says it again', async () => {
+        vi.useFakeTimers();
+        try {
+            const { s, onChange } = setup({ files: [BIN] });
+            expect(await s.start()).toBe(true);
+            expect(s.state().phase).toBe('starting');
+            onChange.mockClear();
+            await vi.advanceTimersByTimeAsync(15_000);
+            expect(onChange).toHaveBeenCalled();
+            expect(s.state().phase).toBe('stopped');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('installs with the official script, then starts the core, saying where it is at each step', async () => {
+        const phases: string[] = [];
+        const holder: { s?: HerdrCoreSetup } = {};
+        const files = new Set<string>();
+        const run = vi.fn(async (file: string) => {
+            if (file === '/bin/sh') files.add(BIN);
+            return { stdout: '', stderr: '' };
+        });
+        holder.s = new HerdrCoreSetup({
+            platform: 'linux',
+            arch: 'x64',
+            home: HOME,
+            env: { SHELL: '/bin/bash' },
+            exists: f => files.has(f),
+            run,
+            onChange: () => phases.push(holder.s!.state().phase),
+        });
+        expect(await holder.s.install()).toBe(true);
+        expect(run.mock.calls[0]).toEqual(['/bin/sh', ['-c', `curl -fsSL ${INSTALL_SH} | sh`], expect.anything()]);
+        expect(run.mock.calls[1][0]).toBe('/bin/bash');
+        expect(phases).toEqual(['installing', 'starting', 'starting']);
+    });
+
+    it('installs on Windows with the PowerShell script', async () => {
+        const local = 'C:\\Users\\u\\AppData\\Local';
+        const exe = `${local}\\Programs\\herdr-core\\herdr-core.exe`;
+        const files = new Set<string>();
+        const run = vi.fn(async (file: string) => {
+            if (file === 'powershell.exe') files.add(exe);
+            return { stdout: '', stderr: '' };
+        });
+        const s = new HerdrCoreSetup({ platform: 'win32', arch: 'x64', home: 'C:\\Users\\u', env: { LOCALAPPDATA: local }, exists: f => files.has(f), run });
+        expect(await s.install()).toBe(true);
+        expect(run.mock.calls[0][1]).toContain(`irm ${INSTALL_PS1} | iex`);
+        expect(run.mock.calls[1]).toEqual([exe, ['server', 'start'], expect.anything()]);
+    });
+
+    it('runs one install at a time', async () => {
+        let finish: () => void = () => {};
+        const { s, run, files } = setup({
+            run: (file: string) =>
+                new Promise(resolve => {
+                    if (file === '/bin/sh') {
+                        finish = () => {
+                            files.add(BIN);
+                            resolve({ stdout: '', stderr: '' });
+                        };
+                    } else resolve({ stdout: '', stderr: '' });
+                }),
+        });
+        const a = s.install();
+        const b = s.install();
+        expect(s.state().phase).toBe('installing');
+        finish();
+        expect(await a).toBe(true);
+        expect(await b).toBe(true);
+        expect(run.mock.calls.filter(c => c[0] === '/bin/sh')).toHaveLength(1);
+    });
+
+    it('reports a failed install', async () => {
+        const { s } = setup({
+            run: async () => {
+                throw new Error('curl: (6) Could not resolve host');
+            },
+        });
+        expect(await s.install()).toBe(false);
+        expect(s.state()).toEqual({ phase: 'missing', error: 'curl: (6) Could not resolve host' });
+    });
+});

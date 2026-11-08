@@ -20,6 +20,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
 import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
+import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
@@ -287,6 +288,8 @@ class HerdrService {
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
     readonly core: HerdrCoreSource | null;
     readonly hub: HerdrHub;
+    /** Installing and starting Herdr Core; null under a test's named herdr session. */
+    readonly setup: HerdrCoreSetup | null;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
     readonly activity: HerdrLiveActivity;
@@ -341,6 +344,8 @@ class HerdrService {
             : new HerdrCoreSource(new HerdrCoreClient(() => herdrCoreSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])));
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
+        this.setup = session ? null : new HerdrCoreSetup({ onChange: () => this.hub.announce() });
+        if (this.setup) this.hub.setSetup(() => this.setup!.state());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
@@ -370,6 +375,33 @@ class HerdrService {
             }
         });
         this.hub.start();
+        // Herdr Core installed but not running: started once with Alma.
+        // Stopped later, it starts again when coding work needs it.
+        if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0') {
+            void this.hub.check().then(online => {
+                if (!online && this.setup!.binary()) void this.ensureOnline();
+            });
+        }
+    }
+
+    /**
+     * Whether herdr answers, starting Herdr Core first when it is installed
+     * but not running, and waiting for it to come up.
+     */
+    async ensureOnline(): Promise<boolean> {
+        if (this.hub.isOnline() || (await this.hub.check())) return true;
+        if (!this.setup?.binary()) return false;
+        if (!(await this.setup.start())) return false;
+        return this.waitOnline();
+    }
+
+    /** Waits up to 15s for herdr to answer, after Herdr Core was started or installed. */
+    async waitOnline(): Promise<boolean> {
+        for (let i = 0; i < 30; i++) {
+            if (await this.hub.check()) return true;
+            await new Promise(r => setTimeout(r, 500));
+        }
+        return false;
     }
 
     /**
@@ -799,11 +831,15 @@ let service: HerdrService | null = null;
 
 /** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
 /**
- * Whether herdr answers on this Mac right now. False when it was never
- * installed, was removed, or isn't running: coding work isn't routed to it.
+ * Whether coding work can go to herdr on this Mac: it answers, or Herdr
+ * Core is installed and `alma herdr` starts it. Otherwise coding work
+ * isn't routed to it.
  */
 export function herdrAvailable(): boolean {
-    return !!service?.hub.isOnline();
+    if (!service) return false;
+    if (service.hub.isOnline()) return true;
+    // A core that failed to start last time: the work is done here instead.
+    return !!service.setup?.binary() && !service.setup.state().error;
 }
 
 /**
@@ -860,6 +896,24 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.json(info);
     });
 
+    // Herdr Core: where setting it up stands, installing it (the user's
+    // click), and starting it.
+    app.get('/api/herdr/setup', (_req: Request, res: Response) => {
+        res.json({ online: svc.hub.isOnline(), ...(svc.setup?.state() ?? { phase: 'unsupported' }) });
+    });
+
+    app.post('/api/herdr/setup/install', async (_req: Request, res: Response) => {
+        if (!svc.setup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
+        const ok = (await svc.setup.install()) && (await svc.waitOnline());
+        res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setup.state() });
+    });
+
+    app.post('/api/herdr/setup/start', async (_req: Request, res: Response) => {
+        if (!svc.setup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
+        const ok = await svc.ensureOnline();
+        res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setup.state() });
+    });
+
     // Workspaces and tabs whose agents don't buzz the phone.
     app.get('/api/herdr/mutes', (_req: Request, res: Response) => {
         res.json(svc.mutes.list());
@@ -910,7 +964,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // Coding work from Alma's own conversations (`alma herdr`): the
     // workspaces and their chats, and a task sent to one.
-    app.get('/api/herdr/workspaces', (_req: Request, res: Response) => {
+    app.get('/api/herdr/workspaces', async (_req: Request, res: Response) => {
+        await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         const followed = new Set(svc.watches.all().map(w => w.paneId));
         const workspaces = listWorkspaces(svc.hub.currentSnapshot()).map(w => ({
@@ -927,6 +982,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (agent && agent !== 'claude' && agent !== 'codex' && agent !== 'pi') {
             return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex or pi' } });
         }
+        await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         // The images (and other files) the user sent with this request: the
         // agent must get their paths, or it never knows they exist. herdr

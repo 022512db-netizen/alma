@@ -26,8 +26,9 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
+          # src/locales also holds the native app's strings (desktop-native/scripts/sync-locales.sh).
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' |
-            grep -E '^src/' | grep -vxF 'src/README.md' || true)
+            grep -E '^src/' | grep -vxF 'src/README.md' | grep -vE '^src/locales/[a-z]+\.json$' || true)
           if [ -z "$files" ]; then
             echo "No src/ changes."
             exit 0
