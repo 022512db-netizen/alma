@@ -372,6 +372,15 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
     return { ...resolveSpawnableCommand(command, finalArgs), launcher: 'local', source: 'unresolved' };
 }
 
+/** The PATH an ACP agent runs under: the inherited PATH with the extra login-shell dirs that exist prepended. */
+export function augmentedAcpPath(): { key: string; value: string } {
+    const key = pathEnvKey();
+    const currentPath = process.env[key] || '';
+    const parts = currentPath.split(path.delimiter);
+    const toAdd = acpExtraPathDirs().filter(dir => existsSync(dir) && !parts.includes(dir));
+    return { key, value: toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath };
+}
+
 /**
  * Build the environment override object handed to the ACP provider for a spawn.
  *
@@ -389,11 +398,8 @@ export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<str
     const overrides: Record<string, string> = {};
 
     // PATH augmentation — prepend existing extra dirs not already present.
-    const key = pathEnvKey();
-    const currentPath = process.env[key] || '';
-    const parts = currentPath.split(path.delimiter);
-    const toAdd = acpExtraPathDirs().filter(dir => existsSync(dir) && !parts.includes(dir));
-    overrides[key] = toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath;
+    const { key, value } = augmentedAcpPath();
+    overrides[key] = value;
 
     // Antigravity adapter: make sure it resolves the CLI `agy`, never the IDE's shim.
     if (isAgyAcpLaunch(resolvedCommand, resolvedArgs)) {

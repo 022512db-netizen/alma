@@ -192,6 +192,7 @@ import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } fr
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
+import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
@@ -8873,11 +8874,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                     // Augment the env with PATH / isolated npm cache (for the npx fallback)
                     // on top of any auth env set above, so an un-installed agent still launches.
-                    (acpOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
-                        resolvedSpawn.command,
-                        (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined,
-                        resolvedSpawn.args
-                    );
+                    const testApiEnv = (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
+                    (acpOptions as unknown as Record<string, unknown>).env = {
+                        ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
+                        ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
+                    };
                     const tempProvider = createACPProvider(acpOptions);
 
                     try {
@@ -10538,11 +10539,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         }
                         // Augment env with PATH / isolated npm cache (for the npx fallback)
                         // on top of any auth env set above.
-                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
-                            resolvedSpawn.command,
-                            (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined,
-                            resolvedSpawn.args
-                        );
+                        const discoverApiEnv = (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
+                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                            ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
+                            ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
+                        };
 
                         // Helper to add timeout to promise
                         const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {

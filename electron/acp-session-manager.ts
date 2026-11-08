@@ -22,6 +22,7 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { buildAcpEnv } from './acp-launch';
+import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
@@ -816,6 +817,15 @@ class ACPSessionManager {
      */
     async getOrCreateSession(threadId: string, providerId: string, config: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
+        // Probe the user's `claude` CLI (async `--version`) only when this call may spawn
+        // an agent. It is the only await here: everything after it runs synchronously, so
+        // a concurrent call that created the session meanwhile is found and reused below.
+        const preexisting = this.sessions.get(sessionKey);
+        const mayCreate =
+            !preexisting ||
+            preexisting.config.cwd !== config.cwd ||
+            JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
+        const claudeExecutableEnv = mayCreate ? await claudeCodeExecutableOverrides(config.command, config.args, { env: config.apiProviderEnv }) : {};
         const existingSession = this.sessions.get(sessionKey);
 
         if (existingSession) {
@@ -895,6 +905,8 @@ class ACPSessionManager {
         // Applies to EVERY session (not just ones with a linked API provider),
         // which is what makes an un-installed agent (npx fallback) actually launch.
         const env = buildAcpEnv(config.command, config.apiProviderEnv, config.args);
+        // Claude adapter: run the user's installed Claude Code when it's newer than the bundled one.
+        Object.assign(env, claudeExecutableEnv);
         // Which conversation the agent's commands belong to: they inherit this env
         // (codex-acp → codex app-server → zsh -lc …), so `alma herdr new/follow`
         // run by the agent know their thread. The per-turn message id is in the
