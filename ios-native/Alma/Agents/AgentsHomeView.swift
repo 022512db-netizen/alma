@@ -1,5 +1,5 @@
-// The coding agents running in herdr on the Mac: who needs you, then every
-// tab by workspace. Reached from the threads list; its pages ride on the
+// The coding agents running in herdr on the Mac: who needs you, then the
+// agents at work, then everything settled (or every tab by workspace). Reached from the threads list; its pages ride on the
 // same navigation path, so a notification can open one directly.
 
 import SwiftUI
@@ -77,6 +77,13 @@ struct AgentsHomeView: View {
     @AppStorage(MacScope.active("agents.workspace")) private var selected = ""
     @AppStorage("agents.sortChats") private var chatSort = AgentSort.herdr
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
+    /// Every tab under its workspace instead of Working and Settled.
+    @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    @AppStorage("agents.workingFolded") private var workingFolded = false
+    @AppStorage("agents.settledFolded") private var settledFolded = false
+    /// The tab open beside an iPad's sidebar stays in the section it was
+    /// opened from until another is opened: it never moves under you.
+    @State private var pin: (tab: String, working: Bool)?
     @State private var creatingWorkspace = false
     @State private var simulatorsShown = false
     @State private var simulator: SimulatorDevice?
@@ -126,6 +133,10 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: selected)
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
+        .animation(Motion.snappy, value: byWorkspace)
+        .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
+            pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
+        }
         .sensoryFeedback(trigger: (agents?.needsYou ?? []).map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
@@ -154,8 +165,13 @@ struct AgentsHomeView: View {
                         if let ws = current(snapshot) { muteButton(ws) }
                         Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
                         Divider()
+                        Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
+                            byWorkspace.toggle()
+                        }
+                        // Chats move within their workspace.
                         Button("Reorder Chats", systemImage: "line.3.horizontal") {
                             chatSort = .herdr
+                            byWorkspace = true
                             withAnimation(Motion.snappy) { editMode = .active }
                         }
                         .disabled(snapshot.tabs.count < 2)
@@ -277,6 +293,15 @@ struct AgentsHomeView: View {
                 .padding(.bottom, 4)
             }
         }
+        if byWorkspace {
+            workspaceSections(snapshot)
+        } else {
+            attentionSections(snapshot, urgent: urgent)
+        }
+    }
+
+    @ViewBuilder
+    private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
         ForEach(shown(snapshot)) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort)
@@ -302,6 +327,81 @@ struct AgentsHomeView: View {
             // The grouped style rules a section off edge to edge.
             .listSectionSeparator(.hidden)
         }
+    }
+
+    /// The section the tab a route opens is in now; none for a card's.
+    private func pinned(route: String, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> (tab: String, working: Bool)? {
+        let id: String? = if route.hasPrefix(AgentRoute.panePrefix) {
+            snapshot.pane(String(route.dropFirst(AgentRoute.panePrefix.count)))?.tabID
+        } else if route.hasPrefix(AgentRoute.tabPrefix) {
+            String(route.dropFirst(AgentRoute.tabPrefix.count))
+        } else { nil }
+        guard let id, let tab = snapshot.tab(id), !urgent.contains(where: { $0.tabID == id }) else { return nil }
+        return (id, AgentAttention.isWorking(tab, snapshot))
+    }
+
+    /// Working, dimmed: nothing to do there yet; then Settled. Both stay
+    /// in the list when empty, as the header section does, so a tab moving
+    /// between them never adds or drops a section in the same update.
+    @ViewBuilder
+    private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin)
+        let open = sidebarSelection?.wrappedValue
+        Section {
+            if !workingFolded {
+                ForEach(split.working) { tab in
+                    tabRow(tab, snapshot: snapshot)
+                        .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
+                }
+            }
+            if starting != nil {
+                StartingRow()
+                    .padding(.horizontal, rowInset)
+                    .listRowBackground(Color.clear)
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+            }
+        } header: {
+            if !split.working.isEmpty || starting != nil {
+                foldHeader("Working", count: split.working.count, folded: $workingFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+        Section {
+            if !settledFolded {
+                ForEach(split.settled) { tab in tabRow(tab, snapshot: snapshot) }
+            }
+        } header: {
+            if !split.settled.isEmpty {
+                foldHeader("Settled", count: split.settled.count, folded: $settledFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
+    private func foldHeader(_ title: LocalizedStringKey, count: Int, folded: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(Motion.snappy) { folded.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                if folded.wrappedValue {
+                    Text(count, format: .number)
+                        .fontWeight(.regular)
+                        .monospacedDigit()
+                        .transition(.opacity.combined(with: .scale(0.8)))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.Text.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .textCase(nil)
+        .accessibilityValue(folded.wrappedValue ? "Collapsed" : "Expanded")
     }
 
     private func move(_ tabs: [HerdrTab], from: IndexSet, to offset: Int) {
@@ -490,6 +590,28 @@ struct AgentsHomeView: View {
         let panes = snapshot.panes(in: tab)
         if panes.count == 1, let only = panes.first { return AgentRoute.pane(only.id) }
         return AgentRoute.tab(tab.id)
+    }
+}
+
+/// The attention layout's sorting: the tabs not on a Needs You card, split
+/// into the agents at work and the rest, each in the workspaces' order. A
+/// pinned tab (the one open) stays in the section it was opened from.
+enum AgentAttention {
+    static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?) -> (working: [HerdrTab], settled: [HerdrTab]) {
+        let carded = Set(urgent.map(\.tabID))
+        var working: [HerdrTab] = [], settled: [HerdrTab] = []
+        for ws in workspaces {
+            for tab in snapshot.tabs(in: ws, sortedBy: sort) where !carded.contains(tab.id) {
+                let busy = pin.flatMap { $0.tab == tab.id ? $0.working : nil } ?? isWorking(tab, snapshot)
+                if busy { working.append(tab) } else { settled.append(tab) }
+            }
+        }
+        return (working, settled)
+    }
+
+    /// An agent at work: a plain shell's busy prompt is not one.
+    static func isWorking(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> Bool {
+        tab.agentStatus == .working && snapshot.panes(in: tab).contains { $0.agent != nil }
     }
 }
 

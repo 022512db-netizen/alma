@@ -4880,7 +4880,11 @@
             "unread": "未読",
             "showUnread": "未読だけ表示",
             "showAll": "すべて表示",
-            "allRead": "すべて既読です"
+            "allRead": "すべて既読です",
+            "workingSection": "作業中",
+            "settled": "完了",
+            "groupByWorkspace": "ワークスペースでまとめる",
+            "groupByStatus": "状態でまとめる"
         },
         "newTab": {
             "button": "新規タブ",

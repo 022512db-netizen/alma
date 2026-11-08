@@ -1,0 +1,184 @@
+package app
+
+// The sidebar's attention layout: what needs you on top (hdsNeedsYou), then
+// the agents at work, dimmed, then everything settled, by workspace. A
+// conversation moves between them as its agent's state changes, except the
+// open one, which stays where it was opened until another is.
+// "Group by workspace" in the More menu is the old layout (hdsSpaces).
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	hdsSecWorking = "working"
+	hdsSecSettled = "settled"
+)
+
+type hdsDimKey struct{}
+
+// hdsILayers is Lucide's Layers (the More menu's grouping switch).
+var hdsILayers = lucide(`<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>`)
+
+// hdsPrefs reads the sidebar's remembered folds and layout once.
+func (a *App) hdsPrefs() {
+	s := &a.hds
+	if s.foldedRead {
+		return
+	}
+	s.foldedRead = true
+	flag := func(key string) bool {
+		var v string
+		artPrefGet(key, &v)
+		return v == "1"
+	}
+	s.folded = flag("alma.herdr.needsYouFolded")
+	s.workingFolded = flag("alma.herdr.workingFolded")
+	s.settledFolded = flag("alma.herdr.settledFolded")
+	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
+}
+
+func hdsPrefFlag(key string, on bool) {
+	v := ""
+	if on {
+		v = "1"
+	}
+	artPrefSet(key, v)
+}
+
+// hdsSections sorts what is not urgent into Working and Settled. The open
+// conversation keeps the section it was in when it was opened.
+func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) (working, settled []herdr.Conversation) {
+	s := &a.hds
+	if activeTab != s.pinTab {
+		s.pinTab, s.pinSec = activeTab, ""
+	}
+	isUrgent := make(map[string]bool, len(urgent))
+	for _, cv := range urgent {
+		isUrgent[cv.Tab.ID] = true
+	}
+	for _, cv := range shown {
+		id := cv.Tab.ID
+		if isUrgent[id] {
+			if id == s.pinTab {
+				s.pinSec = "" // a card now; where it lands next is where it stays
+			}
+			continue
+		}
+		sec := hdsSecSettled
+		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking {
+			sec = hdsSecWorking
+		}
+		if id == s.pinTab && id != "" {
+			if s.pinSec == "" {
+				s.pinSec = sec
+			}
+			sec = s.pinSec
+		}
+		if sec == hdsSecWorking {
+			working = append(working, cv)
+		} else {
+			settled = append(settled, cv)
+		}
+	}
+	return working, settled
+}
+
+func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent []herdr.Conversation, activeTab string, now int64) {
+	s := &a.hds
+	working, settled := a.hdsSections(shown, urgent, activeTab)
+	if len(working) > 0 {
+		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(working), &s.workingFolded, "alma.herdr.workingFolded", func() {
+			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
+		})
+	}
+	if len(settled) > 0 {
+		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), &s.settledFolded, "alma.herdr.settledFolded", func() {
+			a.hdsSpaces(c, p, sel, project, settled, activeTab, true, now)
+		})
+	}
+}
+
+// hdsFoldSection is a section like Needs you: a header that folds a body,
+// coming and going by its height, and following a fold above it.
+func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string, count int, folded *bool, pref string, body func()) {
+	s := &a.hds
+	t := a.hdsGroupMotion()
+	t.Enter, t.Exit = &ui.Motion{Collapse: true}, &ui.Motion{}
+	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
+		if a.hdsFoldHead(c, p, key, label, count, false, *folded) {
+			*folded = !*folded
+			hdsPrefFlag(pref, *folded)
+		}
+		if hdsReveal(c, key+"-reveal", !*folded, func(b ui.Element) { b.Children(body) }) {
+			s.folding = true
+		}
+	})
+}
+
+// hdsFoldHead is a section's header: its name, its count while folded, and
+// a chevron. It reports a click.
+func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, count int, blocked, folded bool) bool {
+	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(3, 8).AlignItems(ui.Center).Label(label)
+	fg := p.Foreground.Alpha(0.45)
+	if h.Hovered() {
+		fg = p.Foreground.Alpha(0.7)
+	}
+	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
+	h.Children(func() {
+		ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+		if folded {
+			ui.Row(c.Key(key + "-count")).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
+				if blocked {
+					hdsStatusDot(c, p, herdr.StatusBlocked, key+"-count")
+				}
+				ui.Text(c, strconv.Itoa(count)).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+			})
+		}
+		ui.Box(c).Grow(1)
+		rot := float32(0)
+		if folded {
+			rot = -90
+		}
+		ic := ui.Icon(c.Key(key+"-chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(fg)
+		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
+			ic.Rotate(rot)
+		}
+	})
+	return h.Clicked()
+}
+
+// hdsWorkingRows are the agents at work, across spaces, newest first and
+// dimmed: nothing to do there yet. Hover or opening one lifts it.
+func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
+	snap := sel.State.Snapshot
+	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
+		for _, cv := range rows {
+			cv := cv
+			id := cv.Tab.ID
+			space := ""
+			if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+				space = w.Label
+			}
+			ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+				muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				active := id == activeTab
+				row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
+				op := float32(.55)
+				if active || row.Hovered() {
+					op = 1
+				}
+				if op = fadeValue(row, hdsDimKey{}, op, 150*time.Millisecond); op < 1 {
+					row.Opacity(op)
+				}
+			})
+		}
+	})
+}

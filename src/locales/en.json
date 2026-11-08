@@ -5014,7 +5014,11 @@
             "unread": "Unread",
             "showUnread": "Show only unread",
             "showAll": "Show all",
-            "allRead": "All caught up"
+            "allRead": "All caught up",
+            "workingSection": "Working",
+            "settled": "Settled",
+            "groupByWorkspace": "Group by workspace",
+            "groupByStatus": "Group by status"
         },
         "newTab": {
             "button": "New tab",

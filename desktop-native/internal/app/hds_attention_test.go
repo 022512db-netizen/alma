@@ -1,0 +1,59 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+func hdsConv(tab string, st herdr.AgentStatus) herdr.Conversation {
+	return herdr.Conversation{Tab: herdr.Tab{ID: tab}, Pane: herdr.Pane{Agent: "claude", AgentStatus: st}}
+}
+
+func hdsIDs(cs []herdr.Conversation) string {
+	s := ""
+	for _, c := range cs {
+		s += c.Tab.ID + " "
+	}
+	return s
+}
+
+func TestHdsSections(t *testing.T) {
+	a := &App{}
+	blocked := hdsConv("b", herdr.StatusBlocked)
+	working := hdsConv("w", herdr.StatusWorking)
+	idle := hdsConv("i", herdr.StatusIdle)
+	shell := herdr.Conversation{Tab: herdr.Tab{ID: "sh"}, Pane: herdr.Pane{AgentStatus: herdr.StatusWorking}} // no agent
+	shown := []herdr.Conversation{blocked, working, idle, shell}
+
+	wk, st := a.hdsSections(shown, []herdr.Conversation{blocked}, "")
+	if hdsIDs(wk) != "w " || hdsIDs(st) != "i sh " {
+		t.Fatalf("working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+
+	// Opened while working, it stays in Working once done...
+	a.hdsSections(shown, []herdr.Conversation{blocked}, "w")
+	done := hdsConv("w", herdr.StatusDone)
+	shown2 := []herdr.Conversation{blocked, done, idle}
+	wk, st = a.hdsSections(shown2, []herdr.Conversation{blocked}, "w")
+	if hdsIDs(wk) != "w " || hdsIDs(st) != "i " {
+		t.Fatalf("pinned: working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+	// ...and settles once another is opened.
+	wk, st = a.hdsSections(shown2, []herdr.Conversation{blocked}, "i")
+	if len(wk) != 0 || hdsIDs(st) != "w i " {
+		t.Fatalf("unpinned: working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+
+	// An open conversation that asks for input becomes a card; answered
+	// and back at work, it lands in Working and stays there.
+	wk, _ = a.hdsSections([]herdr.Conversation{blocked}, []herdr.Conversation{blocked}, "b")
+	if len(wk) != 0 {
+		t.Fatalf("a card is also a row: %q", hdsIDs(wk))
+	}
+	a.hdsSections([]herdr.Conversation{hdsConv("b", herdr.StatusWorking)}, nil, "b")
+	wk, st = a.hdsSections([]herdr.Conversation{hdsConv("b", herdr.StatusIdle)}, nil, "b")
+	if hdsIDs(wk) != "b " || len(st) != 0 {
+		t.Fatalf("after the card: working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+}

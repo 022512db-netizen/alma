@@ -558,6 +558,15 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			}
 		}
 		hdsPopSep(c, p)
+		group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
+		if s.byWorkspace {
+			group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
+		}
+		if hdsPopItem(c, p, "grouping", hdsILayers, group, p.Foreground, false).Clicked() && s.moreMenu {
+			s.moreMenu = false
+			s.byWorkspace = !s.byWorkspace
+			hdsPrefFlag("alma.herdr.groupByWorkspace", s.byWorkspace)
+		}
 		if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
 			s.moreMenu = false
 			switch {
@@ -763,6 +772,7 @@ func (a *App) hdsSetupPlaceholder(c *ui.Context, p *theme.Palette, sel hdsSel) b
 
 func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds
+	a.hdsPrefs()
 	st := sel.State
 	if sel.Store == nil || st.Available == herdr.AvailUnknown {
 		failing := sel.Host != nil && sel.Host.Status != nil &&
@@ -854,14 +864,26 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
 		return
 	}
-	spaces := snap.Workspaces
-	if project != nil {
-		spaces = []herdr.Workspace{*project}
-	}
 	now := c.Now()
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
 	// Only a header with nothing above it sits close to the top.
 	first := len(urgent) == 0 && len(snap.Workspaces) <= 1
+	if s.byWorkspace {
+		a.hdsSpaces(c, p, sel, project, shown, activeTab, first, now.UnixMilli())
+		return
+	}
+	a.hdsAttention(c, p, sel, project, shown, urgent, activeTab, now.UnixMilli())
+}
+
+// hdsSpaces is the rows grouped by workspace, each space under its name
+// (or, with one space chosen, without one).
+func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown []herdr.Conversation, activeTab string, first bool, now int64) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	spaces := snap.Workspaces
+	if project != nil {
+		spaces = []herdr.Workspace{*project}
+	}
 	for _, ws := range spaces {
 		var items []herdr.Conversation
 		for _, cv := range shown {
@@ -889,7 +911,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			for _, t := range snap.TabsOf(ws.ID) {
 				tabIDs = append(tabIDs, t.ID)
 			}
-			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now.UnixMilli())
+			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now)
 		})
 	}
 }
@@ -988,12 +1010,6 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 // finished ones unread, as cards; it folds to its header.
 func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []herdr.Conversation, activeTab string) {
 	s := &a.hds
-	if !s.foldedRead {
-		s.foldedRead = true
-		var v string
-		artPrefGet("alma.herdr.needsYouFolded", &v)
-		s.folded = v == "1"
-	}
 	snap := sel.State.Snapshot
 	blocked := false
 	for _, cv := range urgent {
@@ -1007,40 +1023,9 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 	// DIPs too tall, long after (the drag shot sat ~5 DIPs low).
 	ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).
 		Transition(ui.ElementTransition{Animation: &hdsSpring, Colors: true, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{}}).Children(func() {
-		h := ui.ButtonBase(c.Key("ny-head")).FillWidth().Gap(6).Radius(6).Padding(3, 8).AlignItems(ui.Center).
-			Label(i18n.T("herdr.sidebar.needsYou", "Needs you"))
-		fg := p.Foreground.Alpha(0.45)
-		if h.Hovered() {
-			fg = p.Foreground.Alpha(0.7)
-		}
-		fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
-		h.Children(func() {
-			ui.Text(c, i18n.T("herdr.sidebar.needsYou", "Needs you")).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
-			if s.folded {
-				ui.Row(c.Key("ny-count")).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
-					if blocked {
-						hdsStatusDot(c, p, herdr.StatusBlocked, "ny-count")
-					}
-					ui.Text(c, strconv.Itoa(len(urgent))).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
-				})
-			}
-			ui.Box(c).Grow(1)
-			rot := float32(0)
-			if s.folded {
-				rot = -90
-			}
-			ic := ui.Icon(c.Key("ny-chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(fg)
-			if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-				ic.Rotate(rot)
-			}
-		})
-		if h.Clicked() {
+		if a.hdsFoldHead(c, p, "ny", i18n.T("herdr.sidebar.needsYou", "Needs you"), len(urgent), blocked, s.folded) {
 			s.folded = !s.folded
-			v := ""
-			if s.folded {
-				v = "1"
-			}
-			artPrefSet("alma.herdr.needsYouFolded", v)
+			hdsPrefFlag("alma.herdr.needsYouFolded", s.folded)
 		}
 		s.folding = hdsReveal(c, "ny-reveal", !s.folded, func(body ui.Element) {
 			body.Children(func() {

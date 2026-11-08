@@ -136,6 +136,9 @@ func hdsE2E(t *testing.T, dark bool) {
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
 	a.post = p.post
+	// The Electron references group by workspace (hds_attention.go's
+	// "Group by workspace"); the attention layout is TestE2EHdsAttention's.
+	a.hds.foldedRead, a.hds.byWorkspace = true, true
 	tt := ui.NewTester(a.View, 1280, 820)
 	tt.SetScale(2)
 	tt.SetDark(dark)

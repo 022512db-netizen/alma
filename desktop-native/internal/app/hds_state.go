@@ -68,6 +68,12 @@ type hdsState struct {
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool
 	folded, foldedRead             bool
+	// The attention layout (hds_attention.go): byWorkspace is the old
+	// grouping instead; the Working and Settled sections fold; pinTab is
+	// the open conversation, kept in pinSec while it stays open.
+	byWorkspace                  bool
+	workingFolded, settledFolded bool
+	pinTab, pinSec               string
 	// Once the space chips scroll away, the header names the space and
 	// switches it (origin's IntersectionObserver on the bar, rooted at the
 	// nav): barBottom is the chips' bottom in the list's content, with
