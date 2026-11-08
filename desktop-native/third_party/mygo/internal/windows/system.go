@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -309,11 +310,26 @@ func shellExecute(verb, file, params string) error {
 }
 
 func (shell) OpenExternal(url string) error { return shellExecute("open", url, "") }
-func (shell) OpenPath(path string) error    { return shellExecute("open", path, "") }
+func (shell) OpenPath(path string) error    { return shellExecute("open", nativePath(path), "") }
 
 func (shell) ShowItemInFolder(path string) {
-	_ = shellExecute("open", "explorer.exe", `/select,"`+path+`"`)
+	_ = shellExecute("open", "explorer.exe", selectArg(path))
 }
+
+// nativePath turns a path the app may hold with forward slashes
+// ("C:/Users/x/proj", or a workspace path joined with "/" + rel) into
+// the backslashed form Explorer needs: handed "/select,\"C:/Users/x\""
+// Explorer cannot resolve the item and opens a default place (This PC
+// or Desktop) instead of the folder.
+func nativePath(p string) string {
+	if p == "" {
+		return p
+	}
+	return filepath.Clean(strings.ReplaceAll(p, "/", `\`))
+}
+
+// selectArg is Explorer's argument for revealing path in its folder.
+func selectArg(path string) string { return `/select,"` + nativePath(path) + `"` }
 
 func (shell) Beep() { procMessageBeep.Call(0) }
 
