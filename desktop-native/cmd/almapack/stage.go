@@ -304,6 +304,9 @@ func (p *packer) stage() error {
 	pruneNodeModules(filepath.Join(lib, "node_modules"), p.goos, p.goarch)
 	if p.native() {
 		// After pruning: the binaries left are the ones the app loads.
+		if err := command(lib, nil, node, "-e", loadCheck); err != nil {
+			return fmt.Errorf("native modules do not load after pruning: %w", err)
+		}
 		if err := command(lib, nil, node, "-e", transformersCheck); err != nil {
 			return fmt.Errorf("@huggingface/transformers does not load under the bundled Node: %w", err)
 		}
@@ -432,8 +435,8 @@ func sortedPairs(m map[string]string) []string {
 }
 
 // pruneNodeModules drops what the app never loads: native builds of other
-// platforms (each a Mach-O, PE or ELF file to sign or ship for nothing) and
-// sources of native modules.
+// platforms and architectures (each a Mach-O, PE or ELF file to sign or
+// ship for nothing), their debug symbols and sources of native modules.
 func pruneNodeModules(dir, goos, goarch string) {
 	other := map[string][]string{
 		"darwin":  {"win32", "linux"},
@@ -465,21 +468,62 @@ func pruneNodeModules(dir, goos, goarch string) {
 			os.RemoveAll(filepath.Join(tfDist, n))
 		}
 	}
+	// better-sqlite3 loads build/Release/better_sqlite3.node only; its
+	// SQLite amalgamation (deps/sqlite3/sqlite3.c, 9 MB), C++ sources and,
+	// when it was compiled here, the build's objects are not needed.
+	bs := filepath.Join(dir, "better-sqlite3")
+	os.RemoveAll(filepath.Join(bs, "deps"))
+	os.RemoveAll(filepath.Join(bs, "src"))
+	addon := filepath.Join(bs, "build", "Release", "better_sqlite3.node")
+	if exists(addon) {
+		filepath.WalkDir(filepath.Join(bs, "build"), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && p != addon {
+				os.Remove(p)
+			}
+			return nil
+		})
+	}
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
+		if err != nil {
 			return nil
 		}
-		parent := filepath.Base(filepath.Dir(p))
-		if parent == "prebuilds" {
-			for _, o := range other {
-				if strings.HasPrefix(d.Name(), o+"-") {
-					os.RemoveAll(p)
-					return filepath.SkipDir
-				}
+		if !d.IsDir() {
+			// Debug symbols (node-pty's Windows prebuilds carry 5-6 MB of
+			// .pdb per binary): never loaded.
+			if strings.EqualFold(filepath.Ext(d.Name()), ".pdb") {
+				os.Remove(p)
 			}
+			return nil
+		}
+		if filepath.Base(filepath.Dir(p)) == "prebuilds" && prebuildIsOther(d.Name(), platform, arch, other) {
+			os.RemoveAll(p)
+			return filepath.SkipDir
 		}
 		return nil
 	})
+}
+
+// prebuildIsOther tells a prebuilds/<platform>-<arch> directory (prebuildify's
+// layout, which node-pty loads as prebuilds/process.platform-process.arch)
+// of another platform, or of the target's platform for other architectures
+// only ("darwin-x64+arm64" serves both). Names it cannot read are kept.
+func prebuildIsOther(name, platform, arch string, other []string) bool {
+	for _, o := range other {
+		if strings.HasPrefix(name, o+"-") {
+			return true
+		}
+	}
+	archs, ok := strings.CutPrefix(name, platform+"-")
+	if !ok || arch == "" {
+		return false
+	}
+	known := map[string]bool{"x64": true, "arm64": true, "ia32": true, "arm": true}
+	for _, a := range strings.Split(archs, "+") {
+		if a == arch || !known[a] {
+			return false
+		}
+	}
+	return true
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {

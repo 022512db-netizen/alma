@@ -66,3 +66,94 @@ func TestPruneNodeModulesOnnxruntime(t *testing.T) {
 		}
 	}
 }
+
+// TestPruneNodeModulesNativeExtras drops node-pty's prebuilds for other
+// architectures, debug symbols and better-sqlite3's sources, and keeps
+// what node-pty and better-sqlite3 load.
+func TestPruneNodeModulesNativeExtras(t *testing.T) {
+	cases := []struct {
+		goos, goarch string
+		keep         []string
+	}{
+		{"windows", "amd64", []string{
+			"node-pty/prebuilds/win32-x64/pty.node",
+			"node-pty/prebuilds/win32-x64/conpty.node",
+			"node-pty/prebuilds/win32-x64/winpty-agent.exe",
+		}},
+		{"windows", "arm64", []string{
+			"node-pty/prebuilds/win32-arm64/pty.node",
+		}},
+		{"darwin", "amd64", []string{
+			"node-pty/prebuilds/darwin-x64/pty.node",
+			"other/prebuilds/darwin-x64+arm64/node.napi.node",
+		}},
+		{"darwin", "arm64", []string{
+			"node-pty/prebuilds/darwin-arm64/pty.node",
+			"other/prebuilds/darwin-x64+arm64/node.napi.node",
+		}},
+	}
+	all := []string{
+		"node-pty/lib/index.js",
+		"node-pty/prebuilds/win32-x64/pty.node",
+		"node-pty/prebuilds/win32-x64/pty.pdb",
+		"node-pty/prebuilds/win32-x64/conpty.node",
+		"node-pty/prebuilds/win32-x64/conpty.PDB",
+		"node-pty/prebuilds/win32-x64/winpty-agent.exe",
+		"node-pty/prebuilds/win32-x64/winpty-agent.pdb",
+		"node-pty/prebuilds/win32-arm64/pty.node",
+		"node-pty/prebuilds/win32-arm64/pty.pdb",
+		"node-pty/prebuilds/darwin-x64/pty.node",
+		"node-pty/prebuilds/darwin-arm64/pty.node",
+		"other/prebuilds/darwin-x64+arm64/node.napi.node",
+		"better-sqlite3/lib/index.js",
+		"better-sqlite3/build/Release/better_sqlite3.node",
+		"better-sqlite3/build/Release/obj/gen/sqlite3/sqlite3.c",
+		"better-sqlite3/build/Release/test_extension.node",
+		"better-sqlite3/deps/sqlite3/sqlite3.c",
+		"better-sqlite3/deps/sqlite3/sqlite3.h",
+		"better-sqlite3/src/better_sqlite3.cpp",
+	}
+	always := []string{"node-pty/lib/index.js", "better-sqlite3/lib/index.js", "better-sqlite3/build/Release/better_sqlite3.node"}
+	for _, tc := range cases {
+		nm := t.TempDir()
+		for _, rel := range all {
+			f := filepath.Join(nm, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pruneNodeModules(nm, tc.goos, tc.goarch)
+		keep := map[string]bool{}
+		for _, k := range append(append([]string{}, always...), tc.keep...) {
+			keep[k] = true
+		}
+		for _, rel := range all {
+			_, err := os.Stat(filepath.Join(nm, filepath.FromSlash(rel)))
+			if kept := err == nil; kept != keep[rel] {
+				t.Errorf("%s/%s: %s kept %v, want %v", tc.goos, tc.goarch, rel, kept, keep[rel])
+			}
+		}
+	}
+}
+
+func TestPrebuildIsOther(t *testing.T) {
+	other := []string{"darwin", "linux"}
+	for name, want := range map[string]bool{
+		"win32-x64":         false,
+		"win32-arm64":       true,
+		"win32-ia32":        true,
+		"win32-x64+arm64":   false,
+		"darwin-arm64":      true,
+		"linux-x64":         true,
+		"win32-weird":       false,
+		"android-arm64":     false,
+		"win32-arm64+riscv": false,
+	} {
+		if got := prebuildIsOther(name, "win32", "x64", other); got != want {
+			t.Errorf("prebuildIsOther(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
