@@ -113,6 +113,7 @@ const PACKAGES: Record<string, string> = {
     '@anthropic-ai/claude-code': 'claude',
     '@openai/codex': 'codex',
     '@mariozechner/pi-coding-agent': 'pi',
+    '@earendil-works/pi-coding-agent': 'pi',
     '@google/gemini-cli': 'gemini',
     'opencode-ai': 'opencode',
     'happy-coder': 'happy',
@@ -153,10 +154,14 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (/[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(arg)) return 'claude';
         // happy's own launchers for Claude.
         if (/claude_(local|remote)_launcher\.cjs$/.test(arg)) return 'claude';
-        // A package by name, or ccr's script run by node.
+        // A package by name, or a script inside an installed one (pi's
+        // `dist/bundle/cli.js`, which only its process title calls pi, and
+        // Windows command lines don't show that), or ccr's script run by node.
         const pkg = arg.replace(/(?<=.)@[^/@]*$/, '');
+        const installed = /[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(arg)?.[1].replace(/\\/g, '/');
         const base =
             PACKAGES[pkg] ??
+            (installed ? PACKAGES[installed] : undefined) ??
             (/[\\/]claude-code-router[\\/]/.test(arg) ? 'ccr' : (arg.split(/[\\/]/).pop() ?? '').replace(/\.(js|mjs|cjs|exe)$/i, '').toLowerCase());
         const named = agentNamed(base);
         if (named) return named;

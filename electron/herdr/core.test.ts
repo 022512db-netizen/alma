@@ -130,6 +130,12 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['npx', '-y', '@anthropic-ai/claude-code@latest']))).toBe('claude');
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
+        expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');
+        // pi's own script, as a command line shows it where its process title doesn't (Windows).
+        expect(coreAgentOf(fg(['/usr/bin/node', '/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js']))).toBe('pi');
+        const windowsPi = ['C:\\Program Files\\nodejs\\node.exe', 'C:\\npm\\node_modules\\@mariozechner\\pi-coding-agent\\dist\\cli.js', '-c'];
+        expect(coreAgentOf(fg(windowsPi))).toBe('pi');
+        expect(coreAgentOf(fg(['node', '/app/node_modules/some-tool/dist/cli.js']))).toBeNull();
         expect(coreAgentOf(fg(['/Users/me/.local/share/claude/versions/2.1.312', '--resume']))).toBe('claude');
         expect(coreAgentOf(fg(['npx', 'prettier', 'claude']))).toBeNull();
         expect(coreAgentOf(fg(['vim', 'claude.md']))).toBeNull();
@@ -619,6 +625,34 @@ describe('HerdrCoreSource', () => {
             const got = (await source.call('pane.get', { pane_id: 'hc:t1' }, 2_000)) as { pane: { agent: string } };
             expect(got.pane.agent).toBe('claude');
             await expect(source.call('agent.start', { pane_id: 'hc:t1', kind: 'claude' }, 2_000)).rejects.toThrow(/not an available shell/);
+        });
+
+        it('finds a pi under the shell, which only its process title names, and its session (Discord: dahu_tutu)', async () => {
+            const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--C--work-app--');
+            fs.mkdirSync(sessions, { recursive: true });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            fs.writeFileSync(path.join(sessions, `${stamp}_01a1969c-4dec-777c-9335-e9db1ee5b554.jsonl`), '{"type":"session"}\n');
+            proc(800, 1, PS);
+            proc(
+                801,
+                800,
+                '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"'
+            );
+            core.terminals.set('t4', shell('t4', 800));
+            source = make('win32');
+            await vi.waitFor(
+                async () =>
+                    expect((await source.snapshot()).panes).toEqual(
+                        expect.arrayContaining([
+                            expect.objectContaining({
+                                pane_id: 'hc:t4',
+                                agent: 'pi',
+                                agent_session: { agent: 'pi', kind: 'id', value: '01a1969c-4dec-777c-9335-e9db1ee5b554' },
+                            }),
+                        ])
+                    ),
+                { timeout: 2_000, interval: 50 }
+            );
         });
 
         it('leaves a shell in front alone elsewhere, where hc follows the foreground', async () => {
