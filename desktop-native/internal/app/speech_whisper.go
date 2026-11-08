@@ -106,6 +106,7 @@ func (w *spNodeWhisper) start() error {
 	}
 	cmd := exec.CommandContext(w.ctx, node, "-e", spHelperJS)
 	cmd.Env = append(os.Environ(), "ALMA_WHISPER_MODULE="+module)
+	gd1HideConsole(cmd) // the bundled Node is a console program: no window for it
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err

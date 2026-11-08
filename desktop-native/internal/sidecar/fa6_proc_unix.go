@@ -15,6 +15,7 @@ import (
 	"time"
 )
 
+func fa6HideConsole(*exec.Cmd)    {}
 func fa6Contain(pid int) uintptr  { return 0 }
 func fa6TerminateJob(job uintptr) {}
 func fa6CloseJob(job uintptr)     {}

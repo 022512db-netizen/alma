@@ -140,6 +140,7 @@ func command(l *Launch, port int, opts Options) *exec.Cmd {
 	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
+	fa6HideConsole(cmd)
 	if opts.Output != nil {
 		cmd.Stdout, cmd.Stderr = opts.Output, opts.Output
 	}

@@ -5,11 +5,26 @@ package sidecar
 import (
 	"context"
 	"log"
+	"os/exec"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// fa6HideConsole starts the server without a console window. The bundled
+// Node (runtime\alma-server.exe) is a console program and Alma.exe a GUI
+// one with no console to share, so Windows gave the server a console of
+// its own: a window titled with its path, open for the app's whole life.
+// CREATE_NO_WINDOW gives it a console with no window instead, which the
+// shells and tools it runs inherit, so they flash none either.
+func fa6HideConsole(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+	cmd.SysProcAttr.HideWindow = true
+}
 
 // fa6Contain puts the server in a job object that kills it when the job's
 // last handle, this process's, closes. Processes the server starts break
