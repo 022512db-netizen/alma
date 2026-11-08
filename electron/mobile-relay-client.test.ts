@@ -28,6 +28,13 @@ const { sockets, FakeSocket } = await vi.hoisted(async () => {
         ping() {
             this.pings++;
         }
+        paused = false;
+        pause() {
+            this.paused = true;
+        }
+        resume() {
+            this.paused = false;
+        }
         terminate() {
             this.terminated = true;
             this.readyState = 3;
@@ -179,6 +186,51 @@ describe('MobileRelayClient replaced by another desktop', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         expect(ws.pings).toBe(1);
         expect(next.pings).toBe(1);
+        client.stop();
+    });
+
+    it('holds on to a relay that stops reading while our sends are stuck, then gives up', async () => {
+        const { client, ws } = await connectedClient();
+        // The relay paused this socket for a slow phone: no pongs, and our bytes wait.
+        ws.bufferedAmount = 9 * 1024 * 1024;
+        await vi.advanceTimersByTimeAsync(15_000 * 5);
+        expect(ws.terminated).toBe(false);
+        expect(client.getStatus().state).toBe('connected');
+        // It reads again: the next pong clears the count.
+        ws.emit('pong');
+        // One beat pings again, then five go unanswered.
+        await vi.advanceTimersByTimeAsync(15_000 * 6);
+        expect(ws.terminated).toBe(false);
+        // Stuck past the relay's own stall timeout: gone after all.
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(ws.terminated).toBe(true);
+        client.stop();
+    });
+
+    it('counts any frame from the relay as an answer', async () => {
+        const { client, ws } = await connectedClient();
+        await vi.advanceTimersByTimeAsync(15_000);
+        ws.emit('message', JSON.stringify({ t: 'pushed', id: 'x', results: [] }));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(ws.terminated).toBe(false);
+        client.stop();
+    });
+
+    it('stops reading a bridged local socket while the relay socket is backed up', async () => {
+        const { client, ws } = await connectedClient();
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w1', path: '/ws/herdr/screen?pane=p' }));
+        const local = sockets[sockets.length - 1];
+        expect(local).not.toBe(ws);
+        local.emit('message', Buffer.from('frame 1'), false);
+        expect(local.paused).toBe(false);
+        ws.bufferedAmount = 2 * 1024 * 1024;
+        local.emit('message', Buffer.from('frame 2'), false);
+        expect(local.paused).toBe(true);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(local.paused).toBe(true);
+        ws.bufferedAmount = 100 * 1024;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(local.paused).toBe(false);
         client.stop();
     });
 

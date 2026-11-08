@@ -77,6 +77,7 @@ export class RelayE2EResponder {
     private windowWaiters: (() => void)[] = [];
     private destroyed = false;
     private drain: () => Promise<void>;
+    private hold: (socket: WebSocket) => void;
     private lan: (() => { port: number; hosts: string[] } | null) | undefined;
 
     constructor(opts: {
@@ -85,6 +86,8 @@ export class RelayE2EResponder {
         send: (data: Uint8Array | string) => void;
         /** Resolves once the relay socket has room; body chunks wait on it. */
         drain?: () => Promise<void>;
+        /** Called after each message a localhost socket hands over; may pause it while the relay socket is backed up. */
+        hold?: (socket: WebSocket) => void;
         onError?: (message: string) => void;
         /** Where the phone can reach this desktop directly on the LAN (served at GET /__alma_lan__). */
         lan?: () => { port: number; hosts: string[] } | null;
@@ -93,6 +96,7 @@ export class RelayE2EResponder {
     }) {
         this.localPort = opts.localPort;
         this.drain = opts.drain ?? (() => Promise.resolve());
+        this.hold = opts.hold ?? (() => {});
         this.lan = opts.lan;
         this.session = new E2ESession({
             role: 'responder',
@@ -381,6 +385,7 @@ export class RelayE2EResponder {
             } else {
                 this.send({ t: 'wmsg', id, s: data.toString() });
             }
+            this.hold(socket);
         });
         socket.on('close', (code, reason) => {
             if (this.localSockets.has(id)) {

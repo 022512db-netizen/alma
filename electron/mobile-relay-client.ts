@@ -87,6 +87,26 @@ const RECONNECT_MAX_MS = 30_000;
  */
 const HEARTBEAT_INTERVAL_MS = 15_000;
 /**
+ * The Node relay stops reading this socket while one of its phones can't take
+ * what we send it (its flow control), so it can't answer a ping either; it cuts
+ * that phone off after a minute of no progress and reads again. While our own
+ * sends are stuck too, a missing pong means "pushing back", not "gone": this
+ * many beats pass before the socket is given up. Dropping it after one beat
+ * looped — the redial resent every herdr screen, the relay paused again, and a
+ * desktop watching another one's herdr lost the relay every 30 s.
+ */
+const BACKED_UP_MISSED_BEATS = 6;
+/**
+ * Bridged localhost sockets (herdr's screen and event streams, …) are not read
+ * while this much is waiting to go out on the relay socket, until it is down to
+ * BRIDGE_RELEASE_BYTES. Their server then sees its own socket back up and skips
+ * frames (each herdr frame is whole), instead of everything piling up in the
+ * relay in front of a slow viewer.
+ */
+const BRIDGE_HOLD_BYTES = 1024 * 1024;
+const BRIDGE_RELEASE_BYTES = 256 * 1024;
+const BRIDGE_POLL_MS = 50;
+/**
  * A route that swallows the connection (a proxy or VPS that accepts it and
  * never answers, a blackholed address) neither opened nor failed the socket,
  * so the desktop said "Connecting…" forever with no error and no retry
@@ -190,6 +210,9 @@ export class MobileRelayClient {
     private dialStartedAt: number | null = null;
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
+    /** Bridged localhost sockets not read while the relay socket is backed up (BRIDGE_HOLD_BYTES). */
+    private heldSockets = new Set<WebSocket>();
+    private holdTimer: NodeJS.Timeout | null = null;
     private e2eResponders = new Map<string, RelayE2EResponder>();
     private streamedBodies = new Map<string, StreamedBody>();
     /** Protocol of the current relay socket; 1 until `registered` says otherwise. */
@@ -402,19 +425,28 @@ export class MobileRelayClient {
 
     private startHeartbeat(ws: WebSocket): void {
         this.stopHeartbeat();
-        let awaitingPong = false;
-        ws.on('pong', () => {
-            awaitingPong = false;
-        });
+        let missed = -1; // beats since the last ping went out unanswered; -1 = none pending
+        const alive = () => {
+            missed = -1;
+        };
+        // Anything from the relay shows it is there.
+        ws.on('pong', alive);
+        ws.on('message', alive);
         this.heartbeatTimer = setInterval(() => {
             if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-            if (awaitingPong) {
-                relayLog('warn', 'Relay stopped answering pings; reconnecting');
-                // terminate() fires 'close' (1006), which schedules the reconnect.
-                ws.terminate();
+            if (missed >= 0) {
+                missed++;
+                const backedUp = ws.bufferedAmount > 0;
+                if (!backedUp || missed >= BACKED_UP_MISSED_BEATS) {
+                    relayLog('warn', `Relay stopped answering pings${backedUp ? ` with ${ws.bufferedAmount} bytes stuck` : ''}; reconnecting`);
+                    // terminate() fires 'close' (1006), which schedules the reconnect.
+                    ws.terminate();
+                } else if (missed === 1) {
+                    relayLog('warn', `Relay is not reading (${ws.bufferedAmount} bytes waiting); holding on`);
+                }
                 return;
             }
-            awaitingPong = true;
+            missed = 0;
             try {
                 ws.ping();
             } catch (error) {
@@ -482,6 +514,7 @@ export class MobileRelayClient {
             }
         }
         this.localSockets.clear();
+        this.releaseHeld(true);
         for (const responder of this.e2eResponders.values()) responder.destroy();
         this.e2eResponders.clear();
         for (const body of this.streamedBodies.values()) this.failStreamedBody(body, 'Relay connection lost');
@@ -594,6 +627,32 @@ export class MobileRelayClient {
         if (this.state !== 'connected' || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
         this.ws.send(JSON.stringify(frame));
         return true;
+    }
+
+    /** Stop reading a bridged localhost socket while the relay socket is backed up. */
+    private holdWhileBackedUp(socket: WebSocket): void {
+        const ws = this.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount <= BRIDGE_HOLD_BYTES || this.heldSockets.has(socket)) return;
+        socket.pause();
+        this.heldSockets.add(socket);
+        this.holdTimer ??= setInterval(() => this.releaseHeld(false), BRIDGE_POLL_MS);
+    }
+
+    private releaseHeld(force: boolean): void {
+        const ws = this.ws;
+        if (!force && ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount > BRIDGE_RELEASE_BYTES) return;
+        for (const socket of this.heldSockets) {
+            try {
+                socket.resume();
+            } catch {
+                /* closed */
+            }
+        }
+        this.heldSockets.clear();
+        if (this.holdTimer) {
+            clearInterval(this.holdTimer);
+            this.holdTimer = null;
+        }
     }
 
     private async waitForDrain(limit = BACKPRESSURE_LIMIT): Promise<void> {
@@ -738,6 +797,7 @@ export class MobileRelayClient {
             localPort: this.config.localPort,
             send: data => this.sendSocketMessage(id, data),
             drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
+            hold: socket => this.holdWhileBackedUp(socket),
             lan: this.config.lan,
             retired: this.config.retired,
             onError: message => relayLog('error', 'E2E tunnel error:', message),
@@ -833,6 +893,7 @@ export class MobileRelayClient {
         socket.on('message', (data, isBinary) => {
             const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
             this.sendSocketMessage(id, isBinary ? bytes : bytes.toString('utf8'));
+            this.holdWhileBackedUp(socket);
         });
 
         socket.on('close', (code, reason) => {
