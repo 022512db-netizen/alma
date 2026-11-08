@@ -110,15 +110,15 @@ func TestNarrowWindowDockStaysInWindow(t *testing.T) {
 	if r := narrowFind(t, tt, "Send Message"); r.W <= 0 || r.X+r.W > 820 {
 		t.Errorf("Send Message at %+v, not inside the 820px window", r)
 	}
-	// The toolbar is too narrow for the label here (hidden @xl/toolbar), so
-	// the model button is its logo, still whole inside the window.
-	if r := narrowFind(t, tt, "Model: "+narrowModel); r.X+r.W > 820 {
-		t.Errorf("model button at %+v, past the window", r)
+	// With the sidebar stepped aside (sidebar_narrow.go) the model button
+	// is whole inside the window; its label, if the toolbar shows it, ends
+	// inside the button.
+	btn := narrowFind(t, tt, "Model: "+narrowModel)
+	if btn.W < 20 || btn.X+btn.W > 820 {
+		t.Errorf("model button at %+v, not whole inside the window", btn)
 	}
-	for _, s := range tt.Texts() {
-		if s == narrowModel {
-			t.Errorf("model label shown in a toolbar too narrow for it")
-		}
+	if lbl, ok := tt.Find(narrowModel); ok && lbl.X+lbl.W > btn.X+btn.W {
+		t.Errorf("model label %+v runs past its button %+v", lbl, btn)
 	}
 }
 
@@ -178,5 +178,75 @@ func TestNarrowWindowImagesFitColumn(t *testing.T) {
 		if ratio := float64(r.Dx()) / float64(r.Dy()); ratio < 1024.0/300*0.95 || ratio > 1024.0/300*1.05 {
 			t.Errorf("%s image %v has aspect %.2f, want %.2f", name, r, ratio, 1024.0/300)
 		}
+	}
+}
+
+func narrowSettle(tt *ui.Tester) {
+	for i := 0; i < 4; i++ {
+		tt.Frame()
+		tt.Advance(500e6)
+	}
+	tt.Frame()
+}
+
+// Three columns do not fit 820px: the sidebar steps aside, so the chat
+// keeps its minimum width beside the dock and the model button stays
+// whole, instead of a 250px chat whose toolbar loses the model picker.
+func TestNarrowWindowSidebarStepsAside(t *testing.T) {
+	a, tt := narrowApp(t, 820, true)
+	if a.sidebarShown {
+		t.Fatal("sidebar still shown in an 820px window with the dock open")
+	}
+	close := narrowFind(t, tt, "Close")
+	send := narrowFind(t, tt, "Send Message")
+	if close.X+close.W > 820 {
+		t.Errorf("dock's Close button at %+v, past the window", close)
+	}
+	if dockX := 820 - float32(artMinWidth); send.X+send.W > dockX {
+		t.Errorf("Send Message at %+v, under the dock (from x=%.0f)", send, dockX)
+	}
+	if send.X+send.W < artMinChatColumn {
+		t.Errorf("chat column ends at x=%.0f, narrower than %d", send.X+send.W, artMinChatColumn)
+	}
+	if r := narrowFind(t, tt, "Model: "+narrowModel); r.W < 20 || r.X+r.W > send.X {
+		t.Errorf("model button at %+v, not whole before Send %+v", r, send)
+	}
+
+	// Room again: the sidebar it hid comes back.
+	tt.SetSize(1400, 900)
+	narrowSettle(tt)
+	if !a.sidebarShown {
+		t.Error("sidebar not restored once the window is wide again")
+	}
+}
+
+// The step-aside acts on the window becoming narrow, not every frame: a
+// sidebar the user opens again in a narrow window stays, and one the user
+// closed stays closed when the window widens.
+func TestNarrowWindowSidebarFollowsUser(t *testing.T) {
+	a, tt := narrowApp(t, 820, true)
+	a.sidebarShown = true // the user's toggle
+	narrowSettle(tt)
+	if !a.sidebarShown {
+		t.Fatal("sidebar the user opened in a narrow window was hidden again")
+	}
+	if r := narrowFind(t, tt, "Close"); r.X+r.W > 820 {
+		t.Errorf("dock's Close button at %+v, past the window", r)
+	}
+
+	a.sidebarShown = false // the user closes it
+	narrowSettle(tt)
+	tt.SetSize(1400, 900)
+	narrowSettle(tt)
+	if a.sidebarShown {
+		t.Error("sidebar the user closed came back when the window widened")
+	}
+}
+
+// Without the dock two columns fit, and the sidebar stays.
+func TestNarrowWindowNoDockKeepsSidebar(t *testing.T) {
+	a, _ := narrowApp(t, 820, false)
+	if !a.sidebarShown {
+		t.Error("sidebar hidden in an 820px window without the dock")
 	}
 }

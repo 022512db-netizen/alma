@@ -81,6 +81,7 @@ func (a *App) View(c *ui.Context) {
 	a.polDenSync()
 	a.shortcuts(c)
 	a.sbShortcuts(c)
+	a.sbNarrowCollapse(c) // sidebar_narrow.go
 
 	cgDocRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band

@@ -93,6 +93,7 @@ type App struct {
 
 	// view state
 	sidebarShown bool
+	sbNarrow     sbNarrowState // sidebar_narrow.go
 	sidebarWidth float32
 	threadList   ui.ListState
 	filter       string
