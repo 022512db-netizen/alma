@@ -164,6 +164,50 @@ describe('guardAcpModel', () => {
         expect(onPromptStart).toHaveBeenCalledOnce();
     });
 
+    it('tells the owner on Stop, after session/cancel, so the running command is killed too', async () => {
+        const { model, cancel } = fakeModel();
+        const order: string[] = [];
+        cancel.mockImplementation(async () => {
+            order.push('cancel');
+        });
+        const onCancel = vi.fn(() => order.push('onCancel'));
+        guardAcpModel(model, { onCancel });
+        const ac = new AbortController();
+        await model.doStream({ abortSignal: ac.signal });
+        ac.abort();
+        expect(onCancel).toHaveBeenCalledOnce();
+        expect(order).toEqual(['cancel', 'onCancel']);
+    });
+
+    it('a throwing onCancel does not undo the cancel', async () => {
+        vi.useFakeTimers();
+        const { model } = fakeModel();
+        const onCancelIgnored = vi.fn();
+        guardAcpModel(
+            model,
+            {
+                onCancel: () => {
+                    throw new Error('ps failed');
+                },
+                onCancelIgnored,
+            },
+            { cancelGraceMs: 1000 }
+        );
+        const ac = new AbortController();
+        await model.doStream({ abortSignal: ac.signal });
+        expect(() => ac.abort()).not.toThrow();
+        vi.advanceTimersByTime(1000);
+        expect(onCancelIgnored).toHaveBeenCalledOnce();
+    });
+
+    it('no onCancel without a prompt in flight', async () => {
+        const { model } = fakeModel();
+        const onCancel = vi.fn();
+        guardAcpModel(model, { onCancel });
+        cancelAcpPrompt(model);
+        expect(onCancel).not.toHaveBeenCalled();
+    });
+
     it('cancelAcpPrompt is false with nothing in flight, and ignores non-models', () => {
         const { model } = fakeModel();
         guardAcpModel(model, {});

@@ -9,7 +9,10 @@ import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
-import { disposeAcpProvider } from './acp-dispose';
+import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
+import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
+import { withReadableToolError } from './acp-tool-error';
+import { agentTree, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { guardAcpModel } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
@@ -196,6 +199,12 @@ interface ACPSession {
     activePrompts: number;
     /** Last time a prompt started or ended (or the session was created) — the idle clock. */
     lastActiveAt: number;
+    /** The conversation the agent's commands belong to (ALMA_THREAD_ID; acp-thread-env.ts). */
+    almaThreadId: string;
+    /** Where the in-flight turn's message id is kept for the agent's commands (ALMA_TURN_FILE). */
+    turnFile: string;
+    /** The agent's process tree when the current prompt started — what Stop leaves running (acp-turn-processes.ts). */
+    procBaseline?: Promise<Set<number> | null>;
 }
 
 /**
@@ -527,7 +536,8 @@ class ACPSessionManager {
                         // which occur when notifications arrive after the stream has completed
                         if (handler) {
                             try {
-                                handler(notification);
+                                // A failed tool call's real error, not "Unknown tool error" (acp-tool-error.ts).
+                                handler(withReadableToolError(notification));
                             } catch (handlerError: unknown) {
                                 // Ignore "Controller is already closed" errors - these are expected
                                 // when session updates arrive after streaming has completed
@@ -828,6 +838,7 @@ class ACPSessionManager {
                 // Clean up existing session (the whole agent tree, see acp-dispose.ts —
                 // provider.cleanup() only SIGTERMs the npx wrapper)
                 disposeAcpProvider(existingSession.provider, { log: msg => console.log(msg) });
+                removeAcpTurnFile(existingSession.turnFile);
                 this.sessions.delete(sessionKey);
                 // Remove any command update listeners
                 this.commandUpdateListeners.delete(sessionKey);
@@ -884,6 +895,15 @@ class ACPSessionManager {
         // Applies to EVERY session (not just ones with a linked API provider),
         // which is what makes an un-installed agent (npx fallback) actually launch.
         const env = buildAcpEnv(config.command, config.apiProviderEnv, config.args);
+        // Which conversation the agent's commands belong to: they inherit this env
+        // (codex-acp → codex app-server → zsh -lc …), so `alma herdr new/follow`
+        // run by the agent know their thread. The per-turn message id is in the
+        // turn file, rewritten at each prompt (acp-thread-env.ts). A subagent
+        // session's commands belong to the conversation that asked for it.
+        const almaThreadId = config.requestThreadId || threadId;
+        const turnFile = acpTurnFilePath(sessionKey);
+        writeAcpTurnState(turnFile, { threadId: almaThreadId });
+        Object.assign(env, acpThreadEnv(almaThreadId, turnFile));
         (providerOptions as unknown as Record<string, unknown>).env = env;
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
@@ -899,6 +919,8 @@ class ACPSessionManager {
             handlerSetUp: false,
             activePrompts: 0,
             lastActiveAt: Date.now(),
+            almaThreadId,
+            turnFile,
         };
 
         this.sessions.set(sessionKey, session);
@@ -935,12 +957,22 @@ class ACPSessionManager {
             onPromptStart: () => {
                 session.activePrompts++;
                 session.lastActiveAt = Date.now();
+                // The turn's message id, for `alma` commands the agent runs (ALMA_MESSAGE_ID).
+                writeAcpTurnState(session.turnFile, turnStateFor(session.almaThreadId, toolHooksContext.getContext()));
+                session.procBaseline = this.readAgentTree(session);
             },
             onPromptSettled: () => {
                 session.activePrompts = Math.max(0, session.activePrompts - 1);
                 session.lastActiveAt = Date.now();
+                if (session.activePrompts === 0) {
+                    writeAcpTurnState(session.turnFile, { threadId: session.almaThreadId });
+                    session.procBaseline = undefined;
+                }
                 // A run that just ended may push the idle count over the cap.
                 this.reapIdleSessions();
+            },
+            onCancel: () => {
+                void this.killTurnCommands(sessionKey, session);
             },
             onCancelIgnored: () => {
                 if (this.sessions.get(sessionKey) !== session) return;
@@ -951,8 +983,33 @@ class ACPSessionManager {
         });
     }
 
+    /** The agent's process tree now, or null when its pid or the table is unknown. */
+    private async readAgentTree(session: ACPSession): Promise<Set<number> | null> {
+        const pid = acpAgentPid(session.provider);
+        if (!pid) return null;
+        const table = await listProcessesDetailed();
+        return table.length ? agentTree(pid, table) : null;
+    }
+
+    /**
+     * Stop: session/cancel ends the agent's turn, not the command it started —
+     * that ran to its end. Kill the shells the agent started since the prompt
+     * began, with their process groups and descendants (acp-turn-processes.ts).
+     */
+    private async killTurnCommands(sessionKey: string, session: ACPSession): Promise<number> {
+        const baseline = await session.procBaseline;
+        const pid = acpAgentPid(session.provider);
+        if (!baseline || !pid) return 0;
+        const table = await listProcessesDetailed();
+        // The agent is not spawned detached: it shares Alma's process group, which is never signalled.
+        const ownPgid = table.find(p => p.pid === process.pid)?.pgid;
+        const plan = turnCommands(pid, baseline, table, ownPgid);
+        return killTurnCommands(plan, { log: msg => console.log(`${msg} (${sessionKey})`) });
+    }
+
     private disposeSession(sessionKey: string, session: ACPSession, opts: { immediate?: boolean } = {}): void {
         disposeAcpProvider(session.provider, { log: msg => console.log(`${msg} (session ${sessionKey})`), immediate: opts.immediate });
+        removeAcpTurnFile(session.turnFile);
         if (this.sessions.get(sessionKey) === session) this.sessions.delete(sessionKey);
         this.commandUpdateListeners.delete(sessionKey);
     }
@@ -996,6 +1053,7 @@ class ACPSessionManager {
             if (session.threadId === threadId) {
                 console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${session.providerId}`);
                 disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
+                removeAcpTurnFile(session.turnFile);
                 keysToDelete.push(key);
             }
         }
@@ -1015,6 +1073,7 @@ class ACPSessionManager {
         if (session) {
             console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${providerId}`);
             disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
+            removeAcpTurnFile(session.turnFile);
             this.sessions.delete(sessionKey);
             // Also remove command update listeners
             this.commandUpdateListeners.delete(sessionKey);
@@ -1032,6 +1091,7 @@ class ACPSessionManager {
             if (session.threadId === threadId && session.providerId !== keepProviderId) {
                 console.log(`[ACP] Cleaning up unused session for thread ${threadId}, provider ${session.providerId} (keeping ${keepProviderId})`);
                 disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
+                removeAcpTurnFile(session.turnFile);
                 keysToDelete.push(key);
             }
         }

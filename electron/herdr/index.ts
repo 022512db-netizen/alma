@@ -800,6 +800,22 @@ export function herdrAvailable(): boolean {
     return !!service?.hub.isOnline();
 }
 
+/**
+ * Why a herdr chat is not followed for the conversation that handed it over,
+ * or null when it is. A command run without ALMA_THREAD_ID (an ACP agent's,
+ * before Alma put it in their env) looked like a conversation that does not
+ * follow chats, and `alma herdr new` said nothing about it (Discord: jplay0647).
+ */
+export function followRefusal(thread: string | undefined, follower: string | null): { code: 'missing_thread' | 'not_followed'; message: string } | null {
+    if (!thread)
+        return {
+            code: 'missing_thread',
+            message: 'missing ALMA_THREAD_ID: this command was not run from an Alma conversation, so no conversation can follow the chat',
+        };
+    if (!follower) return { code: 'not_followed', message: `only the personal agent's conversations follow herdr chats (this is ${thread})` };
+    return null;
+}
+
 export function followedHerdrChats(): FollowedHerdrChat[] {
     try {
         return service?.followed() ?? [];
@@ -942,7 +958,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 });
             const followed = !!follower;
             svc.hub.kick();
-            res.json({ result, line: taskLine(result), followed });
+            // Not following a task it was handed: say why, so the caller can tell the user.
+            const notFollowed = text.trim() && options.onTaskStopped ? followRefusal(thread, follower) : null;
+            res.json({ result, line: taskLine(result), followed, ...(notFollowed ? { notFollowed } : {}) });
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
@@ -961,7 +979,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         }
         const thread = typeof b.thread_id === 'string' ? b.thread_id : '';
         const follower = thread && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
-        if (!follower) return res.json({ error: { code: 'not_followed', message: "only the personal agent's conversations follow herdr chats" } });
+        const refusal = followRefusal(thread, follower);
+        if (refusal || !follower) return res.json({ error: refusal });
         const task = typeof b.task === 'string' ? b.task.trim() : '';
         if (!task) return res.status(400).json({ error: { code: 'bad_request', message: 'say what the chat is doing and what done means' } });
         const snap = svc.hub.currentSnapshot() as {

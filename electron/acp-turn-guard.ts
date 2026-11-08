@@ -22,6 +22,12 @@
 export interface AcpTurnHooks {
     onPromptStart?: () => void;
     onPromptSettled?: () => void;
+    /**
+     * Stop was pressed on a prompt in flight (session/cancel just went out).
+     * session/cancel ends the agent's turn but not the command it is running,
+     * so the owner kills that (acp-turn-processes.ts).
+     */
+    onCancel?: () => void;
     /** The agent did not end the prompt within the grace after session/cancel. */
     onCancelIgnored?: () => void;
     log?: (message: string) => void;
@@ -90,6 +96,11 @@ export function cancelAcpPrompt(model: unknown): boolean {
         } catch {
             // The connection may already be gone; the grace timer still decides.
         }
+    }
+    try {
+        hooks.onCancel?.();
+    } catch {
+        // Killing the turn's commands is best-effort; the cancel itself stands.
     }
     if (graceMs > 0) {
         const timer = setTimeout(() => {

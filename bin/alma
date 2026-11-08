@@ -12,6 +12,27 @@ import { fileURLToPath as _fileURLToPath } from 'url';
 
 const BASE_URL = process.env.ALMA_API_URL || 'http://localhost:23001';
 
+/**
+ * A command run by an ACP agent (codex-acp, Claude Code via ACP) gets its
+ * thread from the agent's spawn env, and the turn in flight from the file
+ * ALMA_TURN_FILE names, which Alma rewrites at each prompt — the agent process
+ * outlives the turn, so its env cannot carry the message id
+ * (electron/acp-thread-env.ts).
+ */
+(function fillFromAcpTurnFile() {
+    const file = process.env.ALMA_TURN_FILE;
+    if (!file) return;
+    try {
+        const turn = JSON.parse(_fs.readFileSync(file, 'utf8'));
+        if (!turn || typeof turn.threadId !== 'string' || !turn.threadId) return;
+        if (!process.env.ALMA_THREAD_ID) process.env.ALMA_THREAD_ID = turn.threadId;
+        if (process.env.ALMA_THREAD_ID !== turn.threadId) return;
+        if (!process.env.ALMA_MESSAGE_ID && typeof turn.messageId === 'string' && turn.messageId) process.env.ALMA_MESSAGE_ID = turn.messageId;
+    } catch {
+        // No turn file (the session ended): ALMA_THREAD_ID from the env still stands.
+    }
+})();
+
 const __alma_filename = _fileURLToPath(import.meta.url);
 const __alma_dirname = _path.dirname(__alma_filename);
 
@@ -4812,11 +4833,14 @@ Environment:
             console.log(`✅ ${o.line}`);
             if (o.result.cwd) console.log(`Folder: ${short(o.result.cwd)}`);
             if (!body.text) console.log('The agent is open there, waiting for the user.');
-            else console.log(
-                o.followed
-                    ? "The agent is working on it there. When it stops, you'll be told what it said: whether it finished or is waiting on an answer."
-                    : 'The agent is working on it there. Its progress and result show in that herdr chat, not here.'
-            );
+            else {
+                console.log(
+                    o.followed
+                        ? "The agent is working on it there. When it stops, you'll be told what it said: whether it finished or is waiting on an answer."
+                        : 'The agent is working on it there. Its progress and result show in that herdr chat, not here.'
+                );
+                if (!o.followed && o.notFollowed?.message) console.log(`Not following it: ${o.notFollowed.message} (${o.notFollowed.code})`);
+            }
             console.log(`✅ ${o.line}`);
             return;
         }
@@ -4848,6 +4872,10 @@ Environment:
             const task = rest.filter(x => x !== '--stop').join(' ').trim();
             if (!pane || (!stop && !task)) {
                 console.error('Usage: alma herdr follow --pane <pane id> "<what it is doing, and what done means>" | --stop');
+                process.exit(1);
+            }
+            if (!stop && !process.env.ALMA_THREAD_ID) {
+                console.error('Error: missing ALMA_THREAD_ID — run this from an Alma conversation (its commands carry it), so the chat can be followed there (missing_thread)');
                 process.exit(1);
             }
             const o = await api('POST', '/api/herdr/follow', { pane, task, stop, thread_id: process.env.ALMA_THREAD_ID || undefined });
@@ -4915,8 +4943,12 @@ Environment:
         if (sub === 'progress') {
             const text = rest.join(' ').trim();
             const threadId = process.env.ALMA_THREAD_ID;
-            if (!text || !threadId) {
+            if (!text) {
                 console.error('Usage (inside a dispatched run): alma personal progress "<one short line>"');
+                process.exit(1);
+            }
+            if (!threadId) {
+                console.error('Error: missing ALMA_THREAD_ID — alma personal progress runs inside a dispatched run, whose commands carry it (missing_thread)');
                 process.exit(1);
             }
             await api('POST', '/api/personal/progress', { threadId, text });

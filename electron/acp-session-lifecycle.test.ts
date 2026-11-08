@@ -9,12 +9,34 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { disposeAcpProvider } = vi.hoisted(() => ({ disposeAcpProvider: vi.fn() }));
+const { disposeAcpProvider, hooks, procs, turnFiles } = vi.hoisted(() => ({
+    disposeAcpProvider: vi.fn(),
+    hooks: { ctx: undefined as undefined | { threadId?: string; messageId?: string } },
+    procs: {
+        listProcessesDetailed: vi.fn(async () => [] as Array<{ pid: number; ppid: number; pgid: number; comm: string }>),
+        killTurnCommands: vi.fn((_plan: unknown, _deps?: unknown) => 0),
+    },
+    turnFiles: { writes: [] as Array<[string, unknown]>, removed: [] as string[] },
+}));
 
-vi.mock('./acp-dispose', () => ({ disposeAcpProvider }));
+vi.mock('./acp-dispose', async importOriginal => ({ ...(await importOriginal<typeof import('./acp-dispose')>()), disposeAcpProvider, acpAgentPid: () => 200 }));
+vi.mock('./acp-turn-processes', async importOriginal => ({ ...(await importOriginal<typeof import('./acp-turn-processes')>()), ...procs }));
+vi.mock('./acp-thread-env', async importOriginal => {
+    const real = await importOriginal<typeof import('./acp-thread-env')>();
+    return {
+        ...real,
+        writeAcpTurnState: (file: string, state: unknown) => {
+            turnFiles.writes.push([file, state]);
+            return true;
+        },
+        removeAcpTurnFile: (file: string | undefined) => {
+            if (file) turnFiles.removed.push(file);
+        },
+    };
+});
 vi.mock('./tool-approval', () => ({ requestToolApproval: vi.fn() }));
 vi.mock('./user-question', () => ({ cancelPendingQuestionsForThread: vi.fn(), requestUserQuestion: vi.fn() }));
-vi.mock('./tools/toolHooks', () => ({ toolHooksContext: { getContext: () => undefined } }));
+vi.mock('./tools/toolHooks', () => ({ toolHooksContext: { getContext: () => hooks.ctx } }));
 vi.mock('./contextLimits', () => ({ recordReportedContextWindow: vi.fn(), getReportedContextWindow: vi.fn(), IMPLAUSIBLE_WINDOW: 0 }));
 
 interface Deferred {
@@ -65,6 +87,7 @@ function fakeProvider() {
 
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
+import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
 const config = (cwd = '/tmp/w'): ACPSessionConfig => ({ command: 'codex-acp', args: [], cwd, mcpServers: [] });
@@ -78,6 +101,11 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-11-07T00:00:00Z'));
     prompts.length = 0;
     cancels.length = 0;
+    hooks.ctx = undefined;
+    turnFiles.writes.length = 0;
+    turnFiles.removed.length = 0;
+    procs.listProcessesDetailed.mockReset().mockResolvedValue([]);
+    procs.killTurnCommands.mockClear();
 });
 
 afterEach(async () => {
@@ -197,5 +225,92 @@ describe('teardown', () => {
         await acpSessionManager.getOrCreateSession('cwd', 'codex', config('/tmp/b'));
         expect(disposeAcpProvider).toHaveBeenCalledWith(old, expect.anything());
         expect((old as unknown as { cleanup: ReturnType<typeof vi.fn> }).cleanup).not.toHaveBeenCalled();
+    });
+});
+
+type Streamable = { doStream: (o: object) => Promise<unknown> };
+const lastSpawnEnv = () => (vi.mocked(createACPProvider).mock.calls.at(-1)![0] as unknown as { env: Record<string, string> }).env;
+
+describe("the agent's commands know their conversation (ALMA_THREAD_ID)", () => {
+    it('the spawn env carries the thread and the turn file', async () => {
+        await acpSessionManager.getOrCreateSession('main-thread', 'codex', config());
+        const env = lastSpawnEnv();
+        expect(env.ALMA_THREAD_ID).toBe('main-thread');
+        expect(env.ALMA_TURN_FILE).toMatch(/alma-acp-turns.+\.json$/);
+        expect(turnFiles.writes[0]).toEqual([env.ALMA_TURN_FILE, { threadId: 'main-thread' }]);
+    });
+
+    it("a subagent's commands belong to the conversation that asked for it", async () => {
+        await acpSessionManager.getOrCreateSession('subagent:task-1', 'codex', { ...config(), requestThreadId: 'parent-thread' });
+        expect(lastSpawnEnv().ALMA_THREAD_ID).toBe('parent-thread');
+    });
+
+    it('each prompt writes its message id; the end of the turn clears it', async () => {
+        const provider = await acpSessionManager.getOrCreateSession('main-thread', 'codex', config());
+        const file = lastSpawnEnv().ALMA_TURN_FILE;
+        hooks.ctx = { threadId: 'main-thread', messageId: 'msg-1' };
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        expect(turnFiles.writes.at(-1)).toEqual([file, { threadId: 'main-thread', messageId: 'msg-1' }]);
+        prompts[0].resolve({ stopReason: 'end_turn' });
+        await flush();
+        expect(turnFiles.writes.at(-1)).toEqual([file, { threadId: 'main-thread' }]);
+
+        hooks.ctx = { threadId: 'main-thread', messageId: 'msg-2' };
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        expect(turnFiles.writes.at(-1)).toEqual([file, { threadId: 'main-thread', messageId: 'msg-2' }]);
+    });
+
+    it('two conversations, two agents, two turn files', async () => {
+        await acpSessionManager.getOrCreateSession('a', 'codex', config());
+        const a = lastSpawnEnv();
+        await acpSessionManager.getOrCreateSession('b', 'codex', config());
+        const b = lastSpawnEnv();
+        expect([a.ALMA_THREAD_ID, b.ALMA_THREAD_ID]).toEqual(['a', 'b']);
+        expect(a.ALMA_TURN_FILE).not.toBe(b.ALMA_TURN_FILE);
+    });
+
+    it('the turn file goes with the session', async () => {
+        await acpSessionManager.getOrCreateSession('gone', 'codex', config());
+        const file = lastSpawnEnv().ALMA_TURN_FILE;
+        await acpSessionManager.cleanupSession('gone');
+        expect(turnFiles.removed).toContain(file);
+    });
+});
+
+describe('stop kills the command the agent is running', () => {
+    const ALMA = process.pid;
+    const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+    const before = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'npm exec codex-acp'), row(201, 200, 'sh'), row(202, 201, 'codex-acp'), row(203, 202, 'codex', 203)];
+
+    it('Stop kills the shells the agent started this turn, with their group, and nothing older', async () => {
+        procs.listProcessesDetailed.mockResolvedValueOnce(before);
+        const provider = await acpSessionManager.getOrCreateSession('stop-cmd', 'codex', config());
+        const ac = new AbortController();
+        await (provider.languageModel() as unknown as Streamable).doStream({ abortSignal: ac.signal });
+        await flush();
+        procs.listProcessesDetailed.mockResolvedValueOnce([
+            ...before,
+            row(300, 203, '/usr/bin/sandbox-exec', 300),
+            row(301, 300, '/bin/zsh', 300),
+            row(302, 301, 'sleep', 300),
+        ]);
+        ac.abort();
+        expect(cancels).toEqual([{ sessionId: 'sess-1' }]);
+        await flush();
+        await flush();
+        expect(procs.killTurnCommands).toHaveBeenCalledOnce();
+        const plan = procs.killTurnCommands.mock.calls[0][0] as unknown as { pids: number[]; groups: number[] };
+        expect(plan.pids.sort()).toEqual([300, 301, 302]);
+        expect(plan.groups).toEqual([300]);
+    });
+
+    it('with no baseline (ps unavailable) nothing is killed', async () => {
+        const provider = await acpSessionManager.getOrCreateSession('no-ps', 'codex', config());
+        const ac = new AbortController();
+        await (provider.languageModel() as unknown as Streamable).doStream({ abortSignal: ac.signal });
+        ac.abort();
+        await flush();
+        await flush();
+        expect(procs.killTurnCommands).not.toHaveBeenCalled();
     });
 });

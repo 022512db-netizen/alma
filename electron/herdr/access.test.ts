@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imagePathAllowed, phoneMayCall } from './index';
+import { followRefusal, imagePathAllowed, phoneMayCall } from './index';
 
 describe('phoneMayCall', () => {
     it('allows what the phone uses', () => {
@@ -35,5 +35,19 @@ describe('imagePathAllowed', () => {
         expect(imagePathAllowed('/nonexistent-home/meow/a.png', home, tmp)).toBe(false);
         expect(imagePathAllowed('/Users/other/a.png', home, tmp)).toBe(false);
         expect(imagePathAllowed('/System/Library/a.png', home, tmp)).toBe(false);
+    });
+});
+
+describe('followRefusal', () => {
+    it('a command with no ALMA_THREAD_ID is told so, not "not_followed"', () => {
+        expect(followRefusal('', null)).toEqual({ code: 'missing_thread', message: expect.stringContaining('missing ALMA_THREAD_ID') });
+    });
+
+    it('a thread that does not follow chats is named', () => {
+        expect(followRefusal('t-1', null)).toEqual({ code: 'not_followed', message: expect.stringContaining('t-1') });
+    });
+
+    it('a followed one is not refused', () => {
+        expect(followRefusal('t-1', 'main')).toBeNull();
     });
 });

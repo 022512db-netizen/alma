@@ -1,0 +1,200 @@
+/**
+ * Stop kills the command the agent is running (Discord: jplay0647: `sleep 30`
+ * stopped at second 3 still slept 30), and nothing else of the agent's tree.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { agentTree, isCommandRoot, killTurnCommands, listProcessesDetailed, parsePsDetailed, type ProcessInfo, turnCommands } from './acp-turn-processes';
+
+const ALMA = 100;
+const p = (pid: number, ppid: number, comm: string, pgid = ALMA): ProcessInfo => ({ pid, ppid, pgid, comm });
+
+/** Alma → npm exec → sh -c codex-acp → codex-acp → codex app-server → node_repl, an MCP server, an old background shell. */
+const before: ProcessInfo[] = [
+    p(ALMA, 1, '/Applications/Alma.app/Contents/MacOS/Alma'),
+    p(200, ALMA, 'npm exec @zed-industries/codex-acp'),
+    p(201, 200, 'sh'),
+    p(202, 201, '/Users/me/.npm/_npx/bin/codex-acp'),
+    p(203, 202, '/Users/me/.npm/_npx/codex/codex', 203),
+    p(204, 203, 'node', 203),
+    p(205, 203, '/bin/zsh', 205), // a background terminal from an earlier turn
+    p(206, 205, 'npm run dev', 205),
+];
+
+/** This turn: codex runs `zsh -lc "sleep 30"` inside sandbox-exec, its own group; plus a node_repl it just spawned. */
+const during: ProcessInfo[] = [
+    ...before,
+    p(300, 203, '/usr/bin/sandbox-exec', 300),
+    p(301, 300, '/bin/zsh', 300),
+    p(302, 301, 'sleep', 300),
+    p(310, 203, 'node', 203),
+    p(400, 1, 'unrelated', 400),
+];
+
+describe('parsePsDetailed', () => {
+    it('reads pid, ppid, pgid and a comm with spaces', () => {
+        const out = '  100     1   100 /Applications/Alma.app/Contents/MacOS/Alma\n  302   301   300 sleep\n\n  205   203   205 /Applications/Some App/zsh\n';
+        expect(parsePsDetailed(out)).toEqual([
+            p(100, 1, '/Applications/Alma.app/Contents/MacOS/Alma', 100),
+            p(302, 301, 'sleep', 300),
+            p(205, 203, '/Applications/Some App/zsh', 205),
+        ]);
+    });
+});
+
+describe('isCommandRoot', () => {
+    it('shells, login shells and the sandbox wrapper', () => {
+        for (const c of ['sh', '/bin/zsh', '-zsh', '/bin/bash', '/usr/bin/sandbox-exec', 'codex-linux-sandbox']) expect(isCommandRoot(c)).toBe(true);
+        for (const c of ['node', 'sleep', 'codex', 'npm exec x']) expect(isCommandRoot(c)).toBe(false);
+    });
+});
+
+describe('turnCommands', () => {
+    it("takes the turn's command with all it started, and nothing that was there before", () => {
+        const plan = turnCommands(200, agentTree(200, before), during, ALMA);
+        expect(plan.roots.map(r => r.pid)).toEqual([300]);
+        expect(plan.pids.sort()).toEqual([300, 301, 302]);
+        expect(plan.groups).toEqual([300]);
+    });
+
+    it("the agent's own wrapper shell and an earlier turn's terminal survive", () => {
+        const plan = turnCommands(200, agentTree(200, before), during, ALMA);
+        for (const pid of [201, 202, 203, 204, 205, 206, 310]) expect(plan.pids).not.toContain(pid);
+    });
+
+    it("never signals Alma's own group, which the agent shares", () => {
+        const table = [...before, p(500, 203, '/bin/zsh', ALMA), p(501, 500, 'sleep', ALMA)];
+        const plan = turnCommands(200, agentTree(200, before), table, ALMA);
+        expect(plan.pids.sort()).toEqual([500, 501]);
+        expect(plan.groups).toEqual([]);
+    });
+
+    it('a shell started by a new shell is one command, not two', () => {
+        const table = [...before, p(600, 203, '/bin/zsh', 600), p(601, 600, 'bash', 600), p(602, 601, 'make', 600)];
+        const plan = turnCommands(200, agentTree(200, before), table, ALMA);
+        expect(plan.roots.map(r => r.pid)).toEqual([600]);
+        expect(plan.pids.sort()).toEqual([600, 601, 602]);
+    });
+
+    it('`zsh -lc "sleep 30"` exec\'d in place: the pid shows as sleep, in its own group — still the command', () => {
+        const table = [...before, p(700, 203, 'sleep', 700)];
+        const plan = turnCommands(200, agentTree(200, before), table, ALMA);
+        expect(plan.pids).toEqual([700]);
+        expect(plan.groups).toEqual([700]);
+    });
+
+    it("a new helper in its parent's group (node_repl) is not a command", () => {
+        const table = [...before, p(710, 203, 'node', 203), p(711, 203, 'sleep', 203)];
+        expect(turnCommands(200, agentTree(200, before), table, ALMA).pids).toEqual([]);
+    });
+
+    it('nothing new, nothing to kill', () => {
+        expect(turnCommands(200, agentTree(200, before), before, ALMA)).toEqual({ roots: [], pids: [], groups: [] });
+    });
+});
+
+describe('killTurnCommands', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('SIGTERMs the group and every pid, then SIGKILLs after the grace', () => {
+        vi.useFakeTimers();
+        const signal = vi.fn();
+        const plan = turnCommands(200, agentTree(200, before), during, ALMA);
+        expect(killTurnCommands(plan, { signal, graceMs: 2000 })).toBe(4);
+        expect(signal.mock.calls).toEqual([
+            [-300, 'SIGTERM'],
+            [300, 'SIGTERM'],
+            [301, 'SIGTERM'],
+            [302, 'SIGTERM'],
+        ]);
+        signal.mockClear();
+        vi.advanceTimersByTime(1999);
+        expect(signal).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(signal.mock.calls.map(c => c[1])).toEqual(['SIGKILL', 'SIGKILL', 'SIGKILL', 'SIGKILL']);
+    });
+
+    it('a process already gone is not an error', () => {
+        const signal = vi.fn((pid: number) => {
+            if (pid === 301) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+        });
+        const plan = turnCommands(200, agentTree(200, before), during, ALMA);
+        expect(killTurnCommands(plan, { signal, graceMs: 0 })).toBe(3);
+    });
+
+    it('an empty plan signals nothing', () => {
+        const signal = vi.fn();
+        expect(killTurnCommands({ roots: [], pids: [], groups: [] }, { signal })).toBe(0);
+        expect(signal).not.toHaveBeenCalled();
+    });
+});
+
+/** Real processes: a stand-in agent that keeps a helper, then runs this turn's commands. */
+describe.skipIf(process.platform === 'win32')('with real processes', () => {
+    const AGENT = `
+        const { spawn } = require('child_process');
+        const keep = { stdio: 'ignore' };
+        spawn('sh', ['-c', 'sleep 120; :'], keep); // the agent's own, from before the turn
+        require('readline').createInterface({ input: process.stdin }).on('line', () => {
+            const shell = spawn('sh', ['-c', 'sleep 120; :'], { ...keep, detached: true }); // codex: own group
+            const bare = spawn('sleep', ['120'], { ...keep, detached: true }); // zsh -lc "sleep" exec'd in place
+            const inline = spawn('sh', ['-c', 'sleep 120; :'], keep); // a shell in the agent's group
+            const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], keep); // node_repl-like
+            setTimeout(() => console.log([shell.pid, bare.pid, inline.pid, helper.pid].join(' ')), 300);
+        });
+        console.log('ready');
+    `;
+    const alive = (pid: number) => {
+        try {
+            process.kill(pid, 0);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const until = async (cond: () => boolean, ms = 5000) => {
+        for (const end = Date.now() + ms; Date.now() < end && !cond(); ) await new Promise(r => setTimeout(r, 50));
+        return cond();
+    };
+
+    it("Stop kills the turn's commands and their children; the agent's own processes live on", async () => {
+        const agent = spawn(process.execPath, ['-e', AGENT], { stdio: ['pipe', 'pipe', 'inherit'] });
+        const lines = createInterface({ input: agent.stdout! })[Symbol.asyncIterator]();
+        let tree: number[] = [];
+        try {
+            expect((await lines.next()).value).toBe('ready');
+            await new Promise(r => setTimeout(r, 300));
+            const baseline = agentTree(agent.pid!, await listProcessesDetailed());
+            agent.stdin!.write('go\n');
+            const [shell, bare, inline, helper] = String((await lines.next()).value)
+                .split(' ')
+                .map(Number);
+
+            const table = await listProcessesDetailed();
+            tree = [...agentTree(agent.pid!, table)];
+            const ownPgid = table.find(x => x.pid === process.pid)?.pgid;
+            const plan = turnCommands(agent.pid!, baseline, table, ownPgid);
+            expect(plan.roots.map(r => r.pid).sort()).toEqual([shell, bare, inline].sort());
+            expect(plan.groups.sort()).toEqual([shell, bare].sort());
+            const shellChild = table.find(x => x.ppid === shell)?.pid;
+            expect(shellChild).toBeDefined();
+            expect(plan.pids).toContain(shellChild);
+
+            killTurnCommands(plan, { graceMs: 1000 });
+            expect(await until(() => ![shell, bare, inline, shellChild!].some(alive))).toBe(true);
+            expect(alive(helper)).toBe(true);
+            expect(alive(agent.pid!)).toBe(true);
+            for (const pid of baseline) expect(alive(pid)).toBe(true);
+        } finally {
+            for (const pid of tree) {
+                try {
+                    process.kill(pid, 'SIGKILL');
+                } catch {
+                    /* gone */
+                }
+            }
+            agent.kill('SIGKILL');
+        }
+    }, 15_000);
+});
