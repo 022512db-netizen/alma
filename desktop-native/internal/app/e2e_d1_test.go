@@ -334,13 +334,13 @@ func TestE2ED1HdsBrowse(t *testing.T) {
 		tt.Key(0, ui.KeyEscape)
 		e.idle(600 * time.Millisecond)
 	}
-	// A remote computer's folders are not this Mac's: no button.
+	// A remote computer's folders are browsed in the dialog, not this Mac's picker.
 	rt := ui.NewTester(func(c *ui.Context) {
-		a.d1HdsFolderRow(c, theme.Light(), false, func() { ui.Text(c, "~/projects/app") })
+		a.d1HdsFolderRow(c, theme.Light(), nil, false, func() { ui.Text(c, "~/projects/app") })
 	}, 400, 60)
 	rt.Frame()
-	if rt.HasText("Choose…") {
-		t.Error("Choose… on a remote computer")
+	if !rt.HasText("Choose…") {
+		t.Error("no Choose… on a remote computer")
 	}
 }
 

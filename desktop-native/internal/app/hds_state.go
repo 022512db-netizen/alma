@@ -109,6 +109,7 @@ type hdsState struct {
 	newWsBusy              bool
 	newWsErr               string
 	newWsStore             *herdr.Store
+	browse                 hdsBrowse // hds_folder_browse.go
 
 	// The page.
 	followed  string

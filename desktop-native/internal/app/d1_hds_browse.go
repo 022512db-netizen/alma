@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -11,13 +12,12 @@ import (
 // d1HdsFolderRow is NewWorkspaceDialog's folder row (f660c43b): `flex gap-2`
 // around the folder Input and, when the agents run on this computer, a
 // Button variant="outline" (FolderOpen size-3.5 + "Choose…") that picks the
-// folder with the native picker (window.selectDirectory).
-func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, local bool, input func()) {
+// folder with the native picker (window.selectDirectory). On a remembered
+// computer the same button browses that computer's folders in the dialog
+// (hds_folder_browse.go).
+func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, st *herdr.Store, local bool, input func()) {
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		input()
-		if !local {
-			return
-		}
 		label := i18n.T("herdr.newWorkspace.browse", "Choose…")
 		// size default: h-9 has-[>svg]:px-3, gap-2, rounded-xl, text-sm font-medium.
 		b := ui.ButtonBase(c.Key("hds-browse")).Height(swControlH).Padding(0, 9.75).Gap(6.5).Radius(radiusXl).
@@ -29,7 +29,11 @@ func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, local bool, input 
 			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 		})
 		if b.Clicked() {
-			a.d1HdsPickFolder()
+			if local {
+				a.d1HdsPickFolder()
+			} else if st != nil {
+				a.hdsOpenBrowse(st)
+			}
 		}
 	})
 }

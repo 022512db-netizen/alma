@@ -38,6 +38,7 @@ func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
 	s.newWs, s.newWsStore = true, sel.Store
 	s.newWsFolder, s.newWsName, s.newWsAgent = "", "", "claude"
 	s.newWsBusy, s.newWsErr = false, ""
+	s.browse.open = false
 }
 
 func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -207,7 +208,12 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		return
 	}
 	cancel := func() {
-		if !s.newWsBusy {
+		switch {
+		case s.browse.naming:
+			s.browse.naming = false // Escape drops the new folder's name first
+		case s.browse.open:
+			s.browse.open = false // then leaves the browser, not the dialog
+		case !s.newWsBusy:
 			s.newWs = false
 		}
 	}
@@ -240,14 +246,37 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		g4Text(c, t, textXs, 13, 500, p.Foreground)
 	}
 	msgDialog(c, p, "hds-newws", &s.newWsPres, s.newWs, cancel, 480, func() {
+		if s.browse.open {
+			choose := func() {
+				if s.browse.path != "" {
+					s.newWsFolder, s.browse.open = s.browse.chosen(), false
+				}
+			}
+			g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.chooseTitle", "Choose a folder"), "")
+			a.hdsBrowseBody(c, p, st, choose)
+			g4DlgFooter(c, func() {
+				if g4Btn(c, p, g4B{v: g4Ghost, icon: artFIFolderPlus, iconSize: 13, label: i18n.T("herdr.newWorkspace.newFolder", "New Folder"),
+					disabled: s.browse.path == "" || s.browse.naming}).Clicked() {
+					a.hdsStartNewFolder()
+				}
+				ui.Box(c).Grow(1)
+				if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.back", "Back")}).Clicked() {
+					s.browse.open = false
+				}
+				if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.newWorkspace.choose", "Choose"), disabled: s.browse.path == ""}).Clicked() {
+					choose()
+				}
+			})
+			return
+		}
 		g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.title", "New workspace"), "")
 		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
 			ui.Column(c).Gap(4.875).Children(func() {
 				label(i18n.T("herdr.newWorkspace.folder", "Folder"))
-				a.d1HdsFolderRow(c, p, sel.Host == nil || !sel.Host.Remote, func() { // d1_hds_browse.go: Input + Browse (f660c43b)
+				a.d1HdsFolderRow(c, p, st, sel.Host == nil || !sel.Host.Remote, func() { // d1_hds_browse.go: Input + Browse (f660c43b)
 					in := g3Input(c.Key("folder"), p, &s.newWsFolder, "~/projects/app")
 					in.Font(theme.FontMono).FontSize(textXs).Grow(1).MinWidth(0)
-					if s.newWsPres.entering {
+					if s.newWsPres.entering && !s.browse.open {
 						in.Focus()
 					}
 					if in.Submitted() {

@@ -25,7 +25,7 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder, piSessionReport } from './pi-session';
-import { paneFilePath } from './files';
+import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
@@ -1196,6 +1196,30 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!file || !fs.existsSync(file)) return res.status(404).end();
         res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
         res.sendFile(file);
+    });
+
+    // The subfolders of a folder on this computer, for choosing where a new
+    // workspace opens from another device (`?path=`, empty for home).
+    const dirsError = (res: Response, err: unknown) => {
+        const e = err as NodeJS.ErrnoException & { status?: number };
+        const byCode: Record<string, number> = { ENOENT: 404, ENOTDIR: 404, EACCES: 403, EPERM: 403, EEXIST: 409 };
+        res.status(e.status ?? byCode[e.code ?? ''] ?? 500).json({ error: e.message, code: e.code });
+    };
+    app.get('/api/herdr/dirs', async (req: Request, res: Response) => {
+        try {
+            res.json(await listFolders(String(req.query.path ?? ''), { hidden: req.query.hidden === 'true' }));
+        } catch (err) {
+            dirsError(res, err);
+        }
+    });
+
+    // A new folder there ({path, name}), as a file dialog's New Folder.
+    app.post('/api/herdr/dirs', async (req: Request, res: Response) => {
+        try {
+            res.json({ path: await makeFolder(String(req.body?.path ?? ''), String(req.body?.name ?? '')) });
+        } catch (err) {
+            dirsError(res, err);
+        }
     });
 
     // An image the agent mentions by absolute path, so the chat can show
