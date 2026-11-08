@@ -67,4 +67,30 @@ describe('bundled skill enabled state', () => {
         const reloaded = await skillsManager.refresh();
         expect(reloaded.find(s => s.name === 'web-fetch')!.enabled).toBe(true);
     });
+    it('a newer off chosen at another install path beats an older on saved under the current path', async () => {
+        const states = new Map<string, SkillDBState>();
+        skillsManager.setDBCallbacks(
+            async () => [...states.values()],
+            async state => {
+                states.set(state.id, { ...state });
+            }
+        );
+        // Find the current path's id for web-search.
+        const current = (await skillsManager.refresh()).find(s => s.name === 'web-search')!;
+        // An older launch from this same path saved web-search on (e.g. a reorder)…
+        states.set(current.id, { id: current.id, path: current.path, enabled: true, sortOrder: 1, updatedAt: '2026-10-01T00:00:00.000Z' });
+        // …then the user turned it off while the app ran from an AppImage mount.
+        states.set('mount-search', {
+            id: 'mount-search',
+            path: '/tmp/.mount_AlmaQq11Rr/resources/bundled-skills/web-search',
+            enabled: false,
+            sortOrder: 1,
+            updatedAt: '2026-11-07T00:00:00.000Z',
+        });
+        expect((await skillsManager.refresh()).find(s => s.name === 'web-search')!.enabled).toBe(false);
+
+        // Turning it on here is now the newest choice and sticks.
+        await skillsManager.updateSkillEnabled(current.id, true);
+        expect((await skillsManager.refresh()).find(s => s.name === 'web-search')!.enabled).toBe(true);
+    });
 });

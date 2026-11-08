@@ -105,8 +105,11 @@ function tail(skillPath: string): [string, string] {
  * A bundled skill's id hashes its absolute path, and that path is not stable:
  * a Linux AppImage mounts at a fresh /tmp/.mount_AlmaXXXXXX path on every
  * launch (and a moved or translocated app changes it too), so the id the
- * user's toggle was saved under is gone after an update or restart. Fall back
- * to the newest saved state of the bundled skill in the same folder.
+ * user's toggle was saved under is gone after an update or restart. Use the
+ * newest saved state of the bundled skill in the same folder, the current
+ * path's own state included: a state left under this exact path by an older
+ * launch (a reorder, a stable install dir revisited) must not shadow a newer
+ * choice the user made while the app ran from another path.
  */
 function bundledStateByDir(states: Map<string, SkillDBState>, skillPath: string): SkillDBState | undefined {
     const [, dir] = tail(skillPath);
@@ -117,6 +120,14 @@ function bundledStateByDir(states: Map<string, SkillDBState>, skillPath: string)
         if (!best || state.updatedAt > best.updatedAt) best = state;
     }
     return best;
+}
+
+function newestBundledState(states: Map<string, SkillDBState>, skill: { id: string; path: string }): SkillDBState | undefined {
+    const own = states.get(skill.id);
+    const byDir = bundledStateByDir(states, skill.path);
+    if (!own) return byDir;
+    if (!byDir) return own;
+    return byDir.updatedAt > own.updatedAt ? byDir : own;
 }
 
 class SkillsManager {
@@ -598,7 +609,7 @@ class SkillsManager {
         // Merge filesystem skills with DB states
         const now = new Date().toISOString();
         const mergedSkills: Skill[] = allFsSkills.map((fsSkill, index) => {
-            const dbState = dbStates.get(fsSkill.id) ?? (fsSkill.source === 'bundled' ? bundledStateByDir(dbStates, fsSkill.path) : undefined);
+            const dbState = fsSkill.source === 'bundled' ? newestBundledState(dbStates, fsSkill) : dbStates.get(fsSkill.id);
             return {
                 ...fsSkill,
                 enabled: dbState?.enabled ?? true,
