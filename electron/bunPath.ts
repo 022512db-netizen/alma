@@ -1,12 +1,31 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { app } from 'electron';
 
 /**
+ * Why Bun cannot run on this machine, or null when it can.
+ *
+ * Every Bun release since 1.1.21 is built for macOS 13 or later, and Alma
+ * also runs on macOS 12 (Darwin 21): there the bundled binary would fail to
+ * launch, so callers report this instead.
+ */
+export function bunUnsupportedReason(): string | null {
+    if (process.platform !== 'darwin') return null;
+    const darwinMajor = Number.parseInt(os.release().split('.')[0] ?? '', 10);
+    if (Number.isFinite(darwinMajor) && darwinMajor < 22) {
+        return 'This feature needs macOS 13 or later: the Bun runtime it uses does not run on macOS 12.';
+    }
+    return null;
+}
+
+/**
  * Resolve the path to the bundled Bun binary.
- * Search order: bundled (packaged app) → dev vendor → null
+ * Search order: bundled (packaged app) → dev vendor → null.
+ * Null as well where Bun does not run (see bunUnsupportedReason).
  */
 export function resolveBunPath(): string | null {
+    if (bunUnsupportedReason()) return null;
     const isWin = process.platform === 'win32';
     const bunFilename = isWin ? 'bun.exe' : 'bun';
 

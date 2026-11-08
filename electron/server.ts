@@ -451,7 +451,7 @@ import { previewServerManager } from './previewServerManager';
 import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
-import { resolveBunPath } from './bunPath';
+import { bunUnsupportedReason, resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
@@ -16303,7 +16303,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private async getBunStatus(_req: express.Request, res: express.Response) {
         try {
             const bunPath = resolveBunPath();
-            res.json({ installed: !!bunPath, path: bunPath ?? undefined });
+            res.json({ installed: !!bunPath, path: bunPath ?? undefined, unsupported: bunUnsupportedReason() ?? undefined });
         } catch (error) {
             console.error('Error getting Bun status:', error);
             res.status(500).json({ error: `Failed to get Bun status: ${error instanceof Error ? error.message : String(error)}` });

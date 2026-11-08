@@ -519,10 +519,16 @@ export class MemoryService {
     // Generate embedding using provider-specific API
     async generateEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
         if (provider.type === 'local') {
-            const { localEmbeddingService, isEmbeddingRuntimeError } = await import('./local-embedding-service');
+            const { localEmbeddingService, isEmbeddingRuntimeError, EMBEDDING_UNSUPPORTED_OS } = await import('./local-embedding-service');
             try {
                 return await localEmbeddingService.generateEmbedding(text, provider.model);
             } catch (err) {
+                if ((err as { code?: unknown } | null)?.code === EMBEDDING_UNSUPPORTED_OS) {
+                    throw new Error(
+                        `Local embedding model "${provider.model}" can't run on this Mac: ${(err as Error).message} ` +
+                            `Switch to a remote embedding provider (e.g. SiliconFlow BAAI/bge-m3, OpenAI text-embedding-3-small) in Settings → Memory.`
+                    );
+                }
                 if (isEmbeddingRuntimeError(err)) {
                     // The runtime is missing from (or broken in) this build: no
                     // network change helps, so don't send the user chasing one.

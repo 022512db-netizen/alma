@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -106,6 +107,25 @@ export function isEmbeddingRuntimeError(err: unknown): boolean {
         /Cannot find (?:package|module) ['"]?(?:@huggingface\/transformers|onnxruntime-node|onnxruntime-common|sharp)\b/.test(message) ||
         /Could not load the "sharp" module|onnxruntime_binding\.node/.test(message)
     );
+}
+
+/** Error code of a model load refused because this OS cannot run the runtime. */
+export const EMBEDDING_UNSUPPORTED_OS = 'EMBEDDING_UNSUPPORTED_OS';
+
+/**
+ * Why local embedding models cannot run on this machine, or null when they
+ * can. onnxruntime-node's macOS binaries need macOS 13.3 (Darwin 22.4),
+ * and Alma also runs on macOS 12: loading the binding there would fail with
+ * an opaque dyld error, so the load is refused with this instead.
+ */
+export function localEmbeddingUnsupportedReason(release: string = os.release()): string | null {
+    if (process.platform !== 'darwin') return null;
+    const [major, minor] = release.split('.').map(n => Number.parseInt(n, 10));
+    if (!Number.isFinite(major)) return null;
+    if (major < 22 || (major === 22 && (minor ?? 0) < 4)) {
+        return 'Local embedding models need macOS 13.3 or later.';
+    }
+    return null;
 }
 
 class WorkerBackend implements EmbeddingBackend {
@@ -317,6 +337,11 @@ export class LocalEmbeddingService {
     async loadModel(modelIdOrHfId: string): Promise<void> {
         const info = this.resolveModel(modelIdOrHfId);
         const hfId = info?.huggingfaceId ?? modelIdOrHfId;
+
+        const unsupported = localEmbeddingUnsupportedReason();
+        if (unsupported) {
+            throw Object.assign(new Error(unsupported), { code: EMBEDDING_UNSUPPORTED_OS });
+        }
 
         // Already loaded — refresh LRU position.
         if (this.resident.has(hfId)) {

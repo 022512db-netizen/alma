@@ -270,6 +270,13 @@ func TestAsDaemonTimeoutAndUnsupported(t *testing.T) {
 	if err := missing.Ping(context.Background()); !IsCode(err, "helper_missing") {
 		t.Fatalf("no helper: %v", err)
 	}
+	// macOS 12: the helper (built for 13) is never launched.
+	saved := macOSMajor
+	macOSMajor = func() int { return 12 }
+	defer func() { macOSMajor = saved }()
+	if err := missing.Ping(context.Background()); !IsCode(err, "unsupported_platform") || !strings.Contains(err.Error(), "macOS 13") {
+		t.Fatalf("macOS 12: %v", err)
+	}
 }
 
 func TestAsDaemonSpawn(t *testing.T) {

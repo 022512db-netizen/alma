@@ -14,7 +14,14 @@ vi.mock('@huggingface/transformers', () => ({
     pipeline: (...args: unknown[]) => pipelineMock(...args),
 }));
 
-import { LocalEmbeddingService, AVAILABLE_LOCAL_MODELS, isEmbeddingRuntimeError } from './local-embedding-service';
+import os from 'node:os';
+import {
+    LocalEmbeddingService,
+    AVAILABLE_LOCAL_MODELS,
+    EMBEDDING_UNSUPPORTED_OS,
+    isEmbeddingRuntimeError,
+    localEmbeddingUnsupportedReason,
+} from './local-embedding-service';
 
 function makeExtractor(hfId: string) {
     const fn = vi.fn(async () => ({ data: new Float32Array([0.1, 0.2]) })) as unknown as {
@@ -123,6 +130,34 @@ describe('isEmbeddingRuntimeError', () => {
         expect(isEmbeddingRuntimeError(new TypeError('fetch failed'))).toBe(false);
         const notFound = new Error('Could not locate file: "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model.onnx".');
         expect(isEmbeddingRuntimeError(notFound)).toBe(false);
+    });
+});
+
+describe('localEmbeddingUnsupportedReason', () => {
+    it('refuses macOS before 13.3, where onnxruntime-node does not load', () => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        try {
+            expect(localEmbeddingUnsupportedReason('21.6.0')).toMatch(/macOS 13\.3/); // macOS 12.5
+            expect(localEmbeddingUnsupportedReason('22.3.0')).toMatch(/macOS 13\.3/); // macOS 13.2
+            expect(localEmbeddingUnsupportedReason('22.4.0')).toBeNull(); // macOS 13.3
+            expect(localEmbeddingUnsupportedReason('25.2.0')).toBeNull();
+        } finally {
+            Object.defineProperty(process, 'platform', platform);
+        }
+    });
+
+    it('stops a model load on such a Mac before the runtime is imported', async () => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        const release = vi.spyOn(os, 'release').mockReturnValue('21.6.0');
+        try {
+            const svc = new LocalEmbeddingService({ inProcess: true });
+            await expect(svc.loadModel(AVAILABLE_LOCAL_MODELS[0].id)).rejects.toMatchObject({ code: EMBEDDING_UNSUPPORTED_OS });
+        } finally {
+            release.mockRestore();
+            Object.defineProperty(process, 'platform', platform);
+        }
     });
 });
 

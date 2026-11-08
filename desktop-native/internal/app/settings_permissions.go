@@ -36,6 +36,17 @@ var (
 	permRequest = permRequestOS
 )
 
+// permPrivacyPaneURL is the deeplink to the privacy page anchor
+// (Privacy_Accessibility, ...): the PrivacySecurity.extension pane of
+// System Settings is macOS 13+; macOS 12's System Preferences has the
+// older security pane.
+func permPrivacyPaneURL(anchor string) string {
+	if v := n1MacMajorVersion(); v > 0 && v < 13 {
+		return "x-apple.systempreferences:com.apple.preference.security?" + anchor
+	}
+	return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?" + anchor
+}
+
 // permPollEvery is watchPlatformPermissions' interval.
 const permPollEvery = 1500 * time.Millisecond
 

@@ -99,7 +99,7 @@ func (a *App) asSettingsError(c *ui.Context, p *theme.Palette, st *asState) {
 			b := g4Btn(c.Key("as-ax"), p, g4B{v: g4LinkBtn, sm: true, h: 13, px: 0.001, fs: textXs,
 				label: g4T("settings.appshots.openAccessibilitySettings", "Open Accessibility settings")})
 			if b.Clicked() {
-				openExternal("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
+				openExternal(permPrivacyPaneURL("Privacy_Accessibility"))
 			}
 		}
 	})

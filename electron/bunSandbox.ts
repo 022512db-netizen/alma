@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { resolveBunPath } from './bunPath';
+import { bunUnsupportedReason, resolveBunPath } from './bunPath';
 
 export interface BunExecutionConfig {
     code: string;
@@ -116,7 +116,7 @@ class BunSandbox {
     async execute(config: BunExecutionConfig): Promise<string> {
         const bunPath = resolveBunPath();
         if (!bunPath) {
-            throw new Error('Bun runtime not found');
+            throw new Error(bunUnsupportedReason() ?? 'Bun runtime not found');
         }
 
         const executionId = this.generateExecutionId();

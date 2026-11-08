@@ -85,7 +85,7 @@ func permRequestOS(key string) {
 			return
 		}
 		permAXPrompt()
-		openExternal("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
+		openExternal(permPrivacyPaneURL("Privacy_Accessibility"))
 	case "screen_recording":
 		if permScreenGranted() {
 			return
@@ -93,7 +93,7 @@ func permRequestOS(key string) {
 		if permCGRequest != nil {
 			permCGRequest()
 		}
-		openExternal("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture")
+		openExternal(permPrivacyPaneURL("Privacy_ScreenCapture"))
 	}
 }
 

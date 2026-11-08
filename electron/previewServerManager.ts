@@ -5,7 +5,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import type { PreviewProjectType, PreviewServerStatus } from './database-schema';
-import { resolveBunPath } from './bunPath';
+import { bunUnsupportedReason, resolveBunPath } from './bunPath';
 import { execOnHost, buildSshArgs, getRemoteHost } from './remote/remoteHostService';
 import { shq, remoteCdExpr } from './remote/sshConfig';
 import { appendPreviewLog } from './previewLog';
@@ -419,7 +419,7 @@ export class PreviewServerManager {
     private ensureBunInstalled(): string {
         const bunPath = resolveBunPath();
         if (!bunPath) {
-            throw new Error('Bundled Bun binary not found');
+            throw new Error(bunUnsupportedReason() ?? 'Bundled Bun binary not found');
         }
         return bunPath;
     }
