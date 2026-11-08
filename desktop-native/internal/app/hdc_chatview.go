@@ -122,16 +122,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		turnStart = ps.elapsedFrom
 	}
 
-	// Tool calls and thinking between two messages fold into one line.
-	var groups [][]herdr.ChatItem
-	isStep := func(it herdr.ChatItem) bool { return it.Kind == herdr.KindTool || it.Kind == herdr.KindThinking }
-	for _, it := range items {
-		if n := len(groups); isStep(it) && n > 0 && isStep(groups[n-1][0]) {
-			groups[n-1] = append(groups[n-1], it)
-		} else {
-			groups = append(groups, []herdr.ChatItem{it})
-		}
-	}
+	groups := hdcStepGroups(items)
+	isStep := hdcIsStep
 	// A new session is another history: it appears, it does not rise.
 	if st.Generation != ps.gen {
 		ps.gen = st.Generation

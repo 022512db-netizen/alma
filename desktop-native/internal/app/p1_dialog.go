@@ -15,7 +15,7 @@ import (
 // p1HdcDialogHead draws the header row for hdcDialog's key.
 func p1HdcDialogHead(c *ui.Context, p *theme.Palette, key, title string) {
 	padX := float32(16.25)
-	if key == "e1-anno" {
+	if key == "e1-anno" || key == "hdc-subagent" {
 		padX = 19.5
 	}
 	fg := ui.Hex("#364153")

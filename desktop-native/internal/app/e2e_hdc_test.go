@@ -22,6 +22,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
+// hdcFakeSubagent, when set, is what /api/herdr/subagent answers.
+var hdcFakeSubagent any
+
 type hdcFixture struct {
 	Snapshot struct {
 		Panes []struct {
@@ -83,7 +86,13 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 		write(w, map[string]any{"error": map[string]any{"code": "no_session"}})
 	})
 	mux.HandleFunc("/api/herdr/commands", func(w http.ResponseWriter, r *http.Request) { write(w, fx.Commands) })
-	mux.HandleFunc("/api/herdr/subagent", func(w http.ResponseWriter, r *http.Request) { write(w, map[string]any{"items": []any{}}) })
+	mux.HandleFunc("/api/herdr/subagent", func(w http.ResponseWriter, r *http.Request) {
+		if hdcFakeSubagent != nil {
+			write(w, hdcFakeSubagent)
+			return
+		}
+		write(w, map[string]any{"items": []any{}})
+	})
 	mux.HandleFunc("/api/herdr/rpc", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Method string         `json:"method"`

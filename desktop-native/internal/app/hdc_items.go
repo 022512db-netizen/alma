@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -84,6 +85,9 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	derive(&m.dialogRes, 13, 1.6, p.Foreground)
 	derive(&m.user, 14, 1.55, p.Foreground)
 	m.user.Block, m.user.Code = nil, nil
+	// What a person typed is escaped line for line, and Default's math
+	// reads the escaped \( … \) as TeX: no math in a user's text.
+	m.user.Extensions = parser.GFM
 	return m
 }
 
@@ -817,6 +821,24 @@ func hdcStepsSummary(tools []*herdr.ToolCall) string {
 		return strings.ToUpper(string(r[0])) + string(r[1:])
 	}
 	return line
+}
+
+func hdcIsStep(it herdr.ChatItem) bool {
+	return it.Kind == herdr.KindTool || it.Kind == herdr.KindThinking
+}
+
+// hdcStepGroups folds the tool calls and thinking between two messages
+// into one group, for a line of their own.
+func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
+	var groups [][]herdr.ChatItem
+	for _, it := range items {
+		if n := len(groups); hdcIsStep(it) && n > 0 && hdcIsStep(groups[n-1][0]) {
+			groups[n-1] = append(groups[n-1], it)
+		} else {
+			groups = append(groups, []herdr.ChatItem{it})
+		}
+	}
+	return groups
 }
 
 // hdcStepsGroup is StepsGroup: a run of tool calls and thinking folded to

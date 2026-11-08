@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -234,13 +235,22 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 	if lt := hdcLiveTool(s, d.tool.ID); lt != nil {
 		t = lt
 	}
-	title := d.typ
+	typ := d.typ
+	if typ == "" {
+		typ, _ = hdcStr(t.Input["subagent_type"])
+	}
+	// What it was sent to do names the dialog; its kind goes on the line
+	// below, with how far it got.
+	title, _ := hdcStr(t.Input["description"])
+	var meta []string
 	if title == "" {
-		if s, ok := hdcStr(t.Input["subagent_type"]); ok {
-			title = s
-		} else {
-			title = i18n.T("herdr.subagent.title", "Subagent")
-		}
+		title, typ = typ, ""
+	}
+	if title == "" {
+		title = i18n.T("herdr.subagent.title", "Subagent")
+	}
+	if typ != "" {
+		meta = append(meta, typ)
 	}
 	running := !t.Done && !d.finished
 	calls := 0
@@ -249,24 +259,20 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 			calls++
 		}
 	}
+	switch {
+	case running:
+		meta = append(meta, i18n.T("herdr.subagent.working", "Working"))
+	case t.IsError:
+		meta = append(meta, i18n.T("herdr.subagent.failed", "Failed"))
+	default:
+		meta = append(meta, i18n.T("herdr.subagent.done", "Done"))
+	}
+	if calls > 0 {
+		meta = append(meta, hdcPlural("herdr.subagent.calls", "{{count}} tool call", "{{count}} tool calls", calls))
+	}
 	hdcDialog(c, p, "hdc-subagent", &d.pres, d.open, func() { d.open = false }, 720, .8, title, func() {
 		ui.Column(c.Key("hdc-sub-body")).FillWidth().Padding(0, 19.5, 19.5, 19.5).Children(func() {
-			ui.Column(c.Key("head")).FillWidth().Gap(3.25).Margin(0, 0, 13, 0).Children(func() {
-				if desc, ok := hdcStr(t.Input["description"]); ok && desc != "" {
-					ui.Text(c, desc).FontSize(15).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Start)
-				}
-				status := i18n.T("herdr.subagent.done", "Done")
-				switch {
-				case running:
-					status = i18n.T("herdr.subagent.working", "Working")
-				case t.IsError:
-					status = i18n.T("herdr.subagent.failed", "Failed")
-				}
-				if calls > 0 {
-					status += " · " + hdcPlural("herdr.subagent.calls", "{{count}} tool call", "{{count}} tool calls", calls)
-				}
-				ui.Text(c, status).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			})
+			ui.Text(c.Key("meta"), strings.Join(meta, " · ")).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start).Margin(-3.25, 0, 16.25, 0)
 			switch d.phase {
 			case "loading":
 				ui.Row(c.Key("load")).FillWidth().Justify(ui.Center).Padding(32.5, 0).Children(func() {
@@ -290,11 +296,28 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 					ui.Text(c, d.message).FontSize(12).TextColor(p.MutedForeground).TextAlign(ui.Center)
 				})
 			case "ready":
-				ui.Column(c.Key("items")).FillWidth().Gap(11.375).Children(func() {
-					for i := range d.items {
-						a.hdcItemView(c.Key("si-"+d.items[i].ID), p, ps, &d.items[i], nil) // no terminal for a subagent
+				items := d.items
+				ui.Column(c.Key("items")).FillWidth().Gap(16.25).Children(func() {
+					// The prompt it was given: a quiet block, not a message
+					// from the person.
+					if len(items) > 0 && items[0].Kind == herdr.KindUser {
+						hdcSubagentPrompt(c.Key("prompt"), p, ps, &items[0])
+						items = items[1:]
 					}
-					if running {
+					// Its steps fold into lines as in the chat itself.
+					for _, g := range hdcStepGroups(items) {
+						ui.Column(c.Key("sg-" + g[0].ID)).FillWidth().Children(func() {
+							if hdcIsStep(g[0]) {
+								a.hdcStepsGroup(c.Key("steps"), p, ps, g)
+							} else {
+								a.hdcItemView(c.Key("item"), p, ps, &g[0], nil) // no terminal for a subagent
+							}
+						})
+					}
+					// Its own spinner, unless the last step already spins.
+					last := len(d.items) > 0 && d.items[len(d.items)-1].Kind == herdr.KindTool &&
+						d.items[len(d.items)-1].Tool != nil && !d.items[len(d.items)-1].Tool.Done
+					if running && !last {
 						ui.Row(c.Key("more")).FillWidth().Justify(ui.Center).Padding(6.5, 0).Children(func() {
 							hdcSpin(c, 13, p.MutedForeground)
 						})
@@ -306,5 +329,27 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 	if !d.open && !d.pres.leaving {
 		ps.stopEffect("subagent")
 		d.tool = nil
+	}
+}
+
+// hdcSubagentPrompt is what the subagent was asked, as plain text: four
+// lines of it, the rest a click away.
+func hdcSubagentPrompt(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	key := "prompt:" + it.ID
+	open := ps.open[key]
+	b := ui.ButtonBase(c).FillWidth().Radius(9.75).Background(p.Muted.Alpha(.6)).Padding(9.75, 13)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		t := ui.Text(c, strings.TrimSpace(hdcDisplayQueued(it.Text))).FontSize(13).LineHeight(1.6).TextColor(fg).TextAlign(ui.Start).FillWidth()
+		if !open {
+			t.MaxLines(4).Ellipsis("…")
+		}
+	})
+	if b.Clicked() {
+		hdcToggle(ps, key)
 	}
 }
