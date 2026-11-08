@@ -206,39 +206,48 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.czCaret(c, p, ta, key, text, textSm)
 		// p1: prompt-toolbar is 35.75 (p-1 around 29.25); 3.4 / 2.95 left the form
 		// 0.175 short, the scroller 0.15 tall and bottom-anchored chats 1px low.
-		ui.Row(c).Height(29.3).Margin(3.225, 0, 3.225, 0).Padding(0, 4.9, 0, a.cgToolbarPadL(3.3)).Gap(3.2).AlignItems(ui.Center).Children(func() { // cg_align.go
+		bar := ui.Row(c.Key("cmp-toolbar")).Height(29.3).Margin(3.225, 0, 3.225, 0).Padding(0, 4.9, 0, a.cgToolbarPadL(3.3)).Gap(3.2).AlignItems(ui.Center) // cg_align.go
+		// @container/toolbar: the model's label shows from @xl up, told by
+		// the toolbar's width in the frame before (0 on the first frame).
+		barW := bar.Bounds().W
+		showLabel := barW == 0 || barW >= cmpToolbarLabelMin
+		bar.Children(func() {
 			qc := a.qwQuickChat() // QuickChat's toolbar: attach, tools, model
-			if !qc {
-				a.cmpGoalAction(c, p, key, cur, busy)
-			}
-			attDisabled := noModel || busy
-			clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
-			if clip.Clicked() && !attDisabled {
-				a.cmpPickFiles(key)
-			}
-			tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
-			if tools && !qc {
-				a.cmpWorkspace(c, p, key, busy)
-			}
-			if !qc {
-				ui.Box(c).Size(1, 13).MarginX(1.6).Background(p.Border.Alpha(0.7))
-			}
-			if tools && qc {
-				a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
-			} else if tools {
-				a.cmpCaps(c, p, key, busy)
-			}
-			if m != nil && a.cmpSupportsReasoning(m) && !qc {
-				a.cmpReasoning(c, p, key, m, busy)
-			}
-			if m != nil && m.Capabilities.ImageOutput && !qc {
-				a.cmpImageAspect(c, p, m, busy)
-			}
-			a.cmpModelChip(c, p, key, cur)
-			if !home && !qc {
-				a.contextGauge(c, p)
-				a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
-			}
+			// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
+			// gives up the tools' room and keeps the buttons on the right.
+			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Gap(3.2).AlignItems(ui.Center).Children(func() {
+				if !qc {
+					a.cmpGoalAction(c, p, key, cur, busy)
+				}
+				attDisabled := noModel || busy
+				clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
+				if clip.Clicked() && !attDisabled {
+					a.cmpPickFiles(key)
+				}
+				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
+				if tools && !qc {
+					a.cmpWorkspace(c, p, key, busy)
+				}
+				if !qc {
+					ui.Box(c).Size(1, 13).MarginX(1.6).Background(p.Border.Alpha(0.7))
+				}
+				if tools && qc {
+					a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
+				} else if tools {
+					a.cmpCaps(c, p, key, busy)
+				}
+				if m != nil && a.cmpSupportsReasoning(m) && !qc {
+					a.cmpReasoning(c, p, key, m, busy)
+				}
+				if m != nil && m.Capabilities.ImageOutput && !qc {
+					a.cmpImageAspect(c, p, m, busy)
+				}
+				a.cmpModelChip(c, p, key, cur, showLabel)
+				if !home && !qc {
+					a.contextGauge(c, p)
+					a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
+				}
+			})
 			ui.Spacer(c)
 			if !qc {
 				a.cvDebugToggle(c, p, home) // chatview_debug.go
@@ -426,9 +435,13 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 	}
 }
 
+// cmpToolbarLabelMin is Tailwind's @xl container size (36rem at the
+// compact 13px root): the narrowest toolbar that shows the model's label.
+const cmpToolbarLabelMin = 36 * 13
+
 // cmpModelChip is PromptInputModelCombobox's trigger: the provider logo,
 // the model's label and a chevron.
-func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string) {
+func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel bool) {
 	label := ""
 	ptype, picon := "", ""
 	for i := range a.cmp.models {
@@ -453,7 +466,9 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string) {
 		// fa5_qc.go: quickChat.selectModel in Quick Chat
 		label = a.fa5ModelPlaceholder(label)
 	}
-	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label)
+	// ButtonBase does not shrink by itself; this one gives up room (its label
+	// truncates) when the toolbar is narrow.
+	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label).MinWidth(0).Shrink(1)
 	fg := p.Foreground.Alpha(0.8)
 	if b.Hovered() || a.cmp.modelOpen {
 		b.Background(p.Muted.Alpha(0.5))
@@ -472,8 +487,16 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string) {
 		} else {
 			provLogo(c, p, ptype, picon, iconSize, p.Foreground)
 		}
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200)
-		ui.Icon(c, luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9)
+		// hidden @xl/toolbar:inline, the label and the chevron (kept without
+		// a logo, which would leave the button empty). Shown, the label is
+		// what gives up room in a narrow toolbar (truncate): it ends in an
+		// ellipsis instead of being cut off at the toolbar's edge.
+		if showLabel || ptype == "" {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
+		}
+		if showLabel {
+			ui.Icon(c, luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)
+		}
 	})
 	if b.Clicked() {
 		a.cmp.modelOpen = !a.cmp.modelOpen
