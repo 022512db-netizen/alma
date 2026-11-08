@@ -63,6 +63,10 @@ build/.pack/<goos>-<goarch>/         the generated mygo project (mygo.json + res
 ```
 Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
   app-update.yml                    feed URL + channel of this build (marks it "packaged")
+  renderer/                         the project handoff page (connected.html + assets) that
+                                    desktop → desktop remote connection opens: the repo's
+                                    out/connected (`pnpm build:connected`, run when missing);
+                                    packaging fails without it and --self-test checks it
   alma-server/
     runtime/alma-server[.exe]       the Node the natives were installed for, renamed (z1): Activity
                                     Monitor, Task Manager and ps show Alma's server; on Windows it

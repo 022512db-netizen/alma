@@ -46,28 +46,16 @@ var (
 // Resources/app/out/renderer); out/renderer of a checkout above the
 // working directory.
 func hoRendererDir() (string, error) {
-	ok := func(d string) bool {
-		st, err := os.Stat(filepath.Join(d, "connected.html"))
-		return err == nil && !st.IsDir()
-	}
-	if v := strings.TrimSpace(os.Getenv("ALMA_CONNECTED_DIR")); v != "" && ok(v) {
+	if v := strings.TrimSpace(os.Getenv("ALMA_CONNECTED_DIR")); v != "" && hoHasPage(v) {
 		return v, nil
 	}
 	exe, _ := os.Executable()
-	dir := filepath.Dir(exe)
-	for _, d := range []string{
-		filepath.Join(dir, "..", "Resources", "renderer"),
-		filepath.Join(dir, "..", "Resources", "app", "out", "renderer"),
-		filepath.Join(dir, "renderer"),
-		filepath.Join(dir, "resources", "renderer"),
-	} {
-		if ok(d) {
-			return d, nil
-		}
+	if d := HandoffPageInBundle(exe); d != "" {
+		return d, nil
 	}
 	wd, _ := os.Getwd()
 	for d := wd; ; d = filepath.Dir(d) {
-		if r := filepath.Join(d, "out", "renderer"); ok(r) {
+		if r := filepath.Join(d, "out", "renderer"); hoHasPage(r) {
 			return r, nil
 		}
 		if filepath.Dir(d) == d {
@@ -75,6 +63,29 @@ func hoRendererDir() (string, error) {
 		}
 	}
 	return "", errors.New("The project handoff page (connected.html) is missing from this build of Alma.")
+}
+
+func hoHasPage(d string) bool {
+	st, err := os.Stat(filepath.Join(d, "connected.html"))
+	return err == nil && !st.IsDir()
+}
+
+// HandoffPageInBundle is the directory holding connected.html in the app
+// whose executable is exe, or "" (almapack stages it there:
+// cmd/almapack/stage_connected.go; --self-test checks it).
+func HandoffPageInBundle(exe string) string {
+	dir := filepath.Dir(exe)
+	for _, d := range []string{
+		filepath.Join(dir, "..", "Resources", "renderer"),
+		filepath.Join(dir, "..", "Resources", "app", "out", "renderer"),
+		filepath.Join(dir, "renderer"),
+		filepath.Join(dir, "resources", "renderer"),
+	} {
+		if hoHasPage(d) {
+			return d
+		}
+	}
+	return ""
 }
 
 // hoServe serves the renderer directory read-only, and nothing else.

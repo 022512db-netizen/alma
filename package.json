@@ -52,6 +52,7 @@
     "build:ios": "vite build --config ios/vite.config.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
+    "build:connected": "vite build --config vite.connected.config.ts",
     "package:server": "tsx scripts/build-server-package.ts",
     "cap:add:ios": "cd ios && cap add ios",
     "cap:sync:ios": "cd ios && cap sync ios",

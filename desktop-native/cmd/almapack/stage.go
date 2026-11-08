@@ -347,6 +347,9 @@ func (p *packer) stage() error {
 		}
 		optional(filepath.Join("vendor", tool, vendorOS+"-"+vendorArch), tool)
 	}
+	if err := p.stageConnected(res); err != nil { // stage_connected.go
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(srv, "VERSION"), []byte(fmt.Sprintf("alma-server %s\nnode %s\nabi %s\nplatform %s/%s\n", p.version, nodeVersion, abi, p.goos, p.goarch)), 0o644); err != nil {
 		return err
 	}

@@ -137,6 +137,9 @@ func run() error {
 	if err := p.ensureServer(); err != nil {
 		return err
 	}
+	if err := p.ensureConnected(); err != nil { // stage_connected.go
+		return err
+	}
 	if err := p.stage(); err != nil {
 		return err
 	}
