@@ -34,6 +34,13 @@ struct ThreadsView: View {
         let push = app.requestedPush
         app.requestedPush = false
         showSettings = false
+        // Already open (the reply's notification, tapped after waiting on
+        // the chat with the phone locked): stay where it is, the way back
+        // with it. Made the one page over home, Back skipped the list.
+        if let kept = Self.stack(path, landingOn: id) {
+            if path != kept { path = kept }
+            return
+        }
         // Opened from a page (a card in Alma's conversation): over that
         // page, so Back returns to it.
         if push {
@@ -56,6 +63,13 @@ struct ThreadsView: View {
         let target = overAgents ? [AgentRoute.home, id] : [id]
         if path != target { path = target }
     }
+    /// The stack for a requested page that is already on it: up to and
+    /// including that page, the pages under it kept. nil when it isn't open.
+    static func stack(_ path: [String], landingOn id: String) -> [String]? {
+        guard let i = path.firstIndex(of: id) else { return nil }
+        return Array(path.prefix(through: i))
+    }
+
     /// A shortcut (Siri, the Action Button) lands on its page, whatever
     /// was open, the way a tapped notification does. Voice and Send go to
     /// Alma's conversation, whose composer then listens or sends.
