@@ -373,13 +373,19 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			padL = v
 		}
 	}
+	// px-3, or windowChromeRightPadding where the window's own controls
+	// sit over the dock's top-right corner (gwmine_controls.go).
+	padR := float32(9.75)
+	if v := a.gwmChromeRightPadding(p.Dark); v > 0 {
+		padR = v
+	}
 	// The strip's room: the dock less the padding, the border, the
 	// Outputs & Sources slot and the pin and close buttons.
 	right := float32(22.75) + a.srcResourcesDockSlotW()
 	if a.current != "" {
 		right += 22.75
 	}
-	avail := effW - 1 - padL - 9.75 - right
+	avail := effW - 1 - padL - padR - right
 	full, cw := a.artTabWidths(c, s)
 	if s.compact {
 		s.compact = avail < full+24
@@ -428,7 +434,7 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 		s.tabMenuOpen = false
 	}
 	ui.Row(c.Key("art-tabbar")).FillWidth().Height(39).Shrink(0).AlignItems(ui.Center).
-		Padding(0, 9.75, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip().Children(func() {
 				for _, t := range visible {

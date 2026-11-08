@@ -134,6 +134,17 @@ func gwmWindowControls(c *ui.Context, p *theme.Palette, w *mygo.Window) ui.Eleme
 	})
 }
 
+// gwmChromeRightPadding is windowChromeRightPadding (windowChrome.ts):
+// 6.5rem kept clear at the window's top right for the controls gwmChrome
+// draws there on Windows and Linux; 0 on macOS (traffic lights on the
+// left), under a retro theme and while the controls are hidden.
+func (a *App) gwmChromeRightPadding(dark bool) float32 {
+	if gwmGOOS == "darwin" || gwmHideWindowControls() || a.gwmRetroName(dark) != "" {
+		return 0
+	}
+	return 84.5
+}
+
 // gwmRetroTokens are a retro theme's --w98-* bevel colours.
 type gwmRetroTokens struct {
 	surface, highlight, face, shadow, frame ui.Color
