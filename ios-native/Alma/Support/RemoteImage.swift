@@ -1,30 +1,86 @@
 // Images that live on the Mac: fetched through the backend so gallery-cache
 // URLs resolve over the tunnel, with a small in-memory cache.
 
+import ImageIO
 import SwiftUI
 import UIKit
 
+/// Images in chats are kept at the size they are drawn, not as sent: a
+/// Mac screenshot decodes to 30 MB, and an agent's session holds dozens.
+/// Sixty of them at full size took a 3 GB iPhone past its memory limit
+/// with a few sessions open. The full picture is decoded only for the
+/// viewer (`fullImage`), which lets go of it when it closes.
 @MainActor
 final class ImageCache {
     static let shared = ImageCache()
-    private var images: [String: UIImage] = [:]
+    /// Longest side of a chat image, in pixels: a full-width bubble on a
+    /// 3x phone, and sharp on an iPad's narrower column.
+    nonisolated static let displayPixels = 1600
+    private let images: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 96 << 20
+        return c
+    }()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private var memoryWatch: NSObjectProtocol?
+
+    private init() {
+        memoryWatch = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [images] _ in images.removeAllObjects() }
+    }
+
+    /// Already loaded: what a context menu's preview draws without waiting.
+    func cached(_ url: String) -> UIImage? { images.object(forKey: url as NSString) }
 
     func image(for url: String, api: AlmaAPI?) async -> UIImage? {
-        if let i = images[url] { return i }
+        if let i = cached(url) { return i }
         if let t = inflight[url] { return await t.value }
         let task = Task<UIImage?, Never> {
-            guard let api, let data = try? await api.imageData(url: url), let img = UIImage(data: data) else { return nil }
-            return img
+            guard let api, let data = try? await api.imageData(url: url) else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                Self.decode(data, maxPixels: Self.displayPixels)
+            }.value
         }
         inflight[url] = task
         let img = await task.value
         inflight[url] = nil
-        if let img {
-            if images.count > 60 { images.removeAll() }
-            images[url] = img
-        }
+        if let img { images.setObject(img, forKey: url as NSString, cost: Self.bytes(img)) }
         return img
+    }
+
+    /// The picture as sent, for the full-screen viewer and saving. Not kept.
+    func fullImage(for url: String, api: AlmaAPI?) async -> UIImage? {
+        guard let api, let data = try? await api.imageData(url: url) else { return nil }
+        return await Task.detached(priority: .userInitiated) { Self.decode(data, maxPixels: nil) }.value
+    }
+
+    /// Decoded now, off the main thread, so drawing it later costs nothing
+    /// and its memory is known. `maxPixels` shrinks a larger image to fit.
+    nonisolated static func decode(_ data: Data, maxPixels: Int?) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        var options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        if let maxPixels {
+            options[kCGImageSourceThumbnailMaxPixelSize] = maxPixels
+        } else if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
+            options[kCGImageSourceThumbnailMaxPixelSize] = max(w, h)
+        }
+        if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            return UIImage(cgImage: cg)
+        }
+        // Formats ImageIO can't thumbnail (rare): the plain decode.
+        return UIImage(data: data)
+    }
+
+    private static func bytes(_ image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 1 << 20 }
+        return cg.bytesPerRow * cg.height
     }
 }
 

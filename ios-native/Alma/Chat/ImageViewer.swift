@@ -53,6 +53,8 @@ struct ImageLightboxView: View {
     @State private var saveError: String?
     @State private var index = 0
     @State private var images: [String: UIImage] = [:]
+    /// Pages whose image is the full-size one.
+    @State private var full: Set<String> = []
     /// How far the pages have moved under a sideways swipe.
     @State private var pageOffset: CGFloat = 0
     @State private var pageWidth: CGFloat = 0
@@ -141,9 +143,14 @@ struct ImageLightboxView: View {
         }
     }
 
+    /// The chat hands over the image at its drawn size: the page shows
+    /// that at once, then the picture as sent, for zooming and saving.
     private func load(_ url: String) async {
-        guard images[url] == nil, let image = await ImageCache.shared.image(for: url, api: app?.api) else { return }
+        guard !full.contains(url) else { return }
+        if images[url] == nil, let shown = ImageCache.shared.cached(url) { images[url] = shown }
+        guard let image = await ImageCache.shared.fullImage(for: url, api: app?.api) else { return }
         images[url] = image
+        full.insert(url)
     }
 
     /// Follows the finger, with resistance past the first and last image.

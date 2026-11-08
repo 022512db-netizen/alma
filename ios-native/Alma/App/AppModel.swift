@@ -560,9 +560,29 @@ final class AppModel {
     /// Only the instance that owns the slot may vacate it: a page that was
     /// replaced by a fresh model for the same thread must not evict it.
     func releaseThreadModel(_ m: ThreadModel) {
-        guard threadModels[m.threadId] === m, !m.hasPendingWork else { return }
+        guard threadModels[m.threadId] === m else { return }
+        // Still replying or sending: it goes once that is over (`releaseSettled`).
+        if m.hasPendingWork { settling.insert(ObjectIdentifier(m)); return }
+        settling.remove(ObjectIdentifier(m))
         threadModels[m.threadId] = nil
         if let draft = m.draftId, threadModels[draft] === m { threadModels[draft] = nil }
+    }
+
+    /// Models whose pages closed while they were still at work. Each used
+    /// to stay for good, its whole conversation with it: a few sessions
+    /// left generating took a 3 GB iPhone past its memory limit.
+    @ObservationIgnored private var settling: Set<ObjectIdentifier> = []
+
+    /// Let go of the closed pages' models that have finished their work.
+    private func releaseSettled() {
+        guard !settling.isEmpty else { return }
+        for m in openThreadModels() where settling.contains(ObjectIdentifier(m)) {
+            if isHolding(m) { settling.remove(ObjectIdentifier(m)); continue }
+            if !m.hasPendingWork { releaseThreadModel(m) }
+        }
+        // Gone some other way (deleted, unpaired): nothing left to release.
+        let open = Set(openThreadModels().map(ObjectIdentifier.init))
+        settling.formIntersection(open)
     }
 
     func createThread(title: String, workspaceId: String? = nil, noProject: Bool = false) async throws -> ChatThread {
@@ -872,6 +892,7 @@ final class AppModel {
             break
         }
         if let tid = e.threadId, let m = threadModels[tid] { m.handle(e) }
+        releaseSettled()
         if e.type == "sync_connected" {
             for m in openThreadModels() { m.resync() }
         }
