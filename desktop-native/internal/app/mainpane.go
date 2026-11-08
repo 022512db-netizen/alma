@@ -19,7 +19,11 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	if a.bpFocusActive() { // bp_focus.go: the dock has the area, the composer floats
 		return
 	}
-	a.cgRevealFade(c, ui.Column(c).Grow(1).FillHeight(), cgRevContent).Children(func() { // cg_reveal.go
+	// Layout.tsx's flex-1 min-w-0 overflow-hidden: without MinWidth(0) the
+	// column kept its content's min-content width (the composer toolbar, a
+	// wide image), so in a narrow window it pushed the dock past the
+	// window's right edge instead of giving up room to it.
+	a.cgRevealFade(c, ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight(), cgRevContent).Children(func() { // cg_reveal.go
 		a.topBar(c, p)
 		if a.backendErr != "" {
 			ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
