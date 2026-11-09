@@ -14,7 +14,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,7 +57,7 @@ func hdtLoadFixtures(t *testing.T) *hdtFixtures {
 }
 
 // hdtFakeHost is a herdr host: the RPCs, the simulators and the sockets.
-func hdtFakeHost(t *testing.T, f *hdtFixtures) *httptest.Server {
+func hdtFakeHost(t *testing.T, f *hdtFixtures, onRPC ...func(method string, params map[string]any)) *httptest.Server {
 	js := func(w http.ResponseWriter, v any) {
 		w.Header().Set("content-type", "application/json")
 		_ = json.NewEncoder(w).Encode(v)
@@ -86,6 +88,9 @@ func hdtFakeHost(t *testing.T, f *hdtFixtures) *httptest.Server {
 			Params map[string]any `json:"params"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, fn := range onRPC {
+			fn(body.Method, body.Params)
+		}
 		switch body.Method {
 		case "pane.layout":
 			js(w, map[string]any{"result": map[string]any{"layout": map[string]any{"panes": []any{map[string]any{"pane_id": "p1", "rect": map[string]any{"width": 90, "height": 30}}}}}})
@@ -193,6 +198,76 @@ func TestE2EHdtScreen(t *testing.T) {
 		hdtSettle(p, tt, 200*time.Millisecond)
 		st.history, st.pinned = nil, true // the reference's next pass is a new page (m2)
 		hdtSettle(p, tt, 200*time.Millisecond)
+	}
+}
+
+// Escape in a focused herdr screen reaches the program in the pane (a
+// coding agent's TUI cancels with it): the window's own Escape shortcut
+// (view.go) used to take it first. Unfocused, the window keeps it.
+func TestE2EHdtScreenEscape(t *testing.T) {
+	f := hdtLoadFixtures(t)
+	var mu sync.Mutex
+	var keys []string
+	srv := hdtFakeHost(t, f, func(method string, params map[string]any) {
+		if method != "pane.send_keys" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, k := range params["keys"].([]any) {
+			keys = append(keys, k.(string))
+		}
+	})
+	sent := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), keys...)
+	}
+	pane := &hdtPane{HostID: herdr.LocalHostID, HostName: "This Mac", ID: "p1", AgentStatus: "idle", Backend: &herdr.Backend{HostID: herdr.LocalHostID, Base: srv.URL}}
+	windowEsc, hide := 0, false
+	a, p, tt := hdtE2E(t, 1014, 742, func(a *App, c *ui.Context, pal *theme.Palette) {
+		if c.Shortcut(0, ui.KeyEscape) { // as App.shortcuts
+			windowEsc++
+		}
+		if hide {
+			return
+		}
+		ui.Column(c).Grow(1).FillHeight().Children(func() { a.hdtScreen(c, pal, pane) })
+	})
+	p.until(t, "the screen", 10*time.Second, tt, func() bool {
+		st := a.hdt().screens[pane.HostID+"|"+pane.ID]
+		return st != nil && strings.Contains(st.feed.State().Text, "README.md")
+	})
+	st := a.hdt().screens[pane.HostID+"|"+pane.ID]
+	tt.ClickAt(100, 652)
+	hdtSettle(p, tt, 300*time.Millisecond)
+	if !st.focused {
+		t.Fatal("a click did not focus the terminal")
+	}
+	tt.Key(0, ui.KeyEscape)
+	p.until(t, "esc sent", 5*time.Second, tt, func() bool { return slices.Contains(sent(), "esc") })
+	if windowEsc != 0 {
+		t.Errorf("the window took the terminal's Escape (%d)", windowEsc)
+	}
+	if n := len(sent()); n != 1 {
+		t.Errorf("sent %v, want one esc", sent())
+	}
+	// Alt+Escape, which the window does not claim, goes as a key too.
+	tt.Key(ui.Alt, ui.KeyEscape)
+	p.until(t, "alt+esc sent", 5*time.Second, tt, func() bool { return slices.Contains(sent(), "alt+esc") })
+
+	// Without the terminal, Escape is the window's: the shortcut above
+	// does take it.
+	hide = true
+	hdtSettle(p, tt, 200*time.Millisecond)
+	before := len(sent())
+	tt.Key(0, ui.KeyEscape)
+	hdtSettle(p, tt, 300*time.Millisecond)
+	if windowEsc != 1 {
+		t.Errorf("the window's Escape ran %d times without the terminal, want 1", windowEsc)
+	}
+	if len(sent()) != before {
+		t.Errorf("a hidden terminal sent %v", sent()[before:])
 	}
 }
 

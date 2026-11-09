@@ -568,6 +568,14 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - m.lh/2, W: 1, H: m.lh}
 		}
 		g.TextCaret(caret)
+		// Escape is the program's. The window handles a bare Escape as a
+		// Shortcut (view.go closes the palette, a menu, a mode with it),
+		// and a key the window claims goes to the shortcut before
+		// HandleInput sees it, so the focused screen claims Escape as its
+		// own shortcut: the innermost element around the focus gets it.
+		if g.Shortcut(0, ui.KeyEscape) && st.composing == "" {
+			a.hdtSend(st, herdr.TerminalInput{Keys: []string{"esc"}})
+		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
 		rows, sel := st.rows, st.sel
 		look := a.n3bLookOf(st, face)
