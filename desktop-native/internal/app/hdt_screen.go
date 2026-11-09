@@ -132,6 +132,7 @@ func hdtRows(cache map[string]*hdtRow, raw, family string, size float32, frame u
 func hdtShapeRow(spans []herdr.AnsiSpan, family string, size float32) *hdtRow {
 	rw := &hdtRow{}
 	x := float32(0)
+	cellW := hdtCell(family) * size
 	for _, s := range spans {
 		f := ui.Font{Family: family, Size: size, Italic: s.Style.Italic}
 		if s.Style.Bold {
@@ -140,8 +141,11 @@ func hdtShapeRow(spans []herdr.AnsiSpan, family string, size float32) *hdtRow {
 		rs := []rune(s.Text)
 		g := ui.Shape(s.Text, f)
 		r0 := len(rw.text)
-		// On the cell grid, a wide character two cells (hdt_screen_sel.go).
-		xs, w := m2HdtNaturalSpan(s.Text, g, x) // m2: Electron's advances, no grid (m2_hdt_text.go)
+		// On the cell grid, a wide character two cells (hdt_screen_sel.go):
+		// at the font's own advances a CJK character or a fallback glyph
+		// is rarely two cells wide, and a TUI's table borders drift row
+		// by row (Discord: sayagoodbyeplz).
+		xs, w := hdtGridSpan(s.Text, g, x, cellW)
 		rw.xs = append(rw.xs, xs...)
 		rw.text = append(rw.text, rs...)
 		rw.runs = append(rw.runs, hdtRun{glyphs: g, x: x, w: w, style: s.Style, rune0: r0})

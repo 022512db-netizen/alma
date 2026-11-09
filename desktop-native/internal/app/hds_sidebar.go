@@ -1073,7 +1073,7 @@ func (a *App) hdsNeedsYouCard(c *ui.Context, p *theme.Palette, sel hdsSel, cv he
 		ui.Column(c).FillWidth().Children(func() {
 			ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
 				hdsAgentMark(c, p, agent, true, !active)
-				ui.Text(c, cv.Title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(600).LineHeight(18.0 / 13).
+				a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(600).LineHeight(18.0 / 13).
 					TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 				ui.Row(c).Shrink(0).Gap(5).AlignItems(ui.Center).Children(func() {
 					hdsStatusDot(c, p, cv.Pane.AgentStatus, "card:"+cv.Tab.ID)
@@ -1286,7 +1286,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			m.Margin(4.5, 0, 0, 0)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			t := ui.Text(c, cv.Title).FontSize(13.5).LineHeight(20.0 / 13.5).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			t := a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(13.5).LineHeight(20.0 / 13.5).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			if cv.Unread {
 				t.FontWeight(600).TextColor(p.Foreground)
 			} else {

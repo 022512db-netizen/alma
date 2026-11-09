@@ -436,6 +436,10 @@ func (a *App) SettingsView(c *ui.Context) {
 	n4Ctx.settings = true
 	defer func() { n4Ctx.settings = false }()
 	p := a.palette(c)
+	// ui.fontSize (and View zoom) as in the main window: origin's
+	// ThemeContext sets the root font size in every window, Settings
+	// too (Discord: sayagoodbyeplz).
+	a.uiSApply(c)
 	s := &a.sw
 	a.w3Begin(p, s.win) // w3_retro.go
 	s.begin(a.settingsTree)
