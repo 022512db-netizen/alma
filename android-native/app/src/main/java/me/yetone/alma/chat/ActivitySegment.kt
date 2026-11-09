@@ -288,7 +288,7 @@ private fun ActivityAvatars(phases: List<ActivityPhase>, live: Boolean) {
         if (hidden > 0) {
             Box(
                 Modifier.background(page, CircleShape).padding(2.dp)
-                    .height(24.dp).background(bg, CircleShape).border(1.dp, border, CircleShape).padding(horizontal = 7.dp),
+                    .height(24.dp).background(bg, CircleShape).border(1.dp, border, CircleShape).padding(start = 7.dp, end = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { T("+$hidden", IosFont.caption2.semibold, Theme.Text.secondary, maxLines = 1) }
         }

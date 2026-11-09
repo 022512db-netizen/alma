@@ -173,7 +173,10 @@ struct ActivitySegment: View {
             withAnimation(.snappy(duration: 0.22)) { userOpen = !railOpen }
         } label: {
             HStack(spacing: 10) {
+                // The stack keeps its width; a narrow column squeezes the
+                // label (which truncates), never the "+N" chip into a column.
                 avatars(phases)
+                    .fixedSize()
                 if live, let last = phases.last {
                     let l = last.label(live: last.kind == .thinking || !last.settled, seconds: seconds(last, in: phases))
                     labelText(l.verb, l.rest)
@@ -220,7 +223,11 @@ struct ActivitySegment: View {
                 Text("+\(hidden)")
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.Text.secondary)
-                    .padding(.horizontal, 7)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.leading, 7)
+                    // The next avatar overlaps the chip by 7; keep the number clear of it.
+                    .padding(.trailing, 14)
                     .frame(height: 24)
                     .background(Capsule().fill(Theme.Personal.chip))
                     .overlay(Capsule().strokeBorder(Theme.Personal.hairline, lineWidth: 1))
