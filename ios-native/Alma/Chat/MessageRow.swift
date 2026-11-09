@@ -722,7 +722,7 @@ private struct AssistantRow: View {
             switch g {
             case .reasoning:
                 continue
-            case .tools(let ps):
+            case .tools(let ps), .activity(let ps):
                 if ps.contains(where: { $0.state == "approval-requested" }) { out.append(g) }
             case .text, .completion, .widget:
                 if !writing { out.append(g) }
@@ -767,6 +767,7 @@ private struct AssistantRow: View {
 
     @ViewBuilder
     private func workLogBody(_ groups: [Group]) -> some View {
+            let groups = Self.foldedActivity(groups)
             let answer = answerStart(groups)
             ForEach(groups, id: \.id) { group in
                 // A marker, not an `.id` on the row: the row keeps its
@@ -808,6 +809,11 @@ private struct AssistantRow: View {
                          duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
         case .tools(let parts):
             ToolGroupRow(parts: parts.map { $0.withThread(message.threadId) })
+        case .activity(let parts):
+            ActivitySegment(parts: parts.map { $0.withThread(message.threadId) },
+                            live: streaming && isLast,
+                            holdOpen: streaming,
+                            messageDuration: message.metadata.reasoningDuration)
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):
@@ -824,7 +830,7 @@ private struct AssistantRow: View {
     /// reader starts at the answer, not at the work that led to it.
     private func answerStart(_ groups: [Group]) -> String? {
         let lastWork = groups.lastIndex { g in
-            switch g { case .reasoning, .tools: return true; default: return false }
+            switch g { case .reasoning, .tools, .activity: return true; default: return false }
         }
         let from = lastWork.map { $0 + 1 } ?? 0
         return groups[from...].first { g in
@@ -833,7 +839,7 @@ private struct AssistantRow: View {
     }
 
     enum Group: Identifiable {
-        case text(Part), reasoning([Part]), tools([Part]), image(Part), question(Part), completion(Part), widget(Part, String)
+        case text(Part), reasoning([Part]), tools([Part]), activity([Part]), image(Part), question(Part), completion(Part), widget(Part, String)
         var id: String {
             switch self {
             case .widget(let p, _): return "w\(p.toolCallId ?? String(p.index))"
@@ -841,8 +847,30 @@ private struct AssistantRow: View {
             case .question(let p): return "q\(p.toolCallId ?? String(p.index))"
             case .reasoning(let ps): return "r\(ps.first?.index ?? 0)"
             case .tools(let ps): return "t\(ps.first?.index ?? 0)"
+            case .activity(let ps): return "a\(ps.first?.index ?? 0)"
             }
         }
+    }
+
+    /// The work log's grouping, as the desktop's groupPartsForRendering: a
+    /// run of thinking and plain tool calls is one activity segment, however
+    /// they interleave. Text, images, questions, widgets and completions end
+    /// the run.
+    static func foldedActivity(_ groups: [Group]) -> [Group] {
+        var out: [Group] = []
+        for g in groups {
+            let parts: [Part]
+            switch g {
+            case .reasoning(let ps), .tools(let ps): parts = ps
+            default: out.append(g); continue
+            }
+            if case .activity(let prev) = out.last {
+                out[out.count - 1] = .activity(prev + parts)
+            } else {
+                out.append(.activity(parts))
+            }
+        }
+        return out
     }
 
     /// Adjacent reasoning parts fold into one row; adjacent tools into one stack.

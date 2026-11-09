@@ -699,6 +699,7 @@ private sealed class Group {
     data class Text(val p: Part) : Group()
     data class Reasoning(val ps: List<Part>) : Group()
     data class Tools(val ps: List<Part>) : Group()
+    data class Activity(val ps: List<Part>) : Group()
     data class Image(val p: Part) : Group()
     data class Question(val p: Part) : Group()
     data class Completion(val p: Part) : Group()
@@ -713,7 +714,27 @@ private sealed class Group {
             is Question -> "q${p.toolCallId ?: p.index.toString()}"
             is Reasoning -> "r${ps.firstOrNull()?.index ?: 0}"
             is Tools -> "t${ps.firstOrNull()?.index ?: 0}"
+            is Activity -> "a${ps.firstOrNull()?.index ?: 0}"
         }
+}
+
+/**
+ * The work log's grouping, as the desktop's groupPartsForRendering: a run
+ * of thinking and plain tool calls is one activity segment, however they
+ * interleave. Text, images, questions, widgets and completions end the run.
+ */
+private fun foldedActivity(groups: List<Group>): List<Group> {
+    val out = mutableListOf<Group>()
+    for (g in groups) {
+        val parts = when (g) {
+            is Group.Reasoning -> g.ps
+            is Group.Tools -> g.ps
+            else -> { out.add(g); continue }
+        }
+        val last = out.lastOrNull()
+        if (last is Group.Activity) out[out.size - 1] = Group.Activity(last.ps + parts) else out.add(Group.Activity(parts))
+    }
+    return out
 }
 
 /** Adjacent reasoning parts fold into one row; adjacent tools into one stack. */
@@ -750,7 +771,7 @@ private fun groupedParts(message: ChatMessage): List<Group> {
  * reader starts at the answer, not at the work that led to it.
  */
 private fun answerStart(groups: List<Group>): String? {
-    val lastWork = groups.indexOfLast { it is Group.Reasoning || it is Group.Tools }
+    val lastWork = groups.indexOfLast { it is Group.Reasoning || it is Group.Tools || it is Group.Activity }
     val from = if (lastWork >= 0) lastWork + 1 else 0
     return groups.drop(from).firstOrNull { it is Group.Text || it is Group.Completion }?.id
 }
@@ -790,7 +811,8 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val groups = groupedParts(message)
+            val personal = LocalPersonalChat.current
+            val groups = groupedParts(message).let { if (personal) it else foldedActivity(it) }
             val answer = answerStart(groups)
             val notice = PersonalNotice.from(message.metadata.raw["personal"])
             if (notice != null && notice.isRoutineReply && !streaming) {
@@ -855,6 +877,7 @@ private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
         when (g) {
             is Group.Reasoning -> {}
             is Group.Tools -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
+            is Group.Activity -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
             is Group.Text, is Group.Completion, is Group.Widget -> if (!writing) out.add(g)
             is Group.Image, is Group.Question -> out.add(g)
         }
@@ -943,6 +966,12 @@ private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, is
             )
         }
         is Group.Tools -> ToolGroupRow(group.ps.map { it.withThread(message.threadId) })
+        is Group.Activity -> ActivitySegment(
+            group.ps.map { it.withThread(message.threadId) },
+            live = streaming && isLast,
+            holdOpen = streaming,
+            messageDuration = message.metadata.reasoningDuration,
+        )
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
