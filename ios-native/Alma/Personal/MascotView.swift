@@ -188,7 +188,7 @@ struct MascotBadge: View {
     let model: ThreadModel?
     /// Shown in the tag instead of her name (the Routines page).
     var title: String?
-    /// 56 over her conversation; small in the list's Alma row, where she
+    /// 72 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
     var size: CGFloat = 96
     @AppEnvironment private var app

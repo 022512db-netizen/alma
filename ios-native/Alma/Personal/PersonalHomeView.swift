@@ -264,7 +264,7 @@ struct PersonalHomeView: View {
 
     /// Her face over the conversation: a contact photo's size, not a
     /// portrait, so the header (and the blur under it) leaves the rows room.
-    static let badge: CGFloat = 56
+    static let badge: CGFloat = 72
 
     private var header: some View {
         ZStack(alignment: .top) {
@@ -299,7 +299,7 @@ struct PersonalHomeView: View {
             // Level with her face.
             .padding(.top, (Self.badge - 44) / 2)
             // She is the top of the page; the switch hangs under her.
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 let model = threadId.map { app.threadModel(for: $0) }
                 MascotBadge(model: model, size: Self.badge)
                     .overlay(alignment: .topLeading) {
