@@ -4126,6 +4126,104 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface.go t
  }
  
  // applyCursor sets the content's cursor, unless the pointer is over a
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/tl_real_test.go third_party/mygo/internal/darwin/tl_real_test.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/tl_real_test.go	1970-01-01 08:00:00
++++ third_party/mygo/internal/darwin/tl_real_test.go	2026-11-09 15:17:26
+@@ -0,0 +1,94 @@
++//go:build darwin && sqreal
++
++package darwin
++
++// Real AppKit test of SetTrafficLightFrames: the traffic lights stay nearly
++// transparent on their frames over the window's drawn ones through the
++// changes that lay the title bar out again or make the buttons anew. A
++// retro theme's round trip (SetSquareCorners) made AppKit's buttons anew,
++// opaque, and two sets of traffic lights showed (Discord).
++//
++//	go test -tags sqreal -count=1 -run Tl -v ./internal/darwin
++
++import (
++	"math"
++	"testing"
++	"time"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++func TestTlFramesStayTransparent(t *testing.T) {
++	var w *window
++	sqOn(func() {
++		loadSurface()
++		b := New()
++		theBackend = b
++		pw, err := b.NewWindow(&platform.WindowOptions{
++			Width: 420, Height: 300, TitleBarStyle: "hidden", CornerRadius: 12,
++			Resizable: true, Closable: true, Minimizable: true, HasShadow: true,
++			TrafficLightPosition: &platform.Point{X: 19, Y: 21},
++		}, sqH{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		w = pw.(*window)
++		pw.Show()
++		send(w.win, "makeKeyAndOrderFront:", 0)
++	})
++	t.Cleanup(func() { sqOn(func() { w.Close() }) })
++	time.Sleep(500 * time.Millisecond)
++	frames := []platform.Frame{
++		{X: 16.25, Y: 18.875, Width: 9.75, Height: 9.75},
++		{X: 32.5, Y: 18.875, Width: 9.75, Height: 9.75},
++		{X: 48.75, Y: 18.875, Width: 9.75, Height: 9.75},
++	}
++	sqOn(func() { w.SetTrafficLightFrames(frames) })
++	time.Sleep(200 * time.Millisecond)
++	check := func(label string) {
++		t.Helper()
++		sqOn(func() {
++			for i := uintptr(0); i < 3; i++ {
++				b := send(w.win, "standardWindowButton:", i)
++				a := msgFloat(b, sel("alphaValue"))
++				// In content points from the top-left, as the frames are.
++				r := msgConvertRectView(send(b, "superview"), sel("convertRect:toView:"), msgRect(b, sel("frame")), 0)
++				h := msgRect(w.win, sel("frame")).Size.Height
++				got := platform.Frame{X: r.Origin.X, Y: h - r.Origin.Y - r.Size.Height, Width: r.Size.Width, Height: r.Size.Height}
++				t.Logf("%s: button %d alpha %v hidden %v at %v", label, i, a, sendBool(b, "isHidden"), got)
++				if a > 0.01 {
++					t.Errorf("%s: button %d alpha %v, want ≈0 over the drawn lights", label, i, a)
++				}
++				if got.Width != frames[i].Width || math.Abs(got.X-frames[i].X) > 0.5 || math.Abs(got.Y-frames[i].Y) > 0.5 {
++					t.Errorf("%s: button %d at %v, want %v", label, i, got, frames[i])
++				}
++			}
++		})
++	}
++	check("framed")
++
++	sqOn(func() {
++		send(w.win, "setAppearance:", uintptr(send(class("NSAppearance"), "appearanceNamed:", uintptr(nsString("NSAppearanceNameDarkAqua")))))
++	})
++	time.Sleep(300 * time.Millisecond)
++	check("appearance")
++
++	// A retro theme on and off again, as gwmSyncTrafficLights does.
++	sqOn(func() { w.SetWindowButtonsHidden(true); w.SetSquareCorners(true) })
++	time.Sleep(300 * time.Millisecond)
++	sqOn(func() { w.SetSquareCorners(false); w.SetWindowButtonsHidden(false) })
++	time.Sleep(300 * time.Millisecond)
++	check("retro and back")
++
++	sqOn(func() { send(w.win, "toggleFullScreen:", 0) })
++	time.Sleep(2500 * time.Millisecond)
++	sqOn(func() { send(w.win, "toggleFullScreen:", 0) })
++	time.Sleep(2500 * time.Millisecond)
++	check("full screen and back")
++
++	sqOn(func() { send(w.win, "performMiniaturize:", 0) })
++	time.Sleep(1000 * time.Millisecond)
++	sqOn(func() { send(w.win, "deminiaturize:", 0) })
++	time.Sleep(1000 * time.Millisecond)
++	check("minimized and back")
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/vibrancy_region.go third_party/mygo/internal/darwin/vibrancy_region.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/internal/darwin/vibrancy_region.go	2026-11-05 04:53:50
@@ -4202,7 +4300,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/vibrancy_reg
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go third_party/mygo/internal/darwin/window.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/darwin/window.go	2026-11-05 04:53:50
++++ third_party/mygo/internal/darwin/window.go	2026-11-09 15:16:31
 @@ -50,6 +50,11 @@
  )
  
@@ -4215,7 +4313,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  	b        *Backend
  	h        platform.WindowHandler
  	opts     *platform.WindowOptions
-@@ -98,6 +103,9 @@
+@@ -68,6 +73,9 @@
+ 	// radius is the corners the content view is cut to (Flyout.Radius,
+ 	// WindowOptions.CornerRadius), which the material follows.
+ 	radius int
++	// square tells that SetSquareCorners took the title off the window and
++	// the radius off its content, for a theme whose windows are square.
++	square bool
+ 	// systemBacking tells that the content view of a rounded window has
+ 	// the system's window color, which a layer cannot follow: it is
+ 	// resolved again when the appearance changes (fillSystemBacking).
+@@ -98,6 +106,9 @@
  	// tells that the backend closes it, not the user.
  	popover, popoverController id
  	popoverClosing             bool
@@ -4225,7 +4333,18 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  
  	lastMouseDown id
  	dropped       []string         // DroppedFiles
-@@ -239,7 +247,10 @@
+@@ -111,6 +122,10 @@
+ 	closed        bool
+ 	sheet         bool
+ 	trafficLights *platform.Point
++	// trafficFrames, when set, are the traffic lights' frames in content
++	// points from the top-left: the buttons sit there nearly transparent,
++	// over controls the window draws of its own (SetTrafficLightFrames).
++	trafficFrames []NSRect
+ 	// surface shows the content MyGo draws, in place of the web view.
+ 	surface *surface
+ 	// webViews are the web views under the surface (webview.go), and host
+@@ -239,7 +254,10 @@
  	w.onTop = o.AlwaysOnTop
  	w.applyLevel()
  	w.fillWindow(content)
@@ -4237,7 +4356,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  		w.roundContent(o.CornerRadius)
  	}
  
-@@ -356,7 +367,8 @@
+@@ -356,7 +374,8 @@
  // roundEffect cuts the material to the content view's corners. The glass
  // draws its rim along its own corners, which it rounds itself.
  func (w *window) roundEffect() {
@@ -4247,12 +4366,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  		return
  	}
  	if w.glass {
-@@ -767,6 +779,29 @@
- func (w *window) ContentBounds() platform.Rect {
- 	frame := msgRect(w.win, sel("frame"))
+@@ -769,6 +788,29 @@
  	return rectFromMac(msgRectToRect(w.win, sel("contentRectForFrameRect:"), frame))
-+}
-+
+ }
+ 
 +// SetAspectRatio is Window.SetAspectRatio, kept as the user resizes the
 +// window, as Electron's NativeWindowMac does: the delegate's
 +// windowWillResize:toSize:.
@@ -4274,13 +4391,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
 +		size.Width = math.Round(math.Max(size.Height-exH, 1)*w.aspect + exW)
 +	}
 +	return size
- }
- 
++}
++
  func (w *window) SetMinimumSize(s platform.Size) {
-@@ -1157,6 +1192,19 @@
- 	send(w.win, "setCollectionBehavior:", uintptr(behavior))
+ 	msgSetSize(w.win, sel("setMinSize:"), NSSize{float64(s.Width), float64(s.Height)})
  }
- 
+@@ -1153,8 +1195,21 @@
+ 			behavior = behavior&^collectionFullScreenAuxiliary | collectionFullScreenNone
+ 			w.auxiliary = false
+ 		}
++	}
++	send(w.win, "setCollectionBehavior:", uintptr(behavior))
++}
++
 +// SetHiddenInMissionControl makes the window transient (out of Mission
 +// Control) and keeps it out of the Window menu.
 +func (w *window) SetHiddenInMissionControl(v bool) {
@@ -4289,15 +4412,13 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
 +		behavior |= collectionTransient
 +	} else {
 +		behavior &^= collectionTransient
-+	}
-+	send(w.win, "setCollectionBehavior:", uintptr(behavior))
+ 	}
+ 	send(w.win, "setCollectionBehavior:", uintptr(behavior))
 +	send(w.win, "setExcludedFromWindowsMenu:", boolArg(v))
-+}
-+
+ }
+ 
  // SetIcon does nothing: macOS windows show no icon of their own.
- func (w *window) SetIcon([]byte) error        { return nil }
- func (w *window) Opacity() float64            { return msgFloat(w.win, sel("alphaValue")) }
-@@ -1223,6 +1271,7 @@
+@@ -1223,6 +1278,7 @@
  			send(w.view, "addSubview:positioned:relativeTo:", uintptr(w.effect), ^uintptr(0), 0) // NSWindowBelow
  			send(w.web, "setValue:forKey:", uintptr(nsBool(false)), uintptr(nsString("drawsBackground")))
  			w.roundEffect()
@@ -4305,7 +4426,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  		}
  		if glass {
  			send(w.effect, "setStyle:", g.style)
-@@ -1249,6 +1298,36 @@
+@@ -1249,6 +1305,76 @@
  // page's too.
  func (w *window) SetWindowButtonsTheme(string) {}
  
@@ -4322,6 +4443,46 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
 +	if !hidden {
 +		w.layoutTrafficLights()
 +	}
++	w.h.TitleBarChanged()
++}
++
++// SetSquareCorners gives the window square corners, or its own back. A
++// titled window keeps the corners the system cuts it to, whatever its
++// content draws: a square one goes borderless, as Electron's
++// roundedCorners: false, keeping its other styles, and its content
++// loses the radius it was cut to (CornerRadius). Back, it is titled again,
++// its traffic lights placed and hidden as before.
++func (w *window) SetSquareCorners(on bool) {
++	if w.closed || w.opts.Flyout != nil || w.square == on || w.IsFullScreen() {
++		return
++	}
++	w.square = on
++	withPool(func() {
++		w.setStyle(styleTitled, !on)
++		r := float64(w.radius)
++		if on {
++			r = 0
++		}
++		if w.radius > 0 {
++			msgSetFloat(send(w.view, "layer"), sel("setCornerRadius:"), r)
++			if w.effect != 0 && !w.region.set {
++				if w.glass {
++					msgSetFloat(w.effect, sel("setCornerRadius:"), r)
++				} else {
++					msgSetFloat(send(w.effect, "layer"), sel("setCornerRadius:"), r)
++				}
++			}
++		}
++		if !on && w.hiddenTitleBar() {
++			for i := uintptr(0); i < 3; i++ {
++				send(send(w.win, "standardWindowButton:", i), "setHidden:", boolArg(w.opts.HideWindowButtons))
++			}
++			if !w.opts.HideWindowButtons {
++				w.layoutTrafficLights()
++			}
++		}
++		send(w.win, "invalidateShadow")
++	})
 +	w.h.TitleBarChanged()
 +}
 +
@@ -4342,7 +4503,121 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  // removeEffect takes the material out of the window.
  func (w *window) removeEffect() {
  	if w.effect != 0 {
-@@ -2071,6 +2150,12 @@
+@@ -1282,6 +1408,9 @@
+ 	zoom := send(w.win, "standardWindowButton:", 2)
+ 	if closeBtn == 0 || zoom == 0 {
+ 		return platform.TitleBar{}
++	}
++	if f := w.trafficFrames; len(f) == 3 {
++		return platform.TitleBar{Height: int(math.Round(2*f[0].Origin.Y + f[0].Size.Height)), Left: int(math.Ceil(f[2].Origin.X + f[2].Size.Width))}
+ 	}
+ 	c, z := msgRect(closeBtn, sel("frame")), msgRect(zoom, sel("frame"))
+ 	if p := w.trafficLights; p != nil {
+@@ -1350,6 +1479,10 @@
+ 	if container == 0 {
+ 		return
+ 	}
++	if len(w.trafficFrames) == 3 {
++		w.placeTrafficFrames(closeBtn, container)
++		return
++	}
+ 	btnFrame := msgRect(closeBtn, sel("frame"))
+ 	height := btnFrame.Size.Height + 2*float64(p.Y)
+ 	winFrame := msgRect(w.win, sel("frame"))
+@@ -1363,6 +1496,76 @@
+ 	for i := uintptr(0); i < 3; i++ {
+ 		btn := send(w.win, "standardWindowButton:", i)
+ 		msgSetPoint(btn, sel("setFrameOrigin:"), NSPoint{float64(p.X) + float64(i)*gap, float64(p.Y)})
++	}
++}
++
++// trafficFrameAlpha is the traffic lights' alpha on their frames: drawn
++// nearly transparent, yet still taking the mouse.
++const trafficFrameAlpha = 0.001
++
++// SetTrafficLightFrames moves the traffic lights onto frames, in content
++// points from the top-left, and makes them nearly transparent (alpha 0.001
++// still takes the mouse): the window draws its own controls there, and
++// AppKit's buttons keep the clicks, the zoom button's tiling menu and the
++// accessibility. Nil puts them back at TrafficLightPosition.
++func (w *window) SetTrafficLightFrames(frames []platform.Frame) {
++	if w.closed || w.trafficLights == nil {
++		return
++	}
++	var next []NSRect
++	if len(frames) == 3 {
++		next = make([]NSRect, 3)
++		for i, f := range frames {
++			next[i] = NSRect{Origin: NSPoint{f.X, f.Y}, Size: NSSize{f.Width, f.Height}}
++		}
++	}
++	had := len(w.trafficFrames) == 3
++	w.trafficFrames = next
++	alpha := 1.0
++	if next != nil {
++		alpha = trafficFrameAlpha
++	}
++	for i := uintptr(0); i < 3; i++ {
++		msgSetFloat(send(w.win, "standardWindowButton:", i), sel("setAlphaValue:"), alpha)
++	}
++	if had && next == nil {
++		// Back to AppKit's size, then to TrafficLightPosition.
++		for i := uintptr(0); i < 3; i++ {
++			btn := send(w.win, "standardWindowButton:", i)
++			send(btn, "sizeToFit")
++		}
++	}
++	w.layoutTrafficLights()
++}
++
++// placeTrafficFrames lays the title bar container over the band the frames
++// are in and puts each button on its frame, nearly transparent. AppKit
++// makes the buttons anew, opaque and where it lays them, when the window is
++// titled again (SetSquareCorners back from a retro theme): they showed as a
++// second set of traffic lights beside the drawn ones. Their alpha goes
++// first, as changing it lays the title bar out again over the frames.
++func (w *window) placeTrafficFrames(closeBtn, container id) {
++	for i := uintptr(0); i < 3; i++ {
++		btn := send(w.win, "standardWindowButton:", i)
++		if msgFloat(btn, sel("alphaValue")) != trafficFrameAlpha {
++			msgSetFloat(btn, sel("setAlphaValue:"), trafficFrameAlpha)
++		}
++	}
++	winFrame := msgRect(w.win, sel("frame"))
++	bottom := 0.0
++	for _, f := range w.trafficFrames {
++		bottom = max(bottom, f.Origin.Y+f.Size.Height)
++	}
++	height := math.Ceil(bottom + 8)
++	cf := msgRect(container, sel("frame"))
++	cf.Size.Height = height
++	cf.Origin.Y = winFrame.Size.Height - height
++	msgSetRect(container, sel("setFrame:"), cf)
++	super := send(closeBtn, "superview")
++	for i := uintptr(0); i < 3; i++ {
++		f := w.trafficFrames[i]
++		base := NSRect{Origin: NSPoint{f.Origin.X, winFrame.Size.Height - f.Origin.Y - f.Size.Height}, Size: f.Size}
++		msgSetRect(send(w.win, "standardWindowButton:", i), sel("setFrame:"), msgConvertRectView(super, sel("convertRect:fromView:"), base, 0))
+ 	}
+ }
+ 
+@@ -1970,6 +2173,15 @@
+ 		method("orderWindow:relativeTo:", orderWindowRelativeTo("MyGoWindow")),
+ 		method("canBecomeKeyWindow", func(self id, _ objc.SEL) bool { return true }),
+ 		method("canBecomeMainWindow", func(self id, _ objc.SEL) bool { return true }),
++		// A borderless window (SetSquareCorners) has no button for
++		// performMiniaturize: to press, which only beeps there.
++		method("performMiniaturize:", func(self id, cmd objc.SEL, sender id) {
++			if w := theBackend.byNSWindow[self]; w != nil && w.square {
++				send(self, "miniaturize:", uintptr(sender))
++				return
++			}
++			sendSuper(self, "MyGoWindow", cmd, uintptr(sender))
++		}),
+ 		method("selectKeyViewFollowingView:", selectKeyView("MyGoWindow", false)),
+ 		method("selectKeyViewPrecedingView:", selectKeyView("MyGoWindow", true)),
+ 	})
+@@ -2071,6 +2283,12 @@
  					}
  				}
  			}),
@@ -4355,7 +4630,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  			method("windowDidResize:", func(self id, _ objc.SEL, n id) {
  				w := b().windowFor(self)
  				if w == nil {
-@@ -2226,6 +2311,16 @@
+@@ -2226,6 +2444,16 @@
  					if nav.IsMainFrame && w.programmatic {
  						w.programmatic = false
  						nav.Unasked = true
@@ -4372,7 +4647,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  					}
  					allow = w.h.WillNavigate(nav)
  					if allow && nav.IsMainFrame {
-@@ -2311,6 +2406,13 @@
+@@ -2311,6 +2539,13 @@
  					w.h.NavigationCommitted(w.URL())
  				}
  			}),
@@ -4386,7 +4661,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  			method("webView:didFinishNavigation:", func(self id, _ objc.SEL, web, nav id) {
  				if w := b().windowFor(self); w != nil {
  					w.h.LoadFinished()
-@@ -2363,6 +2465,9 @@
+@@ -2363,6 +2598,9 @@
  					UserInitiated: userInitiated(action, sendInt(action, "navigationType")),
  					Native:        uintptr(cfg),
  				}
@@ -4396,7 +4671,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  				child, ok := w.h.NewWindow(req).(*window)
  				if !ok || child == nil {
  					return 0
-@@ -2376,15 +2481,21 @@
+@@ -2376,15 +2614,21 @@
  			}),
  			method("webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:", func(self id, _ objc.SEL, web, message, frame id, handler uintptr) {
  				w := b().windowFor(self)
@@ -4421,7 +4696,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/window.go th
  			}),
  			method("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:", func(self id, _ objc.SEL, web, params, frame id, handler uintptr) {
  				w := b().windowFor(self)
-@@ -2398,6 +2509,14 @@
+@@ -2398,6 +2642,14 @@
  // a click whose handler navigates or calls window.open() included;
  // without it, the action's WKNavigationType says, a link or a form,
  // which misses those.

@@ -1499,6 +1499,10 @@ func (w *window) layoutTrafficLights() {
 	}
 }
 
+// trafficFrameAlpha is the traffic lights' alpha on their frames: drawn
+// nearly transparent, yet still taking the mouse.
+const trafficFrameAlpha = 0.001
+
 // SetTrafficLightFrames moves the traffic lights onto frames, in content
 // points from the top-left, and makes them nearly transparent (alpha 0.001
 // still takes the mouse): the window draws its own controls there, and
@@ -1519,7 +1523,7 @@ func (w *window) SetTrafficLightFrames(frames []platform.Frame) {
 	w.trafficFrames = next
 	alpha := 1.0
 	if next != nil {
-		alpha = 0.001
+		alpha = trafficFrameAlpha
 	}
 	for i := uintptr(0); i < 3; i++ {
 		msgSetFloat(send(w.win, "standardWindowButton:", i), sel("setAlphaValue:"), alpha)
@@ -1535,8 +1539,18 @@ func (w *window) SetTrafficLightFrames(frames []platform.Frame) {
 }
 
 // placeTrafficFrames lays the title bar container over the band the frames
-// are in and puts each button on its frame.
+// are in and puts each button on its frame, nearly transparent. AppKit
+// makes the buttons anew, opaque and where it lays them, when the window is
+// titled again (SetSquareCorners back from a retro theme): they showed as a
+// second set of traffic lights beside the drawn ones. Their alpha goes
+// first, as changing it lays the title bar out again over the frames.
 func (w *window) placeTrafficFrames(closeBtn, container id) {
+	for i := uintptr(0); i < 3; i++ {
+		btn := send(w.win, "standardWindowButton:", i)
+		if msgFloat(btn, sel("alphaValue")) != trafficFrameAlpha {
+			msgSetFloat(btn, sel("setAlphaValue:"), trafficFrameAlpha)
+		}
+	}
 	winFrame := msgRect(w.win, sel("frame"))
 	bottom := 0.0
 	for _, f := range w.trafficFrames {
