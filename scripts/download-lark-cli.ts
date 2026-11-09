@@ -10,6 +10,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';
+import { downloadWithRetry, githubRequestOptions } from './github-asset';
 import { execSync } from 'child_process';
 
 const LARK_CLI_VERSION = '1.0.51';
@@ -70,7 +71,7 @@ async function downloadFile(url: string, dest: string): Promise<void> {
 
         const request = (urlStr: string) => {
             https
-                .get(urlStr, response => {
+                .get(urlStr, githubRequestOptions(urlStr), response => {
                     if (response.statusCode === 302 || response.statusCode === 301) {
                         const redirectUrl = response.headers.location;
                         if (redirectUrl) {
@@ -105,18 +106,8 @@ async function downloadFile(url: string, dest: string): Promise<void> {
     });
 }
 
-/** One transient CDN/TLS hiccup must not fail a whole platform's release build. */
-async function downloadFileWithRetry(url: string, dest: string, attempts = 3): Promise<void> {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            await downloadFile(url, dest);
-            return;
-        } catch (err) {
-            if (attempt >= attempts) throw err;
-            console.warn(`Download failed (attempt ${attempt}/${attempts}): ${err instanceof Error ? err.message : err} — retrying...`);
-            await new Promise(resolve => setTimeout(resolve, attempt * 2000));
-        }
-    }
+async function downloadFileWithRetry(url: string, dest: string): Promise<void> {
+    await downloadWithRetry(url, src => downloadFile(src, dest));
 }
 
 async function downloadLarkCliBinary(binary: LarkCliBinary): Promise<void> {

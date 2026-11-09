@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -241,11 +242,22 @@ func (t k2VendorTool) fetch(platform string) (string, error) {
 // retrying a transient failure as origin's download scripts do. GitHub's
 // release downloads fail in bursts of 504s that last minutes, so the retries
 // span about three minutes.
+//
+// github.com's release-download URLs can also answer every request with a
+// 504 for hours, for some repos only, while the REST API serves the same
+// asset: from the third attempt on, such a URL is swapped for the API's.
 func k2Download(url, sum string) (string, error) {
 	var last error
+	src := url
 	for attempt := 1; attempt <= 8; attempt++ {
 		if attempt > 1 {
 			time.Sleep(time.Duration(min(attempt*5, 30)) * time.Second)
+		}
+		if attempt >= 3 && src == url {
+			if alt, err := k2GithubAPIAsset(url); err == nil && alt != "" {
+				logf("Switching to the GitHub API for %s", url)
+				src = alt
+			}
 		}
 		f, err := os.CreateTemp("", "almapack-dl-*")
 		if err != nil {
@@ -254,13 +266,18 @@ func k2Download(url, sum string) (string, error) {
 		h := sha256.New()
 		err = func() error {
 			client := &http.Client{Timeout: 15 * time.Minute}
-			resp, err := client.Get(url)
+			req, err := k2GithubRequest(src)
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Accept", "application/octet-stream")
+			resp, err := client.Do(req)
 			if err != nil {
 				return err
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
-				return fmt.Errorf("%s: %s", url, resp.Status)
+				return fmt.Errorf("%s: %s", src, resp.Status)
 			}
 			_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
 			return err
@@ -277,6 +294,63 @@ func k2Download(url, sum string) (string, error) {
 		last = err
 	}
 	return "", last
+}
+
+var k2ReleaseURL = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/([^/?#]+)$`)
+
+// k2GithubAPIBase is api.github.com; tests point it at a local server.
+var k2GithubAPIBase = "https://api.github.com"
+
+// k2GithubRequest is a GET of u. A request to the API carries a User-Agent
+// and CI's token (ALMA_DL_TOKEN), so the runners' shared IPs stay clear of
+// the anonymous rate limit; Go drops the token on the redirect to the CDN,
+// which is another host.
+func k2GithubRequest(u string) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(u, k2GithubAPIBase+"/") {
+		req.Header.Set("User-Agent", "almapack")
+		if tok := os.Getenv("ALMA_DL_TOKEN"); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	return req, nil
+}
+
+// k2GithubAPIAsset is the API URL of the asset a github.com release-download
+// URL names, or "" when u is not one.
+func k2GithubAPIAsset(u string) (string, error) {
+	m := k2ReleaseURL.FindStringSubmatch(u)
+	if m == nil {
+		return "", nil
+	}
+	req, err := k2GithubRequest(fmt.Sprintf("%s/repos/%s/%s/releases/tags/%s", k2GithubAPIBase, m[1], m[2], m[3]))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s: %s", req.URL, resp.Status)
+	}
+	var rel struct {
+		Assets []struct{ Name, URL string } `json:"assets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return "", err
+	}
+	for _, a := range rel.Assets {
+		if a.Name == m[4] {
+			return a.URL, nil
+		}
+	}
+	return "", fmt.Errorf("%s: no asset %s", req.URL, m[4])
 }
 
 // k2Unpack extracts the entries keep names (a .zip or a .tar.gz, by url)
