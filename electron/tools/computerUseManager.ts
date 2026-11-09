@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { computerUseSocketDir } from './appDirs';
 import { ComputerUseError, DaemonConnection, type WireEvent } from './computerUseConnection';
 
 export { ComputerUseError, isRetryableComputerUseError } from './computerUseConnection';
@@ -106,9 +107,11 @@ function resolveHelperBinary(): string | null {
 }
 
 function defaultSocketPath(): string {
-    // userData == ~/Library/Application Support/Alma on macOS.
-    const base = app.isReady() ? app.getPath('userData') : path.join(os.homedir(), 'Library', 'Application Support', 'Alma');
-    mkdirSync(base, { recursive: true });
+    // userData == ~/Library/Application Support/Alma on macOS. Elsewhere there
+    // is no helper; the path just must not be a macOS folder in $HOME
+    // (alma-releases#122). No mkdir here: constructing the manager must not
+    // touch the disk — spawnDaemon creates the folder.
+    const base = app.isReady() ? app.getPath('userData') : computerUseSocketDir(process.platform, os.homedir(), () => app.getPath('userData'));
 
     // One socket per helper BINARY, not one socket per machine.
     //
@@ -764,6 +767,7 @@ class ComputerUseManager {
 
     private spawnDaemon(binary: string) {
         try {
+            mkdirSync(path.dirname(this.socketPath), { recursive: true });
             const child = spawn(binary, ['daemon', '--socket', this.socketPath, '--idle-seconds', String(CU_DAEMON_IDLE_SECONDS)], {
                 stdio: ['ignore', 'pipe', 'pipe'],
                 detached: false,

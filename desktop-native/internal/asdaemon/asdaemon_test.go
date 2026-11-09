@@ -330,3 +330,28 @@ func TestAsDaemonSocketPath(t *testing.T) {
 		t.Fatalf("resolve: %q", r)
 	}
 }
+
+// alma-releases#122: off macOS the computer-use folder is Alma's config
+// dir, never ~/Library/Application Support in a Linux $HOME.
+func TestDataDirPerPlatform(t *testing.T) {
+	env := func(kv map[string]string) func(string) string {
+		return func(k string) string { return kv[k] }
+	}
+	cases := []struct {
+		goos string
+		env  map[string]string
+		want string
+	}{
+		{"darwin", map[string]string{"HOME": "/h"}, filepath.Join("/h", "Library", "Application Support", "alma")},
+		{"linux", map[string]string{"HOME": "/h"}, filepath.Join("/h", ".config", "alma")},
+		{"linux", map[string]string{"HOME": "/h", "XDG_CONFIG_HOME": "/x"}, filepath.Join("/x", "alma")},
+		{"freebsd", map[string]string{"HOME": "/h"}, filepath.Join("/h", ".config", "alma")},
+		{"windows", map[string]string{"HOME": "/h", "APPDATA": "/ad"}, filepath.Join("/ad", "alma")},
+		{"linux", map[string]string{"HOME": "/h", "ALMA_DATA_DIR": "/d"}, "/d"},
+	}
+	for _, c := range cases {
+		if got := dataDir(c.goos, env(c.env)); got != c.want {
+			t.Errorf("%s %v: got %q, want %q", c.goos, c.env, got, c.want)
+		}
+	}
+}

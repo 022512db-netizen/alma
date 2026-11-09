@@ -1655,7 +1655,13 @@ Environment:
             }
             // Search through archived thread markdown files
             const settings = await api('GET', '/api/settings');
-            const workspacePath = settings?.workspace?.path || _path.join(_os.homedir(), 'Library', 'Application Support', 'alma', 'workspaces', 'default');
+            // Fallback = the server's userData/workspaces/default, per platform
+            // (Linux: ~/.config/alma, not a macOS folder; alma-releases#122).
+            const dataDir = process.env.ALMA_DATA_DIR
+                || (process.platform === 'darwin' ? _path.join(_os.homedir(), 'Library', 'Application Support', 'alma')
+                    : process.platform === 'win32' ? _path.join(process.env.APPDATA || _path.join(_os.homedir(), 'AppData', 'Roaming'), 'alma')
+                        : _path.join(process.env.XDG_CONFIG_HOME || _path.join(_os.homedir(), '.config'), 'alma'));
+            const workspacePath = settings?.workspace?.path || _path.join(dataDir, 'workspaces', 'default');
             const threadsDir = _path.join(workspacePath, 'threads');
             if (!_fs.existsSync(threadsDir)) {
                 console.log('No thread archives yet. Archives are created automatically every 5 minutes.');

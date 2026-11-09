@@ -35,6 +35,7 @@ import {
     type SkyDirection,
     type SkySelectionType,
 } from './sky-compat';
+import { almaConfigDir, computerUseSocketDir } from '../tools/appDirs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -255,8 +256,10 @@ function resolveHelperBinary(): string | null {
 }
 
 function defaultSocketPath(): string {
-    const base = path.join(os.homedir(), 'Library', 'Application Support', 'Alma');
-    mkdirSync(base, { recursive: true });
+    // No mkdir here: the client is built at module load, and creating a
+    // macOS-shaped folder in $HOME on Linux was alma-releases#122.
+    // spawnDaemon creates the folder.
+    const base = computerUseSocketDir(process.platform, os.homedir(), () => almaConfigDir(process.platform, os.homedir(), process.env));
     // Must match computerUseManager.defaultSocketPath(): one socket per helper
     // binary, so an installed app and a dev build never share a daemon. They
     // declare the same bundle identifier but carry different signatures, and a
@@ -409,6 +412,7 @@ class DaemonClient {
 
     private spawnDaemon(binary: string): void {
         try {
+            mkdirSync(path.dirname(this.socketPath), { recursive: true });
             const child = spawn(
                 binary, // Must match CU_DAEMON_IDLE_SECONDS in computerUseManager.ts: whichever
                 // process starts the daemon sets its lifetime for both.

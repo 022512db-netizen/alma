@@ -7,6 +7,7 @@ import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { databaseService } from '../database-sqlite';
+import { chromeExtensionDir } from './appDirs';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -1516,11 +1517,13 @@ class ChromeRelayManager {
     }
 
     private getStablePath(): string {
-        return path.join(os.homedir(), 'alma', 'chrome-extension');
+        // ~/alma/chrome-extension on macOS/Windows; Alma's data dir on Linux,
+        // not a folder in $HOME (alma-releases#122). See appDirs.ts.
+        return chromeExtensionDir(process.platform, os.homedir(), () => app.getPath('userData'), existsSync);
     }
 
     getExtensionPath(): string {
-        // Always return the user-friendly stable path (~/.alma/chrome-extension/)
+        // Always return the stable path (see getStablePath)
         // Auto-copy from bundled path if not yet copied
         const stablePath = this.getStablePath();
         if (!existsSync(path.join(stablePath, 'manifest.json'))) {
