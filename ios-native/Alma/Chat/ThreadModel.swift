@@ -789,11 +789,18 @@ final class ThreadModel {
         case "message_updated", "message_sync", "message_streaming":
             guard let m = ChatMessage(e.data) else { break }
             ledger.markLiveWrite(m.id)
+            let hadVoice = messages.first(where: { $0.id == m.id })?.metadata.voice != nil
             if accumulators[m.id] != nil {
                 accumulators[m.id]!.reconcile(snapshot: m, authoritative: e.type == "message_sync")
                 replace(accumulators[m.id]!.message)
             } else {
                 ledger.merge(m, into: &messages)
+            }
+            // A reply's voice lands after the turn has ended; its capsule
+            // grows the last row, and a reader following the end stays
+            // there instead of the answer sliding under the composer.
+            if !hadVoice, m.metadata.voice != nil, messages.last?.id == m.id {
+                streamTick &+= 1
             }
         case "message_deleted":
             guard let id = e.data["id"]?.string else { break }
