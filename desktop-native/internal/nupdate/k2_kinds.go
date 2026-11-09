@@ -321,6 +321,7 @@ Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 // file of another name, relaunch outside the old AppImage's environment.
 const k2AppImageHelper = `#!/bin/sh
 pid="$1"; target="$2"; new="$3"; work="$4"; dest="$5"
+cd / || exit 1
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
 if ! mv -f "$new" "$dest"; then echo "move failed" >"$work/failed"; exit 1; fi

@@ -207,7 +207,9 @@ func (up *Update) x4Install(ctx context.Context, progress func(done, total int64
 	}
 	args := append([]string{script, fmt.Sprint(pid), work, c.Exe}, sudo...)
 	cmd := exec.Command("/bin/sh", args...)
-	cmd.Dir = work
+	// Not work: the helper removes it, and the app it relaunches would
+	// inherit a deleted working directory (Discord: 3wann).
+	cmd.Dir = "/"
 	if err := ge1Arm(c, work); err != nil {
 		return err
 	}
@@ -230,6 +232,7 @@ func (up *Update) x4Install(ctx context.Context, progress func(done, total int64
 // "failed" and the log), then remove the work dir.
 const x4PackageHelper = `#!/bin/sh
 pid="$1"; work="$2"; exe="$3"; shift 3
+cd / || exit 1
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
 case "$1" in

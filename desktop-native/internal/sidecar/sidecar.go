@@ -126,6 +126,7 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 // command is the server's process for l.
 func command(l *Launch, port int, opts Options) *exec.Cmd {
 	cmd := exec.Command(l.Name, l.Args...)
+	cmd.Dir = workDir()
 	cmd.Env = append(append(os.Environ(), l.Env...), "ALMA_PORT="+strconv.Itoa(port))
 	if d := opts.DataDir; d != "" {
 		cmd.Env = append(cmd.Env, "ALMA_DATA_DIR="+d)
@@ -145,6 +146,25 @@ func command(l *Launch, port int, opts Options) *exec.Cmd {
 		cmd.Stdout, cmd.Stderr = opts.Output, opts.Output
 	}
 	return cmd
+}
+
+// workDir is where the server starts: the app's own working directory
+// while it still exists, else the home folder. The Linux package updater
+// relaunches the app from its work dir and then removes that dir, and a
+// server started in a removed directory dies on Node's process.cwd()
+// (ENOENT uv_cwd) before it listens (Discord: 3wann).
+func workDir() string {
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(wd); err == nil {
+			return ""
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if st, err := os.Stat(home); err == nil && st.IsDir() {
+			return home
+		}
+	}
+	return string(filepath.Separator)
 }
 
 // fa6WaitHealthy waits until the server just started answers. A server

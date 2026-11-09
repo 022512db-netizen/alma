@@ -489,6 +489,7 @@ func relaunchCommand(c *Config) []string {
 // the relaunch marker exists, then remove the work dir.
 const unixHelper = `#!/bin/sh
 pid="$1"; target="$2"; new="$3"; work="$4"; shift 4
+cd / || exit 1
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
 if ! mv "$target" "$work/old"; then echo "move aside failed" >"$work/failed"; exit 1; fi
