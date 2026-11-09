@@ -62,12 +62,11 @@ func (a *App) palShortcuts(c *ui.Context) {
 	if a.palKey(c, "searchThreads") {
 		a.openPalette()
 	}
-	if !a.mxToastOwnsSend() && a.palKey(c, "sendMessage") { // a stacked toast's Enter first (mx_toast.go)
-		// app:sendMessage: the focused composer submits (composer area).
-		if fn := palHooks["send-message"]; fn != nil {
-			fn(a)
-		}
-	}
+	// sendMessage is not a window shortcut: app:sendMessage only submits
+	// the focused composer, and the composer's OnTextKey matches the
+	// binding itself (composer.go). Registered here, a Cmd+Enter or
+	// Ctrl+Enter binding was claimed by the window ahead of the text
+	// area, which then never saw the key, and nothing sent.
 	if a.palKey(c, "openSettings") {
 		a.showSettings("", "")
 	}

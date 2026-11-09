@@ -149,15 +149,6 @@ func (a *App) mxToastEnter(s string) bool {
 	return true
 }
 
-// mxToastOwnsSend reports that the sendMessage binding is a bare Enter
-// while a stacked toast is up: bindEnterToToastAction listens in the
-// capture phase, before KeybindingManager, so the binding leaves Enter to
-// the toast (palette_keys.go).
-func (a *App) mxToastOwnsSend() bool {
-	v, ok := a.palBinding("sendMessage")
-	return ok && v == "Enter" && a.mxToastLive()
-}
-
 // mxToastLive reports a stacked toast still up.
 func (a *App) mxToastLive() bool {
 	for _, it := range a.toasts {
