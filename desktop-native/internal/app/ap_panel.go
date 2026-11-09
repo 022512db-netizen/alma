@@ -388,7 +388,7 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 	mac := runtime.GOOS == "darwin"
 	row := ui.Row(c.Key("ap-head")).MinHeight(39).Padding(6.5, 9.75).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		Shrink(0).FillWidth().BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5))
-	if !mac {
+	if !gwmBareCorner() {
 		row.PaddingEnd(84.5) // windowChromeRightPadding: 6.5rem for the window controls
 	}
 	if full {

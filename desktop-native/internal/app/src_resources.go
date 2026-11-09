@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -371,10 +370,10 @@ func (a *App) srcResourcesButton(c *ui.Context, p *theme.Palette) {
 		a.srcS().res.open = false
 		return
 	}
-	// right = (isMac ? 4 : 116), the box's pr-2 on top; clear of the crew
-	// pill with an 8px gap when the two would meet.
+	// right = (isMac || windowControlsHidden ? 4 : 116), the box's pr-2 on
+	// top; clear of the crew pill with an 8px gap when the two would meet.
 	right := float32(116)
-	if runtime.GOOS == "darwin" {
+	if gwmBareCorner() {
 		right = 4
 	}
 	rr := right + 8

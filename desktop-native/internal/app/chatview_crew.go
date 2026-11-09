@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -466,11 +465,12 @@ func (a *App) cvCrewJumpTick(c *ui.Context) {
 // ---- view ----
 
 // cvCrewPillRight is the pill's right inset in the main pane's title row:
-// right-14 beside the macOS traffic-light-free corner, else right-[116px]
-// clear of the window controls — both from the Electron pane's right edge,
-// which sits cvCrewPaneInset in from the native title row's.
+// right-14 beside a bare corner (macOS, or a tiling WM that hides the
+// window controls: TitleBar.tsx's bareCorner), else right-[116px] clear of
+// the window controls — both from the Electron pane's right edge, which
+// sits cvCrewPaneInset in from the native title row's.
 func cvCrewPillRight() float32 {
-	if runtime.GOOS == "darwin" {
+	if gwmBareCorner() {
 		return 45.5 + cvCrewPaneInset
 	}
 	return 116 + cvCrewPaneInset

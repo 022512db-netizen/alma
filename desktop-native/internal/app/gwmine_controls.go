@@ -102,6 +102,14 @@ func gwmHideFor(goos string, env func(string) string) bool {
 	return false
 }
 
+// gwmBareCorner is TitleBar.tsx's bareCorner (less the retro themes): the
+// window's top-right corner holds no window controls — macOS, whose
+// traffic lights sit at the left, or a tiling WM that hides them (Omarchy:
+// the crew pill stopped 116px short of the edge — Discord: alextjy).
+func gwmBareCorner() bool {
+	return runtime.GOOS == "darwin" || gwmHideWindowControls()
+}
+
 // gwmWindowControls is WindowControls.tsx's Windows/Linux cluster for w:
 // minimize, maximize/restore and close, 26px ghost squares with a 3.25px
 // radius; close hovers bg-destructive with a white glyph. It returns the
