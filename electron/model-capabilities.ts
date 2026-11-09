@@ -10,6 +10,7 @@
 
 import { databaseService } from './database-sqlite';
 import { networkFetch } from './network';
+import { fetchJsonWithDeadline } from './fetch-json-deadline';
 import { StoredModelCapabilities } from './database-schema';
 import { getAihubmixModelMetadata, getCachedAihubmixModelMetadata } from './aihubmix-model-catalog';
 
@@ -108,7 +109,15 @@ interface CapabilitiesCache {
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for memory cache refresh
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
-const FETCH_TIMEOUT_MS = 10_000; // 10 seconds timeout for API fetch
+// ONE deadline for the whole refresh: headers + ~6 MB body + parse. A timer
+// that only covers the headers (what networkFetch's own timeout does) let a
+// body that stalled after the headers — e.g. a TUN proxy coming up right
+// after login — keep the refresh pending forever.
+const REFRESH_TIMEOUT_MS = 30_000;
+// With no cache at all (fresh install, empty DB) callers wait for the first
+// refresh, but never longer than this; past it they get the heuristics and the
+// refresh keeps going in the background.
+const NO_CACHE_WAIT_MS = 10_000;
 
 // Backoff after a failed models.dev fetch. Without this, a failure leaves
 // `capabilitiesCache` null, so `ensureCacheLoaded()` takes its "no cache at all,
@@ -160,22 +169,6 @@ function transformApiModelToCapabilities(apiModel: ModelsDevApiModel): ModelCapa
 }
 
 /**
- * Fetch with timeout helper
- */
-async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-        // Use networkFetch so proxy settings (and custom user agent) apply here too
-        const response = await networkFetch(url, { signal: controller.signal });
-        return response;
-    } finally {
-        clearTimeout(timeoutId);
-    }
-}
-
-/**
  * Load capabilities from database into memory cache
  */
 function loadCapabilitiesFromDatabase(): void {
@@ -185,19 +178,26 @@ function loadCapabilitiesFromDatabase(): void {
         const dbEntries = databaseService.getAllModelCapabilitiesCache();
         if (dbEntries.length > 0) {
             const data: Record<string, ModelCapabilities> = {};
-            let oldestFetchedAt = Date.now();
+            // The cache's age is the time of the LAST refresh, i.e. the newest
+            // row. Every refresh rewrites all current rows with one timestamp, but
+            // rows for models models.dev has since dropped are never deleted and
+            // keep their old timestamp — taking the oldest row made the cache
+            // look stale forever after any restart. Clamp future timestamps
+            // (clock changes) to now so a bad row cannot pin the cache "fresh".
+            const now = Date.now();
+            let newestFetchedAt = 0;
 
             for (const entry of dbEntries) {
                 data[entry.id] = entry.capabilities as ModelCapabilities;
                 const entryFetchedAt = new Date(entry.fetchedAt).getTime();
-                if (entryFetchedAt < oldestFetchedAt) {
-                    oldestFetchedAt = entryFetchedAt;
+                if (Number.isFinite(entryFetchedAt) && entryFetchedAt > newestFetchedAt) {
+                    newestFetchedAt = entryFetchedAt;
                 }
             }
 
             capabilitiesCache = {
                 data,
-                fetchedAt: oldestFetchedAt,
+                fetchedAt: Math.min(newestFetchedAt, now),
             };
 
             console.log(`[ModelCapabilities] Loaded ${dbEntries.length} model capabilities from database cache`);
@@ -271,12 +271,8 @@ export function mergeUnprefixedCapabilities(
  */
 async function fetchCapabilitiesFromApi(): Promise<void> {
     try {
-        const response = await fetchWithTimeout(MODELS_DEV_API_URL, FETCH_TIMEOUT_MS);
-        if (!response.ok) {
-            throw new Error(`Failed to fetch models.dev API: ${response.status}`);
-        }
-
-        const apiData: ModelsDevApiResponse = await response.json();
+        // networkFetch so proxy settings (and the custom user agent) apply here too.
+        const apiData = await fetchJsonWithDeadline<ModelsDevApiResponse>(networkFetch, MODELS_DEV_API_URL, {}, REFRESH_TIMEOUT_MS, 'models.dev');
         const capabilities: Record<string, ModelCapabilities> = {};
         const dbEntries: Array<{ modelId: string; capabilities: StoredModelCapabilities }> = [];
         // Which provider currently backs each unprefixed entry — see mergeUnprefixed.
@@ -344,7 +340,29 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
 }
 
 /**
- * Ensure capabilities cache is loaded and fresh
+ * Start a models.dev refresh unless one is already running. The inflight
+ * promise is ALWAYS cleared when the refresh settles, and the refresh itself
+ * always settles (fetchCapabilitiesFromApi never rejects and its network part
+ * is bounded by REFRESH_TIMEOUT_MS), so a stuck refresh can never pin it.
+ */
+function startRefresh(): Promise<void> {
+    if (!fetchPromise) {
+        const refresh = fetchCapabilitiesFromApi().finally(() => {
+            if (fetchPromise === refresh) fetchPromise = null;
+        });
+        fetchPromise = refresh;
+    }
+    return fetchPromise;
+}
+
+/**
+ * Ensure capabilities cache is loaded and fresh.
+ *
+ * This sits on the chat path (resolveModelCapabilities → contextWindow for
+ * AutoCompact), so it must not make a turn wait on the network when there is
+ * anything to serve: with a cache (DB or memory) a stale entry is served and
+ * the refresh runs purely in the background — no caller awaits it, not even
+ * one that arrives while it is inflight.
  */
 async function ensureCacheLoaded(): Promise<void> {
     // First, try to load from database if not loaded yet
@@ -359,32 +377,27 @@ async function ensureCacheLoaded(): Promise<void> {
         return;
     }
 
-    // If already fetching, wait for that request
-    if (fetchPromise) {
-        await fetchPromise;
-        return;
-    }
-
     // A recent fetch failed: do not pay for another one yet. Callers get whatever
     // cache exists (possibly none, which means heuristics) and move on.
-    if (lastFetchFailureAt !== 0 && now - lastFetchFailureAt < FETCH_RETRY_BACKOFF_MS) {
-        return;
-    }
+    const inBackoff = lastFetchFailureAt !== 0 && now - lastFetchFailureAt < FETCH_RETRY_BACKOFF_MS;
 
-    // Start new fetch (in background if we have db cache, otherwise wait)
     if (capabilitiesCache) {
-        // We have db cache, fetch in background to update
-        fetchPromise = fetchCapabilitiesFromApi().finally(() => {
-            fetchPromise = null;
-        });
-        // Don't await - return immediately with existing cache
+        // Stale cache: serve it, refresh in the background.
+        if (!inBackoff) void startRefresh();
         return;
     }
 
-    // No cache at all, must wait for fetch
-    fetchPromise = fetchCapabilitiesFromApi();
-    await fetchPromise;
-    fetchPromise = null;
+    if (!fetchPromise && inBackoff) return;
+
+    // No cache at all: wait for the (bounded) first refresh, but only up to
+    // NO_CACHE_WAIT_MS — past that the heuristics answer and the refresh keeps
+    // going in the background.
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        await Promise.race([startRefresh(), new Promise<void>(resolve => (waitTimer = setTimeout(resolve, NO_CACHE_WAIT_MS)))]);
+    } finally {
+        if (waitTimer) clearTimeout(waitTimer);
+    }
 }
 
 /**

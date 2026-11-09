@@ -86,4 +86,27 @@ describe('AIHubMix detailed model catalog', () => {
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         warn.mockRestore();
     });
+
+    it('gives up on a body that stalls after the headers instead of hanging every caller', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const fetchImpl = vi.fn(
+                async () =>
+                    new Response(new ReadableStream({ start: c => c.enqueue(new TextEncoder().encode('{"data":[')) }), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    })
+            );
+            const pending = getAihubmixModelCatalog(fetchImpl);
+            await vi.advanceTimersByTimeAsync(3_500);
+            await expect(pending).resolves.toEqual(new Map());
+            // Failure recorded: the next call does not start another doomed fetch.
+            await expect(getAihubmixModelCatalog(fetchImpl)).resolves.toEqual(new Map());
+            expect(fetchImpl).toHaveBeenCalledTimes(1);
+        } finally {
+            warn.mockRestore();
+            vi.useRealTimers();
+        }
+    });
 });

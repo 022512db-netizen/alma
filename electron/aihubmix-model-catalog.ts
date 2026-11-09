@@ -1,3 +1,4 @@
+import { fetchJsonWithDeadline } from './fetch-json-deadline';
 import { networkFetch } from './network';
 import type { StoredModelCapabilities } from './database-schema';
 import { AIHUBMIX_REQUEST_ROOT_URL } from '../src/lib/aihubmix';
@@ -106,15 +107,17 @@ export function parseAihubmixModelCatalog(payload: unknown): Map<string, Aihubmi
 }
 
 async function refreshCatalog(fetchImpl: typeof fetch): Promise<CatalogCache | null> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-        const response = await fetchImpl(AIHUBMIX_MODEL_CATALOG_URL, {
-            headers: { 'Content-Type': 'application/json', 'APP-Code': 'OJQA1051' },
-            signal: controller.signal,
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        const models = parseAihubmixModelCatalog(await response.json());
+        // One deadline over headers + body + parse: a body that stalls after the
+        // headers must not leave this refresh (and everyone awaiting it) pending.
+        const json = await fetchJsonWithDeadline(
+            fetchImpl,
+            AIHUBMIX_MODEL_CATALOG_URL,
+            { headers: { 'Content-Type': 'application/json', 'APP-Code': 'OJQA1051' } },
+            FETCH_TIMEOUT_MS,
+            'AIHubMix model catalog'
+        );
+        const models = parseAihubmixModelCatalog(json);
         const result = { models, fetchedAt: Date.now() };
         cache = result;
         lastFailureAt = 0;
@@ -123,8 +126,6 @@ async function refreshCatalog(fetchImpl: typeof fetch): Promise<CatalogCache | n
         lastFailureAt = Date.now();
         console.warn('[AIHubMix] Detailed model catalog unavailable:', error instanceof Error ? error.message : error);
         return cache;
-    } finally {
-        clearTimeout(timeout);
     }
 }
 
@@ -133,11 +134,15 @@ export async function getAihubmixModelCatalog(fetchImpl: typeof fetch = networkF
     if (cache && now - cache.fetchedAt < CACHE_TTL_MS) return cache.models;
     if (!cache && lastFailureAt && now - lastFailureAt < FETCH_FAILURE_BACKOFF_MS) return new Map();
 
-    if (!fetchPromise) {
-        fetchPromise = refreshCatalog(fetchImpl).finally(() => {
-            fetchPromise = null;
+    if (!fetchPromise && !(cache && lastFailureAt && now - lastFailureAt < FETCH_FAILURE_BACKOFF_MS)) {
+        const refresh = refreshCatalog(fetchImpl).finally(() => {
+            if (fetchPromise === refresh) fetchPromise = null;
         });
+        fetchPromise = refresh;
     }
+    // A stale catalog is served as-is while the refresh runs in the background;
+    // only a cold start waits (bounded by FETCH_TIMEOUT_MS).
+    if (cache) return cache.models;
     return (await fetchPromise)?.models ?? new Map();
 }
 
