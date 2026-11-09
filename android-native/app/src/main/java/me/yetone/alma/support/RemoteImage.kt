@@ -55,7 +55,8 @@ object ImageCache {
         val img = try {
             if (api == null) null else {
                 val data = api.imageData(url)
-                withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size) }
+                val screen = screenPixels()
+                withContext(Dispatchers.Default) { decode(data, screen) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             task.complete(null)
@@ -75,6 +76,66 @@ object ImageCache {
 
     /** Synchronous peek, so a re-composed row shows a cached image without a placeholder frame. */
     fun cached(url: String): Bitmap? = images[url]
+
+    /** Enough for a sharp lightbox and a 260 dp bubble (Swift: `displayPixels`). */
+    const val DISPLAY_PIXELS = 1600
+    /** The tallest a chat image is drawn, in dp (RemoteImage's default). */
+    const val DISPLAY_HEIGHT_DP = 260
+
+    private fun screenPixels(): Pair<Int, Int> {
+        val m = android.content.res.Resources.getSystem().displayMetrics
+        return Pair(maxOf(m.widthPixels, m.heightPixels), (DISPLAY_HEIGHT_DP * m.density).toInt())
+    }
+
+    /**
+     * Longest side to keep of a w x h picture: as many pixels as it can be
+     * drawn with — up to `tall` high and the screen's width — never fewer
+     * than `floor`, never more than it has. Port of Swift `chatPixels`.
+     */
+    fun chatPixels(w: Int, h: Int, floor: Int, screenLong: Int, tall: Int): Int {
+        if (w <= 0 || h <= 0) return floor
+        val drawn = if (w > h) minOf(screenLong, (tall.toLong() * w / h).toInt()) else tall
+        return minOf(maxOf(floor, drawn), maxOf(w, h))
+    }
+
+    /** Power-of-two decode subsampling that still leaves twice `target` to filter down from. */
+    fun sampleSize(long: Int, target: Int): Int {
+        var s = 1
+        while (long / (s * 2) >= target * 2) s *= 2
+        return s
+    }
+
+    /**
+     * Decoded off the main thread at the size it's shown. Drawing a 3000 px
+     * screenshot into a ~950 px bubble left the shrinking to the GPU's
+     * bilinear sampler, which skips texels past 2x: text came out grainy
+     * ("docs" read as "dacs"). Here it's halved with filtering until it
+     * fits, and mipmapped for whatever the draw still shrinks.
+     */
+    internal fun decode(data: ByteArray, screen: Pair<Int, Int>): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        val target = chatPixels(w, h, DISPLAY_PIXELS, screen.first, screen.second)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(maxOf(w, h), target) }
+        var bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null
+        while (true) {
+            val long = maxOf(bmp.width, bmp.height)
+            if (long <= target) break
+            val f = maxOf(0.5, target.toDouble() / long)
+            val next = Bitmap.createScaledBitmap(
+                bmp,
+                maxOf(1, Math.round(bmp.width * f).toInt()),
+                maxOf(1, Math.round(bmp.height * f).toInt()),
+                true,
+            )
+            if (next !== bmp) bmp.recycle()
+            bmp = next
+        }
+        bmp.setHasMipMap(true)
+        return bmp
+    }
 }
 
 @Composable
