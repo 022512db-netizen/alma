@@ -45,6 +45,15 @@ final class DirectBackend: Backend, @unchecked Sendable {
     let base: URL
     let identity: BackendIdentity?
     private let session: URLSession
+    /// A task started on an invalidated session raises an Objective-C
+    /// exception Swift cannot catch, and the app aborts. Switching computers
+    /// shuts this backend down while work that captured it (a Live
+    /// Activity's DELETE when it is dismissed, a poll mid-flight) can still
+    /// call in, so: once closed, calls throw `cancelled`; the session is
+    /// invalidated only when no call is between the check and its task.
+    private let gate = NSLock()
+    private var closed = false
+    private var inFlight = 0
     var displayName: String { base.host ?? base.absoluteString }
     var isEncrypted: Bool { base.scheme == "https" }
 
@@ -69,6 +78,8 @@ final class DirectBackend: Backend, @unchecked Sendable {
     }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+        try enter()
+        defer { leave() }
         let (data, resp) = try await session.data(for: makeRequest(method, path, headers: headers, body: body))
         let http = resp as? HTTPURLResponse
         var h: [String: String] = [:]
@@ -79,6 +90,8 @@ final class DirectBackend: Backend, @unchecked Sendable {
     }
 
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+        try enter()
+        defer { leave() }
         let (bytes, resp) = try await session.bytes(for: makeRequest(method, path, headers: headers, body: body))
         let http = resp as? HTTPURLResponse
         var h: [String: String] = [:]
@@ -107,13 +120,42 @@ final class DirectBackend: Backend, @unchecked Sendable {
         var comps = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"
         // Appended as text so a `?query` in the path stays a query.
+        try enter()
+        defer { leave() }
         let task = session.webSocketTask(with: URL(string: comps.url!.absoluteString + path)!)
         task.maximumMessageSize = 64 * 1024 * 1024
         task.resume()
         return DirectSocket(task: task)
     }
 
-    func shutdown() async { session.invalidateAndCancel() }
+    func shutdown() async {
+        let now = gate.withLock {
+            guard !closed else { return false }
+            closed = true
+            return inFlight == 0
+        }
+        if now {
+            session.invalidateAndCancel()
+        } else {
+            // The last call to leave invalidates; cancel what is running so it leaves soon.
+            for task in await session.allTasks { task.cancel() }
+        }
+    }
+
+    private func enter() throws {
+        try gate.withLock {
+            if closed { throw URLError(.cancelled) }
+            inFlight += 1
+        }
+    }
+
+    private func leave() {
+        let last = gate.withLock {
+            inFlight -= 1
+            return closed && inFlight == 0
+        }
+        if last { session.invalidateAndCancel() }
+    }
 }
 
 final class DirectSocket: BackendSocket, @unchecked Sendable {
