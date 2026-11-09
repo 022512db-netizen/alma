@@ -157,18 +157,28 @@ const defaultProfile: ToolResultCleaningProfile = {
     },
 };
 
+// Command output is what the model ran the command to read. These limits were
+// 1,500 characters per stream and 3,800 for the whole result, which compacted
+// an ordinary successful command — 71 lines, 2,388 bytes — into a tail plus an
+// "INCOMPLETE MODEL-VISIBLE OUTPUT" notice, and the whole-result cap shrank both
+// streams further whenever stdout and stderr were each well under their own
+// limit. The runaway case (a build log, a cat of a binary) is already clipped
+// upstream by outputBudget.ts; this is the per-result ceiling past that, sized
+// so a normal command's output arrives whole and only genuinely large output is
+// compacted and spilled. The serialized cap leaves room for both streams at
+// their limits plus JSON escaping, so it never squeezes outputs that each fit.
 const bashProfile: ToolResultCleaningProfile = {
     ...defaultProfile,
-    maxSerializedChars: 3_800,
+    maxSerializedChars: 24_000,
     stringLimits: {
         ...defaultProfile.stringLimits,
-        stdout: 1_500,
-        stderr: 1_500,
+        stdout: 12_000,
+        stderr: 6_000,
     },
     lineLimits: {
         ...defaultProfile.lineLimits,
-        stdout: 120,
-        stderr: 120,
+        stdout: 400,
+        stderr: 200,
     },
 };
 

@@ -43,9 +43,11 @@ describe('cleanToolResult', () => {
     });
 
     it('compacts bash stdout and stderr while preserving execution metadata', () => {
+        // No archive, so the marker carries the rerun hint rather than a path.
+        vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(null);
         const result = cleanToolResult('Bash', {
-            stdout: `\u001b[31m${'line\n'.repeat(220)}`,
-            stderr: 'error\n'.repeat(180),
+            stdout: `\u001b[31m${'line\n'.repeat(3_000)}`,
+            stderr: 'error\n'.repeat(1_500),
             exitCode: 1,
             timedOut: false,
         }) as {
@@ -60,8 +62,27 @@ describe('cleanToolResult', () => {
         expect(result.stdout).not.toContain('\u001b[31m');
         expect(result.stdout).toContain('alma compacted');
         expect(result.stderr).toContain('BashOutput filter');
-        expect(result.stdout.length).toBeLessThan(1_700);
-        expect(result.stderr.length).toBeLessThan(1_700);
+        expect(result.stdout.length).toBeLessThan(12_200);
+        expect(result.stderr.length).toBeLessThan(6_200);
+        vi.restoreAllMocks();
+    });
+
+    // Field report: a successful command printed 71 lines / 2,388 bytes and came
+    // back as a tail plus "INCOMPLETE MODEL-VISIBLE OUTPUT" with
+    // stdoutComplete=false — the Bash limit was 1,500 characters per stream.
+    it('delivers an ordinary command output whole, with its complete receipt intact', () => {
+        const stdout = Array.from({ length: 71 }, (_, i) => `drwxr-xr-x  5 user staff  160 Nov  9 15:01 entry-${String(i).padStart(2, '0')}`).join('\n');
+        expect(stdout.length).toBeGreaterThan(2_300);
+        const source = { stdout, stderr: '', stdoutComplete: true, stderrComplete: true, exitCode: 0, durationMs: 40, timedOut: false, cwd: '/w', background: false };
+        expect(cleanToolResult('Bash', source)).toEqual(source);
+        expect(cleanToolResult('BashOutput', { stdout, stderr: '' })).toEqual({ stdout, stderr: '' });
+    });
+
+    it('does not squeeze streams that each fit just because together they are long', () => {
+        const stdout = 'out line of moderate length\n'.repeat(300);
+        const stderr = 'warn: something noteworthy here\n'.repeat(150);
+        const source = { stdout, stderr, stdoutComplete: true, stderrComplete: true, exitCode: 0 };
+        expect(cleanToolResult('Bash', source)).toEqual(source);
     });
 
     it('leaves Read output untouched so edit workflows keep exact source text', () => {
@@ -77,7 +98,7 @@ describe('cleanToolResult', () => {
     it.each([true, false])('never turns a retained source EOF into complete-read coverage (archive=%s)', archived => {
         const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(archived ? { path: '/tmp/self-fixture.log', lines: 201, bytes: 9000 } : null);
         try {
-            const original = 'self-fixture source line\n'.repeat(200) + 'END OF MESSAGE PAGES';
+            const original = 'self-fixture source line\n'.repeat(1_000) + 'END OF MESSAGE PAGES';
             const result = cleanToolResult('Bash', { stdout: original, exitCode: 0 }) as { stdout: string; exitCode: number };
             expect(result.exitCode).toBe(0);
             expect(result.stdout).toContain('END OF MESSAGE PAGES');
@@ -101,8 +122,8 @@ describe('cleanToolResult', () => {
         const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(null);
         try {
             const streams = {
-                stdout: 'self fixture original\n'.repeat(200),
-                stderr: 'self fixture error\n'.repeat(200),
+                stdout: 'self fixture original\n'.repeat(1_000),
+                stderr: 'self fixture error\n'.repeat(1_000),
                 stdoutComplete: true,
                 stderrComplete: true,
                 stdoutTruncated: false,
