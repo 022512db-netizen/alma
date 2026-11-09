@@ -37,7 +37,9 @@ fun RouteTitle(
                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Theme.Text.primary),
             )
         }
-        T(title, IosFont.headline, Theme.Text.primary, maxLines = 1)
+        // The title gives way first: squeezed, it truncates while the
+        // chevron and the route glyph keep their room inside the row.
+        T(title, IosFont.headline, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
         if (chevron) Sym("chevron.down", 9.dp, Sys.secondaryLabel)
         AnimatedVisibility(route != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
             Sym(if (route == TunnelRoute.Direct) "wifi" else "globe", 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),

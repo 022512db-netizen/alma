@@ -508,7 +508,10 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         val side = maxOf(lw, rw)
         val centred = natural <= w - 2 * side
         val room = if (centred) (w - 2 * side).coerceAtLeast(0) else (w - lw - rw).coerceAtLeast(0)
-        val t = t0.measure(loose.copy(maxWidth = room))
+        // Too little room for even a short title (a narrow phone with a back
+        // button and two groups): leave it out rather than squeeze its
+        // trailing glyphs into the gap between the groups (OnePlus 13T).
+        val t = if (room < minOf(natural, 44.dp.roundToPx())) null else t0.measure(loose.copy(maxWidth = room))
         layout(w, h) {
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
@@ -516,8 +519,10 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
             // between the sides (measured in a chat: centre at (back +
             // group) / 2); a plain title sits flush after the back button
             // (measured: a file preview's name beside its three actions).
-            val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
-            t.place(x, (h - t.height) / 2)
+            if (t != null) {
+                val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
+                t.place(x, (h - t.height) / 2)
+            }
         }
     }
 }
