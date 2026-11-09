@@ -1088,6 +1088,47 @@ describe('HerdrCoreSource', () => {
             expect(labels()).toEqual([]);
         });
 
+        // pi's screen just after `/new`: the talk cleared, and nothing below the line but the composer and footer.
+        const afterNew = [
+            ' v1.5.0',
+            ' escape interrupt · ctrl+c/ctrl+d clear/exit',
+            '',
+            ' ✓ New session started',
+            '',
+            ' Deepseek-V4.1-Flash · routing group > ~/work/app > main',
+            '────────────────────────────────────────',
+            '> ',
+            '────────────────────────────────────────',
+            '',
+        ].join('\n');
+
+        it('drops the session a pi left with /new before it writes the new one, then follows that (Discord: heliar0352)', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            pi(['pi'], Date.now() - 700_000);
+            core.readText = afterNew;
+            await expect.poll(session).toBeNull();
+            await expect.poll(labels).toEqual([{ terminal: 't1', labels: { 'alma.session': '' } }]);
+            // Not guessed back into the session it left while the new one has no file.
+            expect(await session()).toBeNull();
+            write(Date.now(), 'after-new');
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'after-new' });
+            // Talked to, its screen moves on; it stays in the new one, not back
+            // in the one it left, which this pi began too.
+            core.readText = afterNew.replace('\n\n Deepseek', '\n\n hi\n\n ⠋ Working...\n\n Sure, here is the plan:\n 1. look\n\n Deepseek');
+            for (let i = 0; i < 3; i++) expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'after-new' });
+        });
+
+        it('keeps a session written to since the screen showed /new: talk already under way in it', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() + 60_000);
+            pi(['pi'], Date.now() - 700_000);
+            core.readText = afterNew;
+            await session();
+            await expect.poll(() => core.calls.filter(c => c.method === 'terminal.read').length).toBeGreaterThan(0);
+            await new Promise(r => setTimeout(r, 10));
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            expect(labels()).toEqual([]);
+        });
+
         it('keeps a session the pi took up (/resume) and wrote to', async () => {
             write(Date.now() - 600_000, 'old-one', Date.now());
             pi(['pi'], Date.now() - 60_000);

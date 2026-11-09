@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chatSessionLeft } from './index';
-import { PiSessionFinder, piResumes, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
+import { PiSessionFinder, piResumes, piScreenShowsNewSession, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
 
 const A = '/work/app';
 const B = '/work/other';
@@ -97,5 +97,17 @@ describe('a chat stream starts over when its pane leaves the session it follows'
         expect(chatSessionLeft('pi', 'a', null, false)).toBe(false);
         expect(chatSessionLeft('claude', 'a', null, true)).toBe(false);
         expect(chatSessionLeft('codex', 'a', null, true)).toBe(false);
+    });
+});
+
+describe("a pi's screen after /new (Discord: heliar0352)", () => {
+    const rule = '─'.repeat(40);
+    it('shows a new session nothing has been said in', () => {
+        expect(piScreenShowsNewSession(` v1.5.0\n\n ✓ New session started\n\n model · ~/app\n${rule}\n> \n${rule}\n`)).toBe(true);
+        expect(piScreenShowsNewSession(` ✓ New session started\n\n> \n ~/app\n 0.0%\n`)).toBe(true);
+    });
+    it('not once it is talked to, nor without /new', () => {
+        expect(piScreenShowsNewSession(` ✓ New session started\n\n hi\n\n Hello! How can I help?\n Ask away.\n${rule}\n> \n${rule}\n`)).toBe(false);
+        expect(piScreenShowsNewSession(` v1.5.0\n\n model · ~/app\n${rule}\n> \n${rule}\n`)).toBe(false);
     });
 });

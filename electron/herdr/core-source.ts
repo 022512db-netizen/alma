@@ -21,7 +21,7 @@ import {
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
 import { looksLikeShellPrompt, shellQuestion } from './prompt';
-import { piResumes, piSessionIn, piSessionTouchedSince } from './pi-session';
+import { piResumes, piScreenShowsNewSession, piSessionBeganAt, piSessionIn, piSessionTouchedSince, piSessionWrittenAt } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
@@ -303,6 +303,13 @@ export class HerdrCoreSource {
     private started = new Map<string, string>();
     private codex: Pick<CodexSessionFinder, 'find'>;
     private pi = new Map<string, number>();
+    /**
+     * Whether each pi's screen shows a `/new` it has said nothing in yet, and
+     * since when it has, read at most every 2 s (see piScreenShowsNewSession).
+     */
+    private piScreens = new Map<string, { at: number; fresh: boolean; since: number | null }>();
+    /** The session a pi left with `/new`, and when it was last written to: the new one began after. */
+    private piLeft = new Map<string, { pid: number | null; id: string; from: number }>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
     /** Claude session files read, by path. */
@@ -868,6 +875,8 @@ export class HerdrCoreSource {
         const piPanes = panes.filter(p => p.agent === 'pi' && p.cwd);
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
+        for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
+        for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         for (const p of piPanes) {
             let had = p.agent_session?.value;
@@ -889,10 +898,43 @@ export class HerdrCoreSource {
                 had = undefined;
                 drop = true;
             }
+            // A pi that began a new session (`/new`) and has said nothing in it
+            // has written no file for it: its screen tells. The session it
+            // left, last written before the screen showed that, goes.
+            let left = this.piLeft.get(p.pane_id);
+            if (left && (left.pid !== p.pid || (had && had !== left.id))) {
+                this.piLeft.delete(p.pane_id);
+                left = undefined;
+            }
+            if (had || left) this.readPiScreen(p.pane_id);
+            const screen = this.piScreens.get(p.pane_id);
+            if (had && screen?.fresh && screen.since !== null && had !== left?.id) {
+                const written = piSessionWrittenAt(this.home, p.cwd!, had);
+                if (written === null || written < screen.since - PI_START_SLACK_MS) {
+                    left = { pid: p.pid, id: had, from: written ?? screen.since };
+                    this.piLeft.set(p.pane_id, left);
+                    had = undefined;
+                    drop = true;
+                }
+            }
             // A labelled pi moves only to another session begun since it
-            // started (`/new`, or the first it wrote), not to whichever file in
-            // its folder was written to last.
-            const id = piSessionIn(this.home, p.cwd!, began - 60_000, claimed, alone && !had, ownSince ?? -Infinity);
+            // started and after the one it is in (`/new`, or the first it
+            // wrote), not to whichever file in its folder was written to last,
+            // nor back to the one it left: after a `/new` it has two begun
+            // since it started. One that left a session moves only to one
+            // begun after it.
+            const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had) : null;
+            const id =
+                left && !had
+                    ? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), claimed, alone, left.from + 1)
+                    : piSessionIn(
+                          this.home,
+                          p.cwd!,
+                          Math.max(began - 60_000, hadBegan === null ? -Infinity : hadBegan + 1),
+                          claimed,
+                          alone && !had,
+                          ownSince ?? -Infinity
+                      );
             if (id) {
                 claimed.add(id);
                 found.push({ address: p.pane_id, value: `pi:id:${id}` });
@@ -1081,6 +1123,23 @@ export class HerdrCoreSource {
         this.screenReadAt.set(address, now);
         (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
             r => this.asking.set(address, waitsOnPerson(r?.text ?? '')),
+            () => {}
+        );
+    }
+
+    /** Reads a pi's screen in the background, at most every 2 s, for `piScreens`. */
+    private readPiScreen(address: string): void {
+        const now = Date.now();
+        const entry = this.piScreens.get(address);
+        if (entry && entry.at > now - 2_000) return;
+        this.piScreens.set(address, { at: now, fresh: entry?.fresh ?? false, since: entry?.since ?? null });
+        (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
+            r => {
+                const e = this.piScreens.get(address);
+                if (!e) return;
+                e.fresh = piScreenShowsNewSession(r?.text ?? '');
+                e.since = e.fresh ? (e.since ?? Date.now()) : null;
+            },
             () => {}
         );
     }

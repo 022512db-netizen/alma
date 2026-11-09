@@ -95,6 +95,23 @@ export function piSessionTouchedSince(home: string, cwd: string, id: string, sin
     }
 }
 
+/** When pi session `id` in `cwd`'s folder began, by its file's name; null when its file is gone. */
+export function piSessionBeganAt(home: string, cwd: string, id: string): number | null {
+    return piSessionFiles(piSessionDir(home, cwd))?.find(f => f.id === id)?.at ?? null;
+}
+
+/** When pi session `id` in `cwd`'s folder was last written to, null when its file is gone. */
+export function piSessionWrittenAt(home: string, cwd: string, id: string): number | null {
+    const dir = piSessionDir(home, cwd);
+    const f = piSessionFiles(dir)?.find(f => f.id === id);
+    if (!f) return null;
+    try {
+        return fs.statSync(path.join(dir, f.name)).mtimeMs;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Whether pi was run to take up an earlier session: `pi -c`, `pi -r`,
  * `pi --session <file>`, `--session-id`, `--fork`. A pi run without them
@@ -145,4 +162,34 @@ export class PiSessionFinder {
         }
         return out;
     }
+}
+
+/**
+ * Whether a pi's screen shows it just began a new session (`/new`) and
+ * nothing has been said in it yet: "✓ New session started" is the last thing
+ * in the talk, with only the composer and pi's footer below. pi writes no
+ * file for that session until its first message, so its folder can't tell;
+ * without this the chat kept the session before `/new` while the terminal
+ * showed the new one empty (Discord: heliar0352).
+ */
+export function piScreenShowsNewSession(text: string): boolean {
+    const lines = text.split('\n');
+    let at = -1;
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].includes('New session started')) {
+            at = i;
+            break;
+        }
+    }
+    if (at < 0) return false;
+    // Up to the composer's top edge, a row of box lines: a line of status an
+    // extension puts above the composer, at most, not a message and a reply.
+    let between = 0;
+    for (let i = at + 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (/^[─━═-]{10,}/.test(line)) return between <= 2;
+        if (line) between++;
+    }
+    // A composer drawn some other way: only it and the footer below.
+    return between <= 6;
 }
