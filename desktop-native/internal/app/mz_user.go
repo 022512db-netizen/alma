@@ -72,7 +72,12 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			pt := &m.Message.Parts[k]
 			switch pt.Type {
 			case "text":
-				if !hasVoice {
+				if hasVoice {
+					break
+				}
+				if path, ok := mzAttachedPath(pt.Text); ok {
+					a.mzUserPathChip(c.Key(fmt.Sprint(m.ID, ":p", k)), p, path)
+				} else {
 					a.mzUserTextPart(c.Key(fmt.Sprint(m.ID, ":t", k)), p, m, k, pt.Text)
 				}
 			case "file":
@@ -82,6 +87,69 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 		a.mpUserSheen(c, m, bubble) // mp_messages.go
 	})
 	return txt
+}
+
+// mzAttachedPath is a text part that is one absolute file path and
+// nothing else: what cmpParts (buildMessageContentParts) sends for a
+// pasted, dropped or picked non-image file, so the model reads it from
+// disk. The bubble shows it as the composer's chip did (a file card, by
+// name) instead of the raw path; the part itself is unchanged.
+func mzAttachedPath(text string) (string, bool) {
+	t := strings.TrimSpace(text)
+	if t == "" || strings.ContainsAny(t, "\n\r\t<>\"*?|`") || strings.Contains(t, "://") {
+		return "", false
+	}
+	var rest string
+	switch {
+	case strings.HasPrefix(t, `\\`): // UNC
+		rest = t[2:]
+	case strings.HasPrefix(t, "/"):
+		rest = t[1:]
+	case len(t) > 3 && (t[0]|0x20) >= 'a' && (t[0]|0x20) <= 'z' && t[1] == ':' && (t[2] == '\\' || t[2] == '/'):
+		rest = t[3:]
+	default:
+		return "", false
+	}
+	// A folder under the root and a file name: "/" or "/compact" is no
+	// attachment, and neither is a directory ("/usr/local/").
+	if !strings.ContainsAny(rest, `/\`) || strings.HasSuffix(t, "/") || strings.HasSuffix(t, `\`) {
+		return "", false
+	}
+	name := msgBasename(t)
+	if name == "" || strings.TrimSpace(name) != name {
+		return "", false
+	}
+	// A space-free path is a path; one with spaces ("…/My Report.pdf")
+	// needs an extension, so a sentence that opens with a path stays text.
+	if strings.Contains(t, " ") {
+		if e := msgExt(t); e == "" || strings.Contains(e, " ") {
+			return "", false
+		}
+	}
+	return t, true
+}
+
+// mzUserPathChip is the sent attachment as msgFilePart's file card: the
+// kind's icon and the file's name, the full path as its tooltip; a click
+// previews it in the sidebar, else opens it in the system's app, as the
+// composer chip does.
+func (a *App) mzUserPathChip(c *ui.Context, p *theme.Palette, path string) {
+	name := msgBasename(path)
+	card := ui.Row(c).Margin(6.5, 0, 0, 0).Padding(9.75).Gap(9.75).AlignItems(ui.Center).Radius(radiusXl).
+		Border(1, p.Border).MaxWidth(312).AlignSelf(ui.Start).Cursor(ui.CursorPointer).Tooltip(path)
+	if card.Clicked() {
+		a.w4OpenDocChip(path) // w4_open.go
+	}
+	bg := p.Muted.Alpha(.3)
+	if card.Hovered() {
+		bg = p.Muted.Alpha(.6)
+	}
+	card.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
+		ui.Box(c).Padding(6.5).Radius(3.25).Background(p.Background.Alpha(.5)).Children(func() {
+			ui.Icon(c, msgFileIcon(msgFileKind(name))).Size(16.25, 16.25)
+		})
+		ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).MaxLines(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
+	})
 }
 
 // mzUserTextPart is one text part as ChatMessageCard renders it: its
