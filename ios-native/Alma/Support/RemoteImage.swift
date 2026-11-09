@@ -13,9 +13,11 @@ import UIKit
 @MainActor
 final class ImageCache {
     static let shared = ImageCache()
-    /// Longest side of a chat image, in pixels: a full-width bubble on a
-    /// 3x phone, and sharp on an iPad's narrower column.
+    /// Longest side of a chat image, in pixels, at the least: a full-width
+    /// bubble on a 3x phone. A wide picture gets more (`chatPixels`).
     nonisolated static let displayPixels = 1600
+    /// The tallest a chat image is drawn, in points (RemoteImage's default).
+    nonisolated static let displayHeight: CGFloat = 260
     private let images: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.totalCostLimit = 96 << 20
@@ -36,10 +38,11 @@ final class ImageCache {
     func image(for url: String, api: AlmaAPI?) async -> UIImage? {
         if let i = cached(url) { return i }
         if let t = inflight[url] { return await t.value }
+        let screen = Self.screenPixels()
         let task = Task<UIImage?, Never> {
             guard let api, let data = try? await api.imageData(url: url) else { return nil }
             return await Task.detached(priority: .userInitiated) {
-                Self.decode(data, maxPixels: Self.displayPixels)
+                Self.decode(data, maxPixels: Self.displayPixels, screen: screen)
             }.value
         }
         inflight[url] = task
@@ -55,9 +58,28 @@ final class ImageCache {
         return await Task.detached(priority: .userInitiated) { Self.decode(data, maxPixels: nil) }.value
     }
 
+    /// The screen's longest side and the tallest chat image, in pixels.
+    private static func screenPixels() -> (long: Int, tall: Int) {
+        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        let scale = screen?.scale ?? 2
+        let bounds = screen?.bounds.size ?? CGSize(width: 1024, height: 1366)
+        return (Int(max(bounds.width, bounds.height) * scale), Int(displayHeight * scale))
+    }
+
+    /// Longest side to decode a w x h picture at for the chat: as many pixels
+    /// as it can be drawn with — up to `tall` high and the screen's width —
+    /// and never fewer than `floor`. A 4:1 screenshot drawn 260 pt tall on an
+    /// iPad is over 2000 px wide, and came out soft at 1600.
+    nonisolated static func chatPixels(w: Int, h: Int, floor: Int, screen: (long: Int, tall: Int)) -> Int {
+        guard w > 0, h > 0 else { return floor }
+        let drawn = w > h ? min(screen.long, screen.tall * w / h) : screen.tall
+        return min(max(floor, drawn), max(w, h))
+    }
+
     /// Decoded now, off the main thread, so drawing it later costs nothing
-    /// and its memory is known. `maxPixels` shrinks a larger image to fit.
-    nonisolated static func decode(_ data: Data, maxPixels: Int?) -> UIImage? {
+    /// and its memory is known. `maxPixels` shrinks a larger image to fit;
+    /// with `screen`, a wide one keeps what that screen can show of it.
+    nonisolated static func decode(_ data: Data, maxPixels: Int?, screen: (long: Int, tall: Int)? = nil) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }
         var options: [CFString: Any] = [
@@ -65,10 +87,11 @@ final class ImageCache {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
         ]
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let w = props?[kCGImagePropertyPixelWidth] as? Int ?? 0, h = props?[kCGImagePropertyPixelHeight] as? Int ?? 0
         if let maxPixels {
-            options[kCGImageSourceThumbnailMaxPixelSize] = maxPixels
-        } else if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
+            options[kCGImageSourceThumbnailMaxPixelSize] = screen.map { chatPixels(w: w, h: h, floor: maxPixels, screen: $0) } ?? maxPixels
+        } else if w > 0, h > 0 {
             options[kCGImageSourceThumbnailMaxPixelSize] = max(w, h)
         }
         if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
