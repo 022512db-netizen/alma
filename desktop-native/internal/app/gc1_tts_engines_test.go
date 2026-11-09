@@ -109,3 +109,85 @@ func TestGc1TtsSet(t *testing.T) {
 		t.Fatalf("tts = %#v", got)
 	}
 }
+
+// TestGc1TtsEngineToastSettingsFocused: clicking Download on the Read Aloud
+// page leaves the Settings window focused, so the engine-progress event's
+// a.update callback routed the keyed toast's push to the Settings stack
+// while c2PushKeyedToast read a.toasts[0] of the (empty) main stack: index
+// out of range on the UI thread, and the app quit. These are
+// TtsDownloadNotifications' toasts, which origin mounts in the main window
+// only.
+func TestGc1TtsEngineToastSettingsFocused(t *testing.T) {
+	reset := func() { w7SwToasts = w7SwToastStack{}; w7SwFocusedHook = nil }
+	reset()
+	t.Cleanup(reset)
+	w7SwFocusedHook = func() bool { return true }
+	a := &App{settingsOpen: true}
+	for _, ev := range []api.TTSEvent{
+		{Type: "engine-progress", Engine: "cosyvoice2", Phase: "runtime", Total: 1 << 30},
+		{Type: "engine-progress", Engine: "cosyvoice2", Phase: "download", Downloaded: 1 << 29, Total: 1 << 30},
+		{Type: "engine-progress", Engine: "cosyvoice2", Phase: "download", Downloaded: 3 << 28, Total: 1 << 30},
+	} {
+		a.w4TtsHandle(ev)
+	}
+	if len(a.toasts) != 1 || a.toasts[0].c2Key != "tts-engine-cosyvoice2" || a.toasts[0].w4Body == nil || a.toasts[0].w4Body.percent != 75 {
+		t.Fatalf("main toasts %+v", a.toasts)
+	}
+	if len(w7SwToasts.toasts) != 0 {
+		t.Fatalf("engine toast went to Settings: %+v", w7SwToasts.toasts)
+	}
+	a.w4TtsHandle(api.TTSEvent{Type: "engine-error", Engine: "cosyvoice2", Message: "uv exited 2"})
+	if it := a.toasts[0]; len(a.toasts) != 1 || it.kind != toastError || it.desc != "uv exited 2" || it.w4Body != nil {
+		t.Fatalf("error toast %+v", a.toasts)
+	}
+	// The voice-model toasts (download-progress) go the same way.
+	a.w4TtsHandle(api.TTSEvent{Type: "download-progress", Lang: "zh", Downloaded: 1, Total: 2})
+	if len(a.toasts) != 2 || len(w7SwToasts.toasts) != 0 {
+		t.Fatalf("model toast: main %d settings %d", len(a.toasts), len(w7SwToasts.toasts))
+	}
+}
+
+// TestC2PushKeyedToastSettings: a keyed toast that routes to Settings is
+// found and updated in the Settings stack; the main stack is untouched.
+func TestC2PushKeyedToastSettings(t *testing.T) {
+	reset := func() { w7SwToasts = w7SwToastStack{}; w7SwFocusedHook = nil }
+	reset()
+	t.Cleanup(reset)
+	w7SwFocusedHook = func() bool { return true }
+	a := &App{settingsOpen: true}
+	a.c2PushKeyedToast("k", toastPlain, "one", "")
+	it := a.c2PushKeyedToast("k", toastError, "two", "")
+	if len(a.toasts) != 0 || len(w7SwToasts.toasts) != 1 || w7SwToasts.toasts[0] != it || it.title != "two" || it.kind != toastError {
+		t.Fatalf("main %+v settings %+v", a.toasts, w7SwToasts.toasts)
+	}
+	// With a toast already in the main stack, the Settings push must not
+	// relabel that one.
+	a.toasts = []*toastItem{{id: 99, title: "other"}}
+	a.c2PushKeyedToast("k2", toastPlain, "three", "")
+	if a.toasts[0].c2Key != "" || a.toasts[0].title != "other" || len(w7SwToasts.toasts) != 2 || w7SwToasts.toasts[0].c2Key != "k2" {
+		t.Fatalf("main %+v settings %d", a.toasts[0], len(w7SwToasts.toasts))
+	}
+}
+
+// A failed engine install shows under its row in Settings (its toast is
+// the main window's): an engine-error sets it, progress or ready clears it.
+func TestGc1TtsSettingsEngineError(t *testing.T) {
+	a := &App{}
+	st := a.gc1Tts()
+	a.gc1TtsSettingsEvent(api.TTSEvent{Type: "engine-error", Engine: "cosyvoice2", Message: "uv exited 2"})
+	if got := st.errs["cosyvoice2"]; got != "uv exited 2" {
+		t.Fatalf("error = %q", got)
+	}
+	a.gc1TtsSettingsEvent(api.TTSEvent{Type: "engine-error", Engine: "kokoro"})
+	if st.errs["kokoro"] == "" {
+		t.Fatal("an engine-error without a message shows nothing")
+	}
+	a.gc1TtsSettingsEvent(api.TTSEvent{Type: "engine-progress", Engine: "cosyvoice2", Phase: "runtime"})
+	if _, ok := st.errs["cosyvoice2"]; ok {
+		t.Fatal("progress kept the old error")
+	}
+	a.gc1TtsSettingsEvent(api.TTSEvent{Type: "engine-ready", Engine: "kokoro"})
+	if len(st.errs) != 0 {
+		t.Fatalf("errs = %v", st.errs)
+	}
+}

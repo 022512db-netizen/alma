@@ -69,13 +69,19 @@ var (
 func (a *App) showToast(s string)             { a.pushToast(toastPlain, s, "") }
 func (a *App) showSuccess(title, desc string) { a.pushToast(toastSuccess, title, desc) }
 func (a *App) showError(s string)             { a.pushToast(toastError, s, "") }
-func (a *App) pushToast(k toastKind, t, d string) {
-	if a.n4PushSettingsToast(func() { a.pushToast(k, t, d) }) {
-		return
+
+// pushToast pushes a toast and returns it. Callers set the rest on the
+// result, never on a.toasts[0]: a push can go to the Settings window's
+// stack (n4_swtoast.go), and a.toasts is the main one again by then.
+func (a *App) pushToast(k toastKind, t, d string) *toastItem {
+	var it *toastItem
+	if a.n4PushSettingsToast(func() { it = a.pushToast(k, t, d) }) {
+		return it
 	}
 	a.toastSeq++
-	it := &toastItem{id: a.toastSeq, kind: k, title: t, desc: d, left: toastLifetime}
+	it = &toastItem{id: a.toastSeq, kind: k, title: t, desc: d, left: toastLifetime}
 	a.toasts = append([]*toastItem{it}, a.toasts...)
+	return it
 }
 
 // estimate is a toast's height before it is laid out: one line each.

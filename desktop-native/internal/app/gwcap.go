@@ -957,11 +957,9 @@ func (a *App) gwcSave() {
 				if path == "" {
 					return
 				}
-				a.showSuccess(i18n.T("capture.saved", "Saved"), "")
-				if len(a.toasts) > 0 {
-					a.toasts[0].action = i18n.T("capture.reveal", "Show in Finder")
-					a.toasts[0].onAction = func() { mygo.Shell.ShowItemInFolder(path) }
-				}
+				it := a.pushToast(toastSuccess, i18n.T("capture.saved", "Saved"), "")
+				it.action = i18n.T("capture.reveal", "Show in Finder")
+				it.onAction = func() { mygo.Shell.ShowItemInFolder(path) }
 				a.gwcClose()
 			})
 		}()

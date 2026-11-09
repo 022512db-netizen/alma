@@ -119,13 +119,13 @@ func (a *App) qwPlNotify(message, kind string, duration *time.Duration) {
 	if a.w7PlNotifySettings(message, kind, duration) { // w7_plugin_ui.go: the focused Settings window
 		return
 	}
-	a.pushToast(szPlToastKind(kind), message, "") // sz_pl.go
+	it := a.pushToast(szPlToastKind(kind), message, "") // sz_pl.go
 	switch {
 	case duration == nil:
-		a.toasts[0].left = 5 * time.Second
+		it.left = 5 * time.Second
 	case *duration == 0:
-		a.toasts[0].left = time.Duration(math.MaxInt64 / 2)
+		it.left = time.Duration(math.MaxInt64 / 2)
 	default:
-		a.toasts[0].left = *duration
+		it.left = *duration
 	}
 }

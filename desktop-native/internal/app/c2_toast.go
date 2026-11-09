@@ -9,16 +9,43 @@ import (
 // c2PushKeyedToast is toast(t, {id}): a live toast with the same id is
 // updated in place (its text, kind and timer), not stacked again;
 // otherwise a new one is pushed. Callers set the rest on the result.
+//
+// The toast goes where pushToast would put it (n4_swtoast.go: the Settings
+// stack while Settings has the focus), and the id is looked up in that same
+// stack. It used to look in, and read [0] of, the main stack after a push
+// that went to Settings: with no main toast that was an index out of range
+// on the UI thread, and the app quit.
 func (a *App) c2PushKeyedToast(key string, k toastKind, title, desc string) *toastItem {
+	var it *toastItem
+	if a.n4PushSettingsToast(func() { it = a.c2KeyedToastHere(key, k, title, desc) }) {
+		return it
+	}
+	return a.c2KeyedToastHere(key, k, title, desc)
+}
+
+// c2PushKeyedMainToast is c2PushKeyedToast for a toaster origin mounts in
+// the main window only (TtsDownloadNotifications: !isSubWindow), whichever
+// window has the focus.
+func (a *App) c2PushKeyedMainToast(key string, k toastKind, title, desc string) *toastItem {
+	if a.n4Swapped { // never from inside a swap, but the main stack is the other one then
+		a.w7SwToastSwap()
+		defer a.w7SwToastSwap()
+	}
+	return a.c2KeyedToastHere(key, k, title, desc)
+}
+
+// c2KeyedToastHere updates or pushes the keyed toast on the stack now in
+// a.toasts, without routing.
+func (a *App) c2KeyedToastHere(key string, k toastKind, title, desc string) *toastItem {
 	for _, it := range a.toasts {
 		if it.c2Key == key && it.removed.IsZero() {
 			it.kind, it.title, it.desc, it.left = k, title, desc, toastLifetime
 			return it
 		}
 	}
-	a.pushToast(k, title, desc)
-	it := a.toasts[0]
-	it.c2Key = key
+	a.toastSeq++
+	it := &toastItem{id: a.toastSeq, kind: k, title: title, desc: desc, left: toastLifetime, c2Key: key}
+	a.toasts = append([]*toastItem{it}, a.toasts...)
 	return it
 }
 

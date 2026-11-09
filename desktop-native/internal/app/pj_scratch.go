@@ -75,10 +75,9 @@ func (a *App) pjScratchOnEvent(ev api.Event) {
 			Label string `json:"label"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
-		a.pushToast(toastPlain, i18n.T("references.scratch.expiringSoon", "\"{{label}}\" expires in 3 minutes", "label", d.Label),
+		t := a.pushToast(toastPlain, i18n.T("references.scratch.expiringSoon", "\"{{label}}\" expires in 3 minutes", "label", d.Label),
 			i18n.T("references.scratch.expiringHint", "Keep it as an @ if it is worth it; otherwise it is cleared."))
 		// It stays a full minute with a "Keep as @" action, as sonner's.
-		t := a.toasts[0]
 		t.left = time.Minute
 		t.action = i18n.T("references.scratch.promote", "Keep as @")
 		t.onAction = func() { a.pjScratchPromoteInsert(api.PjScratch{ID: d.ID, Label: d.Label}, true) }

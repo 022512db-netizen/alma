@@ -54,6 +54,10 @@ type gc1TtsState struct {
 	poll    g5Poller
 	drawn   time.Time // last frame drawn: a gap is an unmount, the next draw a mount
 	busy    map[string]bool
+	// errs is each engine's last failure (an engine-error event, or a
+	// request that failed), shown under its row: the download toast is
+	// the main window's, behind Settings.
+	errs map[string]string
 
 	uploading bool
 	refErr    string
@@ -127,6 +131,15 @@ func gc1TtsSet(s *settingsWindow, updates map[string]any) {
 // engine without a refetch, the rest revalidate.
 func (a *App) gc1TtsSettingsEvent(ev api.TTSEvent) {
 	st := a.gc1Tts()
+	if ev.Type == "engine-error" {
+		msg := ev.Message
+		if msg == "" {
+			msg = w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", gc1EngineLabel(ev.Engine))
+		}
+		st.setErr(ev.Engine, msg)
+	} else {
+		st.setErr(ev.Engine, "")
+	}
 	if ev.Type != "engine-progress" {
 		a.gc1TtsRefresh(st)
 		return
@@ -139,6 +152,18 @@ func (a *App) gc1TtsSettingsEvent(ev api.TTSEvent) {
 			st.engines.Engines[i].Installing = &api.TTSEngineInstall{Phase: ev.Phase, Downloaded: ev.Downloaded, Total: ev.Total}
 		}
 	}
+}
+
+// setErr sets (or, with "", clears) engine id's failure.
+func (st *gc1TtsState) setErr(id, msg string) {
+	if msg == "" {
+		delete(st.errs, id)
+		return
+	}
+	if st.errs == nil {
+		st.errs = map[string]string{}
+	}
+	st.errs[id] = msg
 }
 
 // gc1TtsEngines draws EngineSection and ReferenceVoice (settings_tts.go
@@ -223,9 +248,15 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 			st.busy = map[string]bool{}
 		}
 		st.busy[id] = true
+		st.setErr(id, "")
 		go func() {
-			_ = fn() // engine-error events surface failures as toasts
+			// A failed install reports itself as an engine-error event; a
+			// request that fails (the server gone, a 4xx) only here.
+			err := fn()
 			a.update(func() {
+				if err != nil {
+					st.setErr(id, gc1ErrText(err))
+				}
 				delete(st.busy, id)
 				a.gc1TtsRefresh(st)
 				a.ttsRefresh(pageState[ttsState](&a.sw, "tts"))
@@ -318,6 +349,9 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 						FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
 				}
 			})
+		} else if msg := st.errs[id]; msg != "" {
+			ui.Text(c, msg).FontSize(11).LineHeight(15.7143/11).TextColor(p.Destructive).TextAlign(ui.Start).
+				MaxLines(3).Ellipsis("…").Margin(6.5, 0, 0, 0)
 		}
 	})
 }
@@ -478,13 +512,13 @@ func (a *App) gc1TtsEngineToast(ev api.TTSEvent) {
 		} else {
 			d.detail = w4Tf("ttsDownload.progress", "{{downloaded}} of {{total}}", "downloaded", w4TtsBytes(ev.Downloaded), "total", w4TtsBytes(ev.Total))
 		}
-		it := a.c2PushKeyedToast(key, toastPlain, "", "")
+		it := a.c2PushKeyedMainToast(key, toastPlain, "", "")
 		it.left, it.w4Body, it.z2W = w4TtsForever, d, z2TtsToastWidth
 	case "engine-ready":
-		it := a.c2PushKeyedToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
+		it := a.c2PushKeyedMainToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
 		it.left, it.w4Body = 3000*time.Millisecond, nil
 	case "engine-error":
-		it := a.c2PushKeyedToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
+		it := a.c2PushKeyedMainToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
 		it.left, it.w4Body = 6000*time.Millisecond, nil
 	case "engine-cancelled":
 		for _, it := range a.toasts {

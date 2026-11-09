@@ -66,9 +66,7 @@ func (a *App) c4DownloadDone(path string, err error) {
 	if path == "" {
 		return
 	}
-	a.showSuccess(i18n.T("browser.downloaded", "Downloaded"), filepath.Base(path))
-	if len(a.toasts) > 0 {
-		a.toasts[0].action = artRevealLabel()
-		a.toasts[0].onAction = func() { mygo.Shell.ShowItemInFolder(path) }
-	}
+	it := a.pushToast(toastSuccess, i18n.T("browser.downloaded", "Downloaded"), filepath.Base(path))
+	it.action = artRevealLabel()
+	it.onAction = func() { mygo.Shell.ShowItemInFolder(path) }
 }

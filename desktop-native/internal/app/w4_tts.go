@@ -112,13 +112,13 @@ func (a *App) w4TtsHandle(ev api.TTSEvent) {
 		default:
 			d.detail = i18n.T("ttsDownload.starting", "Starting…")
 		}
-		it := a.c2PushKeyedToast(key, toastPlain, "", "")
+		it := a.c2PushKeyedMainToast(key, toastPlain, "", "")
 		it.left, it.w4Body, it.z2W = w4TtsForever, d, z2TtsToastWidth
 	case "model-ready":
-		it := a.c2PushKeyedToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
+		it := a.c2PushKeyedMainToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
 		it.left, it.w4Body = 3000*time.Millisecond, nil
 	case "model-error":
-		it := a.c2PushKeyedToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
+		it := a.c2PushKeyedMainToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
 		it.left, it.w4Body = 6000*time.Millisecond, nil
 	case "model-cancelled":
 		for _, it := range a.toasts {

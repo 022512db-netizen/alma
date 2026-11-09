@@ -125,8 +125,7 @@ func (a *App) f2PlProgressShow(ctx context.Context, ch *brPlChannel, d f2PlProgr
 			return
 		}
 	}
-	a.pushToast(f2ToastLoading, title, desc)
-	it := a.toasts[0]
+	it := a.pushToast(f2ToastLoading, title, desc)
 	it.left = time.Duration(math.MaxInt64 / 2) // until plugin_progress_end
 	pt := &f2PlProgressToast{toast: it}
 	m[d.ProgressID] = pt

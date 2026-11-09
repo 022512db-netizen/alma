@@ -106,8 +106,7 @@ func mxToastButton(c *ui.Context, it *toastItem, fg, bg ui.Color, removed bool) 
 // draft.
 func (a *App) mxScratchAdded(it api.PjScratch) {
 	a.pj().scratch.stale = true
-	a.showSuccess(i18n.T("references.scratch.added", "Added as a reference — kept for 30 minutes"), it.Label)
-	t := a.toasts[0]
+	t := a.pushToast(toastSuccess, i18n.T("references.scratch.added", "Added as a reference — kept for 30 minutes"), it.Label)
 	t.action = i18n.T("references.scratch.insert", "Add to this message")
 	t.mxStacked = true
 	label, uri := it.Label, it.URI
