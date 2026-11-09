@@ -19,6 +19,8 @@ struct RootView: View {
                 DevMessageSurfaces(screen: screen)
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
                 DevTerminalSurface()
+            } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
+                DevOpenLinkSurface(link: link)
             } else if app.pairing == nil, DevFlags.screenWindows != "" || DevFlags.screenMouse != "" {
                 DevComputerSurface()
             } else if app.pairing == nil {
@@ -83,6 +85,35 @@ struct RootView: View {
 }
 
 #if DEBUG
+/// A link from an agent's chat opened on the paired computer
+/// (ALMA_DEV_OPEN_LINK=<url>): the sheet the tap brings up.
+private struct DevOpenLinkSurface: View {
+    @AppEnvironment private var app
+    let link: URL
+    @State private var live: ScreenLiveModel?
+    @State private var result = ""
+
+    var body: some View {
+        ZStack {
+            Theme.Surface.background.ignoresSafeArea()
+            if let live { ComputerSheet(live: live, link: link) {} }
+            Text(result).font(.caption2).frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .onAppear {
+            guard live == nil else { return }
+            let l = ScreenLiveModel(app: app)
+            live = l
+            Task { @MainActor in
+                switch await l.openOnComputer(link) {
+                case .opened: result = "opened"
+                case .unsupported: result = "unsupported"
+                case .failed(let m): result = "failed: \(m)"
+                }
+            }
+        }
+    }
+}
+
 /// The Computer page against a stand-in Mac, no pairing
 /// (ALMA_DEV_SCREEN_WINDOWS): the window picker without a computer.
 private struct DevComputerSurface: View {

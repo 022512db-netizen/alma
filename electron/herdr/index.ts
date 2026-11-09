@@ -37,6 +37,7 @@ import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
+import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
 import {
     HerdrTaskWatches,
@@ -1024,6 +1025,29 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // A link from a conversation on this computer, opened here for someone
+    // watching from another one (their Remote Screen then shows the window).
+    app.post('/api/herdr/open-url', async (req: Request, res: Response) => {
+        const url = openableUrl(req.body?.url);
+        if (!url) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {url} with an http(s) link' } });
+        try {
+            const opened = await openUrlHere(url, {
+                platform: process.platform,
+                launch: u => launchUrl(u),
+                windows: async () => {
+                    // Loaded here: the helper's module pulls in Electron, which herdr's tests do without.
+                    const { computerUseManager } = await import('../tools/computerUseManager');
+                    return computerUseManager.isAvailable() ? (await computerUseManager.screenWindows({ icons: false, thumb_width: 0 })).windows : null;
+                },
+                sleep: ms => new Promise(r => setTimeout(r, ms)),
+                now: () => Date.now(),
+            });
+            res.json({ ok: true, ...opened });
+        } catch (err) {
+            res.status(500).json({ error: { code: 'open_failed', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 

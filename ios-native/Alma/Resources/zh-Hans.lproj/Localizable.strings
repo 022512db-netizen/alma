@@ -3,3 +3,12 @@
 
 /* The button atop an agent chat that loads the page before the first row (AgentPaneView.swift). */
 "Load earlier messages" = "加载更早的消息";
+
+/* While a link from an agent's chat opens in the computer's browser (ComputerSheet). */
+"Opening %@ on the computer…" = "正在电脑上打开 %@…";
+
+/* Toolbar button: open the link on the phone or iPad instead of the computer (ComputerSheet). */
+"Open on This Device" = "在本机打开";
+
+/* Alert title when the computer could not open a link from an agent's chat (AgentPaneView). */
+"Couldn't open the link on the computer" = "没能在电脑上打开链接";

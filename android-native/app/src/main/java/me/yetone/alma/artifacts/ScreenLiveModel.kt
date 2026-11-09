@@ -348,6 +348,50 @@ class ScreenLiveModel(private val app: AppModel) {
         reconnect()
     }
 
+    /** A link the computer is opening in its browser for this sheet; null
+     *  once it has answered. */
+    var openingLink: String? by mutableStateOf(null)
+        private set
+
+    sealed interface OpenLinkResult {
+        data object Opened : OpenLinkResult
+        /** The computer's Alma predates it. */
+        data object Unsupported : OpenLinkResult
+        data class Failed(val message: String) : OpenLinkResult
+    }
+
+    /** Opens link in the computer's own browser, where its sign-ins and its
+     *  localhost are; once the computer names the window it landed in, the
+     *  picture is that window alone (the whole screen when it can't tell). */
+    suspend fun openOnComputer(link: String): OpenLinkResult {
+        val backend = app.api?.backend ?: return OpenLinkResult.Failed("Not connected to the computer.")
+        openingLink = link
+        try {
+            val r = try {
+                backend.post("/api/herdr/open-url", JsonValue.of("url" to link))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return OpenLinkResult.Failed(e.message ?: e.toString())
+            }
+            val json = r.json
+            if (r.status == 404 || json?.obj == null) return OpenLinkResult.Unsupported
+            if (!r.isOK) return OpenLinkResult.Failed(json["error"]?.get("message")?.string ?: "HTTP ${r.status}")
+            if (openingLink != link) return OpenLinkResult.Opened // the sheet moved on
+            val w = json["window"]?.let { ScreenWindowTarget.from(it) }
+            if (w != null && w.id > 0 && w.id != window?.id) {
+                chosenWindowId = w.id
+                window = w
+                cursorAt = null
+                displaySize = Size.Zero
+                reconnect()
+            }
+            return OpenLinkResult.Opened
+        } finally {
+            if (openingLink == link) openingLink = null
+        }
+    }
+
     /** Only this window: the socket reopens on it, and touches land in it. */
     fun choose(window: ScreenWindowChoice) {
         if (window.id == this.window?.id) return

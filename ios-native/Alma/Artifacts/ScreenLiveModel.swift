@@ -383,6 +383,40 @@ final class ScreenLiveModel: Identifiable {
         reconnect()
     }
 
+    /// A link the Mac is opening in its browser for this sheet; nil once
+    /// the Mac has answered.
+    private(set) var openingLink: URL?
+
+    enum OpenLinkResult { case opened, unsupported, failed(String) }
+
+    /// Opens link in the Mac's own browser, where its sign-ins and its
+    /// localhost are, and once the Mac names the window the link landed in,
+    /// the picture is that window alone (the whole desktop when it can't
+    /// tell). `.unsupported`: the Mac's Alma predates it.
+    func openOnComputer(_ link: URL) async -> OpenLinkResult {
+        guard let backend = app.api?.backend else { return .failed(String(localized: "Not connected to the computer.")) }
+        openingLink = link
+        defer { if openingLink == link { openingLink = nil } }
+        let r: HTTPResponse
+        do {
+            r = try await backend.post("/api/herdr/open-url", json: ["url": .string(link.absoluteString)])
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        guard r.status != 404, let json = r.json, json.object != nil else { return .unsupported }
+        guard r.isOK else { return .failed(json["error"]?["message"]?.string ?? "HTTP \(r.status)") }
+        guard openingLink == link else { return .opened } // the sheet moved on
+        if let w = json["window"].flatMap(ScreenWindowInfo.init), w.id > 0 {
+            if w.id != windowTarget {
+                windowTarget = w.id
+                currentWindow = w
+                displaySize = .zero
+                reconnect()
+            }
+        }
+        return .opened
+    }
+
     /// Back to a whole display (this one, or the one shown now).
     func chooseDesktop(display id: Int? = nil) {
         guard windowTarget != nil || (id != nil && id != displayId) else { return }

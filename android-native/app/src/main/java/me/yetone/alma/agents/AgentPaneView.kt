@@ -100,6 +100,9 @@ fun AgentPaneView(paneID: String) {
      *  workspace sheet. Set while the sheet is up; it holds a socket only
      *  while shown. */
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    /** The link the desktop sheet came up to show, opened in the computer's browser. */
+    var desktopLink by remember { mutableStateOf<String?>(null) }
+    var linkError by remember { mutableStateOf<String?>(null) }
     /** The computer's simulators: the picker, then the picked one full screen. */
     val simulators = rememberSimulatorLaunch()
     /** The pane's working folder, browsed read-only. */
@@ -158,7 +161,41 @@ fun AgentPaneView(paneID: String) {
                 ) { m ->
                     key(pane.id) {
                         when (m) {
-                            AgentPaneMode.Chat -> AgentChatView(app, agents, pane, lightbox) { mode = AgentPaneMode.Screen }
+                            AgentPaneMode.Chat -> {
+                                // A link in the agent's chat opens on the computer,
+                                // where its sign-ins and its localhost are, and the
+                                // sheet shows that browser window to drive from here.
+                                val system = androidx.compose.ui.platform.LocalUriHandler.current
+                                val handler = remember(system) {
+                                    object : androidx.compose.ui.platform.UriHandler {
+                                        override fun openUri(uri: String) {
+                                            val scheme = runCatching { Uri.parse(uri).scheme?.lowercase() }.getOrNull()
+                                            if (scheme != "http" && scheme != "https") return system.openUri(uri)
+                                            Haptics.selection()
+                                            val live = ScreenLiveModel(app)
+                                            desktopLink = uri
+                                            desktop = live
+                                            app.scope.launch {
+                                                when (val r = live.openOnComputer(uri)) {
+                                                    ScreenLiveModel.OpenLinkResult.Opened -> {}
+                                                    // The computer's Alma is older: open it here, as before.
+                                                    ScreenLiveModel.OpenLinkResult.Unsupported -> {
+                                                        if (desktop === live) desktop = null
+                                                        runCatching { system.openUri(uri) }
+                                                    }
+                                                    is ScreenLiveModel.OpenLinkResult.Failed -> {
+                                                        if (desktop === live) desktop = null
+                                                        linkError = r.message
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) {
+                                    AgentChatView(app, agents, pane, lightbox) { mode = AgentPaneMode.Screen }
+                                }
+                            }
                             AgentPaneMode.Screen -> AgentScreenView(
                                 agents, pane, focusInput = mode == AgentPaneMode.Screen, feed = feed,
                                 modifier = Modifier.padding(top = navBarHeight()),
@@ -244,6 +281,7 @@ fun AgentPaneView(paneID: String) {
                                     add(MenuItem.Divider)
                                     add(MenuItem("Control Computer", "display.menu") {
                                         Haptics.selection()
+                                        desktopLink = null
                                         desktop = ScreenLiveModel(app)
                                     })
                                     add(MenuItem("Simulators", "iphone") {
@@ -272,7 +310,14 @@ fun AgentPaneView(paneID: String) {
                     },
                 )
             }
-            desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d) { desktop = null } }
+            desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d, desktopLink) { desktop = null } }
+            linkError?.let { message ->
+                me.yetone.alma.design.IosAlert(
+                    "Couldn't open the link on the computer", message,
+                    listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                    onDismiss = { linkError = null },
+                )
+            }
             SimulatorLauncher(simulators)
             files?.let { f ->
                 IosSheet({ files = null }) {

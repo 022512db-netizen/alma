@@ -373,14 +373,41 @@ struct ScreenDisplayMenu: View {
 /// Settings on the chats list, and from an agent pane's menu.
 struct ComputerSheet: View {
     let live: ScreenLiveModel
+    /// The link this sheet came up to show in the computer's browser, if any.
+    var link: URL? = nil
     let done: () -> Void
 
     var body: some View {
         NavigationStack {
             ScreenLiveView(live: live)
-                .navigationTitle("Computer")
+                .overlay {
+                    if let opening = live.openingLink {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                            Text("Opening \(opening.host() ?? opening.absoluteString) on the computer…")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.Text.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.Surface.background)
+                        .transition(.opacity)
+                    }
+                }
+                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: live.openingLink)
+                .navigationTitle(link?.host() ?? String(localized: "Computer"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if let link {
+                        // The way back to this phone for a link that needs nothing of the computer's.
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Open on This Device", systemImage: "safari") {
+                                UIApplication.shared.open(link)
+                                done()
+                            }
+                        }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done", action: done)
                     }

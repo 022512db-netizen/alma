@@ -35,6 +35,11 @@ type hdtState struct {
 	screens map[string]*hdtScreenState
 	remotes map[string]*hdtRemoteState
 	sims    map[string]*hdtSimState
+	// remoteWin is the window each computer's Remote Screen shows alone (a
+	// browser a link was opened in there), 0 or absent for the whole
+	// screen; remoteOpening is the link being opened there meanwhile.
+	remoteWin     map[string]int
+	remoteOpening map[string]string
 
 	// Prefs (origin's localStorage keys).
 	prefsRead bool
@@ -88,6 +93,7 @@ func (a *App) hdt() *hdtState {
 	s := hdtStates[a]
 	if s == nil {
 		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, sims: map[string]*hdtSimState{},
+			remoteWin: map[string]int{}, remoteOpening: map[string]string{},
 			mode: "reflow", size: 0, dockW: 340}
 		hdtStates[a] = s
 	}

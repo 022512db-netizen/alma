@@ -56,8 +56,14 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		return m
 	}
 	m.ready, m.dark = true, p.Dark
-	// A link opens in the system browser, as WebLink does.
-	click := func(url string, _ ui.Modifiers) bool { openExternal(url); return true }
+	// A link opens in the system browser, as WebLink does; in a
+	// conversation on another computer, in that computer's browser.
+	click := func(url string, mods ui.Modifiers) bool {
+		if !a.hdtOpenLinkThere(url, mods) {
+			openExternal(url)
+		}
+		return true
+	}
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &s.prose)
 		o.LinkIcon, o.LinkLabel = s.prose.LinkIcon, s.prose.LinkLabel

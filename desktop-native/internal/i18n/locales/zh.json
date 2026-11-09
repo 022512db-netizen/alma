@@ -5083,6 +5083,12 @@
             "noAgents": "还没有 Agent",
             "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
         },
+        "remoteBrowser": {
+            "wholeScreen": "显示整个屏幕",
+            "opening": "正在 {{name}} 上打开…",
+            "failed": "没能在 {{name}} 上打开链接：{{error}}",
+            "unsupported": "{{name}} 上的 Alma 版本太旧，还不能打开链接，已在本机打开。请更新那边的 Alma。"
+        },
         "remoteScreen": {
             "title": "远程屏幕",
             "open": "查看并操控 {{name}} 的屏幕",

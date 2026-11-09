@@ -23,6 +23,9 @@ struct AgentPaneView: View {
     /// is only told to show, and unwraps the model inside, can come up
     /// before it sees the model and stay empty.
     @State private var desktop: ScreenLiveModel?
+    /// The link the desktop sheet came up to show, opened in the computer's browser.
+    @State private var desktopLink: URL?
+    @State private var linkError: String?
     @State private var simulatorsShown = false
     @State private var simulator: SimulatorDevice?
     @State private var files: AgentFilesModel?
@@ -56,6 +59,14 @@ struct AgentPaneView: View {
                 case .chat:
                     AgentChatView(agents: agents, pane: pane) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.blurReplace)
+                        // A link in the agent's chat opens on the computer,
+                        // where its sign-ins and its localhost are, and the
+                        // sheet shows that browser window to drive from here.
+                        .environment(\.openURL, OpenURLAction { url in
+                            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .systemAction }
+                            openOnComputer(url)
+                            return .handled
+                        })
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen).id(pane.id).transition(.blurReplace)
                 }
             }
@@ -158,8 +169,13 @@ struct AgentPaneView: View {
             .sheet(item: $files) { files in
                 AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? "Files")
             }
+            .alert("Couldn't open the link on the computer", isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(linkError ?? "")
+            }
             .pageSheet(item: $desktop) { desktop in
-                ComputerSheet(live: desktop) { self.desktop = nil }
+                ComputerSheet(live: desktop, link: desktopLink) { self.desktop = nil }
             }
         } else if app.agents?.connected == false || app.agents == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -230,7 +246,27 @@ extension AgentPaneView {
 
     private func controlComputer() {
         Haptics.selection()
+        desktopLink = nil
         desktop = ScreenLiveModel(app: app)
+    }
+
+    private func openOnComputer(_ url: URL) {
+        Haptics.selection()
+        let live = ScreenLiveModel(app: app)
+        desktopLink = url
+        desktop = live
+        Task { @MainActor in
+            switch await live.openOnComputer(url) {
+            case .opened: break
+            case .unsupported:
+                // The computer's Alma is older: open it here, as before.
+                if desktop === live { desktop = nil }
+                await UIApplication.shared.open(url)
+            case .failed(let message):
+                if desktop === live { desktop = nil }
+                linkError = message
+            }
+        }
     }
 
     private func showSimulators() {

@@ -347,14 +347,41 @@ fun ScreenDisplayMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifie
 /** The computer's desktop in a sheet of its own: from the button beside
  *  Settings on the chats list, and from an agent pane's menu. */
 @Composable
-fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
+fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val host = link?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }
     IosSheet(onDismiss = done, page = true) {
         Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
             NavBar(
-                title = { NavTitle("Computer") },
+                title = { NavTitle(host ?: "Computer") },
+                leading = {
+                    if (link != null) {
+                        // Back to this phone for a link that needs nothing of the computer's.
+                        me.yetone.alma.design.NavCircleButton("safari", contentDescription = "Open on This Device") {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                            done()
+                        }
+                    }
+                },
                 trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { done() } },
             )
-            Box(Modifier.weight(1f)) { ScreenLiveView(live) }
+            Box(Modifier.weight(1f)) {
+                ScreenLiveView(live)
+                val opening = live.openingLink
+                androidx.compose.animation.AnimatedVisibility(opening != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
+                    val shown = remember { mutableStateOf(opening) }
+                    if (opening != null) shown.value = opening
+                    val site = shown.value?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() ?: it }.orEmpty()
+                    Column(
+                        Modifier.fillMaxSize().background(Theme.Surface.background).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spinner()
+                        T("Opening $site on the computer…", IosFont.subheadline, Theme.Text.secondary)
+                    }
+                }
+            }
         }
     }
 }

@@ -4965,6 +4965,12 @@
             "noAgents": "エージェントはまだありません",
             "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
         },
+        "remoteBrowser": {
+            "wholeScreen": "画面全体を表示",
+            "opening": "{{name}} で開いています…",
+            "failed": "{{name}} でリンクを開けませんでした：{{error}}",
+            "unsupported": "{{name}} の Alma はまだリンクを開けないため、こちらで開きました。あちらの Alma を更新してください。"
+        },
         "remoteScreen": {
             "title": "リモート画面",
             "open": "{{name}} の画面を表示して操作",

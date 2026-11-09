@@ -5099,6 +5099,12 @@
             "noAgents": "No agents yet",
             "noAgentsDetail": "Start one with the new-tab button at the top of the sidebar."
         },
+        "remoteBrowser": {
+            "wholeScreen": "Show the whole screen",
+            "opening": "Opening on {{name}}…",
+            "failed": "Couldn't open the link on {{name}}: {{error}}",
+            "unsupported": "{{name}}'s Alma can't open links yet, so it opened here. Update Alma there."
+        },
         "remoteScreen": {
             "title": "Remote Screen",
             "open": "See and control {{name}}'s screen",

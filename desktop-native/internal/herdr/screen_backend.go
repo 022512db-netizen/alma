@@ -144,3 +144,41 @@ func (b *Backend) PaneSize(ctx context.Context, paneID string) (cols, rows int, 
 	}
 	return 0, 0, false
 }
+
+// OpenURL opens url in the browser of b's computer (POST
+// /api/herdr/open-url) and returns the window it showed in, nil when that
+// computer can't say (not a Mac, no screen helper). An Alma too old to know
+// the route answers ErrOpenURLUnsupported.
+func (b *Backend) OpenURL(ctx context.Context, link string) (*ScreenWindow, error) {
+	status, v, err := b.callJSON(ctx, http.MethodPost, "/api/herdr/open-url", map[string]any{"url": link})
+	if err != nil {
+		return nil, err
+	}
+	m, _ := v.(map[string]any)
+	if m == nil || status == http.StatusNotFound {
+		return nil, ErrOpenURLUnsupported
+	}
+	if status >= 400 {
+		msg := fmt.Sprintf("open-url: HTTP %d", status)
+		if e, ok := m["error"].(map[string]any); ok {
+			if s, ok := e["message"].(string); ok && s != "" {
+				msg = s
+			}
+		}
+		return nil, errors.New(msg)
+	}
+	w, ok := m["window"].(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	win := &ScreenWindow{ID: int(num(w["id"]))}
+	win.App, _ = w["app"].(string)
+	win.Title, _ = w["title"].(string)
+	if win.ID <= 0 {
+		return nil, nil
+	}
+	return win, nil
+}
+
+// ErrOpenURLUnsupported: the other computer's Alma predates opening links there.
+var ErrOpenURLUnsupported = errors.New("this computer's Alma can't open links yet")

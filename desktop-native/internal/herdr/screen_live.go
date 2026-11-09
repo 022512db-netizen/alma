@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"image"
 	"math"
+	"strconv"
 	"sync"
 	"time"
 
@@ -248,6 +249,18 @@ type ScreenLiveState struct {
 	Error    string
 	// Video: WebRTC video shows (VideoFrame), not stills.
 	Video bool
+	// Window is the one window shown instead of the whole screen, nil for
+	// the screen. WindowClosed: the window asked for is gone, and the
+	// whole screen shows again.
+	Window       *ScreenWindow
+	WindowClosed bool
+}
+
+// ScreenWindow is a window shown alone: a browser a link was opened in.
+type ScreenWindow struct {
+	ID    int
+	App   string
+	Title string
 }
 
 // ScreenLive is one remote screen while shown.
@@ -263,8 +276,19 @@ type ScreenLive struct {
 
 // NewScreenLive connects to b's /ws/screen.
 func NewScreenLive(b *Backend, onChange func(), onClipboard func(string)) *ScreenLive {
+	return NewScreenLiveWindow(b, 0, onChange, onClipboard)
+}
+
+// NewScreenLiveWindow shows one window of b's screen (a CGWindowID; 0 for
+// the whole screen). A computer that can't show one window alone shows the
+// screen.
+func NewScreenLiveWindow(b *Backend, window int, onChange func(), onClipboard func(string)) *ScreenLive {
 	l := &ScreenLive{st: ScreenLiveState{Phase: ScreenConnecting}, onChange: onChange, onClipboard: onClipboard}
-	l.sock = newIdleSocket(b, "/ws/screen", l.receive, l.dropped)
+	path := "/ws/screen"
+	if window > 0 {
+		path += "?window=" + strconv.Itoa(window)
+	}
+	l.sock = newIdleSocket(b, path, l.receive, l.dropped)
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
 	l.sock.start()
 	return l
@@ -317,6 +341,16 @@ func (l *ScreenLive) receive(msg map[string]any) {
 				st.Height = h
 			}
 			st.Error, _ = msg["error"].(string)
+			st.Window = nil
+			if w, ok := msg["window"].(map[string]any); ok {
+				win := &ScreenWindow{ID: int(num(w["id"]))}
+				win.App, _ = w["app"].(string)
+				win.Title, _ = w["title"].(string)
+				st.Window = win
+			}
+			if msg["windowClosed"] == true {
+				st.WindowClosed = true
+			}
 		})
 		if bound {
 			l.rtc.started()

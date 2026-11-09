@@ -27,6 +27,8 @@ type hdtRemoteState struct {
 	seen    uint64
 	live    *herdr.ScreenLive
 	backend *herdr.Backend
+	// window is the window live shows alone, 0 for the whole screen.
+	window int
 
 	img    ui.ImageSource
 	imgSeq uint64
@@ -55,12 +57,13 @@ type hdtRemoteState struct {
 func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	s := a.hdt()
 	st := s.remotes[pane.HostID]
-	if st == nil || st.backend != pane.Backend {
+	want := s.remoteWin[pane.HostID]
+	if st == nil || st.backend != pane.Backend || st.window != want {
 		if st != nil {
 			st.live.Close()
 		}
-		st = &hdtRemoteState{backend: pane.Backend}
-		st.live = herdr.NewScreenLive(pane.Backend, a.hdtRedraw, func(text string) {
+		st = &hdtRemoteState{backend: pane.Backend, window: want}
+		st.live = herdr.NewScreenLiveWindow(pane.Backend, want, a.hdtRedraw, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
 		})
 		s.remotes[pane.HostID] = st
@@ -148,8 +151,18 @@ func hdtRemoteKeyName(e herdr.KeyPress) string {
 // hdtRemoteScreen is the remote screen page: a header with the way back,
 // and the screen fitted below it.
 func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, onBack func()) {
+	if link := a.hdt().remoteOpening[pane.HostID]; link != "" {
+		a.hdtRemoteOpening(c, p, pane, link, onBack)
+		return
+	}
 	st := a.hdtRemoteFor(pane)
 	ls := st.live.State()
+	if ls.WindowClosed && st.window != 0 {
+		// The browser window closed there: the socket shows the whole
+		// screen now, and so does the next one.
+		st.window = 0
+		delete(a.hdt().remoteWin, pane.HostID)
+	}
 	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
 	if ls.Video {
 		frame, seq := st.live.VideoFrame()
@@ -184,10 +197,25 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 			ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
 				ui.Text(c, pane.HostName).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
-				ui.Text(c, i18n.T("herdr.remoteScreen.title", "Remote Screen")).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).
+				title := i18n.T("herdr.remoteScreen.title", "Remote Screen")
+				if w := ls.Window; w != nil && st.window != 0 {
+					title = w.Title
+					if title == "" {
+						title = w.App
+					}
+				}
+				ui.Text(c, title).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).
 					TextColor(p.Foreground).MaxLines(1).MinWidth(0)
 			})
 			ui.Box(c).Grow(1)
+			if st.window != 0 {
+				// One window shows: the way out to the whole screen.
+				tip := i18n.T("herdr.remoteBrowser.wholeScreen", "Show the whole screen")
+				whole := z6Title(c, p, hdtGhost(c, hdtIconMonitor, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip)
+				if whole.Clicked() {
+					delete(a.hdt().remoteWin, pane.HostID)
+				}
+			}
 			if ready {
 				t := i18n.T("herdr.remoteScreen.clickToControl", "Click to control")
 				if st.focused {
