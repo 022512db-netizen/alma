@@ -6,14 +6,13 @@ package me.yetone.alma.app
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.design.*
 import me.yetone.alma.relay.TunnelRoute
@@ -29,21 +28,52 @@ fun RouteTitle(
     mark: Int? = null,
 ) {
     val route: TunnelRoute? = app.shownRoute
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (mark != null) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(mark), null,
-                Modifier.padding(end = 1.dp).size(20.dp),
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Theme.Text.primary),
-            )
-        }
-        // The title gives way first: squeezed, it truncates while the
-        // chevron and the route glyph keep their room inside the row.
-        T(title, IosFont.headline, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
-        if (chevron) Sym("chevron.down", 9.dp, Sys.secondaryLabel)
-        AnimatedVisibility(route != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-            Sym(if (route == TunnelRoute.Direct) "wifi" else "globe", 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
-                contentDescription = if (route == TunnelRoute.Direct) "Local network" else "Via relay")
+    // A row of mark, title, chevron and route glyph, 5dp apart. Squeezed
+    // (a narrow phone's chat list: back button and two groups, OnePlus
+    // 13T), the route glyph goes first, since the computer button beside
+    // it badges the same road, and the title truncates after that; a
+    // title left a lone "…" beside its glyphs read as broken.
+    androidx.compose.ui.layout.Layout(
+        modifier = modifier,
+        content = {
+            if (mark != null) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(mark), null,
+                    Modifier.layoutId("mark").padding(end = 1.dp).size(20.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Theme.Text.primary),
+                )
+            }
+            T(title, IosFont.headline, Theme.Text.primary, Modifier.layoutId("title"), maxLines = 1)
+            if (chevron) Sym("chevron.down", 9.dp, Sys.secondaryLabel, Modifier.layoutId("chevron"))
+            AnimatedVisibility(route != null, Modifier.layoutId("route"), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                Sym(if (route == TunnelRoute.Direct) "wifi" else "globe", 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
+                    contentDescription = if (route == TunnelRoute.Direct) "Local network" else "Via relay")
+            }
+        },
+    ) { ms, c ->
+        val gap = 5.dp.roundToPx()
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        fun m(id: String) = ms.firstOrNull { it.layoutId == id }
+        val markP = m("mark")?.measure(loose)
+        val chevP = m("chevron")?.measure(loose)
+        val routeP = m("route")?.measure(loose)?.takeIf { it.width > 0 }
+        val titleM = m("title")!!
+        fun span(vararg ps: androidx.compose.ui.layout.Placeable?) = ps.filterNotNull().sumOf { it.width + gap }
+        val fixed = span(markP, chevP)
+        val natural = titleM.maxIntrinsicWidth(c.maxHeight)
+        // The route glyph stays while the title keeps a word's worth (or all of itself).
+        val keepRoute = routeP != null && (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity ||
+            c.maxWidth - fixed - span(routeP) >= minOf(natural, 56.dp.roundToPx()))
+        val shownRoute = if (keepRoute) routeP else null
+        val titleMax = if (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth
+            else (c.maxWidth - fixed - span(shownRoute)).coerceAtLeast(0)
+        val titleP = titleM.measure(loose.copy(maxWidth = titleMax))
+        val parts = listOfNotNull(markP, titleP, chevP, shownRoute)
+        val w = (parts.sumOf { it.width } + gap * (parts.size - 1)).coerceIn(c.minWidth, c.maxWidth)
+        val h = parts.maxOf { it.height }.coerceIn(c.minHeight, c.maxHeight)
+        layout(w, h) {
+            var x = 0
+            for (p in parts) { p.place(x, (h - p.height) / 2); x += p.width + gap }
         }
     }
 }
