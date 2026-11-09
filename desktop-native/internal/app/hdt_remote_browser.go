@@ -112,24 +112,29 @@ func (a *App) hdtRemoteOpening(c *ui.Context, p *theme.Palette, pane *hdtPane, l
 
 // hdtBrowserState is one computer's Remote Browser tab while shown.
 type hdtBrowserState struct {
-	seen    uint64
-	live    *herdr.BrowserLive
-	backend *herdr.Backend
-	tab     int
+	// composing: an input method has marked text on the surface, so keys
+	// are its, not the remote's (read in the handler, where the element's
+	// Composing can't be).
+	composing bool
+	seen      uint64
+	live      *herdr.BrowserLive
+	backend   *herdr.Backend
+	tab       int
 
 	img    ui.ImageSource
 	imgSeq uint64
 	imgW   float32
 	imgH   float32
 
-	address  string
-	shownURL string
-	focusReq bool
-	wasLive  bool
-	focused  bool
-	pasteReq bool
-	wheelX   float32
-	wheelY   float32
+	address     string
+	addrFocused bool
+	shownURL    string
+	focusReq    bool
+	wasLive     bool
+	focused     bool
+	pasteReq    bool
+	wheelX      float32
+	wheelY      float32
 }
 
 func (a *App) hdtBrowserFor(pane *hdtPane, tab int) *hdtBrowserState {
@@ -239,15 +244,18 @@ func (a *App) hdtRemoteBrowser(c *ui.Context, p *theme.Palette, pane *hdtPane, t
 				st.live.Reload()
 			}
 			ui.Box(c).Grow(1).MinWidth(0).Height(22.75).Margin(0, 0, 0, 4.875).Children(func() {
+				// The page moved on its own: the field follows unless it's being
+				// edited. Before the field is built, or it shows the old address
+				// until something else asks for a frame.
+				if !st.addrFocused && (st.shownURL != ls.URL || st.address == "") {
+					st.address, st.shownURL = ls.URL, ls.URL
+				}
 				in := ui.TextInputBase(c.Key("rb-addr"), &st.address).Fill().Padding(0, 8.125, 0, 24.375).
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Radius(radiusMd).
 					Background(p.Muted.Alpha(0.5)).Border(1, ui.Color{}).
 					Placeholder(i18n.T("artifactsUi.addressPlaceholder", "Search or enter a URL")).PlaceholderColor(p.MutedForeground.Alpha(0.5))
-				if in.Focused() {
+				if st.addrFocused = in.Focused(); st.addrFocused {
 					in.Border(1, p.Border)
-				} else if st.shownURL != ls.URL || st.address == "" {
-					// The page moved on its own: the field follows unless it's being edited.
-					st.address, st.shownURL = ls.URL, ls.URL
 				}
 				if in.Submitted() && strings.TrimSpace(st.address) != "" {
 					st.live.Navigate(strings.TrimSpace(st.address))
@@ -284,7 +292,8 @@ func (a *App) hdtRemoteBrowser(c *ui.Context, p *theme.Palette, pane *hdtPane, t
 				w, h = st.imgW, st.imgH
 			}
 			fw, fh := hdtFit(ab.W, ab.H, w, h)
-			a.hdtRemoteBrowserSurface(c, p, st, site, w, h, fw, fh, 18+(ab.W-fw)/2, 6.5+(ab.H-fh)/2)
+			// Under the toolbar, as a browser's page is, not centred in the space.
+			a.hdtRemoteBrowserSurface(c, p, st, site, w, h, fw, fh, 18+(ab.W-fw)/2, 6.5)
 		})
 	})
 }
@@ -389,7 +398,7 @@ func (a *App) hdtRemoteBrowserSurface(c *ui.Context, p *theme.Palette, st *hdtBr
 			}
 			return true
 		case ui.InputKeyDown:
-			if sf.Composing() {
+			if st.composing {
 				return false
 			}
 			name := hdtBrowserKey(hdtDOMKey(ev))
@@ -404,11 +413,13 @@ func (a *App) hdtRemoteBrowserSurface(c *ui.Context, p *theme.Palette, st *hdtBr
 			live.Key(name)
 			return true
 		case ui.InputText:
+			st.composing = false
 			if ev.Text != "" {
 				live.Text(ev.Text)
 			}
 			return true
 		case ui.InputCompose:
+			st.composing = ev.Text != ""
 			return true
 		case ui.InputCommand:
 			if ev.Text == "paste" || ev.Text == "pasteAndMatchStyle" {

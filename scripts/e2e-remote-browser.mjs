@@ -7,6 +7,10 @@
 //
 //   ALMA_URL=http://127.0.0.1:23411 node scripts/e2e-remote-browser.mjs [shot.jpg]
 //
+// With RB_HOLD_CMD set, it only connects the relay, runs that command (a
+// client driving the real Chrome, e.g. desktop-native's
+// TestE2ERemoteBrowserChrome) and exits with its status.
+//
 // Needs Playwright's Chromium (NODE_PATH with playwright). Exits non-zero
 // on the first thing that does not happen.
 
@@ -15,6 +19,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 // Playwright from NODE_PATH when set: its browsers are the ones installed.
@@ -72,73 +77,82 @@ const ctx = await chromium.launchPersistentContext(profile, {
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
 try {
-    // The extension takes its port and token from chrome.storage (the popup's
-    // settings); changing them there makes it reconnect.
-    const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
-    await sw.evaluate(([relayPort, authToken]) => chrome.storage.local.set({ relayPort, authToken }), [port, token]);
-    await waitFor('relay connected', async () => (await json('/api/chrome-relay/status')).connected);
-    step('Chrome Relay connected');
+    run: {
+        // The extension takes its port and token from chrome.storage (the popup's
+        // settings); changing them there makes it reconnect.
+        const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
+        await sw.evaluate(([relayPort, authToken]) => chrome.storage.local.set({ relayPort, authToken }), [port, token]);
+        await waitFor('relay connected', async () => (await json('/api/chrome-relay/status')).connected);
+        step('Chrome Relay connected');
+        if (process.env.RB_HOLD_CMD) {
+            // Not spawnSync: Playwright, in this process, answers Chrome for
+            // every new tab and navigation; a blocked loop stalls them all.
+            const cmd = spawn(process.env.RB_HOLD_CMD, { shell: true, stdio: 'inherit', env: { ...process.env, ALMA_URL: base } });
+            process.exitCode = await new Promise(r => cmd.on('exit', code => r(code ?? 1)));
+            break run;
+        }
 
-    const opened = await json('/api/herdr/open-url', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: siteUrl, chrome: true }),
-    });
-    const tabId = opened?.chrome?.tabId;
-    if (!opened.ok || typeof tabId !== 'number') fail(`open-url: ${JSON.stringify(opened)}`);
-    step(`open-url opened Chrome tab ${tabId}`);
+        const opened = await json('/api/herdr/open-url', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ url: siteUrl, chrome: true }),
+        });
+        const tabId = opened?.chrome?.tabId;
+        if (!opened.ok || typeof tabId !== 'number') fail(`open-url: ${JSON.stringify(opened)}`);
+        step(`open-url opened Chrome tab ${tabId}`);
 
-    const msgs = [];
-    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/chrome?tab=${tabId}`);
-    ws.on('message', d => msgs.push(JSON.parse(String(d))));
-    const send = m => ws.send(JSON.stringify(m));
-    await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
+        const msgs = [];
+        const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/chrome?tab=${tabId}`);
+        ws.on('message', d => msgs.push(JSON.parse(String(d))));
+        const send = m => ws.send(JSON.stringify(m));
+        await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
 
-    const status = await waitFor('status bound', () => msgs.find(m => m.type === 'status'));
-    if (!status.bound) fail(`not bound: ${JSON.stringify(status)}`);
-    const frame = await waitFor('a frame', () => msgs.find(m => m.type === 'frame'));
-    step(`frame ${frame.width}x${frame.height}, ${frame.data.length} b64 bytes`);
-    await waitFor('page title', () => msgs.some(m => (m.type === 'page' || m.type === 'status') && m.title === 'Form page'));
-    const tabs = await waitFor('tabs', () => msgs.find(m => m.type === 'tabs'));
-    if (tabs.activeId !== String(tabId)) fail(`tabs: ${JSON.stringify(tabs)}`);
-    step('page + tabs announced');
+        const status = await waitFor('status bound', () => msgs.find(m => m.type === 'status'));
+        if (!status.bound) fail(`not bound: ${JSON.stringify(status)}`);
+        const frame = await waitFor('a frame', () => msgs.find(m => m.type === 'frame'));
+        step(`frame ${frame.width}x${frame.height}, ${frame.data.length} b64 bytes`);
+        await waitFor('page title', () => msgs.some(m => (m.type === 'page' || m.type === 'status') && m.title === 'Form page'));
+        const tabs = await waitFor('tabs', () => msgs.find(m => m.type === 'tabs'));
+        if (tabs.activeId !== String(tabId)) fail(`tabs: ${JSON.stringify(tabs)}`);
+        step('page + tabs announced');
 
-    // Tap the field, type, press Enter: the form submits in the real Chrome.
-    send({ type: 'tap', x: 100, y: 40 });
-    send({ type: 'text', text: 'hello remote' });
-    send({ type: 'key', key: 'Enter' });
-    await waitFor('form submitted', () => typed === 'hello remote');
-    await waitFor('page follows navigation', () => msgs.some(m => m.type === 'page' && m.title === 'Sent'));
-    step('tap + text + Enter submitted the form; page followed');
+        // Tap the field, type, press Enter: the form submits in the real Chrome.
+        send({ type: 'tap', x: 100, y: 40 });
+        send({ type: 'text', text: 'hello remote' });
+        send({ type: 'key', key: 'Enter' });
+        await waitFor('form submitted', () => typed === 'hello remote');
+        await waitFor('page follows navigation', () => msgs.some(m => m.type === 'page' && m.title === 'Sent'));
+        step('tap + text + Enter submitted the form; page followed');
 
-    send({ type: 'back' });
-    await waitFor('back', () => msgs.slice(-20).some(m => m.type === 'page' && m.title === 'Form page'));
-    step('back');
+        send({ type: 'back' });
+        await waitFor('back', () => msgs.slice(-20).some(m => m.type === 'page' && m.title === 'Form page'));
+        step('back');
 
-    send({ type: 'navigate', url: `${siteUrl}sent?q=typed+address` });
-    await waitFor('navigate', () => typed === 'typed address');
-    step('address bar navigate');
+        send({ type: 'navigate', url: `${siteUrl}sent?q=typed+address` });
+        await waitFor('navigate', () => typed === 'typed address');
+        step('address bar navigate');
 
-    if (shot) {
-        const last = [...msgs].reverse().find(m => m.type === 'frame');
-        writeFileSync(shot, Buffer.from(last.data, 'base64'));
+        if (shot) {
+            const last = [...msgs].reverse().find(m => m.type === 'frame');
+            writeFileSync(shot, Buffer.from(last.data, 'base64'));
+        }
+
+        send({ type: 'tab', action: 'new', url: siteUrl });
+        await waitFor('new tab active', () => {
+            const t = [...msgs].reverse().find(m => m.type === 'tabs');
+            return t && t.tabs.length === 2 && t.activeId !== String(tabId);
+        });
+        step('new tab from the strip');
+
+        send({ type: 'tab', action: 'close', id: String(tabId) });
+        await waitFor('closed tab leaves strip', () => {
+            const t = [...msgs].reverse().find(m => m.type === 'tabs');
+            return t && t.tabs.length === 1 && t.tabs[0].id !== String(tabId);
+        });
+        step('close tab from the strip');
+        ws.close();
+        console.log('PASS');
     }
-
-    send({ type: 'tab', action: 'new', url: siteUrl });
-    await waitFor('new tab active', () => {
-        const t = [...msgs].reverse().find(m => m.type === 'tabs');
-        return t && t.tabs.length === 2 && t.activeId !== String(tabId);
-    });
-    step('new tab from the strip');
-
-    send({ type: 'tab', action: 'close', id: String(tabId) });
-    await waitFor('closed tab leaves strip', () => {
-        const t = [...msgs].reverse().find(m => m.type === 'tabs');
-        return t && t.tabs.length === 1 && t.tabs[0].id !== String(tabId);
-    });
-    step('close tab from the strip');
-    ws.close();
-    console.log('PASS');
 } finally {
     await ctx.close();
     site.close();

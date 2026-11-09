@@ -132,6 +132,25 @@ describe('attachChromeLiveSocket', () => {
         expect(relay.sent.every(s => s.tab === 7)).toBe(true);
     });
 
+    it('handles input in the order it was sent', async () => {
+        const relay = fakeRelay();
+        const plain = relay.sendCDP;
+        // The click is slow to land; the Enter typed after it waits for it.
+        relay.sendCDP = async (tab, method, params = {}) => {
+            if (method === 'Input.dispatchMouseEvent') await new Promise(r => setTimeout(r, 50));
+            return plain(tab, method, params);
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.sent.length = 0;
+        ws.input({ type: 'tap', x: 10, y: 20 });
+        ws.input({ type: 'key', key: 'Enter' });
+        await vi.advanceTimersByTimeAsync(500);
+        const m = relay.sent.filter(s => s.method.startsWith('Input.')).map(s => s.params.type);
+        expect(m).toEqual(['mouseMoved', 'mousePressed', 'mouseReleased', 'keyDown', 'keyUp']);
+    });
+
     it('opens a new tab from the strip and follows it', async () => {
         const relay = fakeRelay();
         const ws = new FakeSocket();

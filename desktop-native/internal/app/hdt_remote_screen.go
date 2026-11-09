@@ -24,9 +24,13 @@ const (
 
 // hdtRemoteState is one host's screen while shown.
 type hdtRemoteState struct {
-	seen    uint64
-	live    *herdr.ScreenLive
-	backend *herdr.Backend
+	// composing: an input method has marked text on the surface, so keys
+	// are its, not the remote's (read in the handler, where the element's
+	// Composing can't be).
+	composing bool
+	seen      uint64
+	live      *herdr.ScreenLive
+	backend   *herdr.Backend
 	// window is the window live shows alone, 0 for the whole screen.
 	window int
 
@@ -371,7 +375,7 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 			}
 			return true
 		case ui.InputKeyDown:
-			if sf.Composing() {
+			if st.composing {
 				return false
 			}
 			name := hdtRemoteKeyName(hdtDOMKey(ev))
@@ -385,11 +389,13 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 			live.Key(name)
 			return true
 		case ui.InputText:
+			st.composing = false
 			if ev.Text != "" {
 				live.Text(ev.Text)
 			}
 			return true
 		case ui.InputCompose:
+			st.composing = ev.Text != ""
 			return true
 		case ui.InputCommand:
 			if ev.Text == "paste" || ev.Text == "pasteAndMatchStyle" {

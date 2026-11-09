@@ -431,6 +431,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         }
     };
 
+    let queue: Promise<unknown> = Promise.resolve();
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
         try {
@@ -439,7 +440,9 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             return;
         }
         if (!msg || typeof msg !== 'object') return;
-        handle(msg).catch(fail);
+        // One at a time, in the order sent: a tap is several CDP calls, and
+        // the Enter typed after it must not reach the page before them.
+        queue = queue.then(() => handle(msg)).catch(fail);
     });
 
     ws.on('close', () => {
