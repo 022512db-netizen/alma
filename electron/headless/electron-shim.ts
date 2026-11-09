@@ -11,6 +11,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { listNativeCaptureSources, setNativeKeepAwake } from '../window-capture-native-host';
+import { nativeImage } from './native-image';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -292,17 +293,7 @@ export const dialog = {
 // nativeImage
 // ---------------------------------------------------------------------------
 
-export const nativeImage = {
-    createEmpty() {
-        return { isEmpty: () => true, toDataURL: () => '', toPNG: () => Buffer.alloc(0) };
-    },
-    createFromPath(_path: string) {
-        return nativeImage.createEmpty();
-    },
-    createFromBuffer(_buffer: Buffer) {
-        return nativeImage.createEmpty();
-    },
-};
+export { nativeImage };
 
 // ---------------------------------------------------------------------------
 // Other no-op exports

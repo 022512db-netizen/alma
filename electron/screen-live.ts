@@ -517,6 +517,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 // A window that never captured has sent no status yet.
                 if (windowId !== undefined && !windowInfo) sendStatus();
                 const err = captureErrorFor(e);
+                // The phone shows the error; the desktop log should say it too.
+                console.warn('[screen-live] capture failed:', e instanceof Error ? e.message : e);
                 sendError(err.message, true, err);
             }
             pumpBusy = false;
