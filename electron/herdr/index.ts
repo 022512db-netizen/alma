@@ -778,6 +778,11 @@ class HerdrService {
         return this.paneSession(paneId)?.agent_session?.value ?? null;
     }
 
+    /** Whether the snapshot has the pane at all, with or without a session. */
+    hasPane(paneId: string): boolean {
+        return !!this.paneSession(paneId);
+    }
+
     /** The folder a pane's agent works in, as herdr reports it. */
     cwdOf(paneId: string): string | null {
         return this.paneSession(paneId)?.cwd || null;
@@ -1487,6 +1492,19 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     });
 }
 
+/**
+ * Whether a chat stream following `followed` has to start over: the pane is
+ * in another session, or, for pi, in none: a pi run anew in the pane has no
+ * session until its first message, and the stream went on showing the one
+ * before it while the terminal showed the new pi empty. (A Claude or Codex
+ * pane's session can be unknown for a moment, as across /clear; that keeps
+ * the stream.)
+ */
+export function chatSessionLeft(format: string, followed: string, current: string | null, paneKnown: boolean): boolean {
+    if (current) return current !== followed;
+    return format === 'pi' && paneKnown;
+}
+
 // Follows a transcript and pushes items as Claude Code appends them. When the
 // pane starts another session (for example after /clear) it says so and the
 // phone reloads.
@@ -1596,7 +1614,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         // The snapshot names the session; finding its file means scanning
         // folders, which is left to the phone's reload.
         const current = svc.sessionOf(pane);
-        if (current && current !== sessionId) {
+        if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane))) {
             send({ type: 'session_changed', session_id: current });
             ws.close(1000, 'session changed');
             return;

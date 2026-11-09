@@ -2,7 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PiSessionFinder, piSessionReport } from './pi-session';
+import { chatSessionLeft } from './index';
+import { PiSessionFinder, piResumes, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
 
 const A = '/work/app';
 const B = '/work/other';
@@ -60,5 +61,41 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         const report = piSessionReport('w1:p1', 'abc', 1);
         expect(report).toMatchObject({ pane_id: 'w1:p1', source: 'herdr:pi', agent: 'pi', agent_session_id: 'abc', seq: 1_000_000 });
         expect(['new', 'resume', 'fork']).toContain(report.session_start_source);
+    });
+
+    it('a pi run anew is guessed only into a session written to since it began', () => {
+        const now = Date.parse('2026-11-01T03:00:00Z');
+        write(A, now - 3_600_000, 'old-one', now - 30_000);
+        expect(piSessionIn(home, A, now - 60_000, new Set(), true)).toBe('old-one');
+        expect(piSessionIn(home, A, now - 60_000, new Set(), true, now)).toBeNull();
+        write(A, now - 3_600_000, 'old-one', now + 5_000); // /resume, then a message
+        expect(piSessionIn(home, A, now - 60_000, new Set(), true, now)).toBe('old-one');
+        expect(piSessionTouchedSince(home, A, 'old-one', now)).toBe(true);
+        expect(piSessionTouchedSince(home, A, 'old-one', now + 10_000)).toBe(false);
+        expect(piSessionTouchedSince(home, A, 'gone', 0)).toBe(false);
+    });
+
+    it('knows a pi run to resume a session by its arguments', () => {
+        expect(piResumes(['pi'])).toBe(false);
+        expect(piResumes(['node', '/usr/local/bin/pi', '--model', 'x'])).toBe(false);
+        expect(piResumes(['pi', '-c'])).toBe(true);
+        expect(piResumes(['pi', '--resume'])).toBe(true);
+        expect(piResumes(['pi', '--session=abc'])).toBe(true);
+        expect(piResumes(['pi', '--fork', 'abc'])).toBe(true);
+        expect(piResumes(undefined)).toBe(false);
+    });
+});
+
+describe('a chat stream starts over when its pane leaves the session it follows', () => {
+    it('for another session, any agent', () => {
+        expect(chatSessionLeft('claude', 'a', 'b', true)).toBe(true);
+        expect(chatSessionLeft('pi', 'a', 'a', true)).toBe(false);
+    });
+
+    it('for none only when pi: a pi run anew has no session until its first message', () => {
+        expect(chatSessionLeft('pi', 'a', null, true)).toBe(true);
+        expect(chatSessionLeft('pi', 'a', null, false)).toBe(false);
+        expect(chatSessionLeft('claude', 'a', null, true)).toBe(false);
+        expect(chatSessionLeft('codex', 'a', null, true)).toBe(false);
     });
 });

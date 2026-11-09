@@ -20,7 +20,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
-import { piSessionIn } from './pi-session';
+import { piResumes, piSessionIn, piSessionTouchedSince } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
@@ -40,6 +40,8 @@ import { claudeProcessConfigDirsAsync, findClaudeTranscript, findCodexTranscript
 const LAYOUT_DOC = 'herdr-app';
 /** Where Alma notes a session it found for a terminal, so the next run knows it too. */
 const SESSION_LABEL = 'alma.session';
+/** How far a pi's start from `ps` (whole seconds) may be off. */
+const PI_START_SLACK_MS = 2_000;
 /**
  * Set beside a Codex session label found by the current rules. A label
  * without it came from an older Alma, whose finder could take a leftover
@@ -816,7 +818,14 @@ export class HerdrCoreSource {
             const agent = this.agentOf(t);
             const pid = t.foreground?.pid ?? null;
             const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
-            return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: unchecked ? null : this.sessionOf(t, agent) };
+            return {
+                pane_id: t.address,
+                pid,
+                argv: t.foreground?.argv,
+                cwd: t.foreground?.cwd || t.cwd || null,
+                agent,
+                agent_session: unchecked ? null : this.sessionOf(t, agent),
+            };
         };
         // Each machine's terminals are matched with its own processes and
         // files: matched here, a remote Codex never found its thread, or
@@ -842,28 +851,45 @@ export class HerdrCoreSource {
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         for (const p of piPanes) {
-            const had = p.agent_session?.value;
+            let had = p.agent_session?.value;
             if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
             if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
             // pi names its session file for when it began, which is when its
             // process did. Lacking that, when Alma first saw it: right only
             // for a pi Alma was already watching start.
-            const began = (p.pid && this.piStarts.get(p.pid)) || this.pi.get(p.pane_id)!;
+            const start = (p.pid && this.piStarts.get(p.pid)) || null;
+            const began = start || this.pi.get(p.pane_id)!;
             const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
+            // A pi run anew in the pane (not `pi -c`) is in no session begun
+            // before it until it writes one: the label an earlier pi left,
+            // or Alma's guess, goes, or the chat kept the earlier talk while
+            // the terminal showed the new pi empty.
+            const ownSince = start && !piResumes(p.argv) ? start - PI_START_SLACK_MS : null;
+            let drop = false;
+            if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince)) {
+                had = undefined;
+                drop = true;
+            }
             // A labelled pi moves only to another session begun since it
             // started (`/new`, or the first it wrote), not to whichever file in
             // its folder was written to last.
-            const id = piSessionIn(this.home, p.cwd!, began - 60_000, claimed, alone && !had);
+            const id = piSessionIn(this.home, p.cwd!, began - 60_000, claimed, alone && !had, ownSince ?? -Infinity);
             if (id) {
                 claimed.add(id);
                 found.push({ address: p.pane_id, value: `pi:id:${id}` });
+            } else if (drop) {
+                found.push({ address: p.pane_id, value: '' });
             }
         }
 
         for (const { address, value, codex } of found) {
             const t = all.find(x => x.address === address);
             const labels: Record<string, string> = codex ? { [SESSION_LABEL]: value, [FOUND_BY_LABEL]: FOUND_BY } : { [SESSION_LABEL]: value };
-            if (t) t.labels = { ...t.labels, ...labels };
+            if (t) {
+                // An empty value takes the label off, in hc as here.
+                t.labels = { ...t.labels, ...labels };
+                if (!value) delete t.labels[SESSION_LABEL];
+            }
             this.client.call('terminal.label', { terminal: address, labels }, 2_000).catch(() => {});
         }
     }

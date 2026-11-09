@@ -18,26 +18,51 @@ export interface UnnamedPiPane {
     agent_session?: { value?: string } | null;
 }
 
-/**
- * The one pi session begun in `cwd` since `since` that no pane has, by its
- * ID. A pi that resumed an older session (`pi -c`, `/resume`) or began a
- * second one (`/new`) has no such single file; when it is the only pi in that
- * folder, its session is the one written to last (Discord: mars_chat).
- */
-export function piSessionIn(home: string, cwd: string, since: number, claimed: Set<string | undefined>, alone: boolean): string | null {
-    const dir = path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+interface PiSessionFile {
+    id: string;
+    /** When the session began, from the file's name. */
+    at: number;
+    name: string;
+}
+
+function piSessionDir(home: string, cwd: string): string {
+    return path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+}
+
+function piSessionFiles(dir: string): PiSessionFile[] | null {
     let names: string[];
     try {
         names = fs.readdirSync(dir);
     } catch {
         return null;
     }
-    const fits = names
+    return names
         .map(n => {
             const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
             return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), name: n } : null;
         })
-        .filter((f): f is { id: string; at: number; name: string } => !!f && !claimed.has(f.id));
+        .filter((f): f is PiSessionFile => !!f);
+}
+
+/**
+ * The one pi session begun in `cwd` since `since` that no pane has, by its
+ * ID. A pi that resumed an older session (`pi -c`, `/resume`) or began a
+ * second one (`/new`) has no such single file; when it is the only pi in that
+ * folder, its session is the one written to last (Discord: mars_chat), and
+ * only one written to since `writtenSince`: a pi that was not run to resume
+ * one is in no older session until it writes to it.
+ */
+export function piSessionIn(
+    home: string,
+    cwd: string,
+    since: number,
+    claimed: Set<string | undefined>,
+    alone: boolean,
+    writtenSince = -Infinity
+): string | null {
+    const dir = piSessionDir(home, cwd);
+    const fits = piSessionFiles(dir)?.filter(f => !claimed.has(f.id));
+    if (!fits) return null;
     const begun = fits.filter(f => f.at >= since);
     if (begun.length === 1) return begun[0].id;
     if (!alone) return null;
@@ -50,7 +75,34 @@ export function piSessionIn(home: string, cwd: string, since: number, claimed: S
             // Gone since the listing.
         }
     }
-    return latest?.id ?? null;
+    return latest && latest.mtime >= writtenSince ? latest.id : null;
+}
+
+/**
+ * Whether pi session `id` in `cwd`'s folder was begun or written to since
+ * `since`: the session of a pi begun then, or one it took up and wrote to.
+ * A session whose file is gone is no pi's.
+ */
+export function piSessionTouchedSince(home: string, cwd: string, id: string, since: number): boolean {
+    const dir = piSessionDir(home, cwd);
+    const f = piSessionFiles(dir)?.find(f => f.id === id);
+    if (!f) return false;
+    if (f.at >= since) return true;
+    try {
+        return fs.statSync(path.join(dir, f.name)).mtimeMs >= since;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Whether pi was run to take up an earlier session: `pi -c`, `pi -r`,
+ * `pi --session <file>`, `--session-id`, `--fork`. A pi run without them
+ * begins a new one, which it writes no file for until the first message.
+ */
+const PI_RESUME_FLAGS = new Set(['-c', '--continue', '-r', '--resume', '--session', '--session-id', '--fork']);
+export function piResumes(argv: readonly string[] | null | undefined): boolean {
+    return !!argv?.some(a => PI_RESUME_FLAGS.has(a.split('=')[0]));
 }
 
 /**

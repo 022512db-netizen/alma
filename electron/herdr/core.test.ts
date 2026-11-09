@@ -315,8 +315,11 @@ class FakeCore {
                 if (t?.status?.state === 'blocked') return fail('blocked');
                 return t ? ok({}) : fail('not_found');
             case 'terminal.label':
-                // Kept, as hc does.
-                if (t) t.labels = { ...t.labels, ...(req.params.labels as Record<string, string>) };
+                // Kept, as hc does; an empty value takes the label off.
+                if (t) {
+                    t.labels = { ...t.labels, ...(req.params.labels as Record<string, string>) };
+                    for (const [k, v] of Object.entries(t.labels)) if (v === '') delete t.labels[k];
+                }
                 return t ? ok({}) : fail('not_found');
             case 'terminal.keys':
             case 'terminal.kill':
@@ -1026,6 +1029,54 @@ describe('HerdrCoreSource', () => {
         // Found, it stays: no label again.
         await source.snapshot();
         expect(core.calls.filter(c => c.method === 'terminal.label')).toHaveLength(2);
+    });
+
+    describe('a pi run again in a pane an earlier pi left its label on', () => {
+        const sessions = () => path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
+        const write = (at: number, id: string, mtime = at) => {
+            fs.mkdirSync(sessions(), { recursive: true });
+            const file = path.join(sessions(), `${stamp(at)}_${id}.jsonl`);
+            fs.writeFileSync(file, '{}\n');
+            fs.utimesSync(file, mtime / 1000, mtime / 1000);
+        };
+        // The pi now in the pane began a moment ago, by ps.
+        const pi = (argv: string[], started = Date.now() - 1_000) => {
+            (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4242, started);
+            core.terminals.set(
+                't1',
+                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' }, foreground: { pid: 4242, name: 'pi', argv, cwd: '/work/app' } })
+            );
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        };
+        const labels = () => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params);
+        const session = async () => (await source.snapshot()).panes[0]?.agent_session ?? null;
+
+        it('drops the earlier session, so the chat shows the new pi empty, then follows the one it writes', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            pi(['node', '/opt/homebrew/bin/pi']);
+            expect(await session()).toBeNull();
+            await expect.poll(labels).toEqual([{ terminal: 't1', labels: { 'alma.session': '' } }]);
+            // Still none while it has written nothing: not guessed back into the old one.
+            expect(await session()).toBeNull();
+            expect(labels()).toHaveLength(1);
+            write(Date.now(), 'its-own');
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'its-own' });
+        });
+
+        it('keeps it for a pi run to resume it (pi -c)', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            pi(['pi', '-c']);
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            expect(labels()).toEqual([]);
+        });
+
+        it('keeps a session the pi took up (/resume) and wrote to', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now());
+            pi(['pi'], Date.now() - 60_000);
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            expect(labels()).toEqual([]);
+        });
     });
 
     it("answers herdr's pane calls with hc's", async () => {
