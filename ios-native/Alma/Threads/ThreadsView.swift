@@ -640,7 +640,10 @@ struct ThreadsView: View {
         // there the road is a badge on the computer's button instead.
         // The title names the computer whose conversations these are, and
         // switches to another one (or pairs one more).
-        .routeTitle(app.switcherTitle ?? (personalHomeShown ? "Chats" : "Alma"), menuShown: true, inHeading: split) {
+        // The Duo's rail has no title either: its menu label lost the text
+        // there and left a stray chevron and road glyph up top, and the
+        // rail carries the device menu and the computer's button itself.
+        .routeTitle(app.switcherTitle ?? (personalHomeShown ? "Chats" : "Alma"), menuShown: true, inHeading: split || rail) {
             MacSwitcherItems { addingMac = true }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -679,8 +682,8 @@ struct ThreadsView: View {
                 // With the bar stood up along the right edge, a leading
                 // button stays alone up top while the rest go down the
                 // side: all of them go to the side. The computer goes
-                // without its road badge here (the title shows the road):
-                // an overlaid label keeps a button out of the rail, up top.
+                // without its road badge here: an overlaid label keeps a
+                // button out of the rail, up top.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                     deviceMenu
