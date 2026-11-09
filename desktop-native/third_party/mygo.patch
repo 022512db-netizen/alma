@@ -40789,7 +40789,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
  			return
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/mygo/ui/runtime.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/runtime.go	2026-11-06 04:32:44
++++ third_party/mygo/ui/runtime.go	2026-11-09 15:46:21
 @@ -92,6 +92,9 @@
  // the view function, lays them out, paints them and routes input to the
  // elements of the last frame. Main thread only, except where noted.
@@ -40894,14 +40894,33 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	}
  	s.hideScrollbars = e.hideScrollbars
  	// What is invisible keeps its box but takes neither the pointer nor
-@@ -1229,21 +1255,39 @@
- 		}
+@@ -1211,12 +1237,16 @@
+ 	// What ignores input shows, has its text and reads to assistive
+ 	// technology, but takes neither the pointer nor the focus either.
+ 	noInput := invisible || s.ignoreInput
++	if e.webView != nil {
++		// A web view faded to nothing takes neither the pointer nor the
++		// focus either (alma patch, webview.go).
++		faded := !invisible && e.fadedOut()
++		noInput = noInput || faded
++		rt.noteWebView(e, clip, invisible || faded)
++	}
+ 	if noInput && rt.focused == e.id {
+ 		rt.focused = 0
+ 	}
+-	if e.webView != nil {
+-		rt.noteWebView(e, clip, invisible)
+-	}
+ 	if e.maximizeButton && !noInput && rt.maxButton == (Rect{}) && v.W > 0 && v.H > 0 {
+ 		rt.maxButton = v
+ 	}
+@@ -1230,20 +1260,38 @@
  	default:
  		rt.hits = append(rt.hits, hit{s, Rect{e.x, e.y, e.w, e.h}, e.flags})
-+	}
+ 	}
 +	if e.kind == kindImage && !invisible && v.W > 0 && v.H > 0 {
 +		rt.imageBoxes = append(rt.imageBoxes, v) // ImageBoxes (alma patch)
- 	}
++	}
 +	if e.capBlock != 0 && !invisible && v.W > 0 && v.H > 0 { // BlockBoxes (alma patch)
 +		if e.capBlock == 1 {
 +			rt.blockBoxes = append(rt.blockBoxes, v)
@@ -40936,7 +40955,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		}
  	}
  	if e.flags&flagFocusable != 0 && !e.IsDisabled() && !noInput {
-@@ -1262,6 +1306,9 @@
+@@ -1262,6 +1310,9 @@
  		r, _ := e.clipRect()
  		clip = intersect(clip, e.visualRect(r))
  	}
@@ -40946,7 +40965,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// Children in flow first, absolute ones above them: the paint order.
  	for ch := e.first; ch != nil; ch = ch.next {
  		if ch.flags&flagAbsolute == 0 {
-@@ -1273,6 +1320,9 @@
+@@ -1273,6 +1324,9 @@
  			rt.commitElement(ch, clip, invisible)
  		}
  	}
@@ -40956,7 +40975,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	e.setInk(vis)
  	if e.hidden {
  		// It paints nothing, wherever it is.
-@@ -1343,7 +1393,7 @@
+@@ -1343,7 +1397,7 @@
  	x, y := s.local(rt.pointerX, rt.pointerY)
  	x += s.x
  	y += s.y
@@ -42472,6 +42491,97 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/vector.go third_party/myg
 +			continue
 +		}
 +		w.b.WriteString(`<text x="` + svgNum(l.x) + `" y="` + svgNum(l.y) + `" font-size="` + svgNum(l.size) + `"` + style + ` ` + svgPaint("fill", c, opacity) + ` xml:space="preserve"` + tr + `>` + svgEsc(l.text) + `</text>`)
++	}
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/webview.go third_party/mygo/ui/webview.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/webview.go	2026-11-02 03:31:10
++++ third_party/mygo/ui/webview.go	2026-11-09 15:46:21
+@@ -76,6 +76,23 @@
+ 	rt.webPlaces = append(rt.webPlaces, webPlace{v: e.webView, frame: b, clip: v, hit: len(rt.hits), inert: invisible})
+ }
+ 
++// fadedOut reports whether e and the elements around it fade it to
++// nothing, as the painter, which skips it, takes it (alma patch). A web
++// view faded out (its Opacity, or one around it, at 0) is still placed,
++// so that WebKit keeps painting its page, but the window shows none of
++// it: neither the native view, under the surface, nor its element take
++// the pointer there (alma-releases#220: an agent's page kept painting
++// off screen took the sidebar's clicks).
++func (e *node) fadedOut() bool {
++	a := float32(1)
++	for n := e; n != nil; n = n.parent {
++		if a *= n.ownAlpha(); a <= 0.001 {
++			return true
++		}
++	}
++	return false
++}
++
+ // placedWebView is where a frame shows a web view, for the host.
+ type placedWebView struct {
+ 	v           NativeWebView
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/webview_fade_test.go third_party/mygo/ui/webview_fade_test.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/webview_fade_test.go	1970-01-01 08:00:00
++++ third_party/mygo/ui/webview_fade_test.go	2026-11-09 15:45:49
+@@ -0,0 +1,60 @@
++package ui
++
++import (
++	"testing"
++
++	"github.com/egoist/mygo/internal/platform"
++	"github.com/egoist/mygo/internal/surface"
++)
++
++type fakeWebView struct{}
++
++func (*fakeWebView) SurfaceWebView(*surface.Conn) platform.WebView { return nil }
++
++// A web view kept painting under a box faded to nothing, as Alma parks an
++// agent's page off screen, is still placed (WebKit keeps painting it) but
++// takes no pointer: the content under it does (alma-releases#220).
++func TestFadedOutWebViewTakesNoPointer(t *testing.T) {
++	parked, shown := &fakeWebView{}, &fakeWebView{}
++	clicks := 0
++	opacity := float32(0)
++	tt := NewTester(func(c *Context) {
++		Column(c.Key("root")).Fill().Children(func() {
++			Box(c.Key("sidebar")).Size(400, 600).OnClick(func() { clicks++ })
++		})
++		Box(c.Key("park")).Absolute().Left(60).Top(60).Size(300, 200).PassThrough().Opacity(opacity).Children(func() {
++			WebView(c.Key("park-wv"), parked).Fill()
++		})
++		Box(c.Key("panel")).Absolute().Left(500).Top(0).Size(200, 200).Children(func() {
++			WebView(c.Key("panel-wv"), shown).Fill()
++		})
++	}, 800, 600)
++	tt.Frame()
++
++	var placed bool
++	for _, v := range tt.h.webViews {
++		if v.v == NativeWebView(parked) {
++			placed = true
++		}
++	}
++	if !placed {
++		t.Fatal("the faded-out web view is not placed: its page would stop painting")
++	}
++	if v := tt.WebViewAt(100, 100); v != nil {
++		t.Fatalf("WebViewAt(100, 100) = %v, want none: a faded-out web view takes the pointer", v)
++	}
++	tt.ClickAt(100, 100)
++	if clicks != 1 {
++		t.Fatalf("clicks under the faded-out web view = %d, want 1", clicks)
++	}
++	if v := tt.WebViewAt(600, 100); v != NativeWebView(shown) {
++		t.Fatalf("WebViewAt(600, 100) = %v, want the shown web view", v)
++	}
++
++	// Faded in, it takes the pointer again.
++	opacity = 1
++	tt.Frame()
++	if v := tt.WebViewAt(100, 100); v != NativeWebView(parked) {
++		t.Fatalf("WebViewAt(100, 100) at opacity 1 = %v, want the web view", v)
 +	}
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/widgets.go third_party/mygo/ui/widgets.go

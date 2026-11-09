@@ -1237,11 +1237,15 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	// What ignores input shows, has its text and reads to assistive
 	// technology, but takes neither the pointer nor the focus either.
 	noInput := invisible || s.ignoreInput
+	if e.webView != nil {
+		// A web view faded to nothing takes neither the pointer nor the
+		// focus either (alma patch, webview.go).
+		faded := !invisible && e.fadedOut()
+		noInput = noInput || faded
+		rt.noteWebView(e, clip, invisible || faded)
+	}
 	if noInput && rt.focused == e.id {
 		rt.focused = 0
-	}
-	if e.webView != nil {
-		rt.noteWebView(e, clip, invisible)
 	}
 	if e.maximizeButton && !noInput && rt.maxButton == (Rect{}) && v.W > 0 && v.H > 0 {
 		rt.maxButton = v

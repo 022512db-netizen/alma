@@ -76,6 +76,23 @@ func (rt *engine) noteWebView(e *node, clip Rect, invisible bool) {
 	rt.webPlaces = append(rt.webPlaces, webPlace{v: e.webView, frame: b, clip: v, hit: len(rt.hits), inert: invisible})
 }
 
+// fadedOut reports whether e and the elements around it fade it to
+// nothing, as the painter, which skips it, takes it (alma patch). A web
+// view faded out (its Opacity, or one around it, at 0) is still placed,
+// so that WebKit keeps painting its page, but the window shows none of
+// it: neither the native view, under the surface, nor its element take
+// the pointer there (alma-releases#220: an agent's page kept painting
+// off screen took the sidebar's clicks).
+func (e *node) fadedOut() bool {
+	a := float32(1)
+	for n := e; n != nil; n = n.parent {
+		if a *= n.ownAlpha(); a <= 0.001 {
+			return true
+		}
+	}
+	return false
+}
+
 // placedWebView is where a frame shows a web view, for the host.
 type placedWebView struct {
 	v           NativeWebView
