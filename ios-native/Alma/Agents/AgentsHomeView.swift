@@ -53,8 +53,7 @@ struct AgentsHomeView: View {
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
     private var headerGutter: CGFloat { sidebarSelection != nil ? Theme.Spacing.gutter : 0 }
-    /// Where the header's boxes (the space bar's chips, the Needs You
-    /// cards) start: at the header's own edge, which in the sidebar is the
+    /// Where the header's boxes (the space bar's chips) start: at the header's own edge, which in the sidebar is the
     /// selected row's fill, as text starts at the row's text.
     private let boxGutter: CGFloat = 0
     /// How far in from the cell an iPad sidebar's selected row is filled.
@@ -64,8 +63,8 @@ struct AgentsHomeView: View {
     /// How far an iPad sidebar row's content sits in from the system's row
     /// inset: whatever keeps the title and status dot 20pt inside the
     /// selected row's fill (the system's own inset gives 20pt from the
-    /// cell). The header moves by the same amount, so the heading, the bar
-    /// and the cards stay in line with the chats.
+    /// cell). The header moves by the same amount, so the heading and the
+    /// bar stay in line with the chats.
     private var rowInset: CGFloat { sidebarSelection != nil ? Self.fillInset : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
@@ -115,10 +114,9 @@ struct AgentsHomeView: View {
                     .listSectionSpacing(rail ? .compact : .default)
                     .onScrolledPast(40) { headingGone = $0 }
             } else {
-                // Rows straight on the page, no card behind them: the
-                // Needs-you cards are the only boxes, so they stand out.
+                // Rows straight on the page, no card behind them.
                 // Grouped, not plain: a plain list pins its headers, and
-                // the workspace bar and cards would stick to the top.
+                // the workspace bar would stick to the top.
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.grouped)
             }
@@ -238,8 +236,7 @@ struct AgentsHomeView: View {
             }
             .listRowBackground(Color.clear)
         }
-        // The workspace bar and the Needs-you cards sit in a header, never a
-        // row: a cell masks its content to its rounded box, which clipped
+        // The workspace bar sits in a header, never a row: a cell masks its content to its rounded box, which clipped
         // the glass's soft edge into a grey slab. The strips don't clip
         // either, so the glass ends at its own shapes. The conversation
         // list starts right below. The section stays even when it has
@@ -248,7 +245,7 @@ struct AgentsHomeView: View {
         // crashed the app.
         Section {
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty || heading {
+            if (workspaceID == nil && snapshot.workspaces.count > 1) || heading {
                 VStack(alignment: .leading, spacing: 14) {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
@@ -261,34 +258,12 @@ struct AgentsHomeView: View {
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
                         WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? [], inset: boxGutter) { muteButton($0) }
                     }
-                    if !urgent.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Needs You")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.Text.secondary)
-                                .padding(.horizontal, headerGutter)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                // Separate glass, not one container: a container
-                                // melts shapes this close into a single sheet.
-                                HStack(spacing: 8) {
-                                    ForEach(urgent) { pane in
-                                        pick(AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
-                                            .buttonStyle(.jelly)
-                                    }
-                                }
-                                .padding(.horizontal, boxGutter)
-                                .padding(.vertical, 2)
-                            }
-                            .noScrollEdges()
-                            .scrollClipDisabled()
-                        }
-                    }
                 }
                 .textCase(nil)
                 .foregroundStyle(Theme.Text.primary)
                 // The sidebar's headers sit 16pt further in than listRowInsets
                 // clears; pulling back (less the rows' own inset) lines the
-                // title, the bar and the cards up with the chats. A phone
+                // title and the bar up with the chats. A phone
                 // keeps the list's own header margin, the one "Chats" and the
                 // rows below start at.
                 .listRowInsets(sidebarSelection != nil ? EdgeInsets() : nil)
@@ -296,11 +271,35 @@ struct AgentsHomeView: View {
                 .padding(.bottom, 4)
             }
         }
+        // By workspace, every row is under its workspace with its own
+        // status, so Needs You would list it twice.
+        needsYouSection(snapshot, urgent: byWorkspace ? [] : urgent)
         if byWorkspace {
             workspaceSections(snapshot)
         } else {
             attentionSections(snapshot, urgent: urgent)
         }
+    }
+
+    /// The agents waiting on you, questions first, as rows like the rest:
+    /// a row opens the pane that asked. The section stays when empty, as
+    /// the header's does.
+    @ViewBuilder
+    private func needsYouSection(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+        let rows = AgentAttention.needsYou(snapshot, urgent: urgent)
+        Section {
+            ForEach(rows, id: \.tab.id) { row in
+                tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
+            }
+        } header: {
+            if !rows.isEmpty {
+                Text("Needs You")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .textCase(nil)
+            }
+        }
+        .listSectionSeparator(.hidden)
     }
 
     @ViewBuilder
@@ -319,7 +318,7 @@ struct AgentsHomeView: View {
                 }
             } header: {
                 // A lone workspace is already the title; its chats still get
-                // a label on a phone to part them from the cards above.
+                // a label on a phone to part them from the list above.
                 if current(snapshot) == nil || sidebarSelection == nil {
                     Text(current(snapshot) == nil ? ws.label : "Chats")
                         .font(.footnote.weight(.semibold))
@@ -332,7 +331,7 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The section the tab a route opens is in now; none for a card's.
+    /// The section the tab a route opens is in now; none for one waiting on you.
     private func pinned(route: String, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> (tab: String, working: Bool)? {
         let id: String? = if route.hasPrefix(AgentRoute.panePrefix) {
             snapshot.pane(String(route.dropFirst(AgentRoute.panePrefix.count)))?.tabID
@@ -432,8 +431,8 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
-        let route = route(for: tab, in: snapshot)
+    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil) -> some View {
+        let route = route ?? self.route(for: tab, in: snapshot)
         return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
@@ -596,7 +595,7 @@ struct AgentsHomeView: View {
     }
 }
 
-/// The attention layout's sorting: the tabs not on a Needs You card, split
+/// The attention layout's sorting: the tabs not under Needs You, split
 /// into the agents at work and the rest, each in the workspaces' order. A
 /// pinned tab (the one open) stays in the section it was opened from.
 enum AgentAttention {
@@ -610,6 +609,16 @@ enum AgentAttention {
             }
         }
         return (working, settled)
+    }
+
+    /// One row per tab waiting on you, in the order its panes asked; the
+    /// row opens the pane that asked first.
+    static func needsYou(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> [(tab: HerdrTab, pane: HerdrPane)] {
+        var seen = Set<String>()
+        return urgent.compactMap { pane in
+            guard seen.insert(pane.tabID).inserted, let tab = snapshot.tab(pane.tabID) else { return nil }
+            return (tab, pane)
+        }
     }
 
     /// An agent at work, read from the panes as the desktop does: a plain
@@ -847,45 +856,6 @@ private struct WorkspaceBar<Menu: View>: View {
         }
         .buttonStyle(.plain)
         .id(id)
-    }
-}
-
-private struct NeedsYouCard: View {
-    let snapshot: HerdrSnapshot
-    let pane: HerdrPane
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                AgentStatusDot(status: pane.agentStatus)
-                Text(pane.agentStatus == .blocked ? "Needs input" : pane.agentStatus.label)
-            }
-            .font(.caption)
-            .foregroundStyle(Theme.Text.secondary)
-            Text(snapshot.name(of: pane))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
-                .lineLimit(1)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            Text(detail)
-                .font(.caption2)
-                .foregroundStyle(Theme.Text.secondary)
-                .lineLimit(1)
-        }
-        .padding(12)
-        .frame(width: 156, height: 92, alignment: .topLeading)
-        // Liquid Glass and nothing else: no fill, rim or shadow of our own.
-        // Not interactive: the link under it must get the tap; the press
-        // feedback is the button style's.
-        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
-        .contentShape(.rect(cornerRadius: 18, style: .continuous))
-    }
-
-    /// What the agent was doing (its latest turn, named by the Mac), else where it is.
-    private var detail: String {
-        if let turn = pane.turnTitle, !turn.isEmpty, turn != snapshot.name(of: pane) { return turn }
-        return snapshot.workspace(pane.workspaceID)?.label ?? ""
     }
 }
 

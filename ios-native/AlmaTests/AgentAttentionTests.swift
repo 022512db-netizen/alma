@@ -2,7 +2,7 @@ import XCTest
 @testable import Alma
 
 /// The Agents list sorts like a to-do of attention (asuka0x109 on T3 Code,
-/// 2026-11-08): Needs You cards, then the agents at work, then the rest.
+/// 2026-11-08): Needs You, then the agents at work, then the rest.
 @MainActor
 final class AgentAttentionTests: XCTestCase {
     private static func snapshot(_ statuses: [(tab: String, ws: String, agent: String?, status: String)]) -> HerdrSnapshot {
@@ -41,5 +41,23 @@ final class AgentAttentionTests: XCTestCase {
         let settledPin = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: (tab: "t3", working: false))
         XCTAssertEqual(settledPin.working.map(\.id), [])
         XCTAssertEqual(settledPin.settled.map(\.id), ["t2", "t3"])
+    }
+
+    func testNeedsYouIsOneRowPerTab() {
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+            "tabs": .array([.object(["tab_id": "t1", "workspace_id": "w1"]), .object(["tab_id": "t2", "workspace_id": "w1"])]),
+            "panes": .array([
+                .object(["pane_id": "a", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "done"]),
+                .object(["pane_id": "b", "workspace_id": "w1", "tab_id": "t2", "agent": "codex", "agent_status": "blocked"]),
+                .object(["pane_id": "c", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "blocked"]),
+            ]),
+        ]))
+        let urgent = ["c", "b", "a"].compactMap { snap.pane($0) }
+        let rows = AgentAttention.needsYou(snap, urgent: urgent)
+        XCTAssertEqual(rows.map(\.tab.id), ["t1", "t2"])
+        XCTAssertEqual(rows.map(\.pane.id), ["c", "b"])
+        let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: urgent, pin: nil)
+        XCTAssertEqual(split.working.map(\.id) + split.settled.map(\.id), [])
     }
 }
