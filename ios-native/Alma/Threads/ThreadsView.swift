@@ -945,22 +945,24 @@ extension ThreadsView {
     @ViewBuilder
     fileprivate var personalEntry: some View {
         let id = PersonalThread.stored(for: app.pairing?.id)
+        // Its edges are the column's edges. In Projects they are the
+        // group cards': the list draws her card as the row's background,
+        // as it draws theirs. On the page they are the line the chats'
+        // text starts and ends on.
+        let side = Self.chatInsets.leading
         let row = rowLink(PersonalRoute.home) {
             PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
                              thread: id.flatMap { id in app.threads.first { $0.id == id } },
-                             picked: path.first == PersonalRoute.home)
+                             picked: path.first == PersonalRoute.home,
+                             inCards: showsGroups)
                 .pullProbe(true) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
-        .listRowInsets(EdgeInsets(top: 6, leading: Self.cardInset, bottom: showsGroups ? 4 : 12, trailing: Self.cardInset))
+        .listRowInsets(showsGroups ? EdgeInsets() : EdgeInsets(top: 6, leading: side, bottom: 12, trailing: side))
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+        .listRowBackground(showsGroups ? AnyView(PersonalEntryRow.groupCard(picked: path.first == PersonalRoute.home)) : AnyView(Color.clear))
         if showsGroups { Section { row } } else { row }
     }
-
-    /// The card's side margin: the gutter on a page, a little less in a
-    /// sidebar, whose own inset already pulls rows in.
-    fileprivate static let cardInset: CGFloat = 12
 
     /// The list's last row: the background sessions, one tap away. Quiet
     /// on purpose: secondary text, a count, a chevron.
@@ -1390,6 +1392,18 @@ struct PersonalEntryRow: View {
     var thread: ChatThread?
     /// Open beside the list.
     var picked = false
+    /// Among the Projects layout's group cards: one of them. The list
+    /// draws the card as the row's background (`groupCard`), as it draws
+    /// theirs, so its edges and corners are theirs to the point; this
+    /// draws only what is on it.
+    var inCards = false
+
+    /// The card behind her row among the group cards: theirs, picked
+    /// the way a row in them is. Her own white card vanishes on the
+    /// light page without its lift.
+    static func groupCard(picked: Bool) -> some View {
+        picked ? Theme.Surface.composer : Theme.Surface.card
+    }
 
     private var working: Bool { model?.isGenerating ?? thread?.isGenerating ?? false }
 
@@ -1425,7 +1439,8 @@ struct PersonalEntryRow: View {
                 .foregroundStyle(Theme.Personal.muted.opacity(0.7))
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
+        // In a group card her face starts where a group's glyph does.
+        .padding(.horizontal, inCards ? Theme.Spacing.gutter : 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         // A solid card with a crisp hairline, lifted by a whisper of
@@ -1435,16 +1450,18 @@ struct PersonalEntryRow: View {
         // one stays inside the row's insets (6 over, 12 under): the cell
         // clips anything wider into a grey band.
         .background {
-            shape.fill(Theme.Personal.entryCard)
-                .overlay { shape.strokeBorder(Theme.Personal.entryEdge, lineWidth: 0.5) }
-                .shadow(color: Theme.Personal.entryShadowNear, radius: 1, y: 0.5)
-                .shadow(color: Theme.Personal.entryShadow, radius: 6, y: 3)
+            if !inCards {
+                shape.fill(Theme.Personal.entryCard)
+                    .overlay { shape.strokeBorder(Theme.Personal.entryEdge, lineWidth: 0.5) }
+                    .shadow(color: Theme.Personal.entryShadowNear, radius: 1, y: 0.5)
+                    .shadow(color: Theme.Personal.entryShadow, radius: 6, y: 3)
+            }
         }
         // Picked, the card sits solid with an ink edge, as a raised chip
         // does; the glass alone would look the same open or not.
-        .background { if picked { shape.fill(Theme.Personal.chip) } }
-        .overlay { if picked { shape.strokeBorder(Theme.Personal.ink.opacity(0.22), lineWidth: 1) } }
-        .contentShape(shape)
+        .background { if picked && !inCards { shape.fill(Theme.Personal.chip) } }
+        .overlay { if picked && !inCards { shape.strokeBorder(Theme.Personal.ink.opacity(0.22), lineWidth: 1) } }
+        .contentShape(inCards ? AnyShape(Rectangle()) : AnyShape(shape))
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
