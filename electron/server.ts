@@ -18395,6 +18395,8 @@ English only. Match the storage format. No quotes around output.`,
             console.log(`[TitleGen] Calling generateText with conversation text (${conversationText.length} chars)...`);
             const result = await generateText({
                 model: aiModel,
+                // The same conversation as its turns, for gateways that group calls by session (Magpie).
+                headers: { 'x-session-id': threadId },
                 instructions: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
 Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
 The title should be clear and informative, not generic.
