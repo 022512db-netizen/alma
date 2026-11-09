@@ -4959,6 +4959,7 @@
             "placeholder": "Name",
             "rename": "Rename",
             "tabTitle": "Rename tab",
+            "sessionTitle": "Session title",
             "workspaceTitle": "Rename workspace"
         },
         "newWorkspace": {

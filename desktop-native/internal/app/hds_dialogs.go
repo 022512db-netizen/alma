@@ -111,6 +111,12 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			if in.Submitted() {
 				submit()
 			}
+			if pd.kind == "renameTab" {
+				a.hdsSessionTitles(c, p, herdr.SessionTitles(sel.State.Snapshot, pd.tab), func(t string) {
+					s.renameText = t
+					submit()
+				})
+			}
 			if s.renameErr != "" {
 				g4Xs(c, s.renameErr, p.Destructive)
 			}
@@ -377,4 +383,31 @@ func hdsILoader2Opt(on bool) *ui.SVG {
 		return hdsILoader2
 	}
 	return nil
+}
+
+// hdsSessionTitles offers the tab's session titles as the RenameTabSheet
+// does on iOS: one click renames the tab to it.
+func (a *App) hdsSessionTitles(c *ui.Context, p *theme.Palette, titles []string, pick func(string)) {
+	if len(titles) == 0 {
+		return
+	}
+	if len(titles) > 3 {
+		titles = titles[:3]
+	}
+	ui.Column(c.Key("rename-titles")).Gap(1.625).Margin(3.25, 0, 0, 0).Children(func() {
+		g4Xs(c, i18n.T("herdr.rename.sessionTitle", "Session title"), p.MutedForeground).Padding(0, 8.125)
+		for i, t := range titles {
+			b := ui.ButtonBase(c.Key(i)).Height(29.25).Padding(0, 8.125).Radius(swCardRadius).AlignItems(ui.Center).Label(t)
+			if b.Hovered() {
+				b.Background(p.Muted.Alpha(0.5))
+			}
+			b.Transition(colorFade(hoverDuration))
+			b.Children(func() {
+				ui.Text(c, t).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+			})
+			if b.Clicked() {
+				pick(t)
+			}
+		}
+	})
 }

@@ -4826,6 +4826,7 @@
             "placeholder": "名前",
             "rename": "名前を変更",
             "tabTitle": "タブ名を変更",
+            "sessionTitle": "セッションのタイトル",
             "workspaceTitle": "ワークスペース名を変更"
         },
         "newWorkspace": {

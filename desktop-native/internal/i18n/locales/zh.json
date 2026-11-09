@@ -4944,6 +4944,7 @@
             "placeholder": "名称",
             "rename": "重命名",
             "tabTitle": "重命名标签页",
+            "sessionTitle": "会话标题",
             "workspaceTitle": "重命名工作区"
         },
         "newWorkspace": {

@@ -371,6 +371,31 @@ func ConversationTitle(s Snapshot, p Pane) string {
 	return PaneDisplayName(p)
 }
 
+var sessionTitleOnlyAgent = regexp.MustCompile(`^π( - .*)?$`)
+
+// SessionTitles is what the tab's agents named their sessions, the lead
+// pane first, without the tab's own label or a title that only names the
+// agent or the shell: the names the rename dialog offers in a click.
+func SessionTitles(s Snapshot, t Tab) []string {
+	panes := s.PanesOf(t.ID)
+	if lead := PrimaryPane(s, t); lead != nil {
+		panes = append([]Pane{*lead}, panes...)
+	}
+	label := strings.TrimSpace(t.Label)
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range panes {
+		// Claude Code leads its title with a spinner glyph.
+		title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
+		if title == "" || title == label || seen[title] || genericTitle.MatchString(title) || sessionTitleOnlyAgent.MatchString(title) {
+			continue
+		}
+		seen[title] = true
+		out = append(out, title)
+	}
+	return out
+}
+
 // LatestTask is the latest turn's topic when it says more than title.
 func LatestTask(p Pane, title string) string {
 	turn := strings.TrimSpace(p.TurnTitle)
