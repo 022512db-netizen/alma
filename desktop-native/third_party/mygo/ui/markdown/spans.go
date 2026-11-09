@@ -48,9 +48,10 @@ type para struct {
 	objects []mathObject
 	runes   int
 	fading  bool // its spans fade in: build them anew next frame
-	// width is the width of its text on one line, once measured.
-	width    float32
-	measured bool
+	// width is the width of its text on one line, once measured, and
+	// minWidth that of its longest word (alma patch).
+	width, minWidth float32
+	measured        bool
 	// text is its text, once asked for (textOf).
 	text   string
 	textOK bool

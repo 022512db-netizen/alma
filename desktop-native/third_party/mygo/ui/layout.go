@@ -578,7 +578,7 @@ func computeBox(e *node, w, h float32) {
 		e.layoutToolbar(cw)
 	}
 	lw, lh := cw, ch
-	if e.flags&flagScrollX != 0 {
+	if e.flags&flagScrollX != 0 && !e.scrollFill {
 		lw = inf
 	}
 	if e.flags&flagScrollY != 0 {

@@ -246,6 +246,10 @@ type layoutStyle struct {
 	ellipsis string
 	// ellipsisWords is EllipsisWords.
 	ellipsisWords bool
+	// scrollFill is ScrollFill: a container scrolling sideways lays its
+	// children out in its own width, as CSS's overflow-x: auto, not in an
+	// unbounded one (alma patch).
+	scrollFill bool
 }
 
 // Element is a node of a frame's user interface. The functions that create

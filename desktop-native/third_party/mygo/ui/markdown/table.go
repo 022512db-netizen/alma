@@ -35,8 +35,10 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	}
 	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
 	maxW := th.em(th.TableMaxColumn)
-	// The widths of the columns, from their cells' text.
-	widths := make([]float32, cols)
+	// The widths of the columns, from their cells' text, and, filling,
+	// the least ones: their longest words, which every row's cell keeps
+	// so that the rows' columns line up as they shrink (alma patch).
+	widths, mins := make([]float32, cols), make([]float32, cols)
 	if b.Open {
 		copy(widths, ts.widths)
 	}
@@ -53,13 +55,17 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 			}
 			p := st.para(cell, s)
 			if !p.measured {
-				p.width, p.measured = 0, true
+				p.width, p.minWidth, p.measured = 0, 0, true
 				for _, pc := range p.pieces {
 					pw, _ := c.MeasureText(0, pc.spans...)
 					p.width += pw
+					if th.TableFill {
+						p.minWidth = max(p.minWidth, c.MeasureTextMin(pc.spans...))
+					}
 				}
 			}
 			widths[k] = max(widths[k], min(p.width, maxW)+2*padX+1)
+			mins[k] = max(mins[k], min(p.minWidth, maxW)+2*padX+1)
 			k++
 		}
 	}
@@ -67,13 +73,16 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	scroll := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
 	if th.TableFill {
 		// The table fills its column: the room left over (or missing) is
-		// shared among the columns by their widths.
-		scroll = ui.Column(c).AlignSelf(ui.Stretch).Shrink(0)
+		// shared among the columns by their widths, down to what their
+		// cells' longest words take, past which it scrolls sideways, rows
+		// and frame together, as Streamdown's overflow-x-auto w-full
+		// table (alma patch).
+		ui.ScrollFill(scroll)
 	}
 	return scroll.Children(func() {
 		var grid ui.Element
 		if th.TableFill {
-			grid = ui.Column(c).Border(1, th.TableBorder).Shrink(0).Role(ui.RoleTable).AlignSelf(ui.Stretch)
+			grid = ui.Column(c).Border(1, th.TableBorder).Grow(1).Shrink(1).Role(ui.RoleTable)
 		} else {
 			grid = ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)
 		}
@@ -113,10 +122,16 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 							s.weight = th.StrongWeight
 							role = ui.RoleColumnHeader
 						}
-						box := ui.Column(c).Width(widths[k]).Padding(padY, padX).Role(role)
+						box := ui.Column(c).Padding(padY, padX).Role(role)
 						ui.MarkBlock(box, header) // td; th is no block (alma patch)
 						if th.TableFill {
-							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).Padding(0, padX)
+							// No Width: a set width is the cell's least
+							// one too, which kept the row as wide as its
+							// unwrapped text, past the table's frame; the
+							// column's longest word is.
+							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).Padding(0, padX)
+						} else {
+							box.Width(widths[k])
 						}
 						if k > 0 && !th.TableNoColumnLines {
 							box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)

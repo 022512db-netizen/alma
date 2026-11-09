@@ -104,3 +104,28 @@ func (c *Context) CapTextBoxes() []CapTextBox {
 	}
 	return out
 }
+
+// ScrollFill makes e, a ScrollHorizontal, lay its children out in its own
+// width, as CSS's overflow-x: auto does, rather than in an unbounded one:
+// they grow to fill it and shrink as far as their content lets them, and
+// it scrolls only by what is still wider than it. A table that fills its
+// column but scrolls once its cells can wrap no further. (alma patch)
+func ScrollFill(e Element) {
+	if n := e.node(); n != nil {
+		n.scrollFill = true
+	}
+}
+
+// MeasureTextMin returns the min-content width of spans of text: what
+// their longest unbreakable run takes, as layout measures a text's least
+// width, for what must not be narrower than its text, as a table's
+// column. (alma patch)
+func (c *Context) MeasureTextMin(spans ...Span) float32 {
+	ctx := c.build()
+	if ctx == nil {
+		return 0
+	}
+	p := ctx.rt.richParams(ctx.theme, 0, spans)
+	p.Width, p.NoBreakWords = 1, true
+	return ctx.rt.text.Layout(p).Width
+}

@@ -36961,7 +36961,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  		// e's own, as a layer of e's content.
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/mygo/ui/element.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/element.go	2026-11-06 04:32:44
++++ third_party/mygo/ui/element.go	2026-11-09 10:30:23
 @@ -3,6 +3,7 @@
  import (
  	"math"
@@ -36970,16 +36970,20 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  	"github.com/egoist/mygo/internal/platform"
  	"github.com/egoist/mygo/internal/scene"
-@@ -243,6 +244,8 @@
+@@ -243,6 +244,12 @@
  	single   bool
  	noWrap   bool
  	ellipsis string
 +	// ellipsisWords is EllipsisWords.
 +	ellipsisWords bool
++	// scrollFill is ScrollFill: a container scrolling sideways lays its
++	// children out in its own width, as CSS's overflow-x: auto, not in an
++	// unbounded one (alma patch).
++	scrollFill bool
  }
  
  // Element is a node of a frame's user interface. The functions that create
-@@ -326,6 +329,8 @@
+@@ -326,6 +333,8 @@
  	material    Material
  	effect      Effect
  	effecting   bool
@@ -36988,7 +36992,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	// cache keeps the element's layer while what it paints is the same
  	// (Cache).
  	cache layerKeeper
-@@ -334,8 +339,10 @@
+@@ -334,8 +343,10 @@
  	// blur, in DIPs.
  	grads      *gradients
  	blur       float32
@@ -36999,7 +37003,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	cursor     Cursor
  	paintFn    func(p *Painter, r Rect)
  	// objectFn draws the inline objects of a text (DrawObjects).
-@@ -354,6 +361,7 @@
+@@ -354,6 +365,7 @@
  	takesText  bool
  	noIME      bool // InputMethod(false)
  	copyData   func(parts []SelectedText) transfer.Data
@@ -37007,7 +37011,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  	// Content.
  	spans    []Span // of a RichText
-@@ -376,6 +384,7 @@
+@@ -376,6 +388,7 @@
  	webView NativeWebView
  	// maximizeButton marks the window's maximize button (MaximizeButton).
  	maximizeButton bool
@@ -37015,7 +37019,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	fit            Fit
  	gray           bool
  	// dismissed: Escape or a click outside closed the dialog or popover
-@@ -395,8 +404,10 @@
+@@ -395,8 +408,10 @@
  	expanded bool
  	// vertical marks a slider going up (Vertical).
  	vertical bool
@@ -37028,7 +37032,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	// highlighted is set on the option of a select the pointer or the
  	// arrows are on.
  	highlighted bool
-@@ -411,6 +422,9 @@
+@@ -411,6 +426,9 @@
  
  	// Layout results, in DIPs relative to the window.
  	x, y, w, h float32
@@ -37038,7 +37042,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	// contentW and contentH are the size of a scroll container's content.
  	contentW, contentH float64
  	// barInset moves a scroll container's scroll bars in from its edges
-@@ -479,6 +493,10 @@
+@@ -479,6 +497,10 @@
  	rowMinW float32
  	followX *node
  	sort    int8
@@ -37049,7 +37053,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	// colFit fits a column of a table to its cells as it lays out.
  	colFit *tableFit
  	// level is how deep an item of a tree is, from 1, and expandable
-@@ -558,6 +576,10 @@
+@@ -558,6 +580,10 @@
  	// BorderDashed draws each side in dashes about three times as long as
  	// the side is wide, with a dash at both ends.
  	BorderDashed
@@ -37060,7 +37064,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  )
  
  // LinearGradient blends colors along a line across a box, as CSS's
-@@ -821,8 +843,15 @@
+@@ -821,8 +847,15 @@
  // indicators of custom controls such as a code editor, and is not inherited.
  func (e *node) Scrollbars(visible bool) *node { e.hideScrollbars = !visible; return e }
  
@@ -37078,7 +37082,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  // Height sets the height in DIPs.
  func (e *node) Height(v float32) *node { e.height = px(v); return e }
-@@ -1176,6 +1205,19 @@
+@@ -1176,6 +1209,19 @@
  // and accessibility do not change: only what shows.
  func (e *node) Blur(sigma float32) *node { e.blur = max(sigma, 0); return e }
  
@@ -37098,7 +37102,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  // Stripes draws stripes of c over the background, width DIPs wide with
  // gap DIPs between them, running at angle degrees clockwise from upwards:
  // 0 draws vertical stripes, 90 horizontal ones, and 45 slanting ones like
-@@ -1208,7 +1250,8 @@
+@@ -1208,7 +1254,8 @@
  // BorderColor sets the color of the border.
  func (e *node) BorderColor(c Color) *node { e.borderC = c; return e }
  
@@ -37108,7 +37112,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  func (e *node) BorderStyle(s BorderStyle) *node { e.borderStyle = s; return e }
  
  // Dividers draws a line width DIPs thick in color c between each two
-@@ -1235,6 +1278,22 @@
+@@ -1235,6 +1282,22 @@
  // Radius rounds the corners: one radius for all, or top-left, top-right,
  // bottom-right and bottom-left.
  func (e *node) Radius(r ...float32) *node {
@@ -37131,7 +37135,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  	switch len(r) {
  	case 1:
  		e.radius = [4]float32{r[0], r[0], r[0], r[0]}
-@@ -1252,11 +1311,18 @@
+@@ -1252,11 +1315,18 @@
  	return e
  }
  
@@ -37152,7 +37156,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  func (e *node) InsetShadow(x, y, blur, spread float32, c Color) *node {
  	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, true})
  	return e
-@@ -1434,6 +1500,10 @@
+@@ -1434,6 +1504,10 @@
  // Ellipsis sets what ends text that MaxLines or SingleLine cuts, "…" by
  // default.
  func (e *node) Ellipsis(s string) *node { e.ellipsis = s; return e }
@@ -37163,7 +37167,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  // Label names the element for assistive technology and for finding it in
  // tests, when its text does not.
-@@ -1450,6 +1520,11 @@
+@@ -1450,6 +1524,11 @@
  	return e
  }
  
@@ -37931,7 +37935,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/keys.go third_party/mygo/
  )
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/layout.go third_party/mygo/ui/layout.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/layout.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/layout.go	2026-11-06 04:32:45
++++ third_party/mygo/ui/layout.go	2026-11-09 10:30:23
 @@ -125,6 +125,9 @@
  func place(e *node, x, y float32) {
  	e.x += x
@@ -37951,7 +37955,15 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/layout.go third_party/myg
  	switch {
  	case ts.align == Center:
  		p.Align = text.Center
-@@ -582,6 +585,12 @@
+@@ -575,13 +578,19 @@
+ 		e.layoutToolbar(cw)
+ 	}
+ 	lw, lh := cw, ch
+-	if e.flags&flagScrollX != 0 {
++	if e.flags&flagScrollX != 0 && !e.scrollFill {
+ 		lw = inf
+ 	}
+ 	if e.flags&flagScrollY != 0 {
  		lh = inf
  	}
  	uw, uh := boxLayout(e, lw, lh, true)
@@ -38571,7 +38583,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/reveal.go third_
  
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_party/mygo/ui/markdown/spans.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/markdown/spans.go	2026-11-06 04:34:45
++++ third_party/mygo/ui/markdown/spans.go	2026-11-09 10:42:30
 @@ -17,6 +17,10 @@
  type piece struct {
  	link  int
@@ -38583,17 +38595,24 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  }
  
  // runMark notes that the text of a paragraph from rune comes from the
-@@ -47,6 +51,9 @@
- 	// width is the width of its text on one line, once measured.
- 	width    float32
- 	measured bool
+@@ -44,9 +48,13 @@
+ 	objects []mathObject
+ 	runes   int
+ 	fading  bool // its spans fade in: build them anew next frame
+-	// width is the width of its text on one line, once measured.
+-	width    float32
+-	measured bool
++	// width is the width of its text on one line, once measured, and
++	// minWidth that of its longest word (alma patch).
++	width, minWidth float32
++	measured        bool
 +	// text is its text, once asked for (textOf).
 +	text   string
 +	textOK bool
  }
  
  // spanStyle is the style inlines set as the builder descends.
-@@ -61,6 +68,9 @@
+@@ -61,6 +69,9 @@
  	size                float32
  	font                string
  	inLink, pendingLink bool
@@ -38603,7 +38622,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  }
  
  type spanBuilder struct {
-@@ -78,8 +88,19 @@
+@@ -78,8 +89,19 @@
  	notes func(label string) int
  	// linkIndex is the inline of the link being built.
  	linkIndex int
@@ -38623,7 +38642,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  }
  
  // build makes the paragraph of block i, of base style s.
-@@ -209,11 +230,14 @@
+@@ -209,11 +231,14 @@
  		}
  		sp.Background = th.CodeBackground
  		sp.Radius = max(3, sp.Size/4)
@@ -38639,7 +38658,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  		sp.Weight = th.LinkWeight
  	}
  	if s.sub {
-@@ -262,7 +286,11 @@
+@@ -262,7 +287,11 @@
  				sb.addAligned(n.Text, n.Start, n.End, sb.htmlStyle(s), link)
  			}
  		case parser.SoftBreak:
@@ -38652,7 +38671,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  		case parser.LineBreak:
  			sb.add("\n", n.Start, n.End, false, s, link)
  		case parser.Code:
-@@ -274,7 +302,23 @@
+@@ -274,7 +303,23 @@
  			if z-a == len(n.Text)+2 && sb.d.Source()[a] == ' ' {
  				a++
  			}
@@ -38677,7 +38696,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  		case parser.Emphasis:
  			cs := s
  			cs.italic = true
-@@ -300,9 +344,23 @@
+@@ -300,9 +345,23 @@
  			cs.color = Color{} // the link's
  			save := sb.linkIndex
  			sb.linkIndex = k
@@ -38702,10 +38721,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  			// Images within text show their description; a paragraph of
  			// images alone shows the images (see imagesOnly).
  			cs := s
-@@ -344,6 +402,30 @@
+@@ -342,6 +401,30 @@
+ 			sb.add("["+label+"]", n.Start, n.End, false, cs, -2-k)
+ 		}
  	}
- }
- 
++}
++
 +// codePad adds the room Theme.CodePadding makes at an end, at src, of
 +// a code span of style s: an object of its background that copies as
 +// nothing.
@@ -38728,12 +38749,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
 +		Background: bg, Radius: th.CodeRadius, BackgroundPadding: max(size*th.CodePadding[1], 0.01)})
 +	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: src})
 +	p.runes++
-+}
-+
+ }
+ 
  // mathObject adds math n, within text of style s, as the object
- // Options.InlineMath makes of it, and reports whether it made one.
- func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle, link int) bool {
-@@ -374,6 +456,103 @@
+@@ -374,6 +457,103 @@
  	return true
  }
  
@@ -38839,8 +38858,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/spans.go third_p
  	i := n.Start
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/table.go third_party/mygo/ui/markdown/table.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/table.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/markdown/table.go	2026-11-05 05:10:34
-@@ -30,6 +30,9 @@
++++ third_party/mygo/ui/markdown/table.go	2026-11-09 10:42:30
+@@ -30,10 +30,15 @@
  	}
  	ts.seen = true
  	cols := len(b.Align)
@@ -38849,28 +38868,56 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/table.go third_p
 +	}
  	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
  	maxW := th.em(th.TableMaxColumn)
- 	// The widths of the columns, from their cells' text.
-@@ -62,8 +65,18 @@
+-	// The widths of the columns, from their cells' text.
+-	widths := make([]float32, cols)
++	// The widths of the columns, from their cells' text, and, filling,
++	// the least ones: their longest words, which every row's cell keeps
++	// so that the rows' columns line up as they shrink (alma patch).
++	widths, mins := make([]float32, cols), make([]float32, cols)
+ 	if b.Open {
+ 		copy(widths, ts.widths)
+ 	}
+@@ -50,20 +55,37 @@
+ 			}
+ 			p := st.para(cell, s)
+ 			if !p.measured {
+-				p.width, p.measured = 0, true
++				p.width, p.minWidth, p.measured = 0, 0, true
+ 				for _, pc := range p.pieces {
+ 					pw, _ := c.MeasureText(0, pc.spans...)
+ 					p.width += pw
++					if th.TableFill {
++						p.minWidth = max(p.minWidth, c.MeasureTextMin(pc.spans...))
++					}
+ 				}
+ 			}
+ 			widths[k] = max(widths[k], min(p.width, maxW)+2*padX+1)
++			mins[k] = max(mins[k], min(p.minWidth, maxW)+2*padX+1)
+ 			k++
+ 		}
  	}
  	ts.widths = append(ts.widths[:0], widths...)
  	scroll := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
 +	if th.TableFill {
 +		// The table fills its column: the room left over (or missing) is
-+		// shared among the columns by their widths.
-+		scroll = ui.Column(c).AlignSelf(ui.Stretch).Shrink(0)
++		// shared among the columns by their widths, down to what their
++		// cells' longest words take, past which it scrolls sideways, rows
++		// and frame together, as Streamdown's overflow-x-auto w-full
++		// table (alma patch).
++		ui.ScrollFill(scroll)
 +	}
  	return scroll.Children(func() {
 -		grid := ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)
 +		var grid ui.Element
 +		if th.TableFill {
-+			grid = ui.Column(c).Border(1, th.TableBorder).Shrink(0).Role(ui.RoleTable).AlignSelf(ui.Stretch)
++			grid = ui.Column(c).Border(1, th.TableBorder).Grow(1).Shrink(1).Role(ui.RoleTable)
 +		} else {
 +			grid = ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)
 +		}
  		grid.Children(func() {
  			n := 0
  			for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
-@@ -73,6 +86,8 @@
+@@ -73,6 +95,8 @@
  					rowEl.Background(th.TableHeader)
  				} else if n%2 == 1 && th.TableStripe.A > 0 {
  					rowEl.Background(th.TableStripe)
@@ -38879,7 +38926,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/table.go third_p
  				}
  				if n > 0 {
  					rowEl.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
-@@ -82,6 +97,9 @@
+@@ -82,6 +106,9 @@
  						rowEl.Opacity(a)
  					}
  				}
@@ -38889,20 +38936,28 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/table.go third_p
  				header := row.Header
  				rowEl.Children(func() {
  					k := 0
-@@ -96,7 +114,11 @@
+@@ -95,8 +122,18 @@
+ 							s.weight = th.StrongWeight
  							role = ui.RoleColumnHeader
  						}
- 						box := ui.Column(c).Width(widths[k]).Padding(padY, padX).Role(role)
+-						box := ui.Column(c).Width(widths[k]).Padding(padY, padX).Role(role)
 -						if k > 0 {
++						box := ui.Column(c).Padding(padY, padX).Role(role)
 +						ui.MarkBlock(box, header) // td; th is no block (alma patch)
 +						if th.TableFill {
-+							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).Padding(0, padX)
++							// No Width: a set width is the cell's least
++							// one too, which kept the row as wide as its
++							// unwrapped text, past the table's frame; the
++							// column's longest word is.
++							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).Padding(0, padX)
++						} else {
++							box.Width(widths[k])
 +						}
 +						if k > 0 && !th.TableNoColumnLines {
  							box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)
  						}
  						align := ui.Start
-@@ -106,7 +128,12 @@
+@@ -106,7 +143,12 @@
  						case parser.AlignRight:
  							align = ui.End
  						}
@@ -40947,9 +41002,9 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textarea.go third_party/m
  		phase := e.c.now.Sub(rt.blinkStart)
  		const blink = 530 * time.Millisecond
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textboxes.go third_party/mygo/ui/textboxes.go
---- /dev/null	2026-11-06 04:35:54
-+++ third_party/mygo/ui/textboxes.go	2026-11-06 04:32:45
-@@ -0,0 +1,106 @@
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textboxes.go	1970-01-01 08:00:00
++++ third_party/mygo/ui/textboxes.go	2026-11-09 10:42:14
+@@ -0,0 +1,131 @@
 +package ui
 +
 +// TextBoxes returns the boxes, in window DIPs, of the elements the last
@@ -41055,6 +41110,31 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textboxes.go third_party/
 +		out = append(out, b)
 +	}
 +	return out
++}
++
++// ScrollFill makes e, a ScrollHorizontal, lay its children out in its own
++// width, as CSS's overflow-x: auto does, rather than in an unbounded one:
++// they grow to fill it and shrink as far as their content lets them, and
++// it scrolls only by what is still wider than it. A table that fills its
++// column but scrolls once its cells can wrap no further. (alma patch)
++func ScrollFill(e Element) {
++	if n := e.node(); n != nil {
++		n.scrollFill = true
++	}
++}
++
++// MeasureTextMin returns the min-content width of spans of text: what
++// their longest unbreakable run takes, as layout measures a text's least
++// width, for what must not be narrower than its text, as a table's
++// column. (alma patch)
++func (c *Context) MeasureTextMin(spans ...Span) float32 {
++	ctx := c.build()
++	if ctx == nil {
++		return 0
++	}
++	p := ctx.rt.richParams(ctx.theme, 0, spans)
++	p.Width, p.NoBreakWords = 1, true
++	return ctx.rt.text.Layout(p).Width
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textbuffer_input.go third_party/mygo/ui/textbuffer_input.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textbuffer_input.go	2026-11-02 03:31:10
