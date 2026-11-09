@@ -31,6 +31,7 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.pairing.PairingLink
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Log
 import me.yetone.alma.support.OrientationLock
 
 /** The theme setting (`appearance`): "system", "light" or "dark". */
@@ -121,6 +122,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         if (PushCenter.handleTap(app, intent)) return
+        AlmaShortcuts.parse(intent)?.let { action ->
+            Log.app.info("shortcut $action")
+            app.pendingIntent = PendingShortcut(action)
+            return
+        }
         val data = intent?.dataString ?: return
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
         // A tapped `alma://thread/<id>` link in a message (a personal notice's run).

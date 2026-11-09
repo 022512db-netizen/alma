@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,6 +63,9 @@ object HoldToTalk {
     const val HOLD_AFTER_MS = 250L
     const val MINIMUM_HOLD_MS = 500L
     const val CANCEL_DISTANCE_DP = 60
+    /** The focused field's long press: a little longer than a hold at
+     *  rest, so a press to place the cursor is not taken for it. */
+    const val FOCUSED_HOLD_AFTER_MS = 300L
 
     enum class Aim {
         /** Anywhere else: send. */
@@ -162,6 +166,66 @@ fun Modifier.holdToTalkZone(
                 try {
                     while (true) {
                         val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id }
+                        if (c == null || !c.pressed) {
+                            c?.consume()
+                            ended = true
+                            release()
+                            break
+                        }
+                        c.consume()
+                        move(origin[0] + c.position, c.position.y - down.position.y)
+                    }
+                } finally {
+                    if (!ended) interrupted()
+                }
+            }
+        }
+}
+
+/**
+ * The focused field's long press (iOS: FocusedFieldHold): with the
+ * keyboard up, or words typed, a press held [HoldToTalk.FOCUSED_HOLD_AFTER_MS]
+ * without moving starts the same hold. It watches on the Initial pass and
+ * consumes nothing until then, so taps and drags stay the text's (cursor,
+ * selection); once it starts it takes the press, which also keeps the
+ * field's own long press (selection, Paste) from firing. [enabled] is read
+ * at each press, so a hold this started survives the focus going away.
+ */
+fun Modifier.focusedFieldHold(
+    enabled: () -> Boolean,
+    onBegin: () -> Boolean,
+    onMove: (finger: Offset, dy: Float) -> Unit,
+    onRelease: () -> Unit,
+    onInterrupted: () -> Unit,
+): Modifier = composed {
+    val origin = remember { arrayOf(Offset.Zero) }
+    val on by rememberUpdatedState(enabled)
+    val begin by rememberUpdatedState(onBegin)
+    val move by rememberUpdatedState(onMove)
+    val release by rememberUpdatedState(onRelease)
+    val interrupted by rememberUpdatedState(onInterrupted)
+    Modifier
+        .onGloballyPositioned { origin[0] = it.positionInRoot() }
+        .pointerInput(Unit) {
+            val slop = 10.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!on()) return@awaitEachGesture
+                // true: held still long enough; false: let go, moved, or taken.
+                val held = withTimeoutOrNull(HoldToTalk.FOCUSED_HOLD_AFTER_MS) {
+                    var gone = false
+                    while (!gone) {
+                        val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                        gone = c == null || !c.pressed || (c.position - down.position).getDistance() > slop
+                    }
+                    false
+                } ?: true
+                if (!held || !begin()) return@awaitEachGesture
+                var ended = false
+                try {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
                         val c = e.changes.firstOrNull { it.id == down.id }
                         if (c == null || !c.pressed) {
                             c?.consume()

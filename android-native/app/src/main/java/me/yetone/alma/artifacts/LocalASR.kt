@@ -137,9 +137,13 @@ object ASRDownloads {
     fun status(model: ASRModel): Status =
         states[model.id] ?: (if (model.isInstalled) Status.Ready else Status.Missing)
 
-    /** Main thread. */
-    fun start(model: ASRModel) {
+    /** Main thread. `quietly`: started by a dictation rather than a tap,
+     *  so only on Wi-Fi (or another network that isn't metered), and a
+     *  failure leaves the model missing, to be tried again by the next
+     *  dictation, rather than showing an error in Settings. */
+    fun start(model: ASRModel, quietly: Boolean = false) {
         if (tasks[model.id] != null || status(model) == Status.Ready) return
+        if (quietly && !unmetered()) return
         states[model.id] = Status.Downloading(0.0)
         tasks[model.id] = main.launch {
             try {
@@ -165,7 +169,8 @@ object ASRDownloads {
             } catch (e: CancellationException) {
                 states[model.id] = if (model.isInstalled) Status.Ready else Status.Missing
             } catch (e: Throwable) {
-                states[model.id] = Status.Failed(e.message ?: "The download failed.")
+                states[model.id] = if (quietly) (if (model.isInstalled) Status.Ready else Status.Missing)
+                else Status.Failed(e.message ?: "The download failed.")
             }
             tasks.remove(model.id)
         }
@@ -173,6 +178,11 @@ object ASRDownloads {
 
     fun cancel(model: ASRModel) {
         tasks[model.id]?.cancel()
+    }
+
+    private fun unmetered(): Boolean {
+        val cm = Platform.context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+        return cm.activeNetwork != null && !cm.isActiveNetworkMetered
     }
 
     fun remove(model: ASRModel) {
@@ -260,7 +270,7 @@ object LocalRecognizers {
         if (recognizer) {
             val evicted = cache.filterKeys { it != ASRModel.punctuation.id }
             evicted.keys.forEach { cache.remove(it) }
-            evicted.values.forEach(::release)
+            evicted.values.forEach(::dispose)
         }
         val made = try {
             make()
@@ -285,10 +295,29 @@ object LocalRecognizers {
 
     fun unloadAll() {
         val all = synchronized(lock) { cache.values.toList().also { cache.clear() } }
-        all.forEach(::release)
+        all.forEach(::dispose)
     }
 
-    private fun release(o: Any) {
+    /** Per model, the dictations using it now. */
+    private val holds = mutableMapOf<String, Int>()
+
+    /** A dictation is about to use the model: keep it while it does. */
+    fun hold(model: ASRModel) = synchronized(lock) { holds[model.id] = (holds[model.id] ?: 0) + 1 }
+
+    /** The dictation is over: the model goes as soon as nothing holds it
+     *  (onnxruntime keeps about 900 MB for SenseVoice). */
+    fun release(model: ASRModel) {
+        val gone = synchronized(lock) {
+            val left = maxOf((holds[model.id] ?: 0) - 1, 0)
+            holds[model.id] = left
+            if (left == 0) cache.remove(model.id) else null
+        }
+        gone?.let(::dispose)
+    }
+
+    fun isLoaded(model: ASRModel): Boolean = synchronized(lock) { cache[model.id] != null }
+
+    private fun dispose(o: Any) {
         runCatching {
             when (o) {
                 is OfflineASR -> o.release()

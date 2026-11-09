@@ -32,6 +32,7 @@ import me.yetone.alma.support.Haptics
 import java.util.Locale
 
 enum class DictationEngine(val raw: String) {
+    Alma("alma"),
     System("system"),
     Streaming("streaming"),
     SenseVoice("senseVoice"),
@@ -40,6 +41,7 @@ enum class DictationEngine(val raw: String) {
 
     val title: String
         get() = when (this) {
+            Alma -> "Alma"
             System -> "System"
             Streaming -> "Paraformer"
             SenseVoice -> "SenseVoice"
@@ -49,6 +51,7 @@ enum class DictationEngine(val raw: String) {
 
     val subtitle: String
         get() = when (this) {
+            Alma -> "On this device. Words appear as you speak; SenseVoice re-reads them when you finish."
             System -> "Your phone's own recognizer, in its language. Nothing to set up."
             Streaming -> "On this device. Chinese and English, typed as you speak; punctuated at each pause."
             SenseVoice -> "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
@@ -56,12 +59,15 @@ enum class DictationEngine(val raw: String) {
             Doubao -> "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
         }
 
+    /** Uses the phone's recognizer (Alma's shows its words while talking). */
+    val usesSystem: Boolean get() = this == System || this == Alma
+
     /** The models an on-device engine needs, downloaded from Settings. */
     val models: List<ASRModel>
         get() = when (this) {
             System, Doubao -> emptyList()
             Streaming -> listOf(ASRModel.paraformer, ASRModel.punctuation)
-            SenseVoice -> listOf(ASRModel.senseVoice)
+            Alma, SenseVoice -> listOf(ASRModel.senseVoice)
             FireRed -> listOf(ASRModel.fireRed, ASRModel.punctuation)
         }
 
@@ -70,14 +76,27 @@ enum class DictationEngine(val raw: String) {
 
         // `@AppStorage`: the settings row and this page both redraw on a
         // change. Lazy, so the enum loads without Android (unit tests).
-        private val stored by lazy { mutableStateOf(Defaults.string(defaultsKey)) }
+        private val stored by lazy {
+            migrate()
+            mutableStateOf(Defaults.string(defaultsKey))
+        }
 
         var current: DictationEngine
-            get() = entries.firstOrNull { it.raw == stored.value } ?: System
+            get() = entries.firstOrNull { it.raw == stored.value } ?: Alma
             set(value) {
                 stored.value = value.raw
                 Defaults.set(defaultsKey, value.raw)
             }
+
+        /** System was the default before Alma's engine: a phone that has
+         *  "system" stored moves to Alma's once (it shows the same words
+         *  while talking, and falls back to System's without its model). */
+        private fun migrate() {
+            val key = "dictation.engine.alma-default"
+            if (Defaults.bool(key)) return
+            Defaults.set(key, true)
+            if (Defaults.string(defaultsKey) == System.raw) Defaults.set(defaultsKey, Alma.raw)
+        }
     }
 }
 
@@ -165,7 +184,9 @@ fun VoiceInputSettings() {
                 AlertButton("Cancel", AlertButton.Role.Cancel),
                 AlertButton("Remove", AlertButton.Role.Destructive) {
                     ASRDownloads.remove(m)
-                    if (m in DictationEngine.current.models) DictationEngine.current = DictationEngine.System
+                    // Alma's engine keeps going on the phone's words alone.
+                    val engine = DictationEngine.current
+                    if (engine != DictationEngine.Alma && m in engine.models) DictationEngine.current = DictationEngine.System
                 },
             ),
             onDismiss = { removing = null },

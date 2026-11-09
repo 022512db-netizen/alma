@@ -266,8 +266,12 @@ private fun SettingsRoot(
                 }
             }
 
-            IosSection(header = "Voice Input") {
-                Labeled("Engine", DictationEngine.current.title, disclosure = true, separator = false) { push(SettingsPage.VOICE) }
+            IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {
+                Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
+                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                    T("Read Alma's replies aloud", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.chat.VoiceOut.autoRead, { me.yetone.alma.chat.VoiceOut.autoRead = it })
+                }
             }
 
             IosSection(header = "About") {

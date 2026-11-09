@@ -477,10 +477,7 @@ fun ChangeRow(group: FileChangeGroup) {
             T(group.name, IosFont.body, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (group.folder.isNotEmpty()) {
-                    T(
-                        group.folder, IosFont.footnote, Sys.secondaryLabel, Modifier.weight(1f, fill = false),
-                        maxLines = 1, overflow = TextOverflow.StartEllipsis,
-                    )
+                    me.yetone.alma.design.PathLine(group.folder, IosFont.footnote, Sys.secondaryLabel, Modifier.weight(1f, fill = false))
                 }
                 if (group.writes.size > 1) {
                     if (group.folder.isNotEmpty()) T("·", IosFont.footnote, Sys.secondaryLabel)

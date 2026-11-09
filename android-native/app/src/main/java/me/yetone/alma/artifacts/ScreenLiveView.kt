@@ -225,6 +225,7 @@ private fun ScreenStatusLine(
         if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
         else if (live.displays.size > 1) ScreenDisplayMenu(live)
         if (live.hasPicture) ScreenPointerModeButton(live)
+        if (live.audioTrack != null) ScreenSoundButton(live)
         if (live.bound && !live.locked) ScreenLockButton(live)
         if (zoomed) {
             Box(
@@ -912,4 +913,18 @@ fun ScreenMicButton(live: ScreenLiveModel, prominent: Boolean = false, modifier:
             if (active) Theme.accent else Theme.Text.primary,
         )
     }
+}
+
+/** Mutes the Mac's sound on the phone; shown while the Mac sends it. */
+@Composable
+private fun ScreenSoundButton(live: ScreenLiveModel) {
+    Box(
+        Modifier.size(28.dp)
+            .clickable(remember { MutableInteractionSource() }, null) {
+                Haptics.selection()
+                live.toggleSound()
+            }
+            .semanticsLabel(if (live.soundMuted) "Unmute" else "Mute"),
+        contentAlignment = Alignment.Center,
+    ) { Sym(if (live.soundMuted) "speaker.slash.fill" else "speaker.wave.2.fill", IosFont.footnote.medium, Theme.Text.primary) }
 }

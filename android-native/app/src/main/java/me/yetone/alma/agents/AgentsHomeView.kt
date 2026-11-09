@@ -1,5 +1,5 @@
-// The coding agents running in herdr on the Mac: who needs you, then every
-// tab by workspace. Reached from the threads list; its pages ride on the
+// The coding agents running in herdr on the Mac: who needs you, then the
+// agents at work, then everything settled (or every tab by workspace). Reached from the threads list; its pages ride on the
 // same navigation path, so a notification can open one directly.
 // Port of Agents/AgentsHomeView.swift.
 
@@ -20,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -73,6 +74,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var selected by remember { mutableStateOf(me.yetone.alma.support.PairingScoped.get(me.yetone.alma.support.PairingScoped.AGENT_WORKSPACE, app.pairing?.id) ?: "") }
     var chatSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortChats"))) }
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
+    /** Every tab under its workspace instead of Working and Settled. */
+    var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
+    var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
+    var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
+    fun groupByWorkspace(on: Boolean) {
+        byWorkspace = on
+        Defaults.set("agents.groupByWorkspace", on)
+    }
     var creatingWorkspace by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -99,6 +108,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
     val needsYou = agents?.needsYou ?: snapshot.needsYou
     val mine = needsYou.filter { pane -> current(snapshot)?.let { it.id == pane.workspaceID } ?: true }
     val urgent = mine.filter { it.agentStatus == AgentStatus.Blocked } + mine.filter { it.agentStatus == AgentStatus.Done }
+
+    /** The page open beside a wide screen's list (none on a phone, where
+     *  it covers the list). It stays in the section it was opened from
+     *  until another is opened: it never moves under you. */
+    val openRoute = (nav as? SidebarPath)?.shown
+    var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent) } }
 
     // `.sensoryFeedback(.warning)` when an agent newly needs you.
     var lastNeeds by remember { mutableStateOf(needsYou.map { it.id }.toSet()) }
@@ -200,9 +216,17 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
                             add(MenuItem.Divider)
                             add(
+                                MenuItem(
+                                    if (byWorkspace) "Group by Status" else "Group by Workspace",
+                                    if (byWorkspace) "circle.dotted.circle" else "square.stack",
+                                ) { groupByWorkspace(!byWorkspace) },
+                            )
+                            // Chats move within their workspace.
+                            add(
                                 MenuItem("Reorder Chats", "line.3.horizontal", enabled = snapshot.tabs.size >= 2) {
                                     chatSort = AgentSort.Herdr
                                     Defaults.set("agents.sortChats", AgentSort.Herdr.raw)
+                                    groupByWorkspace(true)
                                     editing = true
                                 },
                             )
@@ -285,76 +309,122 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         },
     ) {
-        if (agents?.herdrOnline == false) {
+        val setup = agents?.herdrSetup
+        if (agents?.herdrOnline == false && setup != null && setup.phase != HerdrSetup.Phase.Unsupported) {
+            item("offline") { CoreSetupRow(agents, setup) }
+        } else if (agents?.herdrOnline == false) {
             item("offline") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Sys.orange)
-                    agents?.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
+                    agents.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
                 }
             }
         }
-        // The workspace bar and the Needs-you cards sit in a header, never a
-        // row, so the glass is not clipped to a cell.
+        // The workspace bar sits in a header, never a row, so the glass is
+        // not clipped to a cell.
         item("header") {
-            if ((workspaceID == null && snapshot.workspaces.size > 1) || urgent.isNotEmpty()) {
+            if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (workspaceID == null && snapshot.workspaces.size > 1) {
-                        WorkspaceBar(snapshot, selected, spaceSort, agents?.muted ?: emptySet(), { ws -> muteItem(agents, ws, scope) }) { select(it) }
+                    WorkspaceBar(snapshot, selected, spaceSort, agents?.muted ?: emptySet(), { ws -> muteItem(agents, ws, scope) }) { select(it) }
+                }
+            }
+        }
+
+        @Composable
+        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab)) {
+            TabListRow(
+                tab, snapshot,
+                separator = separator,
+                muted = agents?.isMuted(tab) == true,
+                open = { nav?.push(route) },
+                rename = { newLabel = tab.label; renaming = tab },
+                close = { closing = tab },
+                mute = muteItem(agents, tab, scope),
+            )
+        }
+
+        // The agents waiting on you, questions first, as rows like the
+        // rest: a row opens the pane that asked. By workspace, every row is
+        // under its workspace with its own status, so it would list it twice.
+        val needsRows = if (byWorkspace) emptyList() else AgentAttention.needsYou(snapshot, urgent)
+        if (needsRows.isNotEmpty()) {
+            item("needs-you") {
+                HomeSection(header = "Needs You", modifier = Modifier.animateItem()) {
+                    needsRows.forEachIndexed { i, (tab, pane) ->
+                        key(tab.id) { tabRow(tab, separator = i < needsRows.lastIndex, route = AgentRoute.pane(pane.id)) }
                     }
-                    if (urgent.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            T("Needs You", IosFont.footnote.semibold, Theme.Text.secondary, Modifier.padding(horizontal = HomeMargin))
-                            // Separate glass, not one container.
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = HomeMargin, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                urgent.forEach { pane ->
-                                    key(pane.id) {
-                                        NeedsYouCard(snapshot, pane, Modifier.jelly { nav?.push(AgentRoute.pane(pane.id)) })
-                                    }
+                }
+            }
+        }
+        if (byWorkspace) {
+            for (ws in shown(snapshot)) {
+                item("ws-" + ws.id) {
+                    val tabs = snapshot.tabs(ws, chatSort)
+                    // A lone workspace is already the title; its chats still get
+                    // a label on a phone to part them from the list above.
+                    val lone = current(snapshot) != null
+                    HomeSection(header = if (lone) "Chats" else ws.label, modifier = Modifier.animateItem()) {
+                        if (editing && chatSort == AgentSort.Herdr) {
+                            // Drag to reorder, in herdr's own order only.
+                            AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
+                                val model = app.agents ?: return@AgentReorderRows
+                                Haptics.impact(Haptics.Impact.Light)
+                                scope.launch { runCatching { model.move(tabs[from], offset) } }
+                            }) { tab -> TabRow(snapshot, tab, agents?.isMuted(tab) == true) }
+                        } else {
+                            tabs.forEachIndexed { i, tab ->
+                                key(tab.id) { tabRow(tab, separator = i < tabs.lastIndex || starting == ws.id) }
+                            }
+                        }
+                        AnimatedVisibility(
+                            starting == ws.id,
+                            enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { -it / 8 },
+                            exit = fadeOut(Motion.snappy()),
+                        ) { StartingRow() }
+                    }
+                }
+            }
+        } else {
+            // Working, dimmed: nothing to do there yet; then Settled.
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin)
+            item("working") {
+                Column(Modifier.animateItem()) {
+                    if (working.isNotEmpty() || starting != null) {
+                        FoldHeader("Working", working.size, workingFolded) {
+                            workingFolded = !workingFolded
+                            Defaults.set("agents.workingFolded", workingFolded)
+                        }
+                    }
+                    if (!workingFolded) {
+                        working.forEachIndexed { i, tab ->
+                            key(tab.id) {
+                                val r = route(tab)
+                                Box(Modifier.graphicsLayer { alpha = if (r == openRoute) 1f else 0.55f }) {
+                                    tabRow(tab, separator = i < working.lastIndex || starting != null, route = r)
                                 }
                             }
                         }
                     }
-                }
-            }
-        }
-        for (ws in shown(snapshot)) {
-            item("ws-" + ws.id) {
-                val tabs = snapshot.tabs(ws, chatSort)
-                // A lone workspace is already the title; its chats still get
-                // a label on a phone to part them from the cards above.
-                val lone = current(snapshot) != null
-                HomeSection(header = if (lone) "Chats" else ws.label, modifier = Modifier.animateItem()) {
-                    if (editing && chatSort == AgentSort.Herdr) {
-                        // Drag to reorder, in herdr's own order only.
-                        AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
-                            val model = app.agents ?: return@AgentReorderRows
-                            Haptics.impact(Haptics.Impact.Light)
-                            scope.launch { runCatching { model.move(tabs[from], offset) } }
-                        }) { tab -> TabRow(snapshot, tab, agents?.isMuted(tab) == true) }
-                    } else {
-                        tabs.forEachIndexed { i, tab ->
-                            key(tab.id) {
-                                TabListRow(
-                                    tab, snapshot,
-                                    separator = i < tabs.lastIndex || starting == ws.id,
-                                    muted = agents?.isMuted(tab) == true,
-                                    open = { nav?.push(route(tab)) },
-                                    rename = { newLabel = tab.label; renaming = tab },
-                                    close = { closing = tab },
-                                    mute = muteItem(agents, tab, scope),
-                                )
-                            }
-                        }
-                    }
                     AnimatedVisibility(
-                        starting == ws.id,
+                        starting != null,
                         enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { -it / 8 },
                         exit = fadeOut(Motion.snappy()),
                     ) { StartingRow() }
+                    if (working.isNotEmpty() || starting != null) Spacer(Modifier.height(18.dp))
+                }
+            }
+            item("settled") {
+                Column(Modifier.animateItem()) {
+                    if (settled.isNotEmpty()) {
+                        FoldHeader("Settled", settled.size, settledFolded) {
+                            settledFolded = !settledFolded
+                            Defaults.set("agents.settledFolded", settledFolded)
+                        }
+                        if (!settledFolded) {
+                            settled.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < settled.lastIndex) } }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                    }
                 }
             }
         }
@@ -593,33 +663,6 @@ private fun WorkspaceBar(
     }
 }
 
-@Composable
-private fun NeedsYouCard(snapshot: HerdrSnapshot, pane: HerdrPane, modifier: Modifier = Modifier) {
-    Column(
-        modifier.size(156.dp, 92.dp)
-            // Glass and nothing else: no fill, rim or shadow of our own. A
-            // card-sized glass over the page reads (35,38,43) dark and 251
-            // light on iOS 26 — a shade off the chips' (30,33,38) and 253.
-            .floatingChrome(
-                RoundedCornerShape(18.dp),
-                tint = if (me.yetone.alma.design.LocalDark.current) androidx.compose.ui.graphics.Color(0xFF23262B) else androidx.compose.ui.graphics.Color(0xFFFAFAFA),
-            )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AgentStatusDot(pane.agentStatus)
-            T(if (pane.agentStatus == AgentStatus.Blocked) "Needs input" else pane.agentStatus.label, IosFont.caption, Theme.Text.secondary)
-        }
-        T(snapshot.name(pane), IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.weight(1f))
-        // What the agent was doing (its latest turn, named by the Mac), else where it is.
-        val turn = pane.turnTitle
-        val detail = if (!turn.isNullOrEmpty() && turn != snapshot.name(pane)) turn else snapshot.workspace(pane.workspaceID)?.label ?: ""
-        T(detail, IosFont.caption2, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /** A row that opens another list: a quiet tile, a title and how many. */
 @Composable
 fun RowScope.ListLinkRow(title: String, symbol: String, count: Int) {
@@ -827,7 +870,7 @@ fun AgentTabView(tabID: String) {
                                         T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1)
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)
-                                            T(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                                            me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)
                                         }
                                     }
                                     if (pane.agent != null) StatusAccessory(pane.agentStatus)
@@ -1156,6 +1199,109 @@ private fun RenameTabSheet(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A section header that folds its rows away, with how many it holds
+ *  while folded. */
+@Composable
+private fun FoldHeader(title: String, count: Int, folded: Boolean, toggle: () -> Unit) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (folded) -90f else 0f, Motion.snappy(), label = "fold")
+    Row(
+        Modifier.fillMaxWidth()
+            .pressable(scale = 1f) { Haptics.selection(); toggle() }
+            .semantics { stateDescription = if (folded) "Collapsed" else "Expanded" }
+            .padding(start = HomeMargin, end = HomeMargin, top = 17.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        T(title, IosFont.footnote.semibold, Theme.Text.secondary, maxLines = 1)
+        AnimatedVisibility(folded, enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.8f), exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.8f)) {
+            T("$count", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+        }
+        Spacer(Modifier.weight(1f))
+        Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.graphicsLayer { rotationZ = turn })
+    }
+}
+
+/** The attention layout's sorting: the tabs not under Needs You, split
+ *  into the agents at work and the rest, each in the workspaces' order. A
+ *  pinned tab (the one open) stays in the section it was opened from. */
+object AgentAttention {
+    fun split(
+        snapshot: HerdrSnapshot,
+        workspaces: List<HerdrWorkspace>,
+        sort: AgentSort,
+        urgent: List<HerdrPane>,
+        /** The tab open, and whether it was opened from Working. */
+        pin: Pair<String, Boolean>?,
+    ): Pair<List<HerdrTab>, List<HerdrTab>> {
+        val listed = urgent.map { it.tabID }.toSet()
+        val working = mutableListOf<HerdrTab>()
+        val settled = mutableListOf<HerdrTab>()
+        for (ws in workspaces) {
+            for (tab in snapshot.tabs(ws, sort)) {
+                if (tab.id in listed) continue
+                val busy = pin?.takeIf { it.first == tab.id }?.second ?: isWorking(tab, snapshot)
+                if (busy) working.add(tab) else settled.add(tab)
+            }
+        }
+        return working to settled
+    }
+
+    /** One row per tab waiting on you, in the order its panes asked; the
+     *  row opens the pane that asked first. */
+    fun needsYou(snapshot: HerdrSnapshot, urgent: List<HerdrPane>): List<Pair<HerdrTab, HerdrPane>> {
+        val seen = HashSet<String>()
+        return urgent.mapNotNull { pane ->
+            if (!seen.add(pane.tabID)) return@mapNotNull null
+            snapshot.tab(pane.tabID)?.let { it to pane }
+        }
+    }
+
+    /** An agent at work, read from the panes as the desktop does: a plain
+     *  shell's busy prompt is not one, and the tab's own status is the
+     *  Mac's roll-up, which an older herdr leaves out. */
+    fun isWorking(tab: HerdrTab, snapshot: HerdrSnapshot): Boolean =
+        snapshot.panes(tab).any { it.agent != null && it.agentStatus == AgentStatus.Working }
+
+    /** The section the tab a route opens is in now; none for one waiting on you. */
+    fun pinned(route: String, snapshot: HerdrSnapshot, urgent: List<HerdrPane>): Pair<String, Boolean>? {
+        val id = when {
+            route.startsWith(AgentRoute.PANE_PREFIX) -> snapshot.pane(route.removePrefix(AgentRoute.PANE_PREFIX))?.tabID
+            route.startsWith(AgentRoute.TAB_PREFIX) -> route.removePrefix(AgentRoute.TAB_PREFIX)
+            else -> null
+        } ?: return null
+        val tab = snapshot.tab(id) ?: return null
+        if (urgent.any { it.tabID == id }) return null
+        return id to isWorking(tab, snapshot)
+    }
+}
+
+/** herdr isn't running on the computer: install Herdr Core there, or start
+ *  it, from here. The computer reports how it goes. */
+@Composable
+private fun CoreSetupRow(agents: AgentsModel, setup: HerdrSetup) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = HomeMargin, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (setup.busy) {
+            Spinner()
+            T(if (setup.phase == HerdrSetup.Phase.Installing) "Installing Herdr Core…" else "Starting herdr…", IosFont.subheadline.medium, Theme.Text.primary)
+        } else {
+            val missing = setup.phase == HerdrSetup.Phase.Missing
+            T(if (missing) "Herdr Core isn't installed" else "herdr isn't running", IosFont.subheadline.semibold, Theme.Text.primary)
+            setup.error?.let {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    T(it, IosFont.footnote, Theme.Text.secondary, align = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+            BorderedButton(if (missing) "Install Herdr Core" else "Start herdr") {
+                if (missing) agents.installCore() else agents.startCore()
             }
         }
     }

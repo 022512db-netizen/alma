@@ -175,6 +175,10 @@ fun ImageLightboxView(
     var saveError by remember { mutableStateOf<String?>(null) }
     var index by remember(item.id) { mutableIntStateOf(urls.indexOf(item.url).coerceAtLeast(0)) }
     val images = remember(item.id) { mutableStateMapOf(item.url to item.image) }
+    // Pages whose image is the full-size one. The chat hands over the image
+    // at its drawn size: the page shows that at once, then the picture as
+    // sent, for zooming and saving.
+    val full = remember(item.id) { mutableSetOf<String>() }
     /** How far the pages have moved under a sideways swipe. */
     val pageOffset = remember { Animatable(0f) }
     /** What the chrome's glass blurs: the pages. */
@@ -289,9 +293,12 @@ fun ImageLightboxView(
                                     }
                                 }
                                 LaunchedEffect(urls[i]) {
-                                    if (images[urls[i]] != null) return@LaunchedEffect
-                                    val loaded = ImageCache.image(urls[i], app?.api) ?: return@LaunchedEffect
-                                    images[urls[i]] = loaded
+                                    val u = urls[i]
+                                    if (u in full) return@LaunchedEffect
+                                    if (images[u] == null) ImageCache.cached(u)?.let { images[u] = it }
+                                    val loaded = ImageCache.fullImage(u, app?.api) ?: return@LaunchedEffect
+                                    full += u
+                                    images[u] = loaded
                                 }
                             }
                         }

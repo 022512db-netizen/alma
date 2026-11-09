@@ -1,10 +1,10 @@
-// The app is portrait-only, except the full-screen Mac screen, which may
-// turn with the phone: a desktop is wider than it is tall, and on its side
-// the phone shows it at twice the size. Port of Support/OrientationLock.swift:
-// UIKit asks the app delegate what the window may show; on Android the
-// activity's requested orientation is that answer, widened by the one page
-// that wants more and narrowed back when it goes. A tablet (the iPad's
-// counterpart) keeps every orientation.
+// A phone-width window turns with the phone, upside down aside. A page may
+// narrow that while it is on show (the simulator view stays upright, the
+// Mac screen's rotate button pins landscape) and hands it back to `base`
+// when it goes. Port of Support/OrientationLock.swift: UIKit asks the app
+// delegate what the window may show; on Android the activity's requested
+// orientation is that answer. A tablet (the iPad's counterpart) keeps every
+// orientation.
 
 package me.yetone.alma.support
 
@@ -17,7 +17,10 @@ object OrientationLock {
     /** UIInterfaceOrientationMask, the cases the app uses. */
     enum class Mask { Portrait, Landscape, LandscapeLeft, LandscapeRight, AllButUpsideDown, All }
 
-    var mask: Mask = Mask.Portrait
+    /** What a phone-width window allows when no page narrows it. */
+    val base = Mask.AllButUpsideDown
+
+    var mask: Mask = base
         private set
 
     private var activity: WeakReference<Activity>? = null

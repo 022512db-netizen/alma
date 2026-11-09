@@ -406,6 +406,18 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
     var sentCount by remember { mutableIntStateOf(0) }
     /** What Claude Code offers to send next, read off its prompt line. */
     var suggestion by remember { mutableStateOf<String?>(null) }
+    /** The prompt a Stop gave back, on its way to the message field. */
+    var restoredPrompt by remember { mutableStateOf<RestoredPrompt?>(null) }
+    /** Stops the turn; a prompt Claude Code gives back goes into the
+     *  message field, once, to edit and send again. */
+    fun stop() {
+        Haptics.impact(Haptics.Impact.Light)
+        val sent = model.items.filter { it.kind == HerdrChatItem.Kind.User }.takeLast(6).mapNotNull { it.text } + model.queued.map { it.text }
+        pageScope.launch {
+            val text = agents.stop(pane, sent) ?: return@launch
+            restoredPrompt = RestoredPrompt(text)
+        }
+    }
     var insetHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     /** The question just answered from the banner, which goes at once: the
@@ -645,7 +657,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                         }
                         if (showsWorking) {
                             Box(Modifier.weight(1f)) {
-                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart)
+                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart, stop = { stop() })
                             }
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -658,6 +670,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
                 suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
                 focusRequest = composerFocus,
+                restoredPrompt = restoredPrompt,
             ) { message ->
                 if (pane.commandShowsOnScreen(message)) showScreen()
                 suggestion = null
@@ -761,7 +774,19 @@ private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: Agent
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
                             val backend = app.backend ?: return@pressable
-                            scope.launch { model.loadOlder(backend) }
+                            // The row being read stays where it is: the
+                            // earlier rows land above it, out of view. Rows
+                            // streaming in at the end don't pull it away.
+                            following = false
+                            val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
+                            val anchorItem = groups.firstOrNull { it.id == anchor?.key }?.items?.firstOrNull()?.id
+                            scope.launch {
+                                model.loadOlder(backend)
+                                if (anchor == null || anchorItem == null) return@launch
+                                val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
+                                // Before the next layout, so no frame shows the rows pushed down.
+                                if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
+                            }
                         },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -829,7 +854,7 @@ private fun RestartLine(restart: AgentRestart?, group: AgentChatGroup) {
 /** Shown while the agent works: Alma at her laptop, what the agent is
  *  doing, how long the turn has run, and a way to stop it. */
 @Composable
-private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?) {
+private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?, stop: () -> Unit) {
     val scope = rememberCoroutineScope()
     val appeared = remember { java.time.Instant.now() }
     var menu by remember { mutableStateOf(false) }
@@ -839,10 +864,6 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
     val start = turnStart?.takeIf {
         it < appeared.plusSeconds(60) && java.time.Duration.between(it, appeared).seconds < 6 * 3600
     } ?: appeared
-    fun stop() {
-        Haptics.impact(Haptics.Impact.Light)
-        scope.launch { runCatching { agents.sendKeys(pane, listOf("esc")) } }
-    }
     Row(
         Modifier.fillMaxWidth().height(44.dp)
             .floatingChrome(CircleShape)
@@ -1354,6 +1375,8 @@ private fun AgentComposer(
     placeholder: String = "Message",
     suggestion: String? = null,
     focusRequest: Int = 0,
+    /** A prompt the agent gave back when stopped. */
+    restoredPrompt: RestoredPrompt? = null,
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1378,6 +1401,13 @@ private fun AgentComposer(
         if (attachments.isEmpty()) attachments.addAll(draft.second)
     }
     LaunchedEffect(text) { AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
+    LaunchedEffect(restoredPrompt) {
+        val prompt = restoredPrompt ?: return@LaunchedEffect
+        // In front of anything typed meanwhile: it was written first.
+        val typed = text.trim()
+        text = if (typed.isEmpty()) prompt.text else prompt.text + "\n" + typed
+        draftFocus += 1
+    }
     val latestText by rememberUpdatedState(text)
     DisposableEffect(pane.id) {
         onDispose { AgentComposerDrafts.save(agents.pairingId, pane.id, latestText, attachments.toList()) }
@@ -1605,7 +1635,7 @@ private fun AgentComposer(
         AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf(suggestion ?: "") }
             if (suggestion != null) last = suggestion
-            SuggestionChip(last, sending, onEdit = { text = last }, onSend = { send(last) })
+            SuggestionChip(last, sending, onEdit = { text = last; draftFocus += 1 }, onSend = { send(last) })
         }
         error?.let {
             T(it, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
@@ -1817,6 +1847,10 @@ private fun AgentComposer(
         }
     }
 }
+
+/** A prompt the agent gave back when stopped. Each is its own, so the
+ *  same words stopped twice still land. */
+class RestoredPrompt(val text: String)
 
 /** Claude Code's suggested next prompt: tap to send it as is, or
  *  long-press to put it in the message field and edit it first. */

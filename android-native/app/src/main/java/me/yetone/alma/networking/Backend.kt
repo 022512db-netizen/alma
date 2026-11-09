@@ -36,6 +36,16 @@ class HttpResponse(val status: Int, val headers: Map<String, String>, val body: 
     val isOK: Boolean get() = status in 200..299
 }
 
+/**
+ * A request through a backend that was shut down (the user switched to
+ * another computer). Work that still holds the old backend (a poll
+ * mid-flight, a socket redialing, a notification's action) gets this
+ * instead of reaching the old computer again: the relay one would redial
+ * its tunnel and keep it open for good. A cancellation, so it ends that
+ * work quietly (iOS f864e267e).
+ */
+class BackendShutDown : kotlinx.coroutines.CancellationException("This computer's connection was closed")
+
 interface BackendSocket {
     val messages: ReceiveChannel<SocketMessage>
     suspend fun send(text: String)
@@ -67,6 +77,11 @@ class DirectBackend(base: URI) : Backend {
         .callTimeout(600, TimeUnit.SECONDS)
         .build()
     private val socketClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
+    @Volatile private var closed = false
+
+    private fun enter() {
+        if (closed) throw BackendShutDown()
+    }
 
     override val displayName: String get() = host ?: base
     override val isEncrypted: Boolean get() = base.startsWith("https")
@@ -95,11 +110,13 @@ class DirectBackend(base: URI) : Backend {
     private fun headersOf(r: Response) = r.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }
 
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+        enter()
         val r = execute(makeRequest(method, path, headers, body))
         return r.use { withContext(Dispatchers.IO) { HttpResponse(it.code, headersOf(it), it.body?.bytes() ?: ByteArray(0)) } }
     }
 
     override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
+        enter()
         val r = execute(makeRequest(method, path, headers, body))
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         val reader = Thread {
@@ -125,6 +142,7 @@ class DirectBackend(base: URI) : Backend {
     }
 
     override suspend fun socket(path: String): BackendSocket {
+        enter()
         val wsBase = when {
             base.startsWith("https") -> "wss" + base.removePrefix("https")
             base.startsWith("http") -> "ws" + base.removePrefix("http")
@@ -134,6 +152,7 @@ class DirectBackend(base: URI) : Backend {
     }
 
     override suspend fun shutdown() {
+        closed = true
         client.dispatcher.cancelAll()
         socketClient.dispatcher.cancelAll()
     }
@@ -183,17 +202,33 @@ class RelayBackend(origin: URI, code: String) : Backend {
     override val displayName: String get() = host
     override val isEncrypted: Boolean get() = true
 
+    @Volatile private var closed = false
+
+    private fun enter() {
+        if (closed) throw BackendShutDown()
+    }
+
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+        enter()
         val (head, stream) = tunnel.request(method, path, headers, body)
         return HttpResponse(head.status, head.headers, stream.readAll())
     }
 
-    override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) =
-        tunnel.request(method, path, headers, body)
+    override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
+        enter()
+        return tunnel.request(method, path, headers, body)
+    }
 
-    override suspend fun socket(path: String): BackendSocket = TunnelBackendSocket(tunnel.openSocket(path))
+    override suspend fun socket(path: String): BackendSocket {
+        enter()
+        return TunnelBackendSocket(tunnel.openSocket(path))
+    }
 
-    override suspend fun shutdown() = tunnel.close()
+    /** For good: the tunnel refuses to dial again (see BackendShutDown). */
+    override suspend fun shutdown() {
+        closed = true
+        tunnel.close()
+    }
 }
 
 private class TunnelBackendSocket(private val s: TunneledSocket) : BackendSocket {

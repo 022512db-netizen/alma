@@ -27,6 +27,21 @@ import kotlin.coroutines.coroutineContext
 
 class AgentError(override val message: String) : Exception(message)
 
+/** Herdr Core on the computer while herdr isn't running there. */
+data class HerdrSetup(val phase: Phase, /** What went wrong with the last install or start. */ val error: String? = null) {
+    enum class Phase(val raw: String) { Missing("missing"), Stopped("stopped"), Installing("installing"), Starting("starting"), Unsupported("unsupported") }
+
+    val busy: Boolean get() = phase == Phase.Installing || phase == Phase.Starting
+
+    companion object {
+        fun from(j: JsonValue?): HerdrSetup? {
+            val raw = j?.get("phase")?.string ?: return null
+            val phase = Phase.entries.firstOrNull { it.raw == raw } ?: return null
+            return HerdrSetup(phase, j["error"]?.string)
+        }
+    }
+}
+
 class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val cache: AgentCache? = null, /** The computer it drives. */ val pairingId: String? = null) {
     /** null until the Mac answers; false when its Alma has no herdr support. */
     var available by mutableStateOf<Boolean?>(null); private set
@@ -34,6 +49,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     var herdrOnline by mutableStateOf(true); private set
     /** Why herdr is down, as the Mac says it ("not installed", …). */
     var herdrOfflineReason by mutableStateOf<String?>(null); private set
+    /** Herdr Core on the computer while herdr is offline: whether it can be
+     *  installed or started from here. null from an older Alma. */
+    var herdrSetup by mutableStateOf<HerdrSetup?>(null); private set
     /** Spaces whose agents don't notify; null when the Mac's Alma can't mute. */
     var muted by mutableStateOf<Set<String>?>(null); private set
     /** Tabs muted on their own; null when the Mac's Alma mutes only spaces. */
@@ -315,6 +333,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             "herdr" -> {
                 herdrOnline = j["online"]?.bool ?: true
                 herdrOfflineReason = if (herdrOnline) null else j["reason"]?.string
+                herdrSetup = if (herdrOnline) null else HerdrSetup.from(j["setup"])
                 if (!herdrOnline) {
                     snapshot = HerdrSnapshot.empty
                     live = true
@@ -340,6 +359,38 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         clearSettledNotifications()
         AgentNotifications.sync(this)
         followRestarts()
+    }
+
+    // Herdr Core
+
+    /** Installs Herdr Core on the computer, which then starts it. */
+    fun installCore() = setupCall("/api/herdr/setup/install", HerdrSetup.Phase.Installing)
+
+    /** Starts Herdr Core on the computer. */
+    fun startCore() = setupCall("/api/herdr/setup/start", HerdrSetup.Phase.Starting)
+
+    /** The computer says how it goes over /ws/herdr: an install outlasts a
+     *  request, so a request that times out changes nothing here. */
+    private fun setupCall(path: String, phase: HerdrSetup.Phase) {
+        val before = herdrSetup ?: return
+        if (before.busy) return
+        herdrSetup = HerdrSetup(phase)
+        scope.launch {
+            try {
+                val r = backend.post(path, JsonValue.of())
+                if (r.status == 404 && herdrSetup?.phase == phase) {
+                    herdrSetup = HerdrSetup(before.phase, "Update Alma on your computer to do this from here.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: java.io.InterruptedIOException) {
+                // Still under way on the computer (SocketTimeoutException is one).
+            } catch (_: me.yetone.alma.relay.RelayError.Timeout) {
+                // Still under way on the computer.
+            } catch (e: Throwable) {
+                if (herdrSetup?.phase == phase) herdrSetup = HerdrSetup(before.phase, me.yetone.alma.support.ErrorText.of(e, e.toString()))
+            }
+        }
     }
 
     // Actions
@@ -372,6 +423,31 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     suspend fun sendKeys(pane: HerdrPane, keys: List<String>) {
         rpc("pane.send_keys", mapOf("pane_id" to pane.id, "keys" to keys))
+    }
+
+    /** Stops the agent's turn (Esc). Claude Code, stopped before it
+     *  answers, puts the prompt back in its input box: that text is taken
+     *  out of the box and returned, for the phone's own field. Left there,
+     *  the next message would be typed onto its end and sent with it.
+     *  `sent`: the user's latest messages, oldest first, to give the
+     *  prompt back as written rather than as the terminal wrapped it. */
+    suspend fun stop(pane: HerdrPane, sent: List<String>): String? {
+        suspend fun <T> quietly(f: suspend () -> T): T? =
+            try { f() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        quietly { sendKeys(pane, listOf("esc")) }
+        if (pane.agent != "claude") return null
+        for (wait in listOf(300L, 500L, 700L, 1000L, 1500L)) {
+            delay(wait)
+            val before = quietly { screen(pane, ansi = true) } ?: continue
+            val rows = ClaudeInput.typedRows(before) ?: continue
+            // ⌃U clears a row, and one more each joins it to the row above.
+            quietly { sendKeys(pane, List(rows.size * 2 + 1) { "ctrl+u" }) }
+            delay(200)
+            val after = quietly { screen(pane, ansi = true) } ?: return null
+            if (ClaudeInput.typedRows(after) != null) return null
+            return ClaudeInput.restored(rows, sent)
+        }
+        return null
     }
 
     suspend fun sendText(pane: HerdrPane, text: String) {
@@ -824,10 +900,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             val page = HerdrChatPage.from(r?.json?.get("page")) ?: return
             // The pane moved to another session meanwhile: this page is the old one's.
             if (asked != generation) return
-            val fresh = page.items.filter { index[it.id] == null }
+            // Each id once: a row twice in a lazy list's keys crashes it, and
+            // a page can overlap what is already here.
+            val seen = HashSet(index.keys)
+            val fresh = page.items.filter { seen.add(it.id) }
+            start = page.start
+            if (fresh.isEmpty()) return
             replace(fresh + items)
             olderCount += fresh.size
-            start = page.start
         } finally {
             loadingOlder = false
         }
@@ -888,7 +968,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     private fun normalized(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
-    private fun replace(list: List<HerdrChatItem>) {
+    private fun replace(all: List<HerdrChatItem>) {
+        val seen = HashSet<String>()
+        val list = all.filter { seen.add(it.id) }
         items = list
         val m = HashMap<String, Int>()
         list.forEachIndexed { i, it -> m[it.id] = i }

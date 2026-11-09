@@ -786,6 +786,7 @@ class ThreadModel private constructor(
             "message_updated", "message_sync", "message_streaming" -> {
                 val m = ChatMessage.from(e.data) ?: return
                 ledger.markLiveWrite(m.id)
+                val hadVoice = messages.firstOrNull { it.id == m.id }?.metadata?.voice != null
                 val acc = accumulators[m.id]
                 if (acc != null) {
                     acc.reconcile(m, authoritative = e.type == "message_sync")
@@ -793,6 +794,10 @@ class ThreadModel private constructor(
                 } else {
                     mergeLive(m)
                 }
+                // A reply's voice lands after the turn has ended; its capsule
+                // grows the last row, and a reader following the end stays
+                // there instead of the answer sliding under the composer.
+                if (!hadVoice && m.metadata.voice != null && messages.lastOrNull()?.id == m.id) streamTick += 1
             }
             "message_deleted" -> {
                 val id = e.data["id"]?.string ?: return

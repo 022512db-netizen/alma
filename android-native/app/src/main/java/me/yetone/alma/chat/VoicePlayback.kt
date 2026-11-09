@@ -105,7 +105,11 @@ object VoicePlayback {
     }
 
     private fun play(note: VoiceNote, api: AlmaApi?, from: Float) {
+        // The microphone is open: playing now would be heard by it.
+        if (me.yetone.alma.artifacts.Dictation.anyActive) return
         stop()
+        // One voice at a time: a voice message stops Alma reading aloud.
+        VoiceOut.stop()
         val url = note.url
         currentUrl = url
         loading = true
@@ -164,6 +168,8 @@ object VoicePlayback {
 
     private fun resume() {
         val p = player ?: return
+        if (me.yetone.alma.artifacts.Dictation.anyActive) return
+        VoiceOut.stop()
         requestFocus()
         try { p.start() } catch (_: Throwable) { stop(); return }
         playing = true

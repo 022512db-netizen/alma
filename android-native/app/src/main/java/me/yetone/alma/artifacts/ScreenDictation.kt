@@ -76,6 +76,7 @@ import me.yetone.alma.design.bold
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import me.yetone.alma.settings.DictationEngine
 
@@ -100,6 +101,42 @@ class Dictation {
 
     val isActive: Boolean get() = state == State.Starting || state == State.Listening || state == State.Finishing
 
+    companion object {
+        private val live = mutableSetOf<Dictation>()
+        /** Some dictation has the microphone open: nothing reads aloud now. */
+        val anyActive: Boolean get() = live.any { it.isActive }
+        /** How long the engine may take to start listening before it's a failure. */
+        const val START_TIMEOUT_MS = 12_000L
+        /** How long to wait for the last words to settle after letting go;
+         *  past it, the words shown are the words sent. */
+        const val SETTLE_TIMEOUT_MS = 3_000L
+
+        fun authorized(): Boolean =
+            ContextCompat.checkSelfPermission(Platform.context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        /** Get the chosen engine ready before the first hold, so it opens
+         *  at once: a local model loaded. Only for a reader who has already
+         *  allowed the microphone, and never a model nobody asked for. The
+         *  phone's recognizer has nothing to warm, and Alma's SenseVoice is
+         *  loaded per dictation and let go after it. */
+        fun prewarm() {
+            if (!authorized()) return
+            val engine = DictationEngine.current
+            if (engine !in setOf(DictationEngine.SenseVoice, DictationEngine.FireRed, DictationEngine.Streaming)) return
+            if (!engine.models.all { it.isInstalled }) return
+            Thread({
+                runCatching {
+                    when (engine) {
+                        DictationEngine.SenseVoice -> OfflineASR.senseVoice()
+                        DictationEngine.FireRed -> { OfflineASR.fireRed(); Punctuator.shared() }
+                        DictationEngine.Streaming -> { StreamingASR.shared(); Punctuator.shared() }
+                        else -> {}
+                    }
+                }
+            }, "alma-dictation-prewarm").apply { priority = Thread.MIN_PRIORITY }.start()
+        }
+    }
+
     private var pipe: DictationPipe? = null
     private var sample: Job? = null
     /** Recording the audio as well as hearing the words (chat hold-to-talk). */
@@ -121,18 +158,21 @@ class Dictation {
         level = 0.0
         lastRecording?.file?.delete()
         lastRecording = null
-        // Talking over a voice message being played back helps no one.
+        // Talking over a voice message, or over Alma reading, helps no one.
         me.yetone.alma.chat.VoicePlayback.stop()
+        me.yetone.alma.chat.VoiceOut.stop()
+        live.add(this)
         state = State.Starting
         val engine = DictationEngine.current
         if (!authorized()) {
             state = State.Failed(
-                if (engine == DictationEngine.System) "Allow Alma to use the microphone and speech recognition in Settings."
+                if (engine.usesSystem) "Allow Alma to use the microphone and speech recognition in Settings."
                 else "Allow Alma to use the microphone in Settings."
             )
             return
         }
-        engine.models.firstOrNull { !it.isInstalled }?.let { missing ->
+        // Alma's engine goes on the phone's words alone until its model is here.
+        if (engine != DictationEngine.Alma) engine.models.firstOrNull { !it.isInstalled }?.let { missing ->
             state = State.Failed("Download the ${missing.title} model in Settings → Voice Input.")
             return
         }
@@ -147,18 +187,27 @@ class Dictation {
                 }
                 DoubaoPipe(keys)
             }
-            DictationEngine.System -> {
+            DictationEngine.System, DictationEngine.Alma -> {
                 if (!SpeechRecognizer.isRecognitionAvailable(Platform.context)) {
                     state = State.Failed("Speech recognition isn't available right now.")
                     return
                 }
-                AudioPipe()
+                if (engine == DictationEngine.Alma && android.os.Build.VERSION.SDK_INT >= 33 && AlmaEngine.canRescore) {
+                    AlmaPipe(Rescorer.senseVoice())
+                } else {
+                    // The Alma engine before its model is here: the phone's
+                    // words alone, and the model fetched on Wi-Fi meanwhile.
+                    if (engine == DictationEngine.Alma && !ASRModel.senseVoice.isInstalled && AlmaEngine.couldRescore) {
+                        ASRDownloads.start(ASRModel.senseVoice, quietly = true)
+                    }
+                    AudioPipe()
+                }
             }
         }
         this.pipe = pipe
         // The system recognizer listens in its own process, so its audio
         // never reaches the app: with it a hold-to-talk sends words only.
-        if (record && engine != DictationEngine.System) {
+        if (record && pipe !is AudioPipe) {
             me.yetone.alma.chat.VoiceRecorder.create()?.let { r ->
                 recorder = r
                 MicTap.tee = r::write
@@ -166,11 +215,32 @@ class Dictation {
         }
         // Pipes report from their own threads; the state is the UI's.
         val onMain = android.os.Handler(android.os.Looper.getMainLooper())
+        // An engine that never starts (a busy recognizer service, a stuck
+        // microphone) fails instead of leaving the pill spinning.
+        main.launch {
+            kotlinx.coroutines.delay(START_TIMEOUT_MS)
+            if (this@Dictation.pipe === pipe && state == State.Starting) {
+                this@Dictation.pipe = null
+                dropRecording()
+                pipe.stop()
+                Log.app.error("dictation: no start in ${START_TIMEOUT_MS / 1000}s (${engine.name})")
+                state = State.Failed("Dictation didn't start. Try again.")
+            }
+        }
         main.launch {
             try {
                 pipe.start(
                     onText = { text -> onMain.post { if (this@Dictation.pipe === pipe) transcript = text } },
-                    onLevel = { l -> onMain.post { if (this@Dictation.pipe === pipe) level = l } },
+                    onLevel = { l ->
+                        onMain.post {
+                            if (this@Dictation.pipe === pipe) {
+                                level = l
+                                // The meter goes live with the first audio,
+                                // not when the engine says it is ready.
+                                if (state == State.Starting) state = State.Listening
+                            }
+                        }
+                    },
                     onError = { message ->
                         onMain.post {
                             if (this@Dictation.pipe === pipe && this@Dictation.isActive) {
@@ -192,7 +262,7 @@ class Dictation {
                 return@launch
             }
             // start() may have been cancelled meanwhile.
-            if (this@Dictation.pipe === pipe) state = State.Listening
+            if (this@Dictation.pipe === pipe && state == State.Starting) state = State.Listening
         }
     }
 
@@ -209,7 +279,8 @@ class Dictation {
         }
         if (state == State.Listening && pipe != null) {
             state = State.Finishing
-            val settled = pipe.finish()
+            // An engine slow to settle keeps the words already shown.
+            val settled = kotlinx.coroutines.withTimeoutOrNull(SETTLE_TIMEOUT_MS) { pipe.finish() }
             if (this.pipe !== pipe || state != State.Finishing) return ""
             if (settled != null) transcript = settled
         }
@@ -237,6 +308,7 @@ class Dictation {
         state = State.Idle
         transcript = ""
         level = 0.0
+        live.remove(this)
     }
 
     fun dismissFailure() {
@@ -269,10 +341,6 @@ class Dictation {
         sample = null
     }
 
-    companion object {
-        fun authorized(): Boolean =
-            ContextCompat.checkSelfPermission(Platform.context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    }
 }
 
 // MARK: - Audio → recognizer

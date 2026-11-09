@@ -279,7 +279,7 @@ fun MascotView(
 fun MascotBadge(
     model: ThreadModel?,
     title: String? = null,
-    /** 96 over her conversation; small in the list's Alma row, where she
+    /** 72 over her conversation; small in the list's Alma row, where she
      *  acts out the same conversation. */
     size: androidx.compose.ui.unit.Dp = 96.dp,
 ) {
@@ -413,7 +413,7 @@ fun MascotBadge(
     // list-row avatar stays a close crop. Her face says what is going on;
     // the words are for TalkBack.
     val disc = Theme.Personal.mascotDisc
-    val fig = if (size >= 60.dp) size * (90f / 96f) else size * 0.98f
+    val fig = if (size >= 56.dp) size * (90f / 96f) else size * 0.98f
     val top = (size - fig) + size * 0.042f
     Box(Modifier.size(size).clearAndSetSemantics { contentDescription = tag }) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))

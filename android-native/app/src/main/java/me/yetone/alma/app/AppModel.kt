@@ -119,6 +119,11 @@ class AppModel {
     /** The request opens its page over the one showing (Back returns
      *  there), rather than making it the only page. */
     var requestedPush = false
+    /** What a launcher shortcut asked for (Shortcuts.kt); ThreadsView
+     *  opens the page and hands the composer its part. */
+    var pendingIntent by mutableStateOf<PendingShortcut?>(null)
+    /** Alma's conversation is on screen for a shortcut: its composer listens. */
+    var composerIntent by mutableStateOf<PendingShortcut?>(null)
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
     /** The model and effort picked for the computer on screen: each
@@ -311,6 +316,7 @@ class AppModel {
         personalRuns.reset()
         requestedThreadId = null
         requestedPush = false
+        composerIntent = null
         landOnAnswerThreadId = null
         visibleThread = null
         pushCapable = null
@@ -617,11 +623,32 @@ class AppModel {
     }
 
     fun releaseThreadModel(m: ThreadModel) {
-        if (threadModels[m.threadId] !== m || m.hasPendingWork) return
+        if (threadModels[m.threadId] !== m) return
+        // Still replying or sending: it goes once that is over (releaseSettled).
+        if (m.hasPendingWork) { settling.add(m); return }
+        settling.remove(m)
         threadModels.remove(m.threadId)
         m.abandon()
         val d = m.draftId
         if (d != null && threadModels[d] === m) threadModels.remove(d)
+    }
+
+    /** Models whose pages closed while they were still at work. Each used
+     *  to stay for good, its whole conversation with it: a few sessions
+     *  left generating took a phone past its memory limit. */
+    private val settling: MutableSet<ThreadModel> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+
+    /** Let go of the closed pages' models that have finished their work. */
+    private fun releaseSettled() {
+        if (settling.isEmpty()) return
+        val open = openThreadModels()
+        for (m in open) {
+            if (m !in settling) continue
+            if (modelHolds.containsKey(m)) { settling.remove(m); continue }
+            if (!m.hasPendingWork) releaseThreadModel(m)
+        }
+        // Gone some other way (deleted, unpaired): nothing left to release.
+        settling.retainAll(openThreadModels().toSet())
     }
 
     suspend fun createThread(title: String, workspaceId: String? = null, noProject: Boolean = false, pairingId: String? = pairing?.id): ChatThread {
@@ -831,6 +858,7 @@ class AppModel {
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }
+        releaseSettled()
         if (e.type == "sync_connected") for (m in openThreadModels()) m.resync()
     }
 }

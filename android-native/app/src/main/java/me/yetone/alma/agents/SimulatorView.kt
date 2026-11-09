@@ -314,7 +314,10 @@ private fun SimulatorFullBody(app: AppModel, device: SimulatorDevice, onClose: (
     DisposableEffect(live) {
         OrientationLock.allow(OrientationLock.Mask.Portrait)
         live.start()
-        onDispose { live.stop() }
+        onDispose {
+            live.stop()
+            OrientationLock.allow(OrientationLock.base)
+        }
     }
     ImmersiveWindow()
 

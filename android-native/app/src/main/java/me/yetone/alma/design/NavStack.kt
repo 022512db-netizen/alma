@@ -62,6 +62,8 @@ class SidebarPath(private val parent: NavPath, private val prefix: List<String>,
     override fun pop() = leave()
     override fun set(list: List<String>) { parent.ids = prefix + list }
     override val canPop: Boolean get() = true
+    /** The page open beside the list, picked from it. */
+    val shown: String? get() = if (parent.ids.take(prefix.size) == prefix) parent.ids.getOrNull(prefix.size) else null
 }
 
 val LocalNav = staticCompositionLocalOf<NavPath?> { null }

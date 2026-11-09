@@ -103,11 +103,11 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
 
     DisposableEffect(live) {
         live.retain()
-        OrientationLock.allow(OrientationLock.Mask.AllButUpsideDown)
+        OrientationLock.allow(OrientationLock.base)
         onDispose {
             live.release()
             // Fallback for a dismissal that did not come through close().
-            OrientationLock.allow(OrientationLock.Mask.Portrait)
+            OrientationLock.allow(OrientationLock.base)
         }
     }
     LaunchedEffect(Unit) {
@@ -150,10 +150,13 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         }
     }
 
-    /** Narrow the orientation before the cover goes, not after. */
+    /** Hand the orientation back before the cover goes: pinned sideways by
+     *  the rotate button, a phone upright under its rotation lock turns the
+     *  chat beneath upright during the dismissal; otherwise it simply
+     *  follows the phone. */
     fun close() {
         Haptics.selection()
-        OrientationLock.allow(OrientationLock.Mask.Portrait)
+        OrientationLock.allow(OrientationLock.base)
         onClose()
     }
 

@@ -41,15 +41,35 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
 
-/** Main-thread image cache (Swift: `@MainActor final class ImageCache`). */
+/**
+ * Main-thread image cache (Swift: `@MainActor final class ImageCache`).
+ *
+ * Images in chats are kept at the size they are drawn, not as sent: a Mac
+ * screenshot decodes to 30 MB, and an agent's session holds dozens. Sixty
+ * of them at full size took a phone past its memory limit with a few
+ * sessions open. The full picture is decoded only for the viewer
+ * ([fullImage]), which lets go of it when it closes.
+ */
 object ImageCache {
-    private val images = HashMap<String, Bitmap>()
+    /** Longest side of a chat image, in pixels, at the least: a full-width
+     *  bubble on a 3x phone. A wide picture gets more ([chatPixels]). */
+    const val DISPLAY_PIXELS = 1600
+    /** The tallest a chat image is drawn, in dp ([RemoteImage]'s default). */
+    const val DISPLAY_HEIGHT = 260
+
+    private val images = object : android.util.LruCache<String, Bitmap>(
+        minOf(96 shl 20, (Runtime.getRuntime().maxMemory() / 4).toInt()),
+    ) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private val inflight = HashMap<String, CompletableDeferred<Bitmap?>>()
+    private var memoryWatch: android.content.ComponentCallbacks2? = null
 
     /** Call from the main thread (composition coroutines run there). */
     suspend fun image(url: String, api: AlmaApi?): Bitmap? {
-        images[url]?.let { return it }
+        images.get(url)?.let { return it }
         inflight[url]?.let { return it.await() }
+        watchMemory()
         val task = CompletableDeferred<Bitmap?>()
         inflight[url] = task
         val img = try {
@@ -67,24 +87,31 @@ object ImageCache {
         }
         task.complete(img)
         inflight.remove(url)
-        if (img != null) {
-            if (images.size > 60) images.clear()
-            images[url] = img
-        }
+        if (img != null) images.put(url, img)
         return img
     }
 
+    /** The picture as sent, for the full-screen viewer and saving. Not kept. */
+    suspend fun fullImage(url: String, api: AlmaApi?): Bitmap? {
+        if (api == null) return null
+        return try {
+            val data = api.imageData(url)
+            withContext(Dispatchers.Default) { decode(data, null) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /** Synchronous peek, so a re-composed row shows a cached image without a placeholder frame. */
-    fun cached(url: String): Bitmap? = images[url]
+    fun cached(url: String): Bitmap? = images.get(url)
 
-    /** Enough for a sharp lightbox and a 260 dp bubble (Swift: `displayPixels`). */
-    const val DISPLAY_PIXELS = 1600
-    /** The tallest a chat image is drawn, in dp (RemoteImage's default). */
-    const val DISPLAY_HEIGHT_DP = 260
-
+    /** The screen's longest side and the tallest chat image, in pixels. */
     private fun screenPixels(): Pair<Int, Int> {
-        val m = android.content.res.Resources.getSystem().displayMetrics
-        return Pair(maxOf(m.widthPixels, m.heightPixels), (DISPLAY_HEIGHT_DP * m.density).toInt())
+        val m = try { Platform.context.resources.displayMetrics } catch (_: Throwable) { null }
+            ?: android.content.res.Resources.getSystem().displayMetrics
+        return Pair(maxOf(m.widthPixels, m.heightPixels), (DISPLAY_HEIGHT * m.density).toInt())
     }
 
     /**
@@ -106,17 +133,19 @@ object ImageCache {
     }
 
     /**
-     * Decoded off the main thread at the size it's shown. Drawing a 3000 px
-     * screenshot into a ~950 px bubble left the shrinking to the GPU's
-     * bilinear sampler, which skips texels past 2x: text came out grainy
-     * ("docs" read as "dacs"). Here it's halved with filtering until it
-     * fits, and mipmapped for whatever the draw still shrinks.
+     * Decoded off the main thread at the size it's shown (null `screen`: as
+     * sent, for the viewer). Drawing a 3000 px screenshot into a ~950 px
+     * bubble left the shrinking to the GPU's bilinear sampler, which skips
+     * texels past 2x: text came out grainy ("docs" read as "dacs"). Here it's
+     * halved with filtering until it fits, and mipmapped for whatever the
+     * draw still shrinks.
      */
-    internal fun decode(data: ByteArray, screen: Pair<Int, Int>): Bitmap? {
+    internal fun decode(data: ByteArray, screen: Pair<Int, Int>?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         val w = bounds.outWidth
         val h = bounds.outHeight
+        if (screen == null || w <= 0 || h <= 0) return BitmapFactory.decodeByteArray(data, 0, data.size)
         val target = chatPixels(w, h, DISPLAY_PIXELS, screen.first, screen.second)
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(maxOf(w, h), target) }
         var bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null
@@ -135,6 +164,23 @@ object ImageCache {
         }
         bmp.setHasMipMap(true)
         return bmp
+    }
+
+    /** Let go of the chat's pictures when the system runs short. */
+    private fun watchMemory() {
+        if (memoryWatch != null) return
+        val watch = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) images.evictAll()
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = images.evictAll()
+        }
+        try {
+            Platform.context.registerComponentCallbacks(watch)
+            memoryWatch = watch
+        } catch (_: Throwable) {}
     }
 }
 

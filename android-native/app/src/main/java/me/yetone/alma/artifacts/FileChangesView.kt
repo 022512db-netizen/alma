@@ -82,7 +82,7 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DiffCount(group.added, group.removed, IosFont.footnote)
                 if (group.folder.isNotEmpty()) {
-                    T(group.folder, IosFont.footnote, Sys.secondaryLabel, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                    me.yetone.alma.design.PathLine(group.folder, IosFont.footnote, Sys.secondaryLabel)
                 }
             }
             group.writes.forEachIndexed { i, w ->

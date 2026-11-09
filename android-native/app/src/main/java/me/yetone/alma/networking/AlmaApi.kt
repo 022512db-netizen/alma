@@ -211,8 +211,7 @@ class AlmaApi(val backend: Backend) {
                 throw ApiError(0, "Bad data URL")
             }
         }
-        val path = localPath(url) ?: url
-        if (path.startsWith("/")) return check(backend.get(path)).body
+        backendImagePath(url)?.let { return check(backend.get(it)).body }
         return withContext(Dispatchers.IO) { URL(url).readBytes() }
     }
 
@@ -251,6 +250,77 @@ class AlmaApi(val backend: Backend) {
         }
 
         /** `http://localhost:23001/api/gallery/cache/x.png` → `/api/gallery/cache/x.png` */
+        /**
+         * The backend path an image src is fetched from, or null for a remote
+         * URL the phone loads itself. Backend routes (`/api/…`, or a localhost
+         * URL to one) pass through. A file on the computer (an absolute path,
+         * a Windows drive path or a `file://` URL, which agents write for
+         * images they saved: `![](/Users/me/outputs/chart.png)`) goes through
+         * `/api/files-abs-binary`, the route the desktop's own file previews
+         * and connected clients read host files with. Asked for one as a
+         * backend path, the computer answered 404.
+         */
+        fun backendImagePath(src: String): String? {
+            macFilePath(src)?.let { return "/api/files-abs-binary?path=${encode(it)}" }
+            localPath(src)?.let { return it }
+            if (src.startsWith("/") && !src.startsWith("//")) return src
+            return null
+        }
+
+        private val DRIVE = Regex("^[A-Za-z]:[\\\\/]")
+
+        /**
+         * The computer's file an image src names: `file:///Users/a/x.png`,
+         * `/Users/a/x.png` or `C:\a\x.png`, percent-decoded (Markdown hands
+         * the src over as a URL, so spaces and CJK names arrive encoded). Null
+         * for backend routes (`/api/…`) and remote URLs.
+         */
+        fun macFilePath(src: String): String? {
+            if (src.lowercase().startsWith("file:")) {
+                var host = ""
+                var path = try {
+                    val u = URI(src)
+                    host = u.host ?: ""
+                    u.path ?: ""
+                } catch (_: Throwable) {
+                    percentDecoded(src.drop(if (src.lowercase().startsWith("file://")) 7 else 5))
+                }
+                if (path.isEmpty()) return null
+                // file:///C:/x → C:/x
+                if (path.startsWith("/") && DRIVE.containsMatchIn(path.drop(1))) path = path.drop(1)
+                if (host.isNotEmpty() && host != "localhost") return "//$host$path"
+                return path
+            }
+            if (src.startsWith("//")) return null // protocol-relative remote URL
+            if (src.startsWith("/api/") || src.startsWith("/ws/")) return null
+            if (src.startsWith("/")) return percentDecoded(src)
+            // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
+            val d = percentDecoded(src)
+            return if (DRIVE.containsMatchIn(d)) d else null
+        }
+
+        /** `%XX` sequences decoded as UTF-8 (`+` stays a plus); the input unchanged if one is malformed. */
+        fun percentDecoded(s: String): String {
+            if ('%' !in s) return s
+            val out = java.io.ByteArrayOutputStream()
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '%') {
+                    if (i + 3 > s.length) return s
+                    val v = s.substring(i + 1, i + 3).toIntOrNull(16) ?: return s
+                    out.write(v)
+                    i += 3
+                } else {
+                    // A whole run up to the next escape, so surrogate pairs stay together.
+                    val end = s.indexOf('%', i).let { if (it < 0) s.length else it }
+                    out.write(s.substring(i, end).toByteArray(Charsets.UTF_8))
+                    i = end
+                }
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
         fun localPath(url: String): String? {
             val u = try { URI(url) } catch (_: Throwable) { return null }
             val host = u.host ?: return null

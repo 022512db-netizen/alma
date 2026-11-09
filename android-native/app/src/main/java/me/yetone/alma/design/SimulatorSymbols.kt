@@ -43,6 +43,9 @@ internal object SimulatorSymbols {
     }
     private val SpeakerPlus by lazy { icon("volume-plus", listOf(SPEAKER, "M16 12h6", "M19 9v6")) }
     private val SpeakerMinus by lazy { icon("volume-minus", listOf(SPEAKER, "M16 12h6")) }
+    /** The Screen tab's sound toggle (Lucide volume-2 / volume-x). */
+    private val SpeakerWave by lazy { icon("volume-2", listOf(SPEAKER, "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")) }
+    private val SpeakerSlash by lazy { icon("volume-x", listOf(SPEAKER, "m22 9-6 6", "m16 9 6 6")) }
     private val RotateLeft by lazy {
         icon("rotate-ccw-square", listOf("M20 9V7a2 2 0 0 0-2-2h-6", "m15 2-3 3 3 3", "M20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"))
     }
@@ -69,6 +72,8 @@ internal object SimulatorSymbols {
         "circle.grid.2x2.fill" -> Grid2x2Fill
         "speaker.plus" -> SpeakerPlus
         "speaker.minus" -> SpeakerMinus
+        "speaker.wave.2.fill", "speaker.wave.2" -> SpeakerWave
+        "speaker.slash.fill", "speaker.slash" -> SpeakerSlash
         "rotate.left" -> RotateLeft
         "iphone.radiowaves.left.and.right" -> Vibrate
         "lock" -> Lock

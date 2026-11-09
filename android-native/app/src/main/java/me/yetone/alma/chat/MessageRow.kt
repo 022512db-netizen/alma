@@ -935,6 +935,9 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
     val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
     val chats = if (streaming) emptyList() else remember(message.parts) { HerdrChatMade.find(message.parts) }
     val lastText = if (made == null && chats.isEmpty()) null else shown.lastOrNull { it is Group.Text }?.id
+    // Her speaker (VoiceOut.kt) sits in the last bubble of a finished reply.
+    val spoken = if (streaming) null else remember(message.parts) { message.plainText.takeIf { SpeechText.hasContent(it) } }
+    val speakerAt = if (spoken == null) null else shown.lastOrNull { it is Group.Text }?.id
     // Her reply read aloud on the computer: the audio sits above the words.
     // It lands after the reply (a metadata merge), so it pops in then, not
     // when the row merely scrolls back into view.
@@ -966,7 +969,16 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
                 },
             ) {
                 if (g is Group.Text || g is Group.Completion) {
-                    PersonalBubble(fill = g.id == lastText) { GroupView(message, g, streaming, isLast = false) }
+                    PersonalBubble(fill = g.id == lastText) {
+                        if (g.id == speakerAt && spoken != null) {
+                            Box(Modifier.widthIn(min = 64.dp)) {
+                                Box(Modifier.padding(bottom = 18.dp)) { GroupView(message, g, streaming, isLast = false) }
+                                SpeakButton(message.id, spoken, Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 6.dp))
+                            }
+                        } else {
+                            GroupView(message, g, streaming, isLast = false)
+                        }
+                    }
                 } else {
                     GroupView(message, g, streaming, isLast = false)
                 }

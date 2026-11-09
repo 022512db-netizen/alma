@@ -153,6 +153,15 @@ fun ThreadsView(app: AppModel) {
         val push = app.requestedPush
         app.requestedPush = false
         showSettings = false
+        // Already open (the reply's notification, tapped after waiting on
+        // the chat with the phone locked): stay where it is, the way back
+        // with it. Made the one page over home, Back skipped the list.
+        val open = path.ids.indexOf(id)
+        if (open >= 0) {
+            val kept = path.ids.take(open + 1)
+            if (path.ids != kept) path.set(kept)
+            return
+        }
         // Opened from a page (a card in Alma's conversation): over that
         // page, so Back returns to it.
         if (push) {
@@ -175,13 +184,34 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+    // A launcher shortcut (app/Shortcuts.kt) lands on its page, whatever
+    // was open, the way a tapped notification does. Voice goes to Alma's
+    // conversation, whose composer then listens.
+    LaunchedEffect(app.pendingIntent) {
+        val p = app.pendingIntent ?: return@LaunchedEffect
+        app.pendingIntent = null
+        if (p.expired) return@LaunchedEffect
+        showSettings = false
+        when (p.action) {
+            me.yetone.alma.app.PendingShortcut.Action.NewChat -> path.set(listOf(app.newDraftThread()))
+            me.yetone.alma.app.PendingShortcut.Action.VoiceChat -> {
+                if (personalHome) {
+                    if (!path.isEmpty) path.set(emptyList())
+                } else {
+                    val home = listOf(me.yetone.alma.personal.PersonalRoute.HOME)
+                    if (path.ids != home) path.set(home)
+                }
+                app.composerIntent = p
+            }
+        }
+    }
     // Set to open on herdr, a cold launch goes straight to the agent that
     // was open last, over herdr's list (back leads there).
     LaunchedEffect(Unit) {
         if (me.yetone.alma.settings.LaunchPage.launched) return@LaunchedEffect
         me.yetone.alma.settings.LaunchPage.launched = true
         if (Defaults.string(me.yetone.alma.settings.LaunchPage.KEY) != me.yetone.alma.settings.LaunchPage.HERDR) return@LaunchedEffect
-        if (app.requestedThreadId != null || !path.isEmpty) return@LaunchedEffect
+        if (app.requestedThreadId != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
         val last = Defaults.string(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY).orEmpty()
         path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))
     }
@@ -537,8 +567,6 @@ private object EntryCard {
     val edge = dyn(hex(0x1F2D46, 0.09f), hex(0xFFFFFF, 0.09f))
     val shadow = dyn(hex(0x1F2D46, 0.14f), hex(0x000000, 0.45f))
     val shape = RoundedCornerShape(20.dp)
-    /** The card's side margin, a little less than the gutter. */
-    val inset = 12.dp
 }
 
 /**
@@ -553,10 +581,19 @@ private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: Al
         val picked = LocalSidebarSelection.current == home
         val model = personalId?.let { app.threadModel(it) }
         val thread = if (personalId != null) app.threads.firstOrNull { it.id == personalId } else null
-        // Kept inside the row's room (6 over, 12 under): the lift's shadow
-        // must not be cut by the next row.
-        Box(Modifier.padding(start = EntryCard.inset, end = EntryCard.inset, top = 6.dp, bottom = if (inCard) 4.dp + cardGap else 12.dp)) {
-            PersonalEntryRow(slot, model, thread, picked) { open(home) }
+        // Its edges are the column's edges. Among the Projects cards they
+        // are the group cards': drawn as one of them (same edges, same
+        // corner). On Recents they are the line the chats' text starts and
+        // ends on. Kept inside the row's room (6 over, 12 under): the lift's
+        // shadow must not be cut by the next row.
+        if (inCard) {
+            Box(Modifier.padding(start = gutter, end = gutter, bottom = cardGap)) {
+                PersonalEntryRow(slot, model, thread, picked, inCards = true) { open(home) }
+            }
+        } else {
+            Box(Modifier.padding(start = gutter, end = gutter, top = 6.dp, bottom = 12.dp)) {
+                PersonalEntryRow(slot, model, thread, picked) { open(home) }
+            }
         }
     }
 }
@@ -572,19 +609,29 @@ private fun PersonalEntryRow(
     model: me.yetone.alma.chat.ThreadModel?,
     thread: ChatThread?,
     picked: Boolean,
+    /** Among the Projects layout's group cards: one of them, their card
+     *  behind it (picked the way a row in them is), no lift of its own. */
+    inCards: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = EntryCard.shape
     val working = model?.isGenerating ?: thread?.isGenerating ?: false
-    Row(
-        Modifier.fillMaxWidth()
-            .shadow(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value)
+    val chrome = if (inCards) {
+        val shape = RoundedCornerShape(26.dp)
+        Modifier.clip(shape).background(if (picked) Theme.Surface.composer else Theme.Surface.card)
+    } else {
+        val shape = EntryCard.shape
+        Modifier.shadow(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value)
             // Picked, the card sits solid with an ink edge, as a raised chip does.
             .background(if (picked) Theme.Personal.chip else EntryCard.fill.value, shape)
             .border(if (picked) 1.dp else 0.5.dp, if (picked) Theme.Personal.ink.copy(alpha = 0.22f) else EntryCard.edge.value, shape)
             .clip(shape)
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .then(chrome)
             .pressableRow(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            // In a group card her face starts where a group's glyph does.
+            .padding(horizontal = if (inCards) gutter else 14.dp, vertical = 12.dp)
             .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

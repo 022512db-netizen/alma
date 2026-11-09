@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Keychain
@@ -173,6 +174,8 @@ private const val TIMEOUT_RETRY_DELAY_MS = 800L
 /** How long an unlock may go unanswered before the card says so. */
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 
+private const val SOUND_MUTED_KEY = "screen.soundMuted"
+
 class ScreenLiveModel(private val app: AppModel) {
     /** The last JPEG frame of the display (dropped once video draws). */
     var frame: ImageBitmap? by mutableStateOf(null)
@@ -259,6 +262,18 @@ class ScreenLiveModel(private val app: AppModel) {
 
     var videoTrack: VideoTrack? by mutableStateOf(null)
         private set
+    /** The Mac's sound, when the Mac sends it (older Macs don't). */
+    var audioTrack: org.webrtc.AudioTrack? by mutableStateOf(null)
+        private set
+    /** Silence the Mac's sound on the phone. Kept across launches. */
+    var soundMuted: Boolean by mutableStateOf(Defaults.bool(SOUND_MUTED_KEY))
+        private set
+
+    fun toggleSound() {
+        soundMuted = !soundMuted
+        Defaults.set(SOUND_MUTED_KEY, soundMuted)
+        runCatching { audioTrack?.setEnabled(!soundMuted) }
+    }
     var rtcState: String by mutableStateOf("idle")
         private set
     /** The Mac encoder's own numbers, every couple of seconds while video streams. */
@@ -710,7 +725,10 @@ class ScreenLiveModel(private val app: AppModel) {
         rtcAttempts += 1
         videoReady = false
         rtcState = "connecting"
-        val peer = BrowserRTC { event ->
+        val peer = BrowserRTC(onAudio = { track ->
+            runCatching { track.setEnabled(!soundMuted) }
+            audioTrack = track
+        }) { event ->
             when (event) {
                 is BrowserRTC.Event.Answer -> sendOnSocket(JsonValue.of("type" to "rtc_answer", "sdp" to event.sdp))
                 is BrowserRTC.Event.Ice -> sendOnSocket(JsonValue.of("type" to "rtc_ice", "candidate" to event.json))
@@ -728,7 +746,9 @@ class ScreenLiveModel(private val app: AppModel) {
             }
         }
         rtc = peer
-        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly))
+        // `audio`: the Mac sends its sound along (a desktop that predates it
+        // ignores the field and sends the picture alone).
+        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly, "audio" to true))
     }
 
     /** The Mac stops sending stills once the link connects, so a video the
@@ -765,6 +785,7 @@ class ScreenLiveModel(private val app: AppModel) {
         rtc?.close()
         rtc = null
         videoTrack = null
+        audioTrack = null
         videoReady = false
         link = null
         rtcState = if (had) state else "idle"

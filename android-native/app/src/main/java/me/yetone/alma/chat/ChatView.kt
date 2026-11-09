@@ -535,6 +535,22 @@ fun ChatView(
         }
     }
 
+    // Voice in, voice out (VoiceOut.kt): a message said out loud is
+    // answered out loud once her turn is over. Personal chat only.
+    if (personalChat) {
+        val spokenLastId = model.messages.lastOrNull()?.id
+        LaunchedEffect(model, model.isGenerating, spokenLastId) {
+            if (model.isGenerating || !VoiceOut.isAwaitingReply(model.threadId)) return@LaunchedEffect
+            // Let the last streamed words land first.
+            delay(400)
+            if (model.isGenerating) return@LaunchedEffect
+            VoiceOut.turnEnded(model.threadId, model.messages, app.api?.let { MacVoice(it.backend) })
+        }
+        DisposableEffect(model) {
+            onDispose { VoiceOut.leave(model.threadId) }
+        }
+    }
+
     // MARK: lifecycle
 
     DisposableEffect(model) {
@@ -589,7 +605,13 @@ fun ChatView(
                 .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
         ) {
             val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
-            val bottomPad = with(density) { composerHeight.toDp() }
+            // Over the home-indicator strip (or a 3-button bar, under 50dp)
+            // the composer's field rests on the safe area itself rather than
+            // 8dp above it; on the keyboard it keeps its 8dp.
+            val devKeyboard = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEYBOARD_INSET")?.toFloatOrNull()
+            val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            val restOnSafeArea = !imeVisible && devKeyboard == null && navBottom < 50.dp
+            val bottomPad = (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp)
             key(rescueGeneration) {
                 LazyColumn(
                     Modifier.fillMaxSize().glassSource()
@@ -727,18 +749,9 @@ fun ChatView(
                 }
             }
 
-            // The bottom scroll edge: the conversation washes out behind the composer.
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .height(with(density) { composerHeight.toDp() } + 16.dp)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to Theme.Personal.page.copy(alpha = 0f),
-                            0.12f to Theme.Personal.page,
-                            1f to Theme.Personal.page,
-                        ),
-                    ),
-            )
+            // No fade under the composer: rows run on under its glass, as in
+            // Messages, instead of a washed-out band that took the last lines
+            // of the conversation.
             // The composer, floating over the end of the conversation.
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -747,9 +760,9 @@ fun ChatView(
                     // bottom inset over the 34pt home indicator, a keyboard of
                     // that plus 34 for headless shots against iOS's stand-in.
                     .then(
-                        me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEYBOARD_INSET")?.toFloatOrNull()
-                            ?.let { Modifier.windowInsetsPadding(WindowInsets(bottom = (it + 34f).dp)) } ?: Modifier.imePadding(),
-                    ).iosBottomSafeArea(),
+                        devKeyboard?.let { Modifier.windowInsetsPadding(WindowInsets(bottom = (it + 34f).dp)) } ?: Modifier.imePadding(),
+                    ).iosBottomSafeArea()
+                    .offset(y = if (restOnSafeArea) 8.dp else 0.dp),
             ) { ComposerView(model) }
 
             if (header != null) {

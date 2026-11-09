@@ -49,13 +49,34 @@ fun RootView(app: AppModel) {
                 PairingView(app)
             } else {
                 // A new identity per Mac: the stack and any sheet on it belong to the Mac being left.
-                key(pairing.id) { ThreadsView(app) }
+                // Clear of the side insets a phone turned sideways has (its
+                // camera cutout, a 3-button bar on the side), so no row runs under them.
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                    key(pairing.id) { ThreadsView(app) }
+                }
             }
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
                 ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)
                 UpdateNote()
             }
+        }
+        // A shortcut with no Mac to talk to: say so rather than open on
+        // the pairing page with nothing happening.
+        var unpairedIntent by remember { mutableStateOf(false) }
+        LaunchedEffect(app.pendingIntent, app.pairing) {
+            if (app.pendingIntent != null && app.pairing == null) {
+                app.pendingIntent = null
+                unpairedIntent = true
+            }
+        }
+        if (unpairedIntent) {
+            IosAlert(
+                title = ShortcutWords.connectFirst,
+                message = ShortcutWords.connectFirstDetail,
+                buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel) { unpairedIntent = false }),
+                onDismiss = { unpairedIntent = false },
+            )
         }
         app.pendingPairingLink?.let { l ->
             IosAlert(

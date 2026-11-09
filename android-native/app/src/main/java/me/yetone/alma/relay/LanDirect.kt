@@ -63,11 +63,23 @@ object LanCandidateStore {
     fun save(c: LanCandidates?, code: String) = Defaults.setJson(key(code), c?.toJson())
 }
 
-/** The phone's current network, as far as LAN-direct cares. */
-data class NetworkSnapshot(val local: Boolean, val key: String, val network: Network?) {
-    override fun equals(other: Any?): Boolean = other is NetworkSnapshot && other.local == local && other.key == key
-    override fun hashCode(): Int = key.hashCode() * 31 + local.hashCode()
-    override fun toString(): String = "${if (local) "local" else "not local"} [$key]"
+/**
+ * The phone's current network, as far as LAN-direct cares.
+ *
+ * [local]: the Mac may be reachable directly: the default network runs over
+ * Wi-Fi or Ethernet, or through a VPN on the phone (Surge, Clash, Tailscale,
+ * a WireGuard tunnel). A VPN over Wi-Fi still has the Wi-Fi under it; one
+ * over cellular may route to the Mac's network (Surge's Ponte, a home
+ * WireGuard), so it is worth a probe too. Cellular alone never is.
+ *
+ * [tunnelOnly]: through a VPN with no Wi-Fi/Ethernet under it. The direct
+ * road, if any, rides the VPN over cellular, so [network] is the VPN itself.
+ */
+data class NetworkSnapshot(val local: Boolean, val key: String, val network: Network?, val tunnelOnly: Boolean = false) {
+    override fun equals(other: Any?): Boolean =
+        other is NetworkSnapshot && other.local == local && other.key == key && other.tunnelOnly == tunnelOnly
+    override fun hashCode(): Int = (key.hashCode() * 31 + local.hashCode()) * 31 + tunnelOnly.hashCode()
+    override fun toString(): String = "${if (local) "local" else "not local"}${if (tunnelOnly) " (VPN on cellular)" else ""} [$key]"
 
     companion object {
         val offline = NetworkSnapshot(false, "offline", null)
@@ -75,15 +87,28 @@ data class NetworkSnapshot(val local: Boolean, val key: String, val network: Net
         /** [lanUnderVpn]: a VPN app (Surge, Clash, a WireGuard tunnel) is the
          *  default network, but Wi-Fi or Ethernet is up under it. The phone is
          *  still on the LAN, so it counts as local; the probe keeps cellular
-         *  out either way (iOS d6ff4843). */
+         *  out (iOS d6ff4843). A VPN with no LAN under it counts as local too,
+         *  [tunnelOnly] (iOS 8cafc10e5). */
         fun of(network: Network?, caps: NetworkCapabilities?, props: LinkProperties?, lanUnderVpn: Boolean = false): NetworkSnapshot {
             if (network == null || caps == null) return offline
-            val local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
-                (lanUnderVpn && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
-            val iface = props?.interfaceName
-            val gateways = props?.routes?.filter { it.hasGateway() }?.map { it.gateway?.hostAddress ?: "" }?.sorted() ?: emptyList()
-            val key = (listOfNotNull(if (local) iface else null) + "gw" + gateways).joinToString(",")
-            return NetworkSnapshot(local, key, network)
+            val gateways = props?.routes?.filter { it.hasGateway() }?.map { it.gateway?.hostAddress ?: "" } ?: emptyList()
+            return make(
+                network,
+                usesLan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                usesVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                lanUnderVpn = lanUnderVpn,
+                iface = props?.interfaceName,
+                gateways = gateways,
+            )
+        }
+
+        /** [of] without the Android types, for tests. */
+        fun make(network: Network?, usesLan: Boolean, usesVpn: Boolean, lanUnderVpn: Boolean, iface: String?, gateways: List<String>): NetworkSnapshot {
+            val tunnelOnly = usesVpn && !usesLan && !lanUnderVpn
+            val local = usesLan || usesVpn
+            val key = if (tunnelOnly) (listOf("tunnel") + listOfNotNull(iface)).joinToString(",")
+            else (listOfNotNull(if (local) iface else null) + "gw" + gateways.sorted()).joinToString(",")
+            return NetworkSnapshot(local, key, network, tunnelOnly)
         }
     }
 }

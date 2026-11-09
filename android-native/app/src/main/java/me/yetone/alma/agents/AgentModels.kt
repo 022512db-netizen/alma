@@ -457,6 +457,99 @@ object HerdrMedia {
 internal fun queryEncode(s: String): String =
     URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("%2F", "/").replace("%3A", ":").replace("%7E", "~")
 
+/** What sits typed in Claude Code's input box. Interrupted before it
+ *  answers, Claude Code puts the prompt (and any queued ones) back there;
+ *  left in place, the next message the phone sends is typed onto its end
+ *  and goes as one, and each stop and send after that adds another. */
+object ClaudeInput {
+    private class Cell(val char: Char, val dim: Boolean, val inverse: Boolean)
+
+    /** The typed text, its rows as drawn (a long line wraps), or null when
+     *  the box is empty or shows only dim text (a suggestion, a placeholder). */
+    fun typedRows(ansi: String): List<String>? {
+        val rows = ansi.split(Regex("\r\n|[\n\r\u000B\u000C\u0085\u2028\u2029]")).map { cells(it) }
+        val top = rows.indexOfLast { it.firstOrNull()?.char == '❯' }
+        if (top < 0) return null
+        // The box closes with a rule under it; no rule, no box.
+        val bottom = (top + 1 until rows.size).firstOrNull { isRule(rows[it]) } ?: return null
+        val lines = mutableListOf<String>()
+        var typed = false
+        for (n in top until bottom) {
+            // "❯ " opens the first row; the rest are indented to match.
+            var cells = rows[n].drop(if (n == top) 1 else 0)
+            repeat(2) { if (cells.firstOrNull()?.let { it.char == ' ' || it.char == '\u00a0' } == true) cells = cells.drop(1) }
+            // A panel drawn beside the pane on the same rows is not the box's.
+            val chars = cells.map { it.char }
+            val bar = chars.indices.firstOrNull { chars[it] == '│' && it >= 2 && chars[it - 1] == ' ' && chars[it - 2] == ' ' }
+            if (bar != null) cells = cells.take(bar)
+            val kept = cells.filter { !it.dim }
+            if (kept.any { !it.inverse && !it.char.isWhitespace() }) typed = true
+            lines.add(String(kept.map { it.char }.toCharArray()).replace('\u00a0', ' ').trim())
+        }
+        if (!typed) return null
+        while (lines.lastOrNull()?.isEmpty() == true) lines.removeAt(lines.lastIndex)
+        return lines
+    }
+
+    /** The text to give back for `rows`: the sent messages it is, verbatim,
+     *  when it matches the last of them (Claude Code joins queued prompts
+     *  with a newline, and wraps long ones), else the rows as lines. */
+    fun restored(rows: List<String>, sent: List<String>): String {
+        val shown = squeezed(rows.joinToString(""))
+        for (k in minOf(sent.size, 6) downTo 1) {
+            val tail = sent.takeLast(k)
+            if (squeezed(tail.joinToString("")) == shown) return tail.joinToString("\n")
+        }
+        return rows.joinToString("\n")
+    }
+
+    private fun squeezed(s: String) = s.filterNot { it.isWhitespace() }
+
+    private fun isRule(row: List<Cell>): Boolean {
+        val first = row.firstOrNull { !it.char.isWhitespace() } ?: return false
+        return first.char == '─' || first.char == '━'
+    }
+
+    /** A row's characters with whether each is drawn dim or inverted (a
+     *  drawn cursor), its SGR codes read and dropped. */
+    private fun cells(row: String): List<Cell> {
+        val out = ArrayList<Cell>(row.length)
+        var dim = false
+        var inverse = false
+        var i = 0
+        while (i < row.length) {
+            if (row[i] == '\u001b') {
+                val next = i + 1
+                if (next >= row.length || row[next] != '[') { i = next; continue }
+                var j = next + 1
+                while (j < row.length && !(row[j].isLetter() || row[j] == '~')) j++
+                if (j >= row.length) break
+                if (row[j] == 'm') {
+                    val params = row.substring(next + 1, j).split(';').map { it.toIntOrNull() ?: 0 }
+                    var p = 0
+                    while (p < params.size) {
+                        when (params[p]) {
+                            0 -> { dim = false; inverse = false }
+                            2 -> dim = true
+                            22 -> dim = false
+                            7 -> inverse = true
+                            27 -> inverse = false
+                            // A colour's own numbers are not codes.
+                            38, 48, 58 -> p += if (p + 1 < params.size && params[p + 1] == 2) 4 else 2
+                        }
+                        p++
+                    }
+                }
+                i = j + 1
+                continue
+            }
+            out.add(Cell(row[i], dim, inverse))
+            i++
+        }
+        return out
+    }
+}
+
 /** The prompt Claude Code suggests next. It draws it as dim text on an
  *  empty prompt line (`❯ ` then SGR 2), which the transcript never sees. */
 object ClaudeSuggestion {

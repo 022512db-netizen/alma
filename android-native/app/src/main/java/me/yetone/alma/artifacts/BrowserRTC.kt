@@ -20,6 +20,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
+import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -34,6 +35,7 @@ import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
 
 /** Process-wide WebRTC setup: one factory and one EGL context shared by the
  *  decoder and every renderer. */
@@ -44,14 +46,30 @@ object WebRtcEnv {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(Platform.context).createInitializationOptions()
         )
+        // The Mac's sound in the Screen tab is music and films, not a call:
+        // played as media (the loudspeaker and media volume, not the call
+        // stream), in stereo. Nothing here ever sends audio, so the
+        // microphone is never opened.
+        val audio = JavaAudioDeviceModule.builder(Platform.context)
+            .setUseStereoOutput(true)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .createAudioDeviceModule()
         PeerConnectionFactory.builder()
+            .setAudioDeviceModule(audio)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
     }
 }
 
-class BrowserRTC(val onEvent: (Event) -> Unit) {
+/** [onAudio]: the Mac's sound arrived (only the Screen tab asks for it,
+ *  `rtc_start {audio: true}`); it plays by itself while enabled. */
+class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Event) -> Unit) {
     sealed class Event {
         data class Answer(val sdp: String) : Event()
         data class Ice(val json: JsonValue) : Event()
@@ -64,6 +82,8 @@ class BrowserRTC(val onEvent: (Event) -> Unit) {
 
     /** The remote video track, once it arrives. Attach it to a renderer. */
     var videoTrack: VideoTrack? = null
+        private set
+    var audioTrack: AudioTrack? = null
         private set
     var inputOpen = false
         private set
@@ -177,6 +197,7 @@ class BrowserRTC(val onEvent: (Event) -> Unit) {
         input?.close()
         input = null
         videoTrack = null
+        audioTrack = null
         pc?.close()
         pc = null
     }
@@ -249,10 +270,12 @@ class BrowserRTC(val onEvent: (Event) -> Unit) {
         }
 
         override fun onTrack(transceiver: RtpTransceiver) {
+            (transceiver.receiver.track() as? AudioTrack)?.let { gotAudio(it) }
             (transceiver.receiver.track() as? VideoTrack)?.let { gotTrack(it) }
         }
 
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>?) {
+            (receiver.track() as? AudioTrack)?.let { gotAudio(it) }
             (receiver.track() as? VideoTrack)?.let { gotTrack(it) }
         }
 
@@ -265,6 +288,14 @@ class BrowserRTC(val onEvent: (Event) -> Unit) {
                 inputOpen = open
                 onEvent(Event.InputChannelOpen(open))
             }
+        }
+    }
+
+    private fun gotAudio(track: AudioTrack) {
+        main.launch {
+            if (closed || audioTrack === track) return@launch
+            audioTrack = track
+            onAudio?.invoke(track)
         }
     }
 

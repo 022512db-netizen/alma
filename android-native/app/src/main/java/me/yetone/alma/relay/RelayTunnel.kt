@@ -21,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,13 +70,53 @@ class TunneledSocket internal constructor(val id: String, private val tunnel: Re
 
 /** A response body streaming in from the Mac. Cancel it to tell the Mac to stop. */
 class TunnelBody internal constructor(val chunks: ReceiveChannel<ByteArray>, private val onCancel: () -> Unit) {
+    /** The whole body, or the caller's cancellation: a read cut short by a
+     *  newer load never passes for a complete body, and the Mac is told to
+     *  stop sending the rest (iOS RelayBackend.readBody). */
     suspend fun readAll(): ByteArray {
         val out = java.io.ByteArrayOutputStream()
-        for (c in chunks) out.write(c)
+        try {
+            for (c in chunks) out.write(c)
+            kotlin.coroutines.coroutineContext.ensureActive()
+        } catch (e: CancellationException) {
+            cancel()
+            throw e
+        }
         return out.toByteArray()
     }
 
     fun cancel() = onCancel()
+}
+
+/**
+ * Response body bytes taken in but not yet acknowledged to the Mac (the
+ * response window, `rw: 1`). The Mac keeps at most 256 KB unacknowledged
+ * over every response together; acknowledging in 64 KB steps keeps it
+ * sending, and what is left at the end of a response goes out with it.
+ * Bytes of a response nobody waits for any more count all the same, or the
+ * Mac's window would shrink by every cancelled request.
+ */
+class ResponseAcks {
+    var pending = 0
+        private set
+
+    /** `n` more body bytes arrived: the count to acknowledge now, if any. */
+    fun received(n: Int): Int? {
+        pending += n
+        return if (pending >= STEP) flush() else null
+    }
+
+    /** A response ended: whatever is left. */
+    fun flush(): Int? {
+        if (pending <= 0) return null
+        val n = pending
+        pending = 0
+        return n
+    }
+
+    companion object {
+        const val STEP = 64 * 1024
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -115,6 +156,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private var sendStream: AeadStream? = null
     private var recvStream: AeadStream? = null
+    /** The Mac paces response bodies by our acknowledgements (`rw: 1`). */
+    private var responseWindow = false
+    private var responseAcks = ResponseAcks()
+    /** Closed for good (its backend was shut down on a computer switch):
+     *  work that still holds this tunnel must not dial the old computer again. */
+    private var shutDown = false
 
     private var counter = 0
     private val httpCalls = mutableMapOf<String, HttpCall>()
@@ -136,8 +183,23 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         const val PROBE_TIMEOUT = 8_000L
         val DIAL_RETRY_DELAYS = longArrayOf(1_000, 2_000, 3_000)
         const val RELAY_HANDSHAKE_TIMEOUT = 20_000L
+        /** A relay handshake still pending after this gets a second
+         *  connection alongside it, and the first to finish wins. On cellular
+         *  (worse through a proxy app) one stalled flow otherwise held the
+         *  first connect for the whole [RELAY_HANDSHAKE_TIMEOUT]. */
+        const val RELAY_HEDGE_DELAY = 4_000L
+        const val RELAY_DIAL_ATTEMPTS = 2
+        /** How far past its own timeout a dial may run before it is settled
+         *  without the handshake (see HedgedDial.kt). */
+        const val DIAL_DEADLINE_SLACK = 2_000L
         const val LAN_PROBE_TIMEOUT = 700L
         const val LAN_HANDSHAKE_TIMEOUT = 3_000L
+        /** Through a VPN on cellular the Mac sits a mobile round trip or two
+         *  away (Surge's Ponte goes through a server), so wait longer there. */
+        const val TUNNEL_PROBE_TIMEOUT = 1_500L
+        const val TUNNEL_HANDSHAKE_TIMEOUT = 6_000L
+        fun probeTimeout(net: NetworkSnapshot): Long = if (net.tunnelOnly) TUNNEL_PROBE_TIMEOUT else LAN_PROBE_TIMEOUT
+        fun handshakeTimeout(net: NetworkSnapshot): Long = if (net.tunnelOnly) TUNNEL_HANDSHAKE_TIMEOUT else LAN_HANDSHAKE_TIMEOUT
         const val LAN_UPGRADE_INTERVAL = 60_000L
         /** The first looks for the Mac nearby come sooner than the interval. */
         val LAN_UPGRADE_DELAYS = listOf(10_000L, 20_000L, 30_000L)
@@ -192,6 +254,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         }
 
         private fun now() = System.nanoTime() / 1_000_000
+
+        /** Handshake `hi` field that offers / accepts the response window:
+         *  we acknowledge the `hchunk` bytes we take in with `hrack {n}`, and
+         *  the Mac keeps only a window of response body unacknowledged. */
+        const val RESPONSE_WINDOW_FIELD = "rw"
     }
 
     // MARK: State
@@ -249,6 +316,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             else -> Unit
         }
         if (pairingReplaced) throw RelayError.PairingReplaced()
+        if (shutDown) throw RelayError.Closed("Client disconnected")
         epoch += 1
         Log.relay.info("tunnel dialing (epoch $epoch)")
         val myEpoch = epoch
@@ -322,7 +390,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         val candidates = LanCandidateStore.load(code) ?: return null
         val net = network.current(300)
         if (net == null || !net.local) {
-            Log.relay.info("route: relay (not on Wi-Fi/Ethernet)")
+            Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN)")
             return null
         }
         lanFailures[net.key]?.let { failed ->
@@ -331,8 +399,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 return null
             }
         }
+        // A VPN on cellular rarely reaches the Mac, and a proxy app answers
+        // TCP for any address, so a direct try there could hold a connect
+        // for seconds. The relay first; `tryDirect` moves over once ready.
+        if (net.tunnelOnly) {
+            Log.relay.info("route: relay first (VPN on cellular; direct is checked once ready)")
+            return null
+        }
         val started = now()
-        val host = LanProbe.firstReachable(candidates, net.network, LAN_PROBE_TIMEOUT)
+        val host = LanProbe.firstReachable(candidates, net.network, probeTimeout(net))
         if (host == null) {
             Log.relay.info("route: relay (Mac not reachable on the LAN: ${candidates.hosts.joinToString(", ")}:${candidates.port})")
             noteLanFailure(net)
@@ -341,7 +416,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (epoch != myEpoch) return null
         val url = candidates.url(host) ?: return null
         return try {
-            val l = dial(url, TunnelRoute.Direct, LAN_HANDSHAKE_TIMEOUT, net)
+            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net)
             lanFailures.remove(net.key)
             Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms")
             l
@@ -368,7 +443,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         d.await()
     }
 
-    suspend fun close() = withContext(actor) { teardown("Client disconnected") }
+    /** Closes the tunnel for good: later requests fail instead of dialing again. */
+    suspend fun close() = withContext(actor) {
+        shutDown = true
+        teardown("Client disconnected")
+    }
 
     /**
      * One handshake through the relay, only to learn whether the Mac has
@@ -378,6 +457,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
      */
     suspend fun probeReplaced(): Boolean = withContext(actor) {
         if (pairingReplaced) return@withContext true
+        if (shutDown) return@withContext false
         val url = relayURL ?: return@withContext false
         try {
             dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null).ws.cancel()
@@ -412,6 +492,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         link?.cancel(); link = null
         sendStream = null
         recvStream = null
+        responseWindow = false
+        responseAcks = ResponseAcks()
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
         waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
@@ -432,7 +514,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     // MARK: Dial
 
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream)
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean)
 
     private sealed class DialError(message: String, cause: Throwable? = null) : Exception(message, cause) {
         class Unreachable(val status: Int?, cause: Throwable) : DialError("unreachable", cause)
@@ -447,8 +529,25 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         else -> e.message ?: e.javaClass.simpleName
     }
 
+    /** Open `url` and run the handshake over it, relay or direct alike.
+     *  Cancelled by a teardown while in flight. Settles by `timeoutMs` (plus
+     *  [DIAL_DEADLINE_SLACK]) whatever the socket does, and on the relay a
+     *  second attempt joins after [RELAY_HEDGE_DELAY] (see HedgedDial.kt). */
     private suspend fun dial(url: URI, route: TunnelRoute, timeoutMs: Long, net: NetworkSnapshot?): Link {
-        val attempt = scope.async(Dispatchers.IO) { handshake(url, route, timeoutMs, net) }
+        val attempts = if (route == TunnelRoute.Relay) RELAY_DIAL_ATTEMPTS else 1
+        val attempt = scope.async(Dispatchers.IO) {
+            try {
+                HedgedDial.run(
+                    attempts = attempts,
+                    staggerMs = RELAY_HEDGE_DELAY,
+                    deadlineMs = timeoutMs + DIAL_DEADLINE_SLACK,
+                    discard = { it.ws.cancel() },
+                    onLaunch = { n -> if (n > 0) Log.relay.info("${route.name.lowercase()} handshake slow; trying a second connection alongside") },
+                ) { handshake(url, route, timeoutMs, net) }
+            } catch (e: HedgedDial.Timeout) {
+                throw DialError.Failed(if (route == TunnelRoute.Relay) "Encrypted relay connection timed out" else "Direct connection timed out")
+            }
+        }
         dialing = attempt
         try {
             return attempt.await()
@@ -472,7 +571,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val kp = RelayCrypto.generateKeyPair()
                 val myPub = RelayCrypto.rawPublicKey(kp)
                 val myNonce = RelayCrypto.randomNonce16()
-                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce))
+                // `rw`: offer the response window (see ResponseAcks).
+                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce), RESPONSE_WINDOW_FIELD to 1)
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
                 while (true) {
                     val m = ws.incoming.receiveCatching().getOrNull() ?: run {
@@ -503,7 +603,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             if (!ws.sendText(JsonValue.of("t" to "ok", "ci" to Base64URL.encode(k.confirmInitiator)).text)) {
                                 throw DialError.Failed(closed)
                             }
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c))
+                            // An older Mac ignores the offer and doesn't echo it: no window.
+                            val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed)
                         }
                         "err" -> {
                             if (RelayCrypto.isPairingReplaced(obj, code, myNonce)) throw DialError.Replaced()
@@ -529,6 +631,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         link = l.ws
         sendStream = l.send
         recvStream = l.recv
+        responseWindow = l.responseWindow
+        responseAcks = ResponseAcks()
         lastProgress = now()
         installedAt = now()
         val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
@@ -593,13 +697,16 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         val net = network.current ?: return
         if (!net.local) return
         val candidates = LanCandidateStore.load(code) ?: return
+        // Through a VPN on cellular, a road that just failed is left alone
+        // for a while: the check costs mobile data and a few seconds of radio.
+        if (net.tunnelOnly) lanFailures[net.key]?.let { if (now() - it < LAN_FAILURE_MEMORY) return }
         // Probed and dialled whatever the tunnel is doing; only the switch
         // itself waits for a quiet moment (a busy page polls all the time,
         // and skipping on any request in flight never found one).
         tryingDirect = true
         try {
             val myEpoch = epoch
-            val host = LanProbe.firstReachable(candidates, net.network, LAN_PROBE_TIMEOUT)
+            val host = LanProbe.firstReachable(candidates, net.network, probeTimeout(net))
             if (host == null) {
                 Log.relay.debug("direct check ($trigger): Mac not reachable on the LAN")
                 noteLanFailure(net)
@@ -608,7 +715,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             if (epoch != myEpoch) return
             val url = candidates.url(host) ?: return
             val l = try {
-                dial(url, TunnelRoute.Direct, LAN_HANDSHAKE_TIMEOUT, net)
+                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net)
             } catch (e: Throwable) {
                 if (epoch != myEpoch) return
                 Log.relay.info("direct check ($trigger): handshake with $host failed: ${describeError(e)}")
@@ -823,16 +930,18 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 call.head = null
             }
             "hchunk" -> {
-                val call = httpCalls[id] ?: return
                 val bytes = frame["b"]?.string?.let { Base64URL.decode(it) } ?: return
-                call.body.trySend(bytes)
+                if (responseWindow) acknowledge(responseAcks.received(bytes.size))
+                httpCalls[id]?.body?.trySend(bytes)
             }
             "hend" -> {
+                if (responseWindow) acknowledge(responseAcks.flush())
                 val call = httpCalls.remove(id) ?: return
                 call.head?.completeExceptionally(RelayError.Upstream("Upstream ended before response head"))
                 call.body.close()
             }
             "herr" -> {
+                if (responseWindow) acknowledge(responseAcks.flush())
                 val call = httpCalls.remove(id) ?: return
                 val msg = frame["message"]?.string ?: "Upstream error"
                 call.head?.completeExceptionally(RelayError.Upstream(msg))
@@ -857,6 +966,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 sockets.remove(id)?.finish()
             }
         }
+    }
+
+    private fun acknowledge(n: Int?) {
+        if (n == null) return
+        runCatching { sendEncodedLocked(JsonValue.of("t" to "hrack", "n" to n).encoded()) }
     }
 
     // MARK: Outbound

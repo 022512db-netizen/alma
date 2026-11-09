@@ -103,10 +103,15 @@ object PersonalThread {
     }
 }
 
-/** Header: 8 top + the 96dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
-val PersonalHeaderHeight = 162.dp
+/**
+ * Her face over the conversation: a contact photo's size, not a portrait,
+ * so the header (and the fade under it) leaves the rows room.
+ */
+val PersonalBadgeSize = 72.dp
 
-/** Beside the list there is no switch under her: 2 + 96 + 6. */
+/** Header: 2 top + the 72dp face + 8 + the 38dp Chat | Routines switch + 4 bottom. */
+val PersonalHeaderHeight = 124.dp
+
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the
  * list is already on show. The page keeps its own Chat | Routines there too.
@@ -226,6 +231,13 @@ fun PersonalHomeView(
         val id = threadId ?: return@LaunchedEffect
         if (app.threadsLoaded && id !in ids && !id.startsWith("draft-")) resolve()
     }
+    // A launcher shortcut wants the conversation (to listen): off
+    // Routines and the runs sheet, onto the chat.
+    LaunchedEffect(app.composerIntent) {
+        if (app.composerIntent == null) return@LaunchedEffect
+        showRuns = false
+        if (tab != PersonalTab.Chat) setTab(PersonalTab.Chat)
+    }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "routines", "routine", "rules" -> setTab(PersonalTab.Routines)
@@ -331,10 +343,10 @@ private fun PersonalHeader(
 ) {
     Box(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
-            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
+            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 4.dp),
     ) {
-        // Level with her face, below where her murmurs float.
-        Row(Modifier.fillMaxWidth().padding(top = 34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Level with her face.
+        Row(Modifier.fillMaxWidth().padding(top = (PersonalBadgeSize - 44.dp) / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (columnButton) {
                 val split = me.yetone.alma.design.LocalSplitSidebar.current
                 if (split != null && split.hidden) {
@@ -349,17 +361,17 @@ private fun PersonalHeader(
         }
         // She is the top of the page; the switch hangs under her.
         Column(
-            Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+            Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val model = threadId?.let { app.threadModel(it) }
             Box {
-                MascotBadge(model)
+                MascotBadge(model, size = PersonalBadgeSize)
                 // Bottom left on her disc's top right rim, clear of her hair.
                 PersonalMurmurBubble(
                     active = model?.isGenerating ?: false,
-                    modifier = Modifier.align(Alignment.TopStart).offset(x = 76.dp, y = 25.dp),
+                    modifier = Modifier.align(Alignment.TopStart).offset(x = PersonalBadgeSize * 0.8f, y = PersonalBadgeSize * 0.2f),
                 )
             }
             PersonalTabSwitch(tab, setTab)
@@ -391,7 +403,7 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
         if (b != null) {
             Box(
                 Modifier.offset { IntOffset(x.roundToInt(), 0) }
-                    .width(with(density) { w.toDp() }).height(38.dp)
+                    .width(with(density) { w.toDp() }).height(32.dp)
                     .personalChip(CircleShape),
             )
         }
@@ -399,7 +411,7 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
             for ((t, title) in listOf(PersonalTab.Chat to "Chat", PersonalTab.Routines to "Routines")) {
                 val on = tab == t
                 Box(
-                    Modifier.height(38.dp)
+                    Modifier.height(32.dp)
                         .onPlaced { c -> bounds[t] = c.positionInParent().x to c.size.width.toFloat() }
                         .clip(CircleShape)
                         .pressable(scale = 1f, dim = 1f) {
@@ -407,11 +419,11 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
                             Haptics.selection()
                             setTab(t)
                         }
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 14.dp)
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
-                    T(title, sysFont(15, if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
+                    T(title, sysFont(14, if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
                 }
             }
         }
