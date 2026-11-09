@@ -31,6 +31,26 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertNil(RemoteKeyMap.name(for: .keyboardCapsLock))
     }
 
+    @MainActor
+    func testCatcherPastesThisDevicesClipboard() {
+        let view = HardwareKeyCatcher.CatcherView()
+        var combos: [String] = []
+        view.forwarder.onCombo = { combos.append($0) }
+        XCTAssertTrue(view.canPerformAction(#selector(UIResponder.paste(_:)), withSender: nil))
+        XCTAssertFalse(view.keyCommands?.contains { RemoteKeyMap.combo(for: $0) == "cmd+v" } ?? true)
+
+        var pasted = 0
+        view.onPaste = { pasted += 1; return true }
+        view.paste(nil)
+        XCTAssertEqual(pasted, 1)
+        XCTAssertEqual(combos, [])
+
+        // Nothing to paste here: the computer pastes its own clipboard.
+        view.onPaste = { false }
+        view.paste(nil)
+        XCTAssertEqual(combos, ["cmd+v"])
+    }
+
     func testKeyCommandsMapBack() {
         let up = UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [.command, .shift], action: #selector(NSObject.description))
         XCTAssertEqual(RemoteKeyMap.combo(for: up), "cmd+shift+up")

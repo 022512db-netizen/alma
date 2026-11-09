@@ -194,7 +194,15 @@ internal fun forwardHardwareKey(e: KeyEvent, live: ScreenLiveModel): Boolean {
     if (!RemoteKeyMap.isHardware(native)) return false
     val combo = RemoteKeyMap.combo(native) ?: return false
     if (e.type == KeyEventType.KeyDown) {
-        if (native.repeatCount > 0) live.rawKey(combo) else live.key(combo)
+        val paste = combo == "cmd+v" || combo == "ctrl+v"
+        when {
+            // ⌘V / Ctrl+V: this device's clipboard, pasted there once; with
+            // no text here the computer pastes its own.
+            paste && native.repeatCount > 0 -> Unit
+            paste && live.pastePhoneClipboard() -> Unit
+            native.repeatCount > 0 -> live.rawKey(combo)
+            else -> live.key(combo)
+        }
     }
     return true
 }

@@ -713,10 +713,7 @@ struct LiveTypingField: UIViewRepresentable {
         /// input method is still composing.
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             guard markedTextRange == nil else { return super.pressesBegan(presses, with: event) }
-            let mine = presses.filter { press in
-                guard let key = press.key else { return true }
-                return key.keyCode == .keyboardV && key.modifierFlags.intersection([.command, .control, .alternate, .shift]) == .command
-            }
+            let mine = presses.filter { $0.key == nil || RemoteKeyMap.isPaste($0.key) }
             let taken = forwarder.began(presses.subtracting(mine))
             let rest = presses.subtracting(taken)
             if !rest.isEmpty { super.pressesBegan(rest, with: event) }

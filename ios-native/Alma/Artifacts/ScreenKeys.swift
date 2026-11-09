@@ -226,6 +226,12 @@ extension RemoteKeyMap {
         return out
     }
 
+    /// ⌘V alone: the paste that brings this device's clipboard over.
+    static func isPaste(_ key: UIKey?) -> Bool {
+        guard let key else { return false }
+        return key.keyCode == .keyboardV && key.modifierFlags.intersection([.command, .control, .alternate, .shift]) == .command
+    }
+
     static func combo(for command: UIKeyCommand) -> String? {
         guard let input = command.input else { return nil }
         let name: String
@@ -322,6 +328,7 @@ struct HardwareKeyCatcher: UIViewRepresentable {
     func updateUIView(_ view: CatcherView, context: Context) {
         view.forwarder.onCombo = { live.key($0) }
         view.forwarder.onRepeat = { live.rawKey($0) }
+        view.onPaste = { live.pastePhoneClipboard() }
     }
 
     static func dismantleUIView(_ view: CatcherView, coordinator: ()) {
@@ -331,12 +338,30 @@ struct HardwareKeyCatcher: UIViewRepresentable {
 
     final class CatcherView: UIView {
         let forwarder = RemoteKeyForwarder()
+        /// ⌘V: this device's clipboard, put on the computer's and pasted
+        /// there; false when it holds no text.
+        var onPaste: (() -> Bool)?
         private var observers: [NSObjectProtocol] = []
 
         override var canBecomeFirstResponder: Bool { true }
 
-        private static let commands = RemoteKeyMap.keyCommands(action: #selector(remoteKeyCommand(_:)))
+        // ⌘V is left to UIKit, whose Paste reads the clipboard without
+        // asking (a read from a key command would show the paste prompt).
+        private static let commands = RemoteKeyMap.keyCommands(action: #selector(remoteKeyCommand(_:)), except: ["cmd+v"])
         override var keyCommands: [UIKeyCommand]? { Self.commands }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            action == #selector(paste(_:)) || super.canPerformAction(action, withSender: sender)
+        }
+
+        /// A ⌘V press UIKit has not yet turned into Paste.
+        private var pastePending = false
+
+        /// No text here (an image, nothing): the computer pastes its own.
+        override func paste(_ sender: Any?) {
+            pastePending = false
+            if onPaste?() != true { forwarder.onCombo?("cmd+v") }
+        }
 
         @objc func remoteKeyCommand(_ command: UIKeyCommand) {
             if let combo = RemoteKeyMap.combo(for: command) { forwarder.onCombo?(combo) }
@@ -372,16 +397,21 @@ struct HardwareKeyCatcher: UIViewRepresentable {
         }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            let rest = presses.subtracting(forwarder.began(presses))
+            let paste = presses.filter { RemoteKeyMap.isPaste($0.key) }
+            if !paste.isEmpty { pastePending = true }
+            let rest = presses.subtracting(forwarder.began(presses.subtracting(paste)))
             if !rest.isEmpty { super.pressesBegan(rest, with: event) }
         }
 
         override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             forwarder.ended(presses)
             super.pressesEnded(presses, with: event)
+            // No Paste in the menus to take ⌘V: paste all the same.
+            if pastePending, presses.contains(where: { $0.key?.keyCode == .keyboardV }) { paste(nil) }
         }
 
         override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            pastePending = false
             forwarder.ended(presses)
             super.pressesCancelled(presses, with: event)
         }
