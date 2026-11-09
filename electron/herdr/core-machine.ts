@@ -158,7 +158,18 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
             }
         }
     }
-    const rollouts = parseLsofRollouts(lsof.join('\n'), isSide);
+    // lsof names an open file by its real path, the listing by $HOME's: a
+    // home through a symlink (/tmp on macOS, a moved /home) gave a rollout
+    // under two names, and the open one matched nothing listed. A rollout's
+    // name carries its thread's id, so the listed file of that name is it.
+    const listed = new Map<string, string>();
+    for (const file of files.keys()) listed.set(path.posix.basename(file), file);
+    const named = lsof.map(l => {
+        if (!l.startsWith('n')) return l;
+        const file = l.slice(1);
+        return files.has(file) ? l : `n${listed.get(path.posix.basename(file)) ?? file}`;
+    });
+    const rollouts = parseLsofRollouts(named.join('\n'), isSide);
     const codex: CodexProcess[] = [];
     for (const p of procs) {
         const parsed = parseCodexCommand(p.command);

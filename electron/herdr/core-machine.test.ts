@@ -84,6 +84,13 @@ describe('herdr-core machines', () => {
         expect([...look.claude]).toEqual([[900, { id: 'abcdef12-3456', cwd: '/home/u/proj', dir: '/home/u/.claude' }]]);
     });
 
+    it("takes a rollout lsof names by its real path for the one listed under the machine's home", () => {
+        const listed = `/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-00-${SID}.jsonl`;
+        const real = `/private${listed}`;
+        const text = ['now 1800000000', 'home /home/u', 'P 501 00:10 codex HC_TERMINAL_ID=t7', 'L p501', `L n${real}`, `F 1800000000 10 ${listed}`].join('\n');
+        expect(parseLook(text, 'box', 1_800_000_000_000).codex).toEqual([{ paneId: 'box/t7', started: 1_800_000_000_000 - 10_000, rollout: listed }]);
+    });
+
     it('copies whole lines only, goes on from where the copy ends, and starts over when the file is replaced', async () => {
         const remote = '/home/u/.codex/sessions/r.jsonl';
         const files = new Map([[remote, '{"a":1}\n{"b":']]);
