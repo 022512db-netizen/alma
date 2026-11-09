@@ -45,6 +45,7 @@ import {
     clip,
     conclusionOf,
     decide,
+    reportOf,
     describeToolCall,
     escapeMarkdown,
     summarizeToolCall,
@@ -694,7 +695,7 @@ export class PersonalAgent {
         this.finishRun(
             run,
             failed ? 'failed' : 'done',
-            failed ? undefined : nothing ? 'Nothing to report' : conclusionOf(result),
+            failed ? undefined : nothing ? 'Nothing to report' : reportOf(result),
             failed ? error! : undefined,
             // A failure always speaks (no words is not "nothing to report" when it broke).
             !inMain && (failed || !nothing)
@@ -1255,7 +1256,7 @@ export class PersonalAgent {
             return;
         }
         const loud = run.kind !== 'inbound' || !!run.inbound?.interrupt;
-        this.finishRun(run, 'done', conclusionOf(text), undefined, loud);
+        this.finishRun(run, 'done', reportOf(text), undefined, loud);
     }
 
     /**

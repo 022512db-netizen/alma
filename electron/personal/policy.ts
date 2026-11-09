@@ -511,6 +511,36 @@ export function conclusionOf(text: string | null | undefined, max = 360): string
     return clip(flat, max);
 }
 
+/**
+ * What the main conversation is told when a run finishes: its whole final
+ * reply, not just the opening. Keeping only the first paragraph dropped the
+ * "blocked: no project directory, I need it from you" that followed a verdict,
+ * so a stuck run read as finished (Discord, 0.4.506). Leading headings / rules
+ * are skipped, paragraphs are kept, and a reply over `max` is cut at a
+ * paragraph (else sentence) boundary with an ellipsis — the run's thread,
+ * linked from the message, has the rest.
+ */
+export function reportOf(text: string | null | undefined, max = 1500): string {
+    const t = (text ?? '').replace(/\r/g, '').trim();
+    if (!t) return '';
+    const paragraphs = t
+        .split(/\n\s*\n/)
+        .map(p => p.trim())
+        .filter(Boolean);
+    const first = paragraphs.findIndex(p => !/^(#{1,6}\s|---+$|```)/.test(p));
+    const body = (first < 0 ? paragraphs : paragraphs.slice(first)).join('\n\n');
+    if (body.length <= max) return body;
+    // Leave room for the longest ending, "\n\n…".
+    const room = body.slice(0, max - 3);
+    // The latest boundary that still keeps at least half the room.
+    const para = room.lastIndexOf('\n\n');
+    if (para >= max / 2) return room.slice(0, para).trimEnd() + '\n\n…';
+    let sentence = -1;
+    for (const m of room.matchAll(/[.!?。！？](?=\s|$)|[。！？]/g)) sentence = (m.index ?? 0) + m[0].length;
+    if (sentence >= max / 2) return room.slice(0, sentence).trimEnd() + ' …';
+    return clip(body, max);
+}
+
 // ── Inbound triage ──────────────────────────────────────────────────────
 
 export interface InboundMessage {

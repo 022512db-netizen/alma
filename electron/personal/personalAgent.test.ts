@@ -10,6 +10,7 @@ import {
     classifyToolCall,
     codingCommandKind,
     conclusionOf,
+    reportOf,
     mainThreadContextText,
     finalReplyText,
     decide,
@@ -182,6 +183,30 @@ describe('conclusionOf', () => {
     it('takes the first prose paragraph', () => {
         expect(conclusionOf('# Report\n\nFound 3 flights under $900.\n\n| a | b |')).toBe('Found 3 flights under $900.');
         expect(conclusionOf('')).toBe('');
+    });
+});
+
+describe('reportOf', () => {
+    it('keeps every paragraph of the conclusion, not just the first (Discord, 0.4.506)', () => {
+        const text = '# 结论\n\n判断：可以做。\n\n目前卡住：缺少项目目录，还没派发。\n\n需要你提供项目目录。';
+        expect(reportOf(text)).toBe('判断：可以做。\n\n目前卡住：缺少项目目录，还没派发。\n\n需要你提供项目目录。');
+        expect(reportOf('')).toBe('');
+        expect(reportOf(null)).toBe('');
+    });
+
+    it('cuts a long reply at a paragraph boundary, else a sentence, with an ellipsis', () => {
+        const para = (n: number) => `Paragraph ${n} ` + 'word '.repeat(60).trim() + '.';
+        const long = [1, 2, 3, 4, 5, 6, 7, 8].map(para).join('\n\n');
+        const r = reportOf(long, 1500);
+        expect(r.length).toBeLessThanOrEqual(1500);
+        expect(r.endsWith('\n\n…')).toBe(true);
+        expect(r.startsWith('Paragraph 1 ')).toBe(true);
+        expect(r).not.toContain('Paragraph 8');
+        const oneBlock = 'This is a sentence. '.repeat(100).trim();
+        const s = reportOf(oneBlock, 500);
+        expect(s.length).toBeLessThanOrEqual(500);
+        expect(s.endsWith('sentence. …')).toBe(true);
+        expect(reportOf('x'.repeat(2000), 100)).toHaveLength(100);
     });
 });
 
@@ -384,7 +409,7 @@ describe('PersonalAgent', () => {
             providerId: 'p',
             usage: { inputTokens: 10 },
         });
-        expect(agent.getRun(run.id)).toMatchObject({ status: 'done', costUsd: 0.5, summary: 'Booked nothing; found 3 options.' });
+        expect(agent.getRun(run.id)).toMatchObject({ status: 'done', costUsd: 0.5, summary: 'Booked nothing; found 3 options.\n\nDetails…' });
         // The result is just a message: no link in the text, no buttons. Its
         // metadata names the run's thread, which a client may offer as a
         // quiet session link under it (the phone's session chip).
@@ -897,6 +922,18 @@ describe('PersonalAgent', () => {
         const second = await agent.inbound({ source: 'email', from: 'amy@x.com', subject: 'Re: Dinner?', text: '7pm?' });
         expect(second.decision.action).toBe('existing_thread');
         expect(second.run.threadId).toBe(first.run.threadId);
+    });
+
+    it("reports an inbound run's whole conclusion, so a blocked run reads as blocked", async () => {
+        const decision = '{"action":"new_thread","title":"Ship it","interrupt":true,"summary":"Ship request","reason":"work"}';
+        const reply = 'Verdict: doable.\n\nBlocked: the project directory is missing, nothing dispatched.\n\nI need the project directory from you.';
+        const { agent, posted } = setup({ smallText: async () => decision, messageText: () => reply });
+        const { run } = await agent.inbound({ source: 'email', from: 'a@x.com', subject: 'Ship', text: 'Ship it' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'routed', assistantMessageId: 'a1', model: 'm', providerId: 'p' });
+        expect(agent.getRun(run.id)?.summary).toBe(reply);
+        const report = posted.find(p => p.meta.runId === run.id && p.meta.status === 'done');
+        expect(report?.text).toBe(reply);
+        expect(report?.meta.threadId).toBe(run.threadId);
     });
 
     it('ignores noise quietly', async () => {
