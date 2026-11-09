@@ -57,6 +57,8 @@ export function herdrCoreSocketCandidates(
             if (!base) continue;
             roots.push(path.join(base, 'herdr-core'));
             out.push(path.join(base, 'herdr-core', session, `${session}.sock`));
+            // hc on Linux (0.1.19) listens in the runtime dir itself: $XDG_RUNTIME_DIR/herdr-core/<session>.sock.
+            out.push(path.join(base, 'herdr-core', `${session}.sock`));
         }
     }
     const stateRoot = path.join(os.homedir(), '.local', 'state', 'herdr-core');
@@ -100,11 +102,12 @@ function configuredSocket(env: NodeJS.ProcessEnv): string | null {
 /** `<root>/<session>/<session>.sock` for every session folder that has one. */
 function sessionSockets(root: string): string[] {
     try {
-        return fs
-            .readdirSync(root, { withFileTypes: true })
-            .filter(d => d.isDirectory())
-            .map(d => path.join(root, d.name, `${d.name}.sock`))
-            .filter(p => socketPresent(p));
+        const entries = fs.readdirSync(root, { withFileTypes: true });
+        return [
+            ...entries.filter(d => d.isDirectory()).map(d => path.join(root, d.name, `${d.name}.sock`)),
+            // <root>/<session>.sock, as hc lays out $XDG_RUNTIME_DIR on Linux.
+            ...entries.filter(d => !d.isDirectory() && d.name.endsWith('.sock') && !d.name.includes('.holder.')).map(d => path.join(root, d.name)),
+        ].filter(p => socketPresent(p));
     } catch {
         return [];
     }

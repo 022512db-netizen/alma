@@ -57,6 +57,7 @@ describe('Herdr Core setup', () => {
         expect(run).toHaveBeenCalledTimes(1);
         expect(run.mock.calls[0][0]).toBe('/bin/zsh');
         expect(run.mock.calls[0][1]).toEqual(['-ilc', `exec '${BIN}' server start`]);
+        expect(run.mock.calls[0][2]).toMatchObject({ noTerminal: true });
     });
 
     it('starts the core directly when the login shell fails', async () => {

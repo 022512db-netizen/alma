@@ -16,6 +16,17 @@ import (
 )
 
 func fa6HideConsole(*exec.Cmd)    {}
+
+// fa6NoTerminal runs cmd in a session of its own, with no controlling
+// terminal. An interactive shell (`-i`) started from an app launched in a
+// terminal otherwise tries to take that terminal over, is stopped by
+// SIGTTOU, and never exits.
+func fa6NoTerminal(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setsid = true
+}
 func fa6Contain(pid int) uintptr  { return 0 }
 func fa6TerminateJob(job uintptr) {}
 func fa6CloseJob(job uintptr)     {}

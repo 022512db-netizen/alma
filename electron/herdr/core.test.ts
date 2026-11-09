@@ -33,8 +33,25 @@ describe('herdr-core sockets', () => {
         ).toEqual([
             '/s.sock',
             path.join('/st', 'herdr-core', 'work', 'work.sock'),
+            path.join('/st', 'herdr-core', 'work.sock'),
             path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
         ]);
+    });
+
+    it("finds hc's socket right in the runtime dir, as hc lays it out on Linux", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-hc-'));
+        try {
+            fs.mkdirSync(path.join(dir, 'herdr-core'), { recursive: true });
+            fs.writeFileSync(path.join(dir, 'herdr-core', 'default.sock'), '');
+            fs.writeFileSync(path.join(dir, 'herdr-core', 'mine.sock'), '');
+            fs.writeFileSync(path.join(dir, 'herdr-core', 'mine.holder.ab12.sock'), '');
+            const found = herdrCoreSocketCandidates([{ XDG_RUNTIME_DIR: dir } as unknown as NodeJS.ProcessEnv], 'linux');
+            expect(found[1]).toBe(path.join(dir, 'herdr-core', 'default.sock'));
+            expect(found).toContain(path.join(dir, 'herdr-core', 'mine.sock'));
+            expect(found.some(f => f.includes('.holder.'))).toBe(false);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('finds a session it has no name for, and a socket set in config.toml', () => {

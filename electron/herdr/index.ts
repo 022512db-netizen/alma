@@ -181,17 +181,23 @@ function readLoginShellEnv(): void {
     loginShellAsked = true;
     const names = ['XDG_CONFIG_HOME', 'HERDR_SESSION', 'HERDR_SOCKET_PATH', 'HC_SOCKET', 'HC_SESSION', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR'];
     const script = names.map(n => `printf '%s=%s\\n' ${n} "$${n}"`).join('; ');
-    execFile(process.env.SHELL || '/bin/zsh', ['-ilc', `echo __ALMA_ENV__; ${script}`], { timeout: 15_000 }, (err, stdout) => {
-        if (err) return;
-        const env: NodeJS.ProcessEnv = {};
-        for (const line of stdout.split('__ALMA_ENV__').pop()!.split('\n')) {
-            const eq = line.indexOf('=');
-            const value = line.slice(eq + 1).trim();
-            // A relative path would resolve against Alma's directory, not the shell's.
-            if (eq > 0 && value && (/^(HERDR|HC)_SESSION=/.test(line) ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
+    // detached: no controlling terminal, so an interactive shell isn't stopped (SIGTTOU) when Alma was started in one.
+    execFile(
+        process.env.SHELL || '/bin/zsh',
+        ['-ilc', `echo __ALMA_ENV__; ${script}`],
+        { timeout: 15_000, killSignal: 'SIGKILL', detached: true },
+        (err, stdout) => {
+            if (err) return;
+            const env: NodeJS.ProcessEnv = {};
+            for (const line of stdout.split('__ALMA_ENV__').pop()!.split('\n')) {
+                const eq = line.indexOf('=');
+                const value = line.slice(eq + 1).trim();
+                // A relative path would resolve against Alma's directory, not the shell's.
+                if (eq > 0 && value && (/^(HERDR|HC)_SESSION=/.test(line) ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
+            }
+            if (Object.keys(env).length) loginShellEnv = env;
         }
-        if (Object.keys(env).length) loginShellEnv = env;
-    });
+    );
 }
 
 const STREAM_POLL_MS = 350;
@@ -827,7 +833,11 @@ class HerdrService {
     }
 
     /** A remote pane's transcript: the copy prepareTranscript made. */
-    private remoteTranscriptFor(paneId: string, address: string, s: PaneSession['agent_session']): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
+    private remoteTranscriptFor(
+        paneId: string,
+        address: string,
+        s: PaneSession['agent_session']
+    ): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         if (!s?.value || !s.kind) return { error: this.core?.machineUnreadable(address) ? 'remote_unavailable' : 'no_agent_session' };
         if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude')) return { error: 'remote_unavailable' };
         const known = this.remoteFiles.get(paneId);

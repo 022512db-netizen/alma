@@ -35,7 +35,17 @@ export interface HerdrSetupState {
 /** How long a started core counts as starting while its socket comes up. */
 const START_GRACE_MS = 15_000;
 
-export type Run = (file: string, args: string[], opts: { timeout: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
+/**
+ * `noTerminal`: run in a session of its own, with no controlling terminal. An
+ * interactive login shell (`-ilc`) from an Alma started in a terminal would
+ * otherwise try to take that terminal over, be stopped (SIGTTOU), and never
+ * exit, leaving the sidebar on "Starting herdr…".
+ */
+export type Run = (
+    file: string,
+    args: string[],
+    opts: { timeout: number; env?: NodeJS.ProcessEnv; noTerminal?: boolean }
+) => Promise<{ stdout: string; stderr: string }>;
 
 export interface CoreSetupOptions {
     platform?: NodeJS.Platform;
@@ -50,17 +60,30 @@ export interface CoreSetupOptions {
 
 const defaultRun: Run = (file, args, opts) =>
     new Promise((resolve, reject) => {
-        execFile(file, args, { timeout: opts.timeout, env: opts.env, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-            if (err) {
-                const why =
-                    String(stderr || '')
-                        .trim()
-                        .split('\n')
-                        .filter(Boolean)
-                        .pop() || err.message;
-                reject(new Error(readableError(why)));
-            } else resolve({ stdout: String(stdout), stderr: String(stderr) });
-        });
+        execFile(
+            file,
+            args,
+            {
+                timeout: opts.timeout,
+                env: opts.env,
+                maxBuffer: 4 * 1024 * 1024,
+                windowsHide: true,
+                // A stopped process ignores SIGTERM until it is continued; SIGKILL ends it.
+                killSignal: 'SIGKILL',
+                ...(opts.noTerminal && process.platform !== 'win32' ? { detached: true } : {}),
+            },
+            (err, stdout, stderr) => {
+                if (err) {
+                    const why =
+                        String(stderr || '')
+                            .trim()
+                            .split('\n')
+                            .filter(Boolean)
+                            .pop() || err.message;
+                    reject(new Error(readableError(why)));
+                } else resolve({ stdout: String(stdout), stderr: String(stderr) });
+            }
+        );
     });
 
 /** hc reports a failure as JSON (`{"error":{"message":…}}`); the message is what the user reads. */
@@ -221,7 +244,7 @@ export class HerdrCoreSetup {
         const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';
         const quoted = `'${bin.replace(/'/g, `'\\''`)}'`;
         try {
-            await this.run(shell, ['-ilc', `exec ${quoted} server start`], { timeout: 30_000, env: this.env });
+            await this.run(shell, ['-ilc', `exec ${quoted} server start`], { timeout: 30_000, env: this.env, noTerminal: true });
         } catch (err) {
             // A login shell that fails (a broken rc file, no such shell) shouldn't keep herdr down.
             await this.run(bin, ['server', 'start'], { timeout: 30_000, env: this.env }).catch(() => {

@@ -67,6 +67,7 @@ func fa6CloseJob(job uintptr) {
 
 // The job object ends a crashed app's server: nothing is left to reap.
 func fa6WritePid(port, pid int, name string, owner int)        {}
+func fa6NoTerminal(*exec.Cmd)                                  {}
 func fa6RemovePid(port int)                                    {}
 func fa6PidFile(port int) string                               { return "" }
 func fa6ReapOrphan(ctx context.Context, base string, port int) {}

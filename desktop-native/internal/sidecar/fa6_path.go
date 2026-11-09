@@ -65,6 +65,7 @@ func fa6ShellPath(timeout time.Duration) string {
 	// As shell-env: oh-my-zsh must not ask to update.
 	cmd.Env = append(os.Environ(), "DISABLE_AUTO_UPDATE=true", "ZSH_TMUX_AUTOSTARTED=true", "ZSH_TMUX_AUTOSTART=false")
 	cmd.WaitDelay = time.Second // a shell that leaves a child holding stdout
+	fa6NoTerminal(cmd)
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {
 		log.Printf("login shell %s: %v", sh, err)
