@@ -23544,6 +23544,9 @@ Never:
                         headers: {
                             ...llmRequestHints(),
                             [ALMA_ACTIVITY_KEY_HEADER]: sseActivityKey,
+                            // Names the conversation for gateways that group calls by
+                            // session (Magpie shows "No session ID" without it).
+                            'x-session-id': threadId,
                             ...serviceTierHeader(modelServiceTiers, opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode),
                         },
                         // Defensive: v7 throws InvalidPromptError if any history
