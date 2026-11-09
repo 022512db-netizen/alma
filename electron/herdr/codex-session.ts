@@ -612,8 +612,9 @@ export function codexProcesses(): CodexProcess[] {
 export function parseCodexPs(text: string, rollouts: Map<string, string>): CodexProcess[] {
     const out: CodexProcess[] = [];
     for (const line of text.split('\n')) {
-        // lstart is a fixed 24 characters: "Sat Oct 31 01:08:22 2026".
-        const m = /^\s*(\d+) (.{24}) (.*)$/.exec(line);
+        // lstart is a fixed 24 characters: "Sat Oct 31 01:08:22 2026". macOS's
+        // ps pads its column to 28, so the command follows several spaces.
+        const m = /^\s*(\d+) (.{24})\s+(.*)$/.exec(line);
         if (!m) continue;
         const started = Date.parse(m[2]);
         const parsed = parseCodexCommand(m[3]);
@@ -688,8 +689,9 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     // whichever thread it had open last, often another pane's, and since that
     // one was claimed the pane was named nothing: its chat stayed on "nothing
     // written yet" while the agent worked. It is no pane's Codex.
-    // Only the subcommand: a TUI's prompt may say "app-server" too.
-    if (/^\S*codex\s+app-server(?:\s|$)/.test(command)) return null;
+    // Only the subcommand: a TUI's prompt may say "app-server" too. The
+    // command may come with ps's padding in front of it (Discord: become_48345).
+    if (/^\s*\S*codex\s+app-server(?:\s|$)/.test(command)) return null;
     // HERDR_PANE_ID from the old herdr, HC_TERMINAL_ID from herdr-core.
     const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     if (!pane) return null;

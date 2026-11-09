@@ -418,6 +418,34 @@ describe('CodexSessionFinder', () => {
             ])
         );
     });
+
+    it("never takes the app-server daemon for a pane's Codex in real macOS ps output (Discord: become_48345)", () => {
+        // macOS's ps pads lstart to a 28-character column, so the command
+        // follows five spaces; the daemon, begun by the first pane's TUI,
+        // keeps that pane's HC_TERMINAL_ID and holds every pane's rollout.
+        const dir = home();
+        const aFile = rollout(dir, 'a-thread', '/t', NOW - 50_000);
+        const bFile = rollout(dir, 'b-thread', '/t', NOW - 5_000);
+        const daemon = '/Users/u/.codex/packages/app-server-daemon/releases/0.167.0-aarch64-apple-darwin/bin/codex';
+        const ps = [
+            `97152 ${lstart(NOW - 60_000)}     /opt/homebrew/bin/codex TERM=xterm HC_TERMINAL_ID=t1 HOME=/u`,
+            `97849 ${lstart(NOW - 59_000)}     ${daemon} app-server --listen unix:// --analytics-default-enabled --managed-daemon HC_TERMINAL_ID=t1 HOME=/u`,
+            `97876 ${lstart(NOW - 59_000)}     ${daemon} app-server daemon pid-update-loop HC_TERMINAL_ID=t1 HOME=/u`,
+            `11831 ${lstart(NOW - 10_000)}     /opt/homebrew/bin/codex TERM=xterm HC_TERMINAL_ID=t2 HOME=/u`,
+            '',
+        ].join('\n');
+        const procs = parseCodexPs(ps, parseLsofRollouts(['p97849', `n${aFile}`, `n${bFile}`, ''].join('\n')));
+        expect(procs.map(p => p.paneId)).toEqual(['t1', 't2']);
+        expect(procs.some(p => p.rollout)).toBe(false);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs
+        );
+        const found = finder.find([codex('t1', '/t', 'a-thread'), codex('t2', '/t')]);
+        expect(found).toEqual([{ paneId: 't2', sessionId: 'b-thread' }]);
+        expect(parseCodexCommand(`     ${daemon} app-server --managed-daemon HC_TERMINAL_ID=t1`)).toBeNull();
+    });
 });
 
 describe("Codex's approval reviewer (guardian)", () => {
