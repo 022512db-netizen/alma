@@ -271,6 +271,179 @@ func TestE2EHdtScreenEscape(t *testing.T) {
 	}
 }
 
+// The clipboard in a herdr screen. On Windows and Linux (hdtCtrlCopies)
+// Ctrl+C with a selection copies it and lets go of it instead of reaching
+// the pane, where a coding agent's ^C clears its input, and is ^C again
+// without one; Ctrl+Shift+C copies and Ctrl+Shift+V pastes. On macOS
+// Command+C and Command+V are the Edit menu's and Ctrl+C is always ^C.
+// The right-click menu copies and pastes on both.
+func TestE2EHdtScreenClipboard(t *testing.T) {
+	old := hdtCtrlCopies
+	t.Cleanup(func() { hdtCtrlCopies = old })
+	f := hdtLoadFixtures(t)
+	var mu sync.Mutex
+	var keys, texts []string
+	srv := hdtFakeHost(t, f, func(method string, params map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "pane.send_keys":
+			for _, k := range params["keys"].([]any) {
+				keys = append(keys, k.(string))
+			}
+		case "pane.send_text":
+			texts = append(texts, params["text"].(string))
+		}
+	})
+	sent := func() ([]string, []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), keys...), append([]string(nil), texts...)
+	}
+	reset := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		keys, texts = nil, nil
+	}
+	pane := &hdtPane{HostID: herdr.LocalHostID, HostName: "This Mac", ID: "p1", AgentStatus: "idle", Backend: &herdr.Backend{HostID: herdr.LocalHostID, Base: srv.URL}}
+	a, p, tt := hdtE2E(t, 1014, 742, func(a *App, c *ui.Context, pal *theme.Palette) {
+		ui.Column(c).Grow(1).FillHeight().Children(func() { a.hdtScreen(c, pal, pane) })
+	})
+	p.until(t, "the screen", 10*time.Second, tt, func() bool {
+		st := a.hdt().screens[pane.HostID+"|"+pane.ID]
+		return st != nil && strings.Contains(st.feed.State().Text, "README.md")
+	})
+	st := a.hdt().screens[pane.HostID+"|"+pane.ID]
+	tt.ClickAt(100, 652)
+	hdtSettle(p, tt, 300*time.Millisecond)
+	if !st.focused {
+		t.Fatal("a click did not focus the terminal")
+	}
+	// selectWord double-clicks README in README.md.
+	selectWord := func() (float32, float32) {
+		t.Helper()
+		hdtSettle(p, tt, 600*time.Millisecond) // past the last click's double-click time
+		for r, rw := range st.rows {
+			if i := strings.Index(string(rw.text), "README.md"); i >= 0 {
+				i = len([]rune(string(rw.text)[:i])) + 3
+				x := hdtPadX - st.scrollX + (rw.xs[i]+rw.xs[i+1])/2
+				y := hdtPadTop - st.scrollY + (float32(r)+0.5)*st.metrics.lh
+				tt.ClickAt(x, y)
+				tt.ClickAt(x, y)
+				hdtSettle(p, tt, 200*time.Millisecond)
+				if got := st.selText(); got != "README" {
+					t.Fatalf("a double click took %q", got)
+				}
+				return x, y
+			}
+		}
+		t.Fatal("no README.md row")
+		return 0, 0
+	}
+	quiet := func(what string) {
+		t.Helper()
+		hdtSettle(p, tt, 300*time.Millisecond)
+		if k, x := sent(); len(k)+len(x) != 0 {
+			t.Errorf("%s sent keys %q, text %q", what, k, x)
+		}
+	}
+	const pasted = "one\ntwo"
+	const bracketed = "\x1b[200~one\rtwo\x1b[201~"
+	pastedText := func(what string) {
+		t.Helper()
+		p.until(t, what, 5*time.Second, tt, func() bool {
+			_, x := sent()
+			return slices.Contains(x, bracketed)
+		})
+		if k, _ := sent(); len(k) != 0 {
+			t.Errorf("%s sent keys %q too", what, k)
+		}
+		reset()
+	}
+
+	// Windows and Linux.
+	hdtCtrlCopies = true
+	selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.Key(ui.Ctrl, ui.KeyC)
+	quiet("Ctrl+C on a selection")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("Ctrl+C on a selection copied %q", got)
+	}
+	if !st.sel.empty() {
+		t.Error("Ctrl+C kept the selection")
+	}
+	tt.Key(ui.Ctrl, ui.KeyC)
+	p.until(t, "^C without a selection", 5*time.Second, tt, func() bool { k, _ := sent(); return slices.Contains(k, "ctrl+c") })
+	reset()
+
+	selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyC)
+	quiet("Ctrl+Shift+C")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("Ctrl+Shift+C copied %q", got)
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyC)
+	quiet("Ctrl+Shift+C without a selection")
+	tt.SetClipboard(pasted)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyV)
+	pastedText("Ctrl+Shift+V")
+
+	// The right-click menu: Copy only with a selection, Paste always.
+	tt.RightClickAt(100, 652)
+	hdtSettle(p, tt, 100*time.Millisecond)
+	if got := tt.Menu(); !slices.Equal(got, []string{"Copy", "Paste"}) {
+		t.Fatalf("the menu is %q", got)
+	}
+	if err := tt.ChooseMenuItem("Copy"); err == nil {
+		t.Error("Copy was enabled without a selection")
+	}
+	tt.CloseMenu()
+	x, y := selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.RightClickAt(x, y)
+	hdtSettle(p, tt, 100*time.Millisecond)
+	if err := tt.ChooseMenuItem("Copy"); err != nil {
+		t.Fatal(err)
+	}
+	quiet("the menu's Copy")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("the menu's Copy copied %q", got)
+	}
+	tt.SetClipboard(pasted)
+	tt.RightClickAt(x, y)
+	hdtSettle(p, tt, 100*time.Millisecond)
+	if err := tt.ChooseMenuItem("Paste"); err != nil {
+		t.Fatal(err)
+	}
+	pastedText("the menu's Paste")
+
+	// macOS: Ctrl+C is the program's, selection or not; Command+C and
+	// Command+V are the Edit menu's.
+	hdtCtrlCopies = false
+	selectWord()
+	reset()
+	tt.Key(ui.Ctrl, ui.KeyC)
+	p.until(t, "^C on a selection on macOS", 5*time.Second, tt, func() bool { k, _ := sent(); return slices.Contains(k, "ctrl+c") })
+	selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.Key(ui.Super, ui.KeyC) // the key itself, which the Edit menu takes first
+	tt.Command("copy")
+	quiet("Command+C")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("Command+C copied %q", got)
+	}
+	tt.SetClipboard(pasted)
+	tt.Key(ui.Super, ui.KeyV)
+	tt.Command("paste")
+	pastedText("Command+V")
+}
+
 func TestE2EHdtRemote(t *testing.T) {
 	f := hdtLoadFixtures(t)
 	srv := hdtFakeHost(t, f)

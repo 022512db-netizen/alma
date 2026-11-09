@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"math"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -293,6 +294,7 @@ type hdtScreenState struct {
 	focusReq        bool
 	topReached      bool // scrolled to the top: load the history (hdtScreen)
 	copyReq         bool
+	copyClear       bool // let go of the selection once copied (hdtCtrlCopies)
 	pasteReq        bool
 	sel             hdtSel
 	selMode         hdtSelMode
@@ -554,6 +556,10 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			if t := st.selText(); t != "" {
 				c.WriteClipboard(t)
 			}
+			if st.copyClear {
+				st.copyClear = false
+				st.sel = hdtSel{}
+			}
 		}
 		if st.pasteReq {
 			st.pasteReq = false
@@ -577,6 +583,14 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			a.hdtSend(st, herdr.TerminalInput{Keys: []string{"esc"}})
 		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
+		g.ContextMenu(func(m *ui.Menu) {
+			if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(st.sel.empty()).Chosen() {
+				st.copyReq, st.copyClear = true, hdtCtrlCopies
+			}
+			if m.Item(i18n.T("herdr.screen.paste", "Paste")).Chosen() {
+				st.pasteReq, st.focusReq = true, true
+			}
+		})
 		rows, sel := st.rows, st.sel
 		look := a.n3bLookOf(st, face)
 		a.n3bDrop(g, st)
@@ -720,6 +734,36 @@ func (st *hdtScreenState) pos(x, y float32) [2]int {
 	return [2]int{r, st.rows[r].at(x + st.scrollX - hdtPadX)}
 }
 
+// hdtCtrlCopies has Ctrl take the clipboard keys, as Windows Terminal
+// does, on Windows and Linux: Ctrl+C copies a selection, and lets go of
+// it, instead of reaching the program (a coding agent clears its input
+// with ^C), and is ^C again without one; Ctrl+Shift+C copies and
+// Ctrl+Shift+V pastes. On macOS Command+C and Command+V come from the
+// Edit menu (InputCommand), and Ctrl+C is always ^C.
+var hdtCtrlCopies = runtime.GOOS != "darwin"
+
+// clipKey takes a clipboard key of hdtCtrlCopies.
+func (st *hdtScreenState) clipKey(ev ui.InputEvent) bool {
+	if !hdtCtrlCopies {
+		return false
+	}
+	key := ev.Key
+	if key == ui.KeyUnknown {
+		key = ev.PhysicalKey // a non-Latin layout: the key where C and V are
+	}
+	switch mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super); {
+	case key == ui.KeyC && (mods == ui.Ctrl && !st.sel.empty() || mods == ui.Ctrl|ui.Shift):
+		if !st.sel.empty() {
+			st.copyReq, st.copyClear = true, true
+		}
+		return true
+	case key == ui.KeyV && mods == ui.Ctrl|ui.Shift:
+		st.pasteReq = true
+		return true
+	}
+	return false
+}
+
 // hdtScreenInput is the screen's keyboard, pointer and wheel.
 func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent) bool {
 	s := a.hdt()
@@ -744,6 +788,9 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		}
 		if st.composing != "" {
 			return false
+		}
+		if st.clipKey(ev) {
+			return true
 		}
 		if a.n3bPageKey(st, pane, ev) {
 			return true

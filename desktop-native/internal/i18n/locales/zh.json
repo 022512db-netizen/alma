@@ -5229,6 +5229,8 @@
             "typeCommand": "输入命令",
             "terminalInput": "终端输入",
             "clickToType": "点一下，直接在终端里输入",
+            "copy": "复制",
+            "paste": "粘贴",
             "uploading": "正在上传 {{name}}…",
             "send": "发送",
             "showKeys": "显示按键",
