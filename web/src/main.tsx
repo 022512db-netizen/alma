@@ -1,6 +1,7 @@
 import { installElectronShim } from '../../ios/src/electron-shim/install';
 import { installConnectedWindowBridges } from '@/connected/windowBridges';
 import { downloadHostFile, readHostFileAsDataUrl } from '@/connected/hostFiles';
+import { pickHostFolder } from '@/connected/hostFolderPicker';
 import { installConnectedApprovalBridge } from '@/connected/approvalBridge';
 import { installConnectedQuestionBridge } from '@/connected/questionBridge';
 import { apiClient } from '@/services/apiClient';
@@ -31,6 +32,8 @@ async function boot() {
     installRendererFetchTimeoutGuard();
     window.systemFile.openInPreview = path => downloadHostFile(path, base);
     window.systemFile.readAsDataUrl = path => readHostFileAsDataUrl(path, base);
+    // Folders to pick are the server's: browse them, not this computer's disk.
+    window.selectDirectory = () => pickHostFolder(base);
     window.systemFile.openExternal = async url => !!window.open(url, '_blank', 'noopener,noreferrer');
     const almaApp = window.almaApp;
     window.almaApp = {

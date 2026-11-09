@@ -6,6 +6,7 @@ import { installRendererFetchTimeoutGuard } from '@/services/fetchWithTimeout';
 import '@/index.css';
 import { installConnectedWindowBridges } from './windowBridges';
 import { downloadHostFile, readHostFileAsDataUrl } from './hostFiles';
+import { pickHostFolder } from './hostFolderPicker';
 import { installConnectedApprovalBridge } from './approvalBridge';
 import { apiClient } from '@/services/apiClient';
 import { installConnectedQuestionBridge } from './questionBridge';
@@ -30,6 +31,8 @@ async function boot() {
     // belonged to the office machine. Fetch bytes over the encrypted tunnel.
     window.systemFile.openInPreview = path => downloadHostFile(path, E2E_SENTINEL_BASE);
     window.systemFile.readAsDataUrl = path => readHostFileAsDataUrl(path, E2E_SENTINEL_BASE);
+    // Folders to pick are the host's: browse them, not this computer's disk.
+    window.selectDirectory = () => pickHostFolder(E2E_SENTINEL_BASE);
     // This is the SAME renderer against the home backend, not a replica of
     // its projects/configs. Generations and MCP/skills keep running at home.
     const [{ createRoot }, { App }, { setupDefaultGenerativeUIComponents }] = await Promise.all([

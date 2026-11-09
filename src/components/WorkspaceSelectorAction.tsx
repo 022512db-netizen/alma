@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import { Folder, FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon, SearchIcon, ServerIcon } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Action } from '@/components/ai-elements/actions';
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker';
@@ -188,6 +189,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
             }
         } catch (error) {
             console.error('Failed to select directory:', error);
+            toast.error(error instanceof Error ? error.message : String(error));
         } finally {
             setIsLoading(false);
         }

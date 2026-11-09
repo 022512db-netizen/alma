@@ -1252,6 +1252,7 @@ export function ProjectSidebar({
             await mutateWorkspaces();
         } catch (error) {
             console.error('Failed to add project:', error);
+            toast.error(error instanceof Error ? error.message : String(error));
         }
     }, [mutateWorkspaces]);
 
