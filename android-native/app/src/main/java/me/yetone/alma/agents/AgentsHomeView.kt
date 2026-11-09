@@ -76,6 +76,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
     /** Every tab under its workspace instead of Working and Settled. */
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
+    var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
     fun groupByWorkspace(on: Boolean) {
@@ -349,10 +350,17 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val needsRows = if (byWorkspace) emptyList() else AgentAttention.needsYou(snapshot, urgent)
         if (needsRows.isNotEmpty()) {
             item("needs-you") {
-                HomeSection(header = "Needs You", modifier = Modifier.animateItem()) {
-                    needsRows.forEachIndexed { i, (tab, pane) ->
-                        key(tab.id) { tabRow(tab, separator = i < needsRows.lastIndex, route = AgentRoute.pane(pane.id)) }
+                Column(Modifier.animateItem()) {
+                    FoldHeader("Needs You", needsRows.size, needsYouFolded) {
+                        needsYouFolded = !needsYouFolded
+                        Defaults.set("agents.needsYouFolded", needsYouFolded)
                     }
+                    if (!needsYouFolded) {
+                        needsRows.forEachIndexed { i, (tab, pane) ->
+                            key(tab.id) { tabRow(tab, separator = i < needsRows.lastIndex, route = AgentRoute.pane(pane.id)) }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
                 }
             }
         }
