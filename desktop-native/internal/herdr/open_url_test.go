@@ -30,18 +30,25 @@ func TestOpenURL(t *testing.T) {
 	b := &Backend{Base: srv.URL, HTTP: srv.Client()}
 	ctx := context.Background()
 
-	win, err := b.OpenURL(ctx, "https://claude.ai/artifact/x")
-	if err != nil || win == nil || win.ID != 4242 || win.App != "Google Chrome" || win.Title != "Artifact" {
-		t.Fatalf("OpenURL = %+v, %v", win, err)
+	r, err := b.OpenURL(ctx, "https://claude.ai/artifact/x")
+	win := r.Window
+	if err != nil || win == nil || win.ID != 4242 || win.App != "Google Chrome" || win.Title != "Artifact" || r.ChromeTab != 0 {
+		t.Fatalf("OpenURL = %+v, %v", r, err)
 	}
-	if got["url"] != "https://claude.ai/artifact/x" {
+	if got["url"] != "https://claude.ai/artifact/x" || got["chrome"] != true {
 		t.Fatalf("sent %v", got)
 	}
 
 	// Not a Mac: opened, but no window to show alone.
 	reply = `{"ok":true}`
-	if win, err := b.OpenURL(ctx, "https://a.b"); err != nil || win != nil {
-		t.Fatalf("no window: %+v, %v", win, err)
+	if r, err := b.OpenURL(ctx, "https://a.b"); err != nil || r.Window != nil || r.ChromeTab != 0 {
+		t.Fatalf("no window: %+v, %v", r, err)
+	}
+
+	// Its Chrome Relay is connected: a tab of that Chrome.
+	reply = `{"ok":true,"chrome":{"tabId":812}}`
+	if r, err := b.OpenURL(ctx, "https://a.b"); err != nil || r.ChromeTab != 812 || r.Window != nil {
+		t.Fatalf("chrome tab: %+v, %v", r, err)
 	}
 
 	// An older Alma: its web app answers the unknown route.
@@ -63,6 +70,35 @@ func TestScreenLiveWindowStatus(t *testing.T) {
 	l.receive(map[string]any{"type": "status", "bound": true, "width": 1512.0, "height": 982.0, "windowClosed": true})
 	st = l.State()
 	if st.Window != nil || !st.WindowClosed {
+		t.Fatalf("closed: %+v", st)
+	}
+}
+
+func TestBrowserLiveReceive(t *testing.T) {
+	l := &BrowserLive{st: BrowserLiveState{Phase: ScreenConnecting}}
+	l.receive(map[string]any{"type": "status", "bound": true, "url": "https://a.b/", "title": "A", "loading": false})
+	l.receive(map[string]any{"type": "frame", "data": "/9j/", "width": 1280.0, "height": 720.0, "seq": 1.0})
+	l.receive(map[string]any{"type": "tabs", "activeId": "7", "tabs": []any{
+		map[string]any{"id": "7", "url": "https://a.b/", "title": "A"},
+		map[string]any{"id": "9", "url": "", "title": "", "loading": true},
+	}})
+	st := l.State()
+	if st.Phase != ScreenLivePhase || st.Width != 1280 || st.Height != 720 || st.StillSeq != 1 || len(st.Still) == 0 {
+		t.Fatalf("live: %+v", st)
+	}
+	if len(st.Tabs) != 2 || st.ActiveID != "7" || st.URL != "https://a.b/" || st.Title != "A" {
+		t.Fatalf("tabs: %+v", st)
+	}
+	// The strip moves to the other tab: its page shows, not the last frame.
+	l.receive(map[string]any{"type": "tabs", "activeId": "9", "tabs": []any{
+		map[string]any{"id": "7", "url": "https://a.b/", "title": "A"},
+		map[string]any{"id": "9", "url": "", "title": "", "loading": true},
+	}})
+	if st := l.State(); st.Still != nil || st.URL != "" || !st.Loading {
+		t.Fatalf("switched: %+v", st)
+	}
+	l.receive(map[string]any{"type": "status", "bound": false, "error": "The tab was closed"})
+	if st := l.State(); st.Phase != ScreenUnbound || st.Error != "The tab was closed" {
 		t.Fatalf("closed: %+v", st)
 	}
 }

@@ -353,6 +353,15 @@ class ScreenLiveModel(private val app: AppModel) {
     var openingLink: String? by mutableStateOf(null)
         private set
 
+    /** The tab of the computer's Chrome the link opened in, when its Chrome
+     *  Relay is connected: the sheet then shows that tab alone, driven like a
+     *  browser of this device's own (the Remote Browser), not the screen. */
+    var chromeTab: Int? by mutableStateOf(null)
+        private set
+
+    /** The page of `chromeTab`, over `/ws/chrome?tab=`. */
+    val remoteBrowser: BrowserLiveModel by lazy { BrowserLiveModel(app) }
+
     sealed interface OpenLinkResult {
         data object Opened : OpenLinkResult
         /** The computer's Alma predates it. */
@@ -368,7 +377,7 @@ class ScreenLiveModel(private val app: AppModel) {
         openingLink = link
         try {
             val r = try {
-                backend.post("/api/herdr/open-url", JsonValue.of("url" to link))
+                backend.post("/api/herdr/open-url", JsonValue.of("url" to link, "chrome" to true))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -378,6 +387,11 @@ class ScreenLiveModel(private val app: AppModel) {
             if (r.status == 404 || json?.obj == null) return OpenLinkResult.Unsupported
             if (!r.isOK) return OpenLinkResult.Failed(json["error"]?.get("message")?.string ?: "HTTP ${r.status}")
             if (openingLink != link) return OpenLinkResult.Opened // the sheet moved on
+            val tab = json["chrome"]?.get("tabId")?.int
+            if (tab != null && tab > 0) {
+                chromeTab = tab
+                return OpenLinkResult.Opened
+            }
             val w = json["window"]?.let { ScreenWindowTarget.from(it) }
             if (w != null && w.id > 0 && w.id != window?.id) {
                 chosenWindowId = w.id

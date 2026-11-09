@@ -145,18 +145,20 @@ func (b *Backend) PaneSize(ctx context.Context, paneID string) (cols, rows int, 
 	return 0, 0, false
 }
 
-// OpenURL opens url in the browser of b's computer (POST
-// /api/herdr/open-url) and returns the window it showed in, nil when that
-// computer can't say (not a Mac, no screen helper). An Alma too old to know
-// the route answers ErrOpenURLUnsupported.
-func (b *Backend) OpenURL(ctx context.Context, link string) (*ScreenWindow, error) {
-	status, v, err := b.callJSON(ctx, http.MethodPost, "/api/herdr/open-url", map[string]any{"url": link})
+// OpenURL opens url on b's computer (POST /api/herdr/open-url): in a tab
+// of its Chrome when the Chrome Relay is connected there (ChromeTab, shown
+// here as the Remote Browser), else in its default browser, with the window
+// it showed in (nil when that computer can't say: not a Mac, no screen
+// helper). An Alma too old to know the route answers ErrOpenURLUnsupported.
+func (b *Backend) OpenURL(ctx context.Context, link string) (OpenURLResult, error) {
+	var r OpenURLResult
+	status, v, err := b.callJSON(ctx, http.MethodPost, "/api/herdr/open-url", map[string]any{"url": link, "chrome": true})
 	if err != nil {
-		return nil, err
+		return r, err
 	}
 	m, _ := v.(map[string]any)
 	if m == nil || status == http.StatusNotFound {
-		return nil, ErrOpenURLUnsupported
+		return r, ErrOpenURLUnsupported
 	}
 	if status >= 400 {
 		msg := fmt.Sprintf("open-url: HTTP %d", status)
@@ -165,19 +167,25 @@ func (b *Backend) OpenURL(ctx context.Context, link string) (*ScreenWindow, erro
 				msg = s
 			}
 		}
-		return nil, errors.New(msg)
+		return r, errors.New(msg)
+	}
+	if c, ok := m["chrome"].(map[string]any); ok {
+		if id := int(num(c["tabId"])); id > 0 {
+			r.ChromeTab = id
+			return r, nil
+		}
 	}
 	w, ok := m["window"].(map[string]any)
 	if !ok {
-		return nil, nil
+		return r, nil
 	}
 	win := &ScreenWindow{ID: int(num(w["id"]))}
 	win.App, _ = w["app"].(string)
 	win.Title, _ = w["title"].(string)
-	if win.ID <= 0 {
-		return nil, nil
+	if win.ID > 0 {
+		r.Window = win
 	}
-	return win, nil
+	return r, nil
 }
 
 // ErrOpenURLUnsupported: the other computer's Alma predates opening links there.

@@ -371,6 +371,26 @@ struct ScreenDisplayMenu: View {
 
 /// The computer's desktop in a sheet of its own: from the button beside
 /// Settings on the chats list, and from an agent pane's menu.
+/// A tab of the computer's Chrome, live (`/ws/chrome?tab=`): the page
+/// that a link from an agent's chat opened there, with the sign-ins only
+/// that computer has.
+private struct RemoteBrowserPage: View {
+    @AppEnvironment private var app
+    let tab: Int
+    @State private var live: BrowserLiveModel?
+
+    var body: some View {
+        Group {
+            if let live {
+                BrowserLiveView(live: live, path: "/ws/chrome?tab=\(tab)", chrome: true)
+            } else {
+                Theme.Surface.grouped
+            }
+        }
+        .onAppear { if live == nil { live = BrowserLiveModel(app: app) } }
+    }
+}
+
 struct ComputerSheet: View {
     let live: ScreenLiveModel
     /// The link this sheet came up to show in the computer's browser, if any.
@@ -379,7 +399,13 @@ struct ComputerSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScreenLiveView(live: live)
+            Group {
+                if let tab = live.chromeTab {
+                    RemoteBrowserPage(tab: tab)
+                } else {
+                    ScreenLiveView(live: live)
+                }
+            }
                 .overlay {
                     if let opening = live.openingLink {
                         VStack(spacing: 10) {

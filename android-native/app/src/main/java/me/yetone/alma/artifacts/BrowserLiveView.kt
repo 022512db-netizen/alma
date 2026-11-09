@@ -84,8 +84,12 @@ import kotlin.math.roundToInt
 import me.yetone.alma.design.iosBottomSafeArea
 
 @Composable
-fun BrowserLiveView(ws: WorkspaceModel) {
-    val live = ws.browser
+fun BrowserLiveView(ws: WorkspaceModel) = BrowserLiveView(ws.browser, "/ws/iab/${ws.threadId}", chrome = false)
+
+/** The page over any socket of this wire; `chrome`: a tab of the computer's
+ *  own Chrome (the Remote Browser), for the empty states. */
+@Composable
+fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
 
     var address by remember { mutableStateOf("") }
     var editingAddress by remember { mutableStateOf(false) }
@@ -97,7 +101,7 @@ fun BrowserLiveView(ws: WorkspaceModel) {
     var zoom by remember { mutableStateOf(PageZoom()) }
 
     DisposableEffect(live) {
-        live.retain(ws.threadId)
+        live.retainPath(path)
         onDispose { live.release() }
     }
     LaunchedEffect(live.url) { if (!editingAddress) address = live.url }
@@ -198,7 +202,7 @@ fun BrowserLiveView(ws: WorkspaceModel) {
             Hairline(color = Theme.Surface.separator)
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped), contentAlignment = Alignment.TopCenter) {
-            BrowserContent(ws, live, zoom) { zoom = it }
+            BrowserContent(path, chrome, live, zoom) { zoom = it }
             if (live.loading) LoadingHairline(Modifier.fillMaxWidth().height(2.dp))
         }
         if (live.bound) {
@@ -240,12 +244,12 @@ fun BrowserLiveView(ws: WorkspaceModel) {
 }
 
 @Composable
-private fun BrowserContent(ws: WorkspaceModel, live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
-                BorderedButton("Try Again") { live.connect(ws.threadId) }
+                BorderedButton("Try Again") { live.connectPath(path) }
             }
         }
         !live.bound && live.activeTabIsBlank -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -253,6 +257,9 @@ private fun BrowserContent(ws: WorkspaceModel, live: BrowserLiveModel, zoom: Pag
         }
         // The tab exists on the Mac but its page is still mounting.
         !live.bound && live.activeTab != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
+        !live.bound && chrome -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Tab closed", "safari", err ?: "This tab is no longer open on the computer.")
+        }
         !live.bound -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable(
                 "Browser is closed", "safari",

@@ -62,7 +62,7 @@ interface PendingRequest {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type CDPEventListener = (params: any) => void;
+type CDPEventListener = (params: any, tabId?: number) => void;
 
 /**
  * Where a `ref` from the last readDom points. Refs are the only handle the
@@ -260,7 +260,7 @@ class ChromeRelayManager {
             if (listeners) {
                 for (const listener of listeners) {
                     try {
-                        listener(data.params);
+                        listener(data.params, typeof data.tabId === 'number' ? data.tabId : undefined);
                     } catch {
                         // Ignore listener errors
                     }

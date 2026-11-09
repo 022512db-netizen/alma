@@ -5084,6 +5084,9 @@
             "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
         },
         "remoteBrowser": {
+            "title": "远程浏览器",
+            "newTab": "新标签页",
+            "unavailable": "无法显示 {{name}} 的 Chrome",
             "wholeScreen": "显示整个屏幕",
             "opening": "正在 {{name}} 上打开…",
             "failed": "没能在 {{name}} 上打开链接：{{error}}",

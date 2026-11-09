@@ -107,14 +107,21 @@ class BrowserLiveModel(private val app: AppModel) {
 
     // MARK: - Socket
 
+    private fun pathFor(threadId: String) = "/ws/iab/$threadId"
+
     /** A view is showing the page: open the socket if it isn't. The Browser
      *  tab and the floating thumbnail share one connection, counted here,
      *  so handing the page from one to the other never drops it. */
-    fun retain(threadId: String) {
+    fun retain(threadId: String) = retainPath(pathFor(threadId))
+
+    /** The same for any socket speaking this wire: a workspace's sidebar
+     *  browser (`/ws/iab/<thread>`) or a tab of the computer's own Chrome
+     *  (`/ws/chrome?tab=<id>`, the Remote Browser). */
+    fun retainPath(path: String) {
         holders += 1
         releaseTimer?.cancel()
         releaseTimer = null
-        connect(threadId)
+        connectPath(path)
     }
 
     /** A view stopped showing the page. The socket closes a moment later
@@ -131,11 +138,13 @@ class BrowserLiveModel(private val app: AppModel) {
         }
     }
 
-    fun connect(threadId: String) {
-        if (connectedFor == threadId) return
+    fun connect(threadId: String) = connectPath(pathFor(threadId))
+
+    fun connectPath(path: String) {
+        if (connectedFor == path) return
         val backend = app.api?.backend ?: return
         disconnect()
-        connectedFor = threadId
+        connectedFor = path
         lastError = null
         socketLoop = app.scope.launch {
             // The Mac restarting (or the relay hiccupping) drops the socket;
@@ -144,7 +153,7 @@ class BrowserLiveModel(private val app: AppModel) {
             var attempt = 0
             while (isActive) {
                 try {
-                    val s = backend.socket("/ws/iab/$threadId")
+                    val s = backend.socket(path)
                     socket = s
                     connected = true
                     lastError = null
@@ -159,7 +168,7 @@ class BrowserLiveModel(private val app: AppModel) {
                 } catch (e: Throwable) {
                     lastError = me.yetone.alma.support.ErrorText.of(e, e.toString())
                 }
-                if (connectedFor != threadId || !isActive) return@launch
+                if (connectedFor != path || !isActive) return@launch
                 connected = false
                 bound = false
                 tabs = emptyList()
@@ -262,6 +271,9 @@ class BrowserLiveModel(private val app: AppModel) {
 
     private fun requestRTC() {
         if (DevFlags.rtcDisabled || rtc != null || rtcRetry != null || !connected || socket == null) return
+        // Only Alma's own browser has a video track to offer; Chrome's tab
+        // streams its screencast frames and nothing else.
+        if (connectedFor?.startsWith("/ws/iab/") != true) return
         // Three tries per socket: a network that cannot carry WebRTC keeps
         // the JPEGs instead of renegotiating forever.
         if (rtcAttempts >= 3) return

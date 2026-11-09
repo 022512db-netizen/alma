@@ -366,7 +366,9 @@ fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit)
                 trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { done() } },
             )
             Box(Modifier.weight(1f)) {
-                ScreenLiveView(live)
+                val tab = live.chromeTab
+                if (tab != null) BrowserLiveView(live.remoteBrowser, "/ws/chrome?tab=$tab", chrome = true)
+                else ScreenLiveView(live)
                 val opening = live.openingLink
                 androidx.compose.animation.AnimatedVisibility(opening != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
                     val shown = remember { mutableStateOf(opening) }

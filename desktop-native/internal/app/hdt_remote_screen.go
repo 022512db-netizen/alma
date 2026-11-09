@@ -155,6 +155,10 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 		a.hdtRemoteOpening(c, p, pane, link, onBack)
 		return
 	}
+	if tab := a.hdt().remoteTab[pane.HostID]; tab > 0 {
+		a.hdtRemoteBrowser(c, p, pane, tab, onBack)
+		return
+	}
 	st := a.hdtRemoteFor(pane)
 	ls := st.live.State()
 	if ls.WindowClosed && st.window != 0 {

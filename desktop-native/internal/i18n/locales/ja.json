@@ -4966,6 +4966,9 @@
             "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
         },
         "remoteBrowser": {
+            "title": "リモートブラウザ",
+            "newTab": "新しいタブ",
+            "unavailable": "{{name}} の Chrome を表示できません",
             "wholeScreen": "画面全体を表示",
             "opening": "{{name}} で開いています…",
             "failed": "{{name}} でリンクを開けませんでした：{{error}}",

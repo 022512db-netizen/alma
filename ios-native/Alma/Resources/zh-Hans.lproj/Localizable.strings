@@ -12,3 +12,7 @@
 
 /* Alert title when the computer could not open a link from an agent's chat (AgentPaneView). */
 "Couldn't open the link on the computer" = "没能在电脑上打开链接";
+
+/* The Remote Browser (a tab of the computer's Chrome) after the tab was closed there (BrowserLiveView). */
+"Tab closed" = "标签页已关闭";
+"This tab is no longer open on the computer." = "这个标签页已不在电脑上打开。";

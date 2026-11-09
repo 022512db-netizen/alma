@@ -2134,7 +2134,7 @@ export class IabManager {
 
 // Map a key name to the CDP Input.dispatchKeyEvent fields. Covers common named
 // keys + single printable characters; unknown keys pass through best-effort.
-function keyInfo(key: string): { key: string; code: string; vk: number; text?: string } {
+export function keyInfo(key: string): { key: string; code: string; vk: number; text?: string } {
     const named: Record<string, { key: string; code: string; vk: number; text?: string }> = {
         // Enter carries a character: a keyDown without `text` never produces
         // the keypress that submits a form or sends a chat message, so the

@@ -17,6 +17,7 @@ describe('parseRemotePath', () => {
         expect(parseRemotePath(at('/ws/herdr'))?.rest).toBe('/ws/herdr');
         expect(parseRemotePath(at('/ws/herdr/screen?pane=x'))?.rest).toBe('/ws/herdr/screen?pane=x');
         expect(parseRemotePath(at('/ws/screen?display=2'))?.rest).toBe('/ws/screen?display=2');
+        expect(parseRemotePath(at('/ws/chrome?tab=12'))?.rest).toBe('/ws/chrome?tab=12');
         const udid = 'AD0FA492-08B1-4077-BF3E-368348E364DD';
         expect(parseRemotePath(at('/api/simulators'))?.rest).toBe('/api/simulators');
         expect(parseRemotePath(at(`/api/simulators/${udid}/boot`))?.rest).toBe(`/api/simulators/${udid}/boot`);

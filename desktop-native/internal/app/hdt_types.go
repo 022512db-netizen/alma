@@ -40,6 +40,11 @@ type hdtState struct {
 	// screen; remoteOpening is the link being opened there meanwhile.
 	remoteWin     map[string]int
 	remoteOpening map[string]string
+	// remoteTab is the tab of each computer's Chrome a link opened in when
+	// its Chrome Relay is connected: the Remote Browser shows that tab
+	// instead of the screen. browsers are those pages while shown.
+	remoteTab map[string]int
+	browsers  map[string]*hdtBrowserState
 
 	// Prefs (origin's localStorage keys).
 	prefsRead bool
@@ -94,6 +99,7 @@ func (a *App) hdt() *hdtState {
 	if s == nil {
 		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, sims: map[string]*hdtSimState{},
 			remoteWin: map[string]int{}, remoteOpening: map[string]string{},
+			remoteTab: map[string]int{}, browsers: map[string]*hdtBrowserState{},
 			mode: "reflow", size: 0, dockW: 340}
 		hdtStates[a] = s
 	}
@@ -156,13 +162,19 @@ func (a *App) hdtSweep() bool {
 			delete(s.remotes, k)
 		}
 	}
+	for k, v := range s.browsers {
+		if v.seen < gen {
+			v.live.Close()
+			delete(s.browsers, k)
+		}
+	}
 	for k, v := range s.sims {
 		if v.seen < gen && !v.windowed {
 			v.live.Close()
 			delete(s.sims, k)
 		}
 	}
-	if len(s.screens)+len(s.remotes)+len(s.sims) == 0 {
+	if len(s.screens)+len(s.remotes)+len(s.browsers)+len(s.sims) == 0 {
 		s.sweep = false
 		return false
 	}

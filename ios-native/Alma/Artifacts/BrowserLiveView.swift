@@ -8,8 +8,22 @@ import UIKit
 import WebRTC
 
 struct BrowserLiveView: View {
-    let ws: WorkspaceModel
-    private var live: BrowserLiveModel { ws.browser }
+    let live: BrowserLiveModel
+    /// The socket the page comes over (see BrowserLiveModel.retain(path:)).
+    let path: String
+    /// Whose browser this is, for the empty states.
+    var chrome = false
+
+    init(ws: WorkspaceModel) {
+        live = ws.browser
+        path = BrowserLiveModel.path(threadId: ws.threadId)
+    }
+
+    init(live: BrowserLiveModel, path: String, chrome: Bool) {
+        self.live = live
+        self.path = path
+        self.chrome = chrome
+    }
 
     @State private var address = ""
     @State private var editingAddress = false
@@ -47,7 +61,7 @@ struct BrowserLiveView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { typingBar }
         }
-        .onAppear { live.retain(threadId: ws.threadId) }
+        .onAppear { live.retain(path: path) }
         .onDisappear { live.release() }
         .onChange(of: live.url) { _, u in if !editingAddress { address = u } }
         // A tab switch replaces whatever was being typed: the field is the
@@ -142,7 +156,7 @@ struct BrowserLiveView: View {
             ContentUnavailableView {
                 Label("Couldn't reach the computer", systemImage: "wifi.exclamationmark")
             } description: { Text(err) } actions: {
-                Button("Try Again") { live.connect(threadId: ws.threadId) }
+                Button("Try Again") { live.connect(path: path) }
             }
         } else if !live.bound, live.activeTabIsBlank {
             ContentUnavailableView {
@@ -153,6 +167,12 @@ struct BrowserLiveView: View {
         } else if !live.bound, live.activeTab != nil {
             // The tab exists on the Mac but its page is still mounting.
             ProgressView()
+        } else if !live.bound, chrome {
+            ContentUnavailableView {
+                Label("Tab closed", systemImage: "safari")
+            } description: {
+                Text(live.lastError ?? String(localized: "This tab is no longer open on the computer."))
+            }
         } else if !live.bound {
             ContentUnavailableView {
                 Label("Browser is closed", systemImage: "safari")

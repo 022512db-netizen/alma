@@ -1,0 +1,224 @@
+import { EventEmitter } from 'node:events';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./iab-live', () => ({ resolveTypedAddress: (s: string) => (s.includes('://') ? s : `https://${s}`) }));
+vi.mock('./tools/iabManager', () => ({
+    keyInfo: (k: string) => (k === 'Enter' ? { key: 'Enter', code: 'Enter', vk: 13, text: '\r' } : { key: k, code: k, vk: 0 }),
+}));
+
+const { attachChromeLiveSocket, chordOf, openChromeTab } = await import('./chrome-live');
+
+type Listener = (p: unknown, tabId?: number) => void;
+
+/** A Chrome Relay with a few tabs; records the CDP it is sent. */
+function fakeRelay() {
+    const listeners = new Map<string, Set<Listener>>();
+    const sent: { tab: number; method: string; params: Record<string, unknown> }[] = [];
+    let nextId = 100;
+    const tabs = [
+        { id: 7, url: 'https://claude.ai/artifact/x', title: 'Artifact', status: 'complete' },
+        { id: 8, url: 'https://mail.example', title: 'Mail', status: 'complete' },
+    ];
+    const relay = {
+        connected: true,
+        isConnected: () => relay.connected,
+        sendCDP: async (tab: number, method: string, params: Record<string, unknown> = {}) => {
+            sent.push({ tab, method, params });
+            if (method === 'Page.getNavigationHistory') return { currentIndex: 1, entries: [{ id: 41 }, { id: 42 }, { id: 43 }] };
+            return {};
+        },
+        onCDPEvent: (m: string, l: Listener) => {
+            if (!listeners.has(m)) listeners.set(m, new Set());
+            listeners.get(m)!.add(l);
+        },
+        offCDPEvent: (m: string, l: Listener) => listeners.get(m)?.delete(l),
+        listTabs: async () => tabs.map(t => ({ ...t })),
+        sendRequest: async (method: string, params: { url: string }) => {
+            if (method !== 'tabs.create') throw new Error(method);
+            const t = { id: nextId++, url: params.url, title: '', status: 'loading' };
+            tabs.push(t);
+            return t;
+        },
+        emit: (m: string, p: unknown, tab: number) => listeners.get(m)?.forEach(l => l(p, tab)),
+        listenerCount: (m: string) => listeners.get(m)?.size ?? 0,
+        tabs,
+        sent,
+    };
+    return relay;
+}
+
+const open: FakeSocket[] = [];
+
+class FakeSocket extends EventEmitter {
+    constructor() {
+        super();
+        open.push(this);
+    }
+    readonly OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    out: Record<string, unknown>[] = [];
+    send(s: string) {
+        this.out.push(JSON.parse(s));
+    }
+    of(type: string) {
+        return this.out.filter(m => m.type === type);
+    }
+    input(msg: Record<string, unknown>) {
+        this.emit('message', JSON.stringify(msg));
+    }
+}
+
+const settle = () => new Promise(r => setTimeout(r, 0));
+
+describe('attachChromeLiveSocket', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'Date'] }));
+    afterEach(() => {
+        // The screencasts are shared per tab across sockets: leave none behind.
+        for (const ws of open.splice(0)) ws.emit('close');
+        vi.useRealTimers();
+    });
+
+    const flush = async () => {
+        for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('screencasts the tab and sends its frames in CSS pixels', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        expect(ws.of('status')[0]).toMatchObject({ bound: true, url: 'https://claude.ai/artifact/x', title: 'Artifact' });
+        expect(relay.sent.map(s => s.method)).toEqual(expect.arrayContaining(['Page.enable', 'Page.bringToFront', 'Page.startScreencast']));
+        relay.emit('Page.screencastFrame', { data: 'AAA', sessionId: 3, metadata: { deviceWidth: 1280, deviceHeight: 720 } }, 7);
+        relay.emit('Page.screencastFrame', { data: 'BBB', sessionId: 4, metadata: { deviceWidth: 1280, deviceHeight: 720 } }, 8);
+        await flush();
+        expect(ws.of('viewport')).toEqual([{ type: 'viewport', width: 1280, height: 720 }]);
+        expect(ws.of('frame')).toEqual([{ type: 'frame', data: 'AAA', width: 1280, height: 720, seq: 1 }]);
+        expect(relay.sent.filter(s => s.method === 'Page.screencastFrameAck')).toEqual([
+            { tab: 7, method: 'Page.screencastFrameAck', params: { sessionId: 3 } },
+        ]);
+        // Only the tabs opened for viewing are in the strip, not the user's mail.
+        expect(ws.of('tabs')[0]).toMatchObject({ activeId: '7', tabs: [{ id: '7', title: 'Artifact' }] });
+    });
+
+    it('turns taps, typing, keys and history into CDP on the tab', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.sent.length = 0;
+        ws.input({ type: 'tap', x: 10, y: 20 });
+        ws.input({ type: 'text', text: 'hi' });
+        ws.input({ type: 'key', key: 'Enter' });
+        ws.input({ type: 'scroll', x: 5, y: 5, dx: 0, dy: 120 });
+        ws.input({ type: 'back' });
+        await flush();
+        const m = relay.sent.map(s => `${s.method}:${(s.params.type as string) ?? ''}`);
+        expect(m).toEqual(
+            expect.arrayContaining([
+                'Input.dispatchMouseEvent:mouseMoved',
+                'Input.dispatchMouseEvent:mousePressed',
+                'Input.dispatchMouseEvent:mouseReleased',
+                'Input.insertText:',
+                'Input.dispatchKeyEvent:keyDown',
+                'Input.dispatchKeyEvent:keyUp',
+                'Input.dispatchMouseEvent:mouseWheel',
+                'Page.navigateToHistoryEntry:',
+            ])
+        );
+        expect(relay.sent.find(s => s.params.type === 'keyDown')?.params.text).toBe('\r');
+        expect(relay.sent.find(s => s.method === 'Page.navigateToHistoryEntry')?.params).toEqual({ entryId: 41 });
+        expect(relay.sent.every(s => s.tab === 7)).toBe(true);
+    });
+
+    it('opens a new tab from the strip and follows it', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        ws.input({ type: 'tab', action: 'new', url: 'localhost:3000' });
+        await flush();
+        const id = relay.tabs[relay.tabs.length - 1].id;
+        expect(relay.tabs[relay.tabs.length - 1].url).toBe('https://localhost:3000');
+        expect(ws.of('tabs').at(-1)).toMatchObject({ activeId: String(id) });
+        expect(relay.sent.some(s => s.tab === id && s.method === 'Page.startScreencast')).toBe(true);
+        // The first tab's screencast stopped with nobody watching it.
+        expect(relay.sent.some(s => s.tab === 7 && s.method === 'Page.stopScreencast')).toBe(true);
+    });
+
+    it('says when the tab is closed, and stops everything on close', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        relay.tabs.splice(0, 1);
+        await vi.advanceTimersByTimeAsync(1_600);
+        expect(ws.of('status').at(-1)).toMatchObject({ bound: false, error: 'The tab was closed' });
+        ws.emit('close');
+        expect(relay.listenerCount('Page.screencastFrame')).toBe(0);
+        expect(relay.listenerCount('Page.frameNavigated')).toBe(0);
+    });
+
+    it('reports a disconnected relay', async () => {
+        const relay = fakeRelay();
+        relay.connected = false;
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        expect(ws.of('status')[0]).toMatchObject({ bound: false, error: 'Chrome Relay is not connected' });
+    });
+
+    it('shows a still when Chrome paints nothing (tab behind another window)', async () => {
+        const relay = fakeRelay();
+        relay.sendCDP = async (tab: number, method: string, params: Record<string, unknown> = {}) => {
+            relay.sent.push({ tab, method, params });
+            if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: { clientWidth: 800, clientHeight: 600 } };
+            if (method === 'Page.captureScreenshot') return { data: 'STILL' };
+            return {};
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        await vi.advanceTimersByTimeAsync(1_300);
+        expect(ws.of('frame')[0]).toMatchObject({ data: 'STILL', width: 800, height: 600 });
+        ws.emit('close');
+    });
+});
+
+describe('openChromeTab', () => {
+    it('opens the link in a new active tab', async () => {
+        const relay = fakeRelay();
+        const id = await openChromeTab(relay, 'https://claude.ai/artifact/y');
+        expect(relay.tabs.find(t => t.id === id)?.url).toBe('https://claude.ai/artifact/y');
+        await settle();
+    });
+});
+
+describe('chordOf', () => {
+    it('reads modifiers and the editing command of a shortcut', () => {
+        expect(chordOf('Enter')).toEqual({ key: 'Enter', modifiers: 0, commands: [] });
+        expect(chordOf('a')).toEqual({ key: 'a', modifiers: 0, commands: [] });
+        expect(chordOf('cmd+a')).toEqual({ key: 'a', modifiers: 4, commands: ['selectAll'] });
+        expect(chordOf('ctrl+A')).toEqual({ key: 'a', modifiers: 2, commands: ['selectAll'] });
+        expect(chordOf('cmd+shift+z')).toEqual({ key: 'z', modifiers: 12, commands: ['redo'] });
+        expect(chordOf('alt+ArrowLeft')).toEqual({ key: 'ArrowLeft', modifiers: 1, commands: [] });
+        expect(chordOf('+')).toEqual({ key: '+', modifiers: 0, commands: [] });
+    });
+
+    it('sends a chord without typing its letter', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'Date'] });
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+        relay.sent.length = 0;
+        ws.input({ type: 'key', key: 'cmd+a' });
+        for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+        const down = relay.sent.find(s => s.method === 'Input.dispatchKeyEvent' && s.params.type !== 'keyUp');
+        expect(down?.params).toMatchObject({ type: 'rawKeyDown', key: 'a', modifiers: 4, commands: ['selectAll'] });
+        expect(down?.params.text).toBeUndefined();
+        for (const s of open.splice(0)) s.emit('close');
+        vi.useRealTimers();
+    });
+});

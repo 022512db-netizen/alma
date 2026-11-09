@@ -389,6 +389,11 @@ final class ScreenLiveModel: Identifiable {
 
     enum OpenLinkResult { case opened, unsupported, failed(String) }
 
+    /// The tab of the computer's Chrome the link opened in, when its Chrome
+    /// Relay is connected: the sheet then shows that tab alone, driven like
+    /// a browser of this device's own (the Remote Browser), not the screen.
+    private(set) var chromeTab: Int?
+
     /// Opens link in the Mac's own browser, where its sign-ins and its
     /// localhost are, and once the Mac names the window the link landed in,
     /// the picture is that window alone (the whole desktop when it can't
@@ -399,13 +404,17 @@ final class ScreenLiveModel: Identifiable {
         defer { if openingLink == link { openingLink = nil } }
         let r: HTTPResponse
         do {
-            r = try await backend.post("/api/herdr/open-url", json: ["url": .string(link.absoluteString)])
+            r = try await backend.post("/api/herdr/open-url", json: ["url": .string(link.absoluteString), "chrome": .bool(true)])
         } catch {
             return .failed(error.localizedDescription)
         }
         guard r.status != 404, let json = r.json, json.object != nil else { return .unsupported }
         guard r.isOK else { return .failed(json["error"]?["message"]?.string ?? "HTTP \(r.status)") }
         guard openingLink == link else { return .opened } // the sheet moved on
+        if let tab = json["chrome"]?["tabId"]?.double, tab > 0 {
+            chromeTab = Int(tab)
+            return .opened
+        }
         if let w = json["window"].flatMap(ScreenWindowInfo.init), w.id > 0 {
             if w.id != windowTarget {
                 windowTarget = w.id

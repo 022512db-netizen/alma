@@ -72,6 +72,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket } from './screen-live';
+import { attachChromeLiveSocket } from './chrome-live';
 import { SIMULATOR_ID } from './simulator-driver';
 import { attachSimulatorLiveSocket, bootAnySimulator, listAllSimulators, shutdownAnySimulator } from './simulator-live';
 import { iabRtcBridge, type RtcIceServer } from './iab-rtc-bridge';
@@ -436,7 +437,13 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation, withDiagnosticOperation } from './services/responsivenessDiagnostics';
-import { buildInitialActiveTools, deferredToolsCalled, expandActiveToolCompanions, mentionsOverflowArchive, noteDeferredToolsLoaded } from './tools/activeToolSet';
+import {
+    buildInitialActiveTools,
+    deferredToolsCalled,
+    expandActiveToolCompanions,
+    mentionsOverflowArchive,
+    noteDeferredToolsLoaded,
+} from './tools/activeToolSet';
 import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
@@ -16923,6 +16930,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     displayId: Number.isSafeInteger(display) && display >= 0 ? display : undefined,
                     windowId: Number.isSafeInteger(windowId) && windowId > 0 ? windowId : undefined,
                 });
+            } else if (path === '/ws/chrome') {
+                // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.
+                const tab = Number(url.searchParams.get('tab'));
+                if (Number.isSafeInteger(tab) && tab > 0) attachChromeLiveSocket(ws, tab, chromeRelayManager);
+                else ws.close(4400, 'bad chrome tab');
             } else if (path.startsWith('/ws/simulator/')) {
                 // Live view + remote control of an iOS Simulator or Android emulator on this computer (the phone's Simulator screen).
                 const udid = decodeURIComponent(path.slice('/ws/simulator/'.length));

@@ -6,6 +6,7 @@
 //   /api/herdr-remote/<token>/<host>/api/herdr/...   HTTP
 //   /api/herdr-remote/<token>/<host>/ws/herdr...     WebSocket
 //   /api/herdr-remote/<token>/<host>/ws/screen       the Mac's screen
+//   /api/herdr-remote/<token>/<host>/ws/chrome       a tab of its Chrome (Remote Browser)
 //   /api/herdr-remote/<token>/<host>/api/simulators  its iOS simulators and Android emulators (list, boot, shutdown)
 //   /api/herdr-remote/<token>/<host>/ws/simulator/<id>  one simulator's screen and input
 //
@@ -61,6 +62,7 @@ export function parseRemotePath(pathAndQuery: string): { host: string; rest: str
         /^\/api\/herdr\/[^/]/.test(decoded) ||
         /^\/ws\/herdr(\/[a-z]+)?$/.test(decoded) ||
         decoded === '/ws/screen' ||
+        decoded === '/ws/chrome' ||
         /^\/api\/simulators(\/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})\/(boot|shutdown))?$/.test(decoded) ||
         /^\/ws\/simulator\/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$/.test(decoded);
     if (!allowed) return null;

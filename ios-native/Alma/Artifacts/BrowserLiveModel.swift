@@ -76,12 +76,19 @@ final class BrowserLiveModel {
     /// A view is showing the page: open the socket if it isn't. The Browser
     /// tab and the floating thumbnail share one connection, counted here,
     /// so handing the page from one to the other never drops it.
-    func retain(threadId: String) {
+    func retain(threadId: String) { retain(path: Self.path(threadId: threadId)) }
+
+    /// The same for any socket speaking this wire: a workspace's sidebar
+    /// browser (`/ws/iab/<thread>`) or a tab of the computer's own Chrome
+    /// (`/ws/chrome?tab=<id>`, the Remote Browser).
+    func retain(path: String) {
         holders += 1
         releaseTimer?.cancel()
         releaseTimer = nil
-        connect(threadId: threadId)
+        connect(path: path)
     }
+
+    static func path(threadId: String) -> String { "/ws/iab/\(threadId)" }
 
     /// A view stopped showing the page. The socket closes a moment later
     /// if nothing else holds it — long enough for the thumbnail to hand
@@ -97,10 +104,12 @@ final class BrowserLiveModel {
         }
     }
 
-    func connect(threadId: String) {
-        guard connectedFor != threadId, let backend = app.api?.backend else { return }
+    func connect(threadId: String) { connect(path: Self.path(threadId: threadId)) }
+
+    func connect(path: String) {
+        guard connectedFor != path, let backend = app.api?.backend else { return }
         disconnect()
-        connectedFor = threadId
+        connectedFor = path
         lastError = nil
         socketLoop = Task { [weak self] in
             // The Mac restarting (or the relay hiccupping) drops the socket;
@@ -110,7 +119,7 @@ final class BrowserLiveModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
-                    let s = try await backend.socket(path: "/ws/iab/\(threadId)")
+                    let s = try await backend.socket(path: path)
                     socket = s
                     connected = true
                     lastError = nil
@@ -122,7 +131,7 @@ final class BrowserLiveModel {
                 } catch {
                     lastError = error.localizedDescription
                 }
-                guard connectedFor == threadId, !Task.isCancelled else { return }
+                guard connectedFor == path, !Task.isCancelled else { return }
                 connected = false
                 bound = false
                 tabs = []
@@ -228,6 +237,9 @@ final class BrowserLiveModel {
 
     private func requestRTC() {
         guard !DevFlags.rtcDisabled, rtc == nil, rtcRetry == nil, connected, socket != nil else { return }
+        // Only Alma's own browser has a video track to offer; Chrome's tab
+        // streams its screencast frames and nothing else.
+        guard connectedFor?.hasPrefix("/ws/iab/") == true else { return }
         // Three tries per socket: a network that cannot carry WebRTC keeps
         // the JPEGs instead of renegotiating forever.
         guard rtcAttempts < 3 else { return }

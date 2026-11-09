@@ -1033,6 +1033,20 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.post('/api/herdr/open-url', async (req: Request, res: Response) => {
         const url = openableUrl(req.body?.url);
         if (!url) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {url} with an http(s) link' } });
+        // A viewer that shows Chrome tabs (/ws/chrome) gets the page in this
+        // computer's Chrome through the Chrome Relay extension when it is
+        // connected: no screen permission, only the page, on any OS.
+        if (req.body?.chrome === true) {
+            try {
+                const { chromeRelayManager } = await import('../tools/chromeRelayManager');
+                if (chromeRelayManager.isConnected()) {
+                    const { openChromeTab } = await import('../chrome-live');
+                    return res.json({ ok: true, chrome: { tabId: await openChromeTab(chromeRelayManager, url) } });
+                }
+            } catch (err) {
+                console.warn('[herdr] open-url in Chrome failed, opening it the usual way:', err instanceof Error ? err.message : err);
+            }
+        }
         try {
             const opened = await openUrlHere(url, {
                 platform: process.platform,

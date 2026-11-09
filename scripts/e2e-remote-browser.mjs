@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+/* global process, Buffer, chrome */
+// Remote Browser against a real Chrome: Chromium with the Chrome Relay
+// extension loaded, an Alma server (bin/server.mjs from this tree), a link
+// opened through POST /api/herdr/open-url {chrome:true}, then /ws/chrome
+// watched and driven like a phone would.
+//
+//   ALMA_URL=http://127.0.0.1:23411 node scripts/e2e-remote-browser.mjs [shot.jpg]
+//
+// Needs Playwright's Chromium (NODE_PATH with playwright). Exits non-zero
+// on the first thing that does not happen.
+
+import { mkdtempSync, cpSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+// Playwright from NODE_PATH when set: its browsers are the ones installed.
+const { chromium } = require(process.env.NODE_PATH ? path.join(process.env.NODE_PATH.split(':')[0], 'playwright') : 'playwright');
+const WebSocket = require('ws');
+
+const base = process.env.ALMA_URL || 'http://127.0.0.1:23411';
+const port = Number(new URL(base).port);
+const shot = process.argv[2];
+
+const json = async (p, init) => {
+    const r = await fetch(base + p, init);
+    return r.json();
+};
+const step = m => console.log(`- ${m}`);
+const fail = m => {
+    console.error(`FAIL ${m}`);
+    process.exit(1);
+};
+const waitFor = async (what, fn, ms = 15000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+        const v = await fn();
+        if (v) return v;
+        if (Date.now() > end) fail(`timed out: ${what}`);
+        await new Promise(r => setTimeout(r, 150));
+    }
+};
+
+// A page with a field and a button, served here (no network needed).
+let typed = '';
+const site = http.createServer((req, res) => {
+    if (req.url.startsWith('/sent')) typed = decodeURIComponent(req.url.split('q=')[1] || '').replace(/\+/g, ' ');
+    res.setHeader('content-type', 'text/html');
+    res.end(
+        req.url.startsWith('/sent')
+            ? `<title>Sent</title><h1>sent ${typed}</h1>`
+            : `<title>Form page</title><style>body{margin:0}input{position:absolute;left:20px;top:20px;width:300px;height:40px;font-size:20px}</style>
+               <form action="/sent"><input name="q" autofocus></form><div style="height:3000px"></div>`
+    );
+});
+await new Promise(r => site.listen(0, '127.0.0.1', r));
+const siteUrl = `http://127.0.0.1:${site.address().port}/`;
+
+const { token } = await json('/api/chrome-relay/token');
+if (!token) fail('no relay token');
+const ext = mkdtempSync(path.join(tmpdir(), 'alma-relay-'));
+cpSync(path.resolve('electron/chrome-extension'), ext, { recursive: true });
+
+const profile = mkdtempSync(path.join(tmpdir(), 'alma-chrome-'));
+const ctx = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    viewport: { width: 1000, height: 700 },
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+});
+try {
+    // The extension takes its port and token from chrome.storage (the popup's
+    // settings); changing them there makes it reconnect.
+    const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
+    await sw.evaluate(([relayPort, authToken]) => chrome.storage.local.set({ relayPort, authToken }), [port, token]);
+    await waitFor('relay connected', async () => (await json('/api/chrome-relay/status')).connected);
+    step('Chrome Relay connected');
+
+    const opened = await json('/api/herdr/open-url', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: siteUrl, chrome: true }),
+    });
+    const tabId = opened?.chrome?.tabId;
+    if (!opened.ok || typeof tabId !== 'number') fail(`open-url: ${JSON.stringify(opened)}`);
+    step(`open-url opened Chrome tab ${tabId}`);
+
+    const msgs = [];
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/chrome?tab=${tabId}`);
+    ws.on('message', d => msgs.push(JSON.parse(String(d))));
+    const send = m => ws.send(JSON.stringify(m));
+    await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
+
+    const status = await waitFor('status bound', () => msgs.find(m => m.type === 'status'));
+    if (!status.bound) fail(`not bound: ${JSON.stringify(status)}`);
+    const frame = await waitFor('a frame', () => msgs.find(m => m.type === 'frame'));
+    step(`frame ${frame.width}x${frame.height}, ${frame.data.length} b64 bytes`);
+    await waitFor('page title', () => msgs.some(m => (m.type === 'page' || m.type === 'status') && m.title === 'Form page'));
+    const tabs = await waitFor('tabs', () => msgs.find(m => m.type === 'tabs'));
+    if (tabs.activeId !== String(tabId)) fail(`tabs: ${JSON.stringify(tabs)}`);
+    step('page + tabs announced');
+
+    // Tap the field, type, press Enter: the form submits in the real Chrome.
+    send({ type: 'tap', x: 100, y: 40 });
+    send({ type: 'text', text: 'hello remote' });
+    send({ type: 'key', key: 'Enter' });
+    await waitFor('form submitted', () => typed === 'hello remote');
+    await waitFor('page follows navigation', () => msgs.some(m => m.type === 'page' && m.title === 'Sent'));
+    step('tap + text + Enter submitted the form; page followed');
+
+    send({ type: 'back' });
+    await waitFor('back', () => msgs.slice(-20).some(m => m.type === 'page' && m.title === 'Form page'));
+    step('back');
+
+    send({ type: 'navigate', url: `${siteUrl}sent?q=typed+address` });
+    await waitFor('navigate', () => typed === 'typed address');
+    step('address bar navigate');
+
+    if (shot) {
+        const last = [...msgs].reverse().find(m => m.type === 'frame');
+        writeFileSync(shot, Buffer.from(last.data, 'base64'));
+    }
+
+    send({ type: 'tab', action: 'new', url: siteUrl });
+    await waitFor('new tab active', () => {
+        const t = [...msgs].reverse().find(m => m.type === 'tabs');
+        return t && t.tabs.length === 2 && t.activeId !== String(tabId);
+    });
+    step('new tab from the strip');
+
+    send({ type: 'tab', action: 'close', id: String(tabId) });
+    await waitFor('closed tab leaves strip', () => {
+        const t = [...msgs].reverse().find(m => m.type === 'tabs');
+        return t && t.tabs.length === 1 && t.tabs[0].id !== String(tabId);
+    });
+    step('close tab from the strip');
+    ws.close();
+    console.log('PASS');
+} finally {
+    await ctx.close();
+    site.close();
+}
