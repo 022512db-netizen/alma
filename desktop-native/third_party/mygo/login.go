@@ -3,6 +3,8 @@ package mygo
 import (
 	"os"
 	"slices"
+
+	"github.com/egoist/mygo/internal/platform"
 )
 
 // loginArg is passed by the command that starts the app at login (Linux,
@@ -38,10 +40,27 @@ func (a *Application) SetOpenAtLogin(open bool) error {
 	return onMainValue(func() error { return backend().App().SetOpenAtLogin(open, id, name, loginArg) })
 }
 
-// OpenAtLogin reports whether the app starts when the user logs in.
+// OpenAtLogin reports whether the app starts when the user logs in. On
+// Linux it is false when the autostart entry names a program that no
+// longer exists.
 func (a *Application) OpenAtLogin() bool {
 	id, name := appID(), a.Name()
 	return onMainValue(func() bool { return backend().App().OpenAtLogin(id, name, loginArg) })
+}
+
+// loginRefresher is a backend that keeps the login entry pointing at the
+// running app (Linux: the entry names the executable, which an update can
+// remove).
+type loginRefresher interface {
+	RefreshOpenAtLogin(id, name, arg string) error
+}
+
+// refreshOpenAtLogin repairs a login entry whose program is gone. Run
+// calls it on every launch, before anything can read OpenAtLogin.
+func (a *Application) refreshOpenAtLogin(b platform.Backend) {
+	if r, ok := b.App().(loginRefresher); ok {
+		_ = r.RefreshOpenAtLogin(appID(), a.Name(), loginArg)
+	}
 }
 
 // WasOpenedAtLogin reports whether the system started the app because the

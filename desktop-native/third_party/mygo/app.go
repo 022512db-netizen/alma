@@ -110,6 +110,7 @@ func (a *Application) Run() error {
 		return err
 	}
 	a.initialized = true
+	a.refreshOpenAtLogin(b)
 	// Settings made before Run, which the backend could not take yet.
 	Theme.apply()
 	a.startLocale()
