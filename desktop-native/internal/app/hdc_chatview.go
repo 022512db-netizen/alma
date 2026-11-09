@@ -158,6 +158,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			unavailable = i18n.T("herdr.chat.transcriptMissing", "Alma can't find this session's transcript on this computer, so the chat can't show it. It keeps looking; until then the screen view shows the conversation. (A Claude running over SSH or in a container keeps its transcript elsewhere.)")
 		case phase.Code == "transcript_not_found":
 			unavailable = i18n.T("herdr.chat.noTranscriptYet", "The agent hasn't written anything in this session yet.")
+		case phase.Code == "remote_unavailable":
+			unavailable = i18n.T("herdr.chat.remoteUnavailable", "Alma can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.", "name", agent)
 		case phase.Code == "no_agent_session" && pane.OpensAsChat() && agentHasWorked && pane.Agent == "claude":
 			unavailable = i18n.T("herdr.chat.sessionUnknown", "Alma can't tell which Claude session this pane is in yet, so the chat can't show it. It keeps looking; until then the screen view shows the conversation.")
 		case phase.Code == "no_agent_session" && pane.OpensAsChat():

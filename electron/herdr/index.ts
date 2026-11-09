@@ -17,7 +17,8 @@ import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
 import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
-import { isCoreId } from './core-snapshot';
+import { fromCoreId, isCoreId } from './core-snapshot';
+import { machineOf } from './core-machine';
 import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
@@ -341,7 +342,9 @@ class HerdrService {
         );
         this.core = session
             ? null
-            : new HerdrCoreSource(new HerdrCoreClient(() => herdrCoreSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])));
+            : new HerdrCoreSource(new HerdrCoreClient(() => herdrCoreSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])), {
+                  mirrorDir: path.join(options.dataDir, 'machines'),
+              });
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
         this.setup = session ? null : new HerdrCoreSetup({ onChange: () => this.hub.announce() });
@@ -637,6 +640,7 @@ class HerdrService {
     private async stopOf(watch: HerdrTaskWatch, status: string): Promise<HerdrTaskStop> {
         const paneId = watch.paneId;
         let items: HerdrChatItem[] = [];
+        await this.prepareTranscript(paneId);
         const found = this.transcriptFor(paneId);
         if (!('error' in found)) {
             try {
@@ -722,6 +726,7 @@ class HerdrService {
     private async turnTitle(paneId: string, timeoutMs?: number): Promise<string | null> {
         if (!this.turnTitles) return null;
         try {
+            await this.prepareTranscript(paneId);
             const found = this.transcriptFor(paneId);
             if ('error' in found) return null;
             const turn = latestTurn(found.transcript.readBefore(-1, 60).items);
@@ -783,11 +788,56 @@ class HerdrService {
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
     }
 
+    /** The copies of remote panes' transcripts, from the last prepareTranscript of each, by pane. */
+    private remoteFiles = new Map<string, { key: string; file: string | null; error: string | null; home: string | null }>();
+
+    /** The machine a herdr-core pane is on, when it isn't this one. */
+    private remoteAddress(paneId: string): string | null {
+        if (!this.core || !isCoreId(paneId)) return null;
+        const address = fromCoreId(paneId);
+        return machineOf(address) ? address : null;
+    }
+
+    /**
+     * Brings the local copy of a remote pane's transcript up to date (see
+     * core-machine.ts); transcriptFor then reads it. Nothing to do for a
+     * pane on this machine.
+     */
+    async prepareTranscript(paneId: string): Promise<void> {
+        const address = this.remoteAddress(paneId);
+        if (!address) return;
+        const s = this.paneSession(paneId)?.agent_session;
+        if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude')) {
+            this.remoteFiles.delete(paneId);
+            return;
+        }
+        const r = await this.core!.remoteTranscript(address, s.agent, s.value);
+        const key = `${s.agent}:${s.value}`;
+        this.remoteFiles.set(paneId, 'file' in r ? { key, file: r.file, error: null, home: r.home } : { key, file: null, error: r.error, home: null });
+    }
+
+    /** The home folder of the machine a pane's agent runs on, for the chat to shorten paths with. */
+    homeFor(paneId: string): string {
+        return (this.remoteAddress(paneId) && this.remoteFiles.get(paneId)?.home) || os.homedir();
+    }
+
+    /** A remote pane's transcript: the copy prepareTranscript made. */
+    private remoteTranscriptFor(paneId: string, address: string, s: PaneSession['agent_session']): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
+        if (!s?.value || !s.kind) return { error: this.core?.machineUnreadable(address) ? 'remote_unavailable' : 'no_agent_session' };
+        if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude')) return { error: 'remote_unavailable' };
+        const known = this.remoteFiles.get(paneId);
+        if (!known || known.key !== `${s.agent}:${s.value}`) return { error: 'transcript_not_found' };
+        if (!known.file) return { error: known.error ?? 'transcript_not_found' };
+        return { transcript: new HerdrTranscript(known.file, this.images, false, s.agent === 'codex' ? 'codex' : undefined), sessionId: s.value };
+    }
+
     /** The transcript of the agent in a pane: Claude Code's, pi's or Codex's session file. */
     transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         const p = this.paneSession(paneId);
         if (!p) return { error: 'pane_not_found' };
         const s = p.agent_session;
+        const remote = this.remoteAddress(paneId);
+        if (remote) return this.remoteTranscriptFor(paneId, remote, s);
         if (!s?.value || !s.kind) return { error: 'no_agent_session' };
         if (s.agent === 'pi') {
             const file = findPiTranscript(s.kind, s.value);
@@ -1150,7 +1200,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     });
 
     app.get('/api/herdr/chat', async (req: Request, res: Response) => {
-        const found = svc.transcriptFor(String(req.query.pane ?? ''));
+        const pane = String(req.query.pane ?? '');
+        await svc.prepareTranscript(pane);
+        const found = svc.transcriptFor(pane);
         if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
@@ -1167,15 +1219,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
             const settings = await settingsWithModels(found.transcript, found.sessionId);
-            res.json({ session_id: found.sessionId, page, queued, settings, home: os.homedir() });
+            res.json({ session_id: found.sessionId, page, queued, settings, home: svc.homeFor(pane) });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 
     // The transcript of a subagent (an Agent/Task tool call) in a pane's session.
-    app.get('/api/herdr/subagent', (req: Request, res: Response) => {
-        const found = svc.transcriptFor(String(req.query.pane ?? ''));
+    app.get('/api/herdr/subagent', async (req: Request, res: Response) => {
+        const pane = String(req.query.pane ?? '');
+        await svc.prepareTranscript(pane);
+        const found = svc.transcriptFor(pane);
         if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
         const agent = findClaudeSubagent(found.transcript.path, String(req.query.tool ?? ''));
         if (!agent) return res.json({ error: { code: 'subagent_not_found', message: 'no transcript for this subagent' } });
@@ -1380,7 +1434,7 @@ export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
     }
     if (url.pathname === '/ws/herdr/chat') {
         if (!service) return closeUnavailable(ws);
-        serveChatStream(service, ws, url);
+        void serveChatStream(service, ws, url);
         return true;
     }
     if (url.pathname === '/ws/herdr/screen') {
@@ -1436,8 +1490,10 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
 // Follows a transcript and pushes items as Claude Code appends them. When the
 // pane starts another session (for example after /clear) it says so and the
 // phone reloads.
-function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
+async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Promise<void> {
     const pane = url.searchParams.get('pane') ?? '';
+    await svc.prepareTranscript(pane);
+    if (ws.readyState !== ws.OPEN) return;
     const found = svc.transcriptFor(pane);
     if ('error' in found) {
         ws.close(4404, found.error);
@@ -1535,6 +1591,8 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     let agentTicks = 0;
     let modelTicks = 0;
     const timer = setInterval(() => {
+        // An agent on another machine: its copy here is brought up to date for the next tick.
+        void svc.prepareTranscript(pane);
         // The snapshot names the session; finding its file means scanning
         // folders, which is left to the phone's reload.
         const current = svc.sessionOf(pane);

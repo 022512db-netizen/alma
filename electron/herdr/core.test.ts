@@ -915,6 +915,81 @@ describe('HerdrCoreSource', () => {
             .toEqual([{ terminal: 't1', labels: { 'alma.session': 'codex:id:right', 'alma.session.by': 'codex-3' } }]);
     });
 
+    it("finds a remote machine's Codex thread on that machine and copies its transcript here", async () => {
+        const sid = '019a5e2c-1111-7222-8333-944455556666';
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const rollout = `/home/u/.codex/sessions/${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())}/rollout-x-${sid}.jsonl`;
+        const meta = { type: 'session_meta', payload: { id: sid, cwd: '/home/u/proj', timestamp: new Date(Date.now() - 20_000).toISOString(), originator: 'codex-tui' } };
+        const body = `${JSON.stringify(meta)}\n`;
+        const asked: string[][] = [];
+        const lines: string[] = [];
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            mirrorDir: path.join(dir, 'machines'),
+            // This machine's finder never sees the other machine's terminal.
+            codex: { find: panes => (asked.push(panes.map(p => p.pane_id)), []) },
+            machineExec: async (machine, line) => {
+                lines.push(`${machine}: ${line.split('\n')[0]}`);
+                const ok = (s: string) => ({ code: 0, stdout: Buffer.from(s) });
+                if (line.includes('pgrep codex'))
+                    return ok(
+                        [
+                            `now ${Math.floor(Date.now() / 1000)}`,
+                            'home /home/u',
+                            'P 501 00:30 codex HC_TERMINAL_ID=t7',
+                            'L p501',
+                            `L n${rollout}`,
+                            `F ${Math.floor(Date.now() / 1000)} ${body.length} ${rollout}`,
+                        ].join('\n')
+                    );
+                if (line.startsWith('head -n 1')) return ok(body);
+                if (line.includes('ls -t')) return ok(`N ${rollout}\n`);
+                if (line.includes('tail -c +1 ')) return ok(`${body.length}\n${body}`);
+                return { code: 127, stdout: Buffer.alloc(0) };
+            },
+        });
+        const fg = { pid: 501, name: 'codex', argv: ['codex'], cwd: '/home/u/proj' };
+        core.terminals.set('box/t7', term('box/t7', { labels: { 'herdr.space': 'sp1' }, cwd: '/home/u/proj', foreground: fg }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        await vi.waitFor(
+            async () =>
+                expect((await source.snapshot()).panes).toEqual([
+                    expect.objectContaining({ pane_id: 'hc:box/t7', agent: 'codex', agent_session: { agent: 'codex', kind: 'id', value: sid } }),
+                ]),
+            { timeout: 4_000, interval: 50 }
+        );
+        expect(asked.flat()).not.toContain('box/t7');
+        await expect
+            .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
+            .toEqual([{ terminal: 'box/t7', labels: { 'alma.session': `codex:id:${sid}`, 'alma.session.by': 'codex-3' } }]);
+
+        const copy = await source.remoteTranscript('box/t7', 'codex', sid);
+        expect(copy).toEqual({ file: expect.stringContaining(path.join(dir, 'machines', 'box')), home: '/home/u' });
+        expect(fs.readFileSync((copy as { file: string }).file, 'utf8')).toBe(body);
+        expect(lines.every(l => l.startsWith('box: '))).toBe(true);
+        expect(source.machineUnreadable('t1')).toBeNull();
+        expect(source.machineUnreadable('box/t7')).toBe(false);
+    });
+
+    it('says when it cannot read the machine a terminal is on', async () => {
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            mirrorDir: path.join(dir, 'machines'),
+            machineExec: async () => {
+                throw new Error('needs_update');
+            },
+        });
+        const fg = { pid: 501, name: 'codex', argv: ['codex'], cwd: 'C:\\proj' };
+        core.terminals.set('win/t1', term('win/t1', { labels: { 'herdr.space': 'sp1' }, foreground: fg }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        await source.snapshot();
+        expect(source.machineUnreadable('win/t1')).toBe(true);
+        expect(await source.remoteTranscript('win/t1', 'codex', '019a5e2c-1111-7222-8333-944455556666')).toEqual({ error: 'remote_unavailable' });
+    });
+
     it('finds the session a resumed pi is in: the one written to last in its folder', async () => {
         const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         fs.mkdirSync(sessions, { recursive: true });

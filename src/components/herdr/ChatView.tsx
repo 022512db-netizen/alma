@@ -319,7 +319,9 @@ export function ChatView({
                   ? agentHasWorked && pane.agent === 'claude'
                       ? t('herdr.chat.sessionUnknown')
                       : t('herdr.chat.noTranscriptYet')
-                  : phase.code === 'unsupported_agent'
+                  : phase.code === 'remote_unavailable'
+                    ? t('herdr.chat.remoteUnavailable', { name: agent })
+                    : phase.code === 'unsupported_agent'
                     ? t('herdr.chat.unsupportedAgent', { name: agent })
                     : t('herdr.chat.noTranscript')
             : null;

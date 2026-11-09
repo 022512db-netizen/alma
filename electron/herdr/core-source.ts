@@ -6,6 +6,7 @@ import os from 'os';
 import path from 'path';
 import { HerdrRpcError, ipcPath, socketPresent } from './client';
 import { CodexSessionFinder } from './codex-session';
+import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
 import type { HerdrCoreClient } from './core-client';
 import {
     SPACE_LABEL,
@@ -155,6 +156,10 @@ export interface CoreSourceOptions {
     processes?: () => Promise<Map<number, ProcessInfo>>;
     /** The OS hc runs on; tests give their own. */
     platform?: NodeJS.Platform;
+    /** Where transcripts of agents on other machines are copied to (see core-machine.ts). */
+    mirrorDir?: string;
+    /** Runs a shell line on another machine; by default hc's `machine.exec`. */
+    machineExec?: MachineExec;
 }
 
 export interface ProcessInfo {
@@ -318,6 +323,10 @@ export class HerdrCoreSource {
     private titles = new Map<string, string>();
     private readonly startedAt = Date.now();
     private features: { at: number; list: Promise<string[]> } | null = null;
+    /** The other machines hc is connected to, as read through it (see core-machine.ts). */
+    private machines = new Map<string, RemoteMachine>();
+    /** Each terminal's agent pid, from the last snapshot. */
+    private lastTerminals = new Map<string, number>();
 
     /** Whether the core says it can do `name`; asked again each minute, as hc may be updated meanwhile. */
     private async hasFeature(name: string, timeoutMs: number): Promise<boolean> {
@@ -352,6 +361,8 @@ export class HerdrCoreSource {
             this.seen(),
         ]);
         const terminals = list?.terminals ?? [];
+        this.lastTerminals = new Map(terminals.map(t => [t.address, t.foreground?.pid ?? t.pid ?? 0]));
+        await this.lookAtMachines(terminals);
         this.noticeTitles(terminals);
         this.dropLeftStatus(terminals);
         this.findSessions(terminals);
@@ -386,10 +397,85 @@ export class HerdrCoreSource {
         }
     }
 
+    // MARK: Other machines
+
+    /** Runs a shell line on another machine through hc. */
+    private readonly execOn: MachineExec = async (machine, line, timeoutS) => {
+        if (this.options.machineExec) return this.options.machineExec(machine, line, timeoutS);
+        const r = (await this.client.call('machine.exec', { on: machine, line, timeout: timeoutS }, (timeoutS + 5) * 1000)) as {
+            code?: number | null;
+            stdout?: string;
+        };
+        return { code: r?.code ?? null, stdout: Buffer.from(r?.stdout ?? '', 'base64') };
+    };
+
+    private machine(name: string): RemoteMachine {
+        let m = this.machines.get(name);
+        if (!m) {
+            m = new RemoteMachine(name, this.execOn, this.options.mirrorDir ?? path.join(os.tmpdir(), 'alma-herdr-machines'));
+            this.machines.set(name, m);
+        }
+        return m;
+    }
+
+    /**
+     * Looks again at each machine with a Codex or Claude terminal (see
+     * core-machine.ts). A slow machine doesn't hold the snapshot: its look
+     * lands in a later one.
+     */
+    private async lookAtMachines(terminals: CoreTerminal[]): Promise<void> {
+        const wanted = new Map<string, number[]>();
+        for (const t of terminals) {
+            const name = machineOf(t.address);
+            if (!name || !(t.state === 'live' || t.state === undefined)) continue;
+            const agent = coreAgentOf(t);
+            if (agent !== 'codex' && agent !== 'claude') continue;
+            const pids = wanted.get(name) ?? [];
+            if (agent === 'claude') pids.push(...[t.foreground?.pid, t.pid].filter((p): p is number => !!p));
+            wanted.set(name, pids);
+        }
+        for (const name of this.machines.keys()) if (!wanted.has(name) && !terminals.some(t => machineOf(t.address) === name)) this.machines.delete(name);
+        if (!wanted.size) return;
+        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids));
+        await Promise.race([Promise.all(looks), sleep(1_500)]);
+    }
+
+    /**
+     * Where Alma can read the transcript of an agent on another machine: its
+     * copy here, brought up to date. `unavailable` when hc can't read that
+     * machine (one on Windows, or an hc without `machine.exec`).
+     */
+    async remoteTranscript(address: string, agent: string, sessionId: string): Promise<{ file: string; home: string | null } | { error: 'transcript_not_found' | 'remote_unavailable' }> {
+        const name = machineOf(address);
+        if (!name) return { error: 'transcript_not_found' };
+        const m = this.machine(name);
+        if (m.unreadable) return { error: 'remote_unavailable' };
+        const pid = this.lastTerminals.get(address);
+        const claudeDir = agent === 'claude' && pid ? m.claudeSession(pid)?.dir : null;
+        try {
+            const file = await m.mirror(agent, sessionId, claudeDir);
+            return file ? { file, home: m.home } : { error: 'transcript_not_found' };
+        } catch {
+            return { error: 'remote_unavailable' };
+        }
+    }
+
+    /** Whether hc could not read the machine a terminal is on, at the last look; null for this machine's own. */
+    machineUnreadable(address: string): boolean | null {
+        const name = machineOf(address);
+        return name ? (this.machines.get(name)?.unreadable ?? false) : null;
+    }
+
     // MARK: Sessions
 
     /** The agent session in a terminal: Claude Code says so by pid; others were found and labelled. */
     sessionOf(t: CoreTerminal, agent: string | null): AgentSession | null {
+        const machine = machineOf(t.address);
+        if (agent === 'claude' && machine) {
+            // Its session file is on its own machine, and its pid that machine's.
+            const s = this.machines.get(machine)?.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
+            return s ? { agent: 'claude', kind: 'id', value: s.id } : null;
+        }
         if (agent === 'claude') {
             const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
             const id = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
@@ -509,7 +595,8 @@ export class HerdrCoreSource {
      */
     agentOf(t: CoreTerminal): string | null {
         const known = coreAgentOf(t);
-        if (known || !t.foreground?.pid) return known;
+        // Another machine's pids are not in this one's process list.
+        if (known || !t.foreground?.pid || machineOf(t.address)) return known;
         if (isShell(t)) return this.shellHidesChildren ? (this.agentUnderShell(t)?.agent ?? null) : null;
         return this.claudesUnder(t).length ? 'claude' : null;
     }
@@ -581,7 +668,7 @@ export class HerdrCoreSource {
      */
     private findClaudeSessions(terminals: CoreTerminal[]): void {
         this.claudeFound.clear();
-        const liveTerminals = terminals.filter(t => t.state === 'live' || t.state === undefined);
+        const liveTerminals = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address));
         const unknown = liveTerminals.some(t => !coreAgentOf(t) && t.foreground?.pid && (!isShell(t) || this.shellHidesChildren));
         const claudes = liveTerminals.filter(t => this.agentOf(t) === 'claude');
         const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
@@ -724,16 +811,26 @@ export class HerdrCoreSource {
      */
     private findSessions(terminals: CoreTerminal[]): void {
         this.findClaudeSessions(terminals);
-        const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
-        const panes = live.map(t => {
+        const all = terminals.filter(t => t.state === 'live' || t.state === undefined);
+        const paneOf = (t: CoreTerminal) => {
             const agent = this.agentOf(t);
             const pid = t.foreground?.pid ?? null;
             const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
             return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: unchecked ? null : this.sessionOf(t, agent) };
-        });
+        };
+        // Each machine's terminals are matched with its own processes and
+        // files: matched here, a remote Codex never found its thread, or
+        // took one of this machine's in a folder of the same name.
+        const live = all.filter(t => !machineOf(t.address));
+        const panes = live.map(paneOf);
         const found: { address: string; value: string; codex?: true }[] = this.codex
             .find(panes)
             .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
+        for (const [name, machine] of this.machines) {
+            if (!machine.looked) continue;
+            const theirs = all.filter(t => machineOf(t.address) === name).map(paneOf);
+            for (const f of machine.codex.find(theirs)) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
+        }
 
         const now = Date.now();
         // A pi's label is only Alma's guess, so it is looked at again: a pi
@@ -764,7 +861,7 @@ export class HerdrCoreSource {
         }
 
         for (const { address, value, codex } of found) {
-            const t = live.find(x => x.address === address);
+            const t = all.find(x => x.address === address);
             const labels: Record<string, string> = codex ? { [SESSION_LABEL]: value, [FOUND_BY_LABEL]: FOUND_BY } : { [SESSION_LABEL]: value };
             if (t) t.labels = { ...t.labels, ...labels };
             this.client.call('terminal.label', { terminal: address, labels }, 2_000).catch(() => {});
@@ -842,6 +939,8 @@ export class HerdrCoreSource {
         const kept = new Set<string>();
         for (const t of terminals) {
             if (!(t.state === 'live' || t.state === undefined)) continue;
+            // Another machine's transcripts are not on this disk.
+            if (machineOf(t.address)) continue;
             // A status hc reports stands, except that a Claude Code question
             // still unanswered in the transcript waits on the person: hc
             // has called such a turn done, and the phone never asked.

@@ -425,6 +425,11 @@ private struct AgentChatView: View {
                 } description: {
                     switch code {
                     case "transcript_not_found": Text("The agent hasn't written anything in this session yet.")
+                    // An agent on another machine hc can't read files on.
+                    case "remote_unavailable": Text("Alma can't read \(pane.agentName)'s chat on the computer it runs on. Use the screen view instead.")
+                    // It has been talking, so "send it a message" would be wrong: Alma hasn't found its session yet.
+                    case "no_agent_session" where pane.opensInChat && [.working, .done, .blocked].contains(pane.agentStatus):
+                        Text("Alma can't tell which \(pane.agentName) session this pane is in yet. Use the screen view until then.")
                     case "no_agent_session" where pane.opensInChat: Text("Send \(pane.agentName) a message to start.")
                     // An Alma on the Mac older than this agent's support.
                     case "unsupported_agent" where pane.agent == "pi" || pane.agent == "codex":

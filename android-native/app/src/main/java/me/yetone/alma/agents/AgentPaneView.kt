@@ -505,6 +505,13 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                         "bubble.left.and.text.bubble.right",
                         when {
                             phase.code == "transcript_not_found" -> "The agent hasn't written anything in this session yet."
+                            // An agent on another machine hc can't read files on.
+                            phase.code == "remote_unavailable" ->
+                                "Alma can't read ${pane.agentName}'s chat on the computer it runs on. Use the screen view instead."
+                            // It has been talking, so "send it a message" would be wrong: Alma hasn't found its session yet.
+                            phase.code == "no_agent_session" && pane.opensInChat &&
+                                pane.agentStatus in setOf(AgentStatus.Working, AgentStatus.Done, AgentStatus.Blocked) ->
+                                "Alma can't tell which ${pane.agentName} session this pane is in yet. Use the screen view until then."
                             phase.code == "no_agent_session" && pane.opensInChat -> "Send ${pane.agentName} a message to start."
                             // An Alma on the computer older than this agent's support.
                             phase.code == "unsupported_agent" && (pane.agent == "pi" || pane.agent == "codex") ->

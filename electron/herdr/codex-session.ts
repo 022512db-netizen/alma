@@ -48,7 +48,7 @@ export interface CodexProcess {
     resumed?: boolean;
 }
 
-interface Rollout {
+export interface Rollout {
     id: string;
     cwd: string;
     started: number;
@@ -82,6 +82,39 @@ const PROCESS_TTL_MS = 5_000;
 /** How long one walk of every day folder is reused. */
 const WRITTEN_TTL_MS = 30_000;
 
+/**
+ * Where the finder reads Codex's rollouts: this computer's disk, or what a
+ * look at another machine's (see core-machine.ts) brought back.
+ */
+export interface RolloutFiles {
+    join(...parts: string[]): string;
+    /** The names in a folder; none when it can't be read. */
+    list(dir: string): string[];
+    stat(file: string): { mtimeMs: number; size: number } | null;
+    /** The thread its first line describes; null when it can't be read, undefined while that is still being asked for. */
+    meta(file: string): Rollout | null | undefined;
+}
+
+export const localRolloutFiles: RolloutFiles = {
+    join: (...parts) => path.join(...parts),
+    list: dir => {
+        try {
+            return fs.readdirSync(dir);
+        } catch {
+            return [];
+        }
+    },
+    stat: file => {
+        try {
+            const st = fs.statSync(file);
+            return { mtimeMs: st.mtimeMs, size: st.size };
+        } catch {
+            return null;
+        }
+    },
+    meta: file => readMeta(file),
+};
+
 export class CodexSessionFinder {
     /** When each Codex pane without a session was first seen. */
     private firstSeen = new Map<string, number>();
@@ -98,7 +131,8 @@ export class CodexSessionFinder {
         private readonly home = os.homedir(),
         private readonly now = () => Date.now(),
         private readonly processes: () => CodexProcess[] = codexProcesses,
-        private readonly threads: () => CodexThread[] | null = () => codexThreads(home)
+        private readonly threads: () => CodexThread[] | null = () => codexThreads(home),
+        private readonly files: RolloutFiles = localRolloutFiles
     ) {}
 
     /** The sessions to report for this snapshot's panes, as pane → thread ID. */
@@ -341,26 +375,19 @@ export class CodexSessionFinder {
 
     /** The same, with the threads Codex runs beside the chat. */
     private recentAll(since: number): Rollout[] {
-        const root = path.join(this.home, '.codex', 'sessions');
+        const f = this.files;
+        const root = f.join(this.home, '.codex', 'sessions');
         const days = new Set<string>();
         // A day of slack: the folders go by local date, the threads by UTC.
-        for (let d = this.now(); d >= since - 86_400_000; d -= 86_400_000) days.add(dayDir(new Date(d)));
+        for (let d = this.now(); d >= since - 86_400_000; d -= 86_400_000) days.add(dayDir(new Date(d)).join('/'));
         const out: Rollout[] = [];
         for (const day of days) {
-            const dir = path.join(root, day);
-            let names: string[];
-            try {
-                names = fs.readdirSync(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
-            } catch {
-                continue;
-            }
+            const dir = f.join(root, ...day.split('/'));
+            const names = f.list(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
             for (const name of names) {
-                const file = path.join(dir, name);
-                try {
-                    if (fs.statSync(file).mtimeMs < since) continue;
-                } catch {
-                    continue;
-                }
+                const file = f.join(dir, name);
+                const st = f.stat(file);
+                if (!st || st.mtimeMs < since) continue;
                 const meta = this.meta(file);
                 if (meta?.tui && meta.started >= since) out.push(meta);
             }
@@ -372,34 +399,19 @@ export class CodexSessionFinder {
     private written(since: number, t: number): Rollout[] {
         const c = this.writtenCache;
         if (c && t - c.at <= WRITTEN_TTL_MS && c.since <= since) return c.list.filter(r => (r.written ?? 0) >= since);
-        const root = path.join(this.home, '.codex', 'sessions');
+        const f = this.files;
+        const root = f.join(this.home, '.codex', 'sessions');
         const list: Rollout[] = [];
-        const dirs = (dir: string) => {
-            try {
-                return fs.readdirSync(dir).filter(n => /^\d+$/.test(n));
-            } catch {
-                return [];
-            }
-        };
+        const dirs = (dir: string) => f.list(dir).filter(n => /^\d+$/.test(n));
         for (const y of dirs(root))
-            for (const m of dirs(path.join(root, y)))
-                for (const d of dirs(path.join(root, y, m))) {
-                    const dir = path.join(root, y, m, d);
-                    let names: string[];
-                    try {
-                        names = fs.readdirSync(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
-                    } catch {
-                        continue;
-                    }
+            for (const m of dirs(f.join(root, y)))
+                for (const d of dirs(f.join(root, y, m))) {
+                    const dir = f.join(root, y, m, d);
+                    const names = f.list(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
                     for (const name of names) {
-                        const file = path.join(dir, name);
-                        let mtime: number;
-                        try {
-                            mtime = fs.statSync(file).mtimeMs;
-                        } catch {
-                            continue;
-                        }
-                        if (mtime < since) continue;
+                        const file = f.join(dir, name);
+                        const mtime = f.stat(file)?.mtimeMs;
+                        if (mtime === undefined || mtime < since) continue;
                         const meta = this.meta(file);
                         if (meta && !meta.exec && !meta.side) list.push({ ...meta, written: mtime });
                     }
@@ -414,22 +426,19 @@ export class CodexSessionFinder {
         // Codex writes the ~20KB first line in pieces: one read mid-write must
         // not hide the thread for good, so an unreadable rollout is read again
         // once it grows.
-        let size: number;
-        try {
-            size = fs.statSync(file).size;
-        } catch {
-            return null;
-        }
-        if (known === size) return null;
-        const meta = readMeta(file);
+        const size = this.files.stat(file)?.size;
+        if (size === undefined || known === size) return null;
+        const meta = this.files.meta(file);
+        // Still being fetched from another machine: asked for again next time.
+        if (meta === undefined) return null;
         this.metas.set(file, meta ?? size);
         return meta;
     }
 }
 
-function dayDir(d: Date): string {
+function dayDir(d: Date): string[] {
     const pad = (n: number) => String(n).padStart(2, '0');
-    return path.join(String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate()));
+    return [String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())];
 }
 
 /** The threads table of the newest state_N.sqlite in Codex's home, or null when there is none. */
@@ -523,7 +532,18 @@ export function readMeta(file: string): Rollout | null {
         const text = buf.subarray(0, n).toString('utf8');
         const end = text.indexOf('\n');
         if (end < 0) return null;
-        const line = JSON.parse(text.slice(0, end)) as { type?: string; payload?: Record<string, unknown> };
+        return parseRolloutMeta(text.slice(0, end));
+    } catch {
+        return null;
+    } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+    }
+}
+
+/** A rollout's first line (its session_meta) as the thread it begins. */
+export function parseRolloutMeta(text: string): Rollout | null {
+    try {
+        const line = JSON.parse(text) as { type?: string; payload?: Record<string, unknown> };
         const p = line.payload;
         if (line.type !== 'session_meta' || !p) return null;
         const originator = typeof p.originator === 'string' ? p.originator : null;
@@ -542,8 +562,6 @@ export function readMeta(file: string): Rollout | null {
         };
     } catch {
         return null;
-    } finally {
-        if (fd !== undefined) fs.closeSync(fd);
     }
 }
 
@@ -635,12 +653,12 @@ export function openRollouts(pids: string[]): Map<string, string> {
 }
 
 /** `lsof -Fpn` output → PID → the rollout it has open. */
-export function parseLsofRollouts(text: string): Map<string, string> {
+export function parseLsofRollouts(text: string, isSide: (file: string) => boolean = isSideRollout): Map<string, string> {
     const out = new Map<string, string>();
     let pid = '';
     for (const line of text.split('\n')) {
         if (line.startsWith('p')) pid = line.slice(1);
-        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) setNewer(out, pid, line.slice(1));
+        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) setNewer(out, pid, line.slice(1), isSide);
     }
     return out;
 }
@@ -651,8 +669,8 @@ export function parseLsofRollouts(text: string): Map<string, string> {
  * own from the same process, begun after the chat, so they never count: the
  * pane followed the reviewer and its chat showed nothing but its verdicts.
  */
-function setNewer(out: Map<string, string>, pid: string, file: string): void {
-    if (isSideRollout(file)) return;
+function setNewer(out: Map<string, string>, pid: string, file: string, isSide: (file: string) => boolean = isSideRollout): void {
+    if (isSide(file)) return;
     const had = out.get(pid);
     if (!had || path.basename(file) > path.basename(had)) out.set(pid, file);
 }
