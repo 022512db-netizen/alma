@@ -136,6 +136,9 @@ func TestE2EZ5PasteImages(t *testing.T) {
 		{"png", []transfer.Representation{transfer.Bytes(transfer.PNG, pn)}, "image.png image/png"},
 		// The first image item wins.
 		{"jpeg-then-png", []transfer.Representation{transfer.Bytes("image/jpeg", jpg), transfer.Bytes(transfer.PNG, pn)}, "image.jpeg image/jpeg"},
+		// A GTK copy lists image/xpm before image/png: the unreadable XPM is
+		// passed over, not attached as a failure.
+		{"xpm-then-png", []transfer.Representation{transfer.Bytes("image/xpm", []byte("/* XPM */\nstatic char *x[] = {\"1 1 1 1\", \"a c #000000\", \"a\"};\n")), transfer.Bytes(transfer.PNG, pn)}, "image.png image/png"},
 	}
 	for _, c := range cases {
 		from := len(a.cmp.atts[eid])
