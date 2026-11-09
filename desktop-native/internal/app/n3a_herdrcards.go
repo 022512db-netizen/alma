@@ -95,14 +95,6 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if len(chats) == 0 {
 		return
 	}
-	var st *herdr.State
-	if z6CardState != nil { // z6: a test's live herdr
-		st = z6CardState()
-	} else if reg := a.hds.reg; reg != nil && reg.State().Ready {
-		store, _ := a.hdsWatch(herdr.LocalHostID)
-		s := store.State()
-		st = &s
-	}
 	s := a.n3aS()
 	// auto-fit: as many 208-wide tracks as fit, the empty ones collapsed.
 	const gap, track = 6.5, 208
@@ -118,12 +110,68 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	}
 	grid.Children(func() {
 		for _, ch := range chats {
-			a.n3aHerdrCard(c.Key(ch.paneID), p, ch, st)
+			host, st := a.n3aCardHost(ch)
+			a.n3aHerdrCard(c.Key(ch.paneID), p, ch, host, st)
 		}
 	})
 }
 
-func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, st *herdr.State) {
+// n3aCardHost is the computer whose herdr holds the card's chat, and its
+// state. The chat lives on the herdr of whichever Alma ran the turn, which
+// need not be this computer: the computer picked on the Herdr side comes
+// first, then this one, then the other computers already connected. A pane
+// id (w2:p31) repeats across computers, so its workspace's name has to
+// match too. Nothing known yet: this computer, as before.
+func (a *App) n3aCardHost(ch n3aHerdrChat) (string, *herdr.State) {
+	if z6CardState != nil { // z6: a test's live herdr
+		return herdr.LocalHostID, z6CardState()
+	}
+	reg := a.hds.reg
+	if reg == nil || !reg.State().Ready {
+		return herdr.LocalHostID, nil
+	}
+	hs := reg.State()
+	order := make([]string, 0, len(hs.Hosts)+1)
+	if hs.Selected != "" && hs.Selected != herdr.LocalHostID {
+		order = append(order, hs.Selected)
+	}
+	order = append(order, herdr.LocalHostID)
+	for _, h := range hs.Hosts {
+		if h.Remote && h.ID != hs.Selected && reg.Running(h.ID) != nil {
+			order = append(order, h.ID)
+		}
+	}
+	var local *herdr.State
+	for _, id := range order {
+		store, _ := a.hdsWatch(id)
+		st := store.State()
+		if id == herdr.LocalHostID {
+			local = &st
+		}
+		if n3aHoldsChat(st.Snapshot, ch) {
+			return id, &st
+		}
+	}
+	return herdr.LocalHostID, local
+}
+
+// n3aHoldsChat: snap has the chat's pane, in a workspace of its name.
+func n3aHoldsChat(snap herdr.Snapshot, ch n3aHerdrChat) bool {
+	for _, pn := range snap.Panes {
+		if pn.ID != ch.paneID {
+			continue
+		}
+		for _, ws := range snap.Workspaces {
+			if ws.ID == pn.WorkspaceID {
+				return ch.workspace == "" || ws.Label == ch.workspace
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, host string, st *herdr.State) {
 	var pane *herdr.Pane
 	gone := false
 	if st != nil {
@@ -213,6 +261,6 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, st 
 		}
 	})
 	if b.Clicked() && !gone {
-		a.hdsOpenPane(herdr.LocalHostID, ch.paneID)
+		a.hdsOpenPane(host, ch.paneID)
 	}
 }
