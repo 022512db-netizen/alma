@@ -462,6 +462,99 @@ enum ClaudeSuggestion {
     }
 }
 
+/// What sits typed in Claude Code's input box. Interrupted before it
+/// answers, Claude Code puts the prompt (and any queued ones) back there;
+/// left in place, the next message the phone sends is typed onto its end
+/// and goes as one, and each stop and send after that adds another.
+enum ClaudeInput {
+    /// The typed text, its rows as drawn (a long line wraps), or nil when
+    /// the box is empty or shows only dim text (a suggestion, a placeholder).
+    static func typedRows(ansi: String) -> [String]? {
+        let rows = ansi.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(cells)
+        guard let top = rows.lastIndex(where: { $0.first?.char == "❯" }) else { return nil }
+        // The box closes with a rule under it; no rule, no box.
+        guard let bottom = rows[(top + 1)...].firstIndex(where: isRule) else { return nil }
+        var lines: [String] = []
+        var typed = false
+        for (n, row) in rows[top..<bottom].enumerated() {
+            // "❯ " opens the first row; the rest are indented to match.
+            var cells = Array(row.dropFirst(n == 0 ? 1 : 0))
+            for _ in 0..<2 where cells.first.map({ $0.char == " " || $0.char == "\u{a0}" }) == true { cells.removeFirst() }
+            // A panel drawn beside the pane on the same rows is not the box's.
+            let chars = cells.map(\.char)
+            if let bar = chars.indices.first(where: { chars[$0] == "│" && $0 >= 2 && chars[$0 - 1] == " " && chars[$0 - 2] == " " }) {
+                cells = Array(cells[..<bar])
+            }
+            let kept = cells.filter { !$0.dim }
+            if kept.contains(where: { !$0.inverse && !$0.char.isWhitespace }) { typed = true }
+            lines.append(String(kept.map(\.char)).replacingOccurrences(of: "\u{a0}", with: " ").trimmingCharacters(in: .whitespaces))
+        }
+        guard typed else { return nil }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines
+    }
+
+    /// The text to give back for `rows`: the sent messages it is, verbatim,
+    /// when it matches the last of them (Claude Code joins queued prompts
+    /// with a newline, and wraps long ones), else the rows as lines.
+    static func restored(_ rows: [String], sent: [String]) -> String {
+        let shown = squeezed(rows.joined())
+        for k in stride(from: min(sent.count, 6), through: 1, by: -1) {
+            let tail = sent.suffix(k)
+            if squeezed(tail.joined()) == shown { return tail.joined(separator: "\n") }
+        }
+        return rows.joined(separator: "\n")
+    }
+
+    private static func squeezed(_ s: String) -> String { String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.map(Character.init)) }
+
+    private static func isRule(_ row: [Cell]) -> Bool {
+        guard let first = row.first(where: { !$0.char.isWhitespace }) else { return false }
+        return "─━".contains(first.char)
+    }
+
+    private struct Cell { let char: Character; let dim: Bool; let inverse: Bool }
+
+    /// A row's characters with whether each is drawn dim or inverted (a
+    /// drawn cursor), its SGR codes read and dropped.
+    private static func cells(_ row: Substring) -> [Cell] {
+        var out: [Cell] = []
+        var dim = false, inverse = false
+        var i = row.startIndex
+        while i < row.endIndex {
+            if row[i] == "\u{1B}" {
+                let next = row.index(after: i)
+                guard next < row.endIndex, row[next] == "[" else { i = next; continue }
+                var j = row.index(after: next)
+                while j < row.endIndex, !(row[j].isLetter || row[j] == "~") { j = row.index(after: j) }
+                guard j < row.endIndex else { break }
+                if row[j] == "m" {
+                    let params = row[row.index(after: next)..<j].split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+                    var p = 0
+                    while p < params.count {
+                        switch params[p] {
+                        case 0: dim = false; inverse = false
+                        case 2: dim = true
+                        case 22: dim = false
+                        case 7: inverse = true
+                        case 27: inverse = false
+                        // A colour's own numbers are not codes.
+                        case 38, 48, 58: p += params.indices.contains(p + 1) && params[p + 1] == 2 ? 4 : 2
+                        default: break
+                        }
+                        p += 1
+                    }
+                }
+                i = row.index(after: j)
+                continue
+            }
+            out.append(Cell(char: row[i], dim: dim, inverse: inverse))
+            i = row.index(after: i)
+        }
+        return out
+    }
+}
+
 /// The line a working agent shows above its input box: Claude Code's
 /// spinner ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting
 /// for 3 background agents to finish") or Codex's "• Working (12s • esc to

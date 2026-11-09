@@ -253,6 +253,58 @@ final class ClaudeSuggestionTests: XCTestCase {
     }
 }
 
+/// Stopped before it answers, Claude Code puts the prompt back in its
+/// input box; the phone takes it from there (rows as Claude Code 2.1 draws them).
+final class ClaudeInputTests: XCTestCase {
+    private let rule = "\u{1B}[38;5;244m────────────────────\u{1B}[39m"
+    private let status = "  \u{1B}[38;5;39mOpus\u{1B}[38;5;246m \u{1B}[2m│\u{1B}[0m 22%"
+
+    private func screen(_ box: [String]) -> String {
+        (["\u{1B}[38;5;246m\u{1B}[48;5;237m❯ \u{1B}[38;5;231mearlier message\u{1B}[39m", "⏺ An answer.", rule] + box + [rule, status]).joined(separator: "\r\n")
+    }
+
+    func testRestoredPrompt() {
+        let s = screen(["\u{1B}[39m❯ alpha message one"])
+        XCTAssertEqual(ClaudeInput.typedRows(ansi: s), ["alpha message one"])
+    }
+
+    func testRestoredLinesAndADrawnCursor() {
+        let s = screen(["\u{1B}[39m❯ gamma line one", "  gamma line two\u{1B}[7m \u{1B}[27m"])
+        XCTAssertEqual(ClaudeInput.typedRows(ansi: s), ["gamma line one", "gamma line two"])
+    }
+
+    func testEmptyBoxAndDimTextAreNothing() {
+        XCTAssertNil(ClaudeInput.typedRows(ansi: screen(["\u{1B}[38;5;246m❯ \u{1B}[39m"])))
+        XCTAssertNil(ClaudeInput.typedRows(ansi: screen(["❯ \u{1B}[2mrun the tests\u{1B}[0m"])))
+        // The cursor sits on the placeholder's first letter.
+        XCTAssertNil(ClaudeInput.typedRows(ansi: screen(["❯ \u{1B}[7mT\u{1B}[0;2mry \"fix lint errors\"\u{1B}[0m"])))
+    }
+
+    func testA256ColourIsNotDim() {
+        // 38;5;2 is green, not SGR 2.
+        XCTAssertEqual(ClaudeInput.typedRows(ansi: screen(["❯ \u{1B}[38;5;2mgreen words\u{1B}[39m"])), ["green words"])
+    }
+
+    func testNoBoxUnderTheLastPromptLine() {
+        XCTAssertNil(ClaudeInput.typedRows(ansi: "❯ hello there\r\nsome output\r\n"))
+    }
+
+    func testRestoredAsSentWhenTheTerminalWrappedIt() {
+        let sent = ["older", "a long message that the terminal wrapped onto two rows"]
+        XCTAssertEqual(ClaudeInput.restored(["a long message that the terminal", "wrapped onto two rows"], sent: sent), sent[1])
+    }
+
+    func testQueuedPromptsComeBackOnTheirOwnLines() {
+        XCTAssertEqual(ClaudeInput.restored(["queued two", "queued three"], sent: ["first", "queued two", "queued three"]),
+                       "queued two\nqueued three")
+    }
+
+    func testUnknownTextComesBackAsDrawn() {
+        XCTAssertEqual(ClaudeInput.restored(["typed on the Mac", "second row"], sent: ["something else"]),
+                       "typed on the Mac\nsecond row")
+    }
+}
+
 @MainActor
 final class AgentListMoveTests: XCTestCase {
     private func move(_ id: String, to offset: Int, in items: [String], group: Set<String>? = nil) -> [String] {

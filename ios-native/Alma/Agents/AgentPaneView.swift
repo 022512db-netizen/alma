@@ -393,6 +393,8 @@ private struct AgentChatView: View {
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
+    /// The prompt a Stop gave back, on its way to the message field.
+    @State private var restoredPrompt: RestoredPrompt?
     /// The list of subagents at work, unfolded from their pill.
     @State private var subagentsShown = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS_OPEN"] == "1"
     /// The subagent whose transcript is open.
@@ -476,7 +478,7 @@ private struct AgentChatView: View {
                                 .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
                         }
                         if showsWorking {
-                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart)
+                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stop: stop)
                                 .transition(.floatUp)
                         } else {
                             Spacer(minLength: 0)
@@ -488,7 +490,7 @@ private struct AgentChatView: View {
                 }
                 AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                              focusRequest: composerFocus) { message in
+                              focusRequest: composerFocus, restoredPrompt: restoredPrompt) { message in
                     if pane.commandShowsOnScreen(message) { showScreen() }
                     suggestion = nil
                     sentCount += 1
@@ -569,6 +571,17 @@ private struct AgentChatView: View {
         }
         guard !Task.isCancelled else { return }
         withAnimation(Motion.snappy) { answered = nil }
+    }
+
+    /// Stops the turn; a prompt Claude Code gives back goes into the
+    /// message field, once, to edit and send again.
+    private func stop() {
+        Haptics.impact(.light)
+        let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.queued.map(\.text)
+        Task {
+            guard let text = await agents.stop(pane, sent: sent) else { return }
+            restoredPrompt = RestoredPrompt(text: text)
+        }
     }
 
     /// Claude Code thinks up its suggestion a moment after a turn ends, so
@@ -837,6 +850,7 @@ private struct WorkingBar: View {
     let activity: String?
     /// When the user's message that started this turn was written.
     let turnStart: Date?
+    let stop: () -> Void
     @State private var appeared = Date()
 
     /// The turn's start, unless the transcript's is missing or implausible
@@ -881,13 +895,6 @@ private struct WorkingBar: View {
         .padding(.trailing, 6)
         .frame(height: 44)
         .floatingChrome(Capsule(), interactive: false)
-    }
-}
-
-extension WorkingBar {
-    private func stop() {
-        Haptics.impact(.light)
-        Task { try? await agents.sendKeys(pane, ["esc"]) }
     }
 }
 
@@ -1423,6 +1430,13 @@ private enum AgentComposerDrafts {
     }
 }
 
+/// A prompt the agent gave back when stopped. Each is its own, so the same
+/// words stopped twice still land.
+struct RestoredPrompt: Equatable {
+    let id = UUID()
+    let text: String
+}
+
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
@@ -1433,6 +1447,7 @@ private struct AgentComposer: View {
     var placeholder = "Message"
     var suggestion: String? = nil
     var focusRequest = 0
+    var restoredPrompt: RestoredPrompt? = nil
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -1616,6 +1631,13 @@ private struct AgentComposer: View {
             if text.isEmpty { text = draft.text }
             if attachments.isEmpty { attachments = draft.attachments }
         }
+        .onChange(of: restoredPrompt) { _, prompt in
+            guard let prompt else { return }
+            // In front of anything typed meanwhile: it was written first.
+            let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            text = typed.isEmpty ? prompt.text : prompt.text + "\n" + typed
+            draftFocus += 1
+        }
         .onChange(of: text) { old, now in
             if ctrlArmed, let ch = ControlKey.typedCharacter(from: old, to: now) {
                 // The character was the chord's: it leaves the draft.
@@ -1644,39 +1666,51 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's suggested next prompt: tap to send it as is, or
-    /// long-press to put it in the message field and edit it first.
+    /// Claude Code's suggested next prompt: a tap on its words puts it in
+    /// the message field (a tap there that sent it went off by accident
+    /// too easily); the arrow beside them sends it as is.
     private func suggestionChip(_ suggestion: String) -> some View {
-        Button {
-            Haptics.impact(.light)
-            send(suggestion)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(Theme.accent)
-                Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+        HStack(spacing: 0) {
+            Button {
+                Haptics.selection()
+                take(suggestion)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+                    Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .font(.subheadline)
+                .padding(.leading, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Suggested: \(suggestion)")
+            .accessibilityHint("Puts it in the message field")
+            Button {
+                Haptics.impact(.light)
+                send(suggestion)
+            } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title3)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
             }
-            .font(.subheadline)
-            .padding(.leading, 14)
-            .padding(.trailing, 10)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.pressable)
+            .disabled(sending)
+            .accessibilityLabel("Send suggestion")
         }
-        .buttonStyle(.pressable)
-        .disabled(sending)
-        .contextMenu {
-            Button("Send", systemImage: "arrow.up") { send(suggestion) }
-            Button("Edit", systemImage: "pencil") { text = suggestion }
-        }
-        .accessibilityLabel("Send suggestion: \(suggestion)")
-        .accessibilityAction(named: "Edit") { text = suggestion }
         .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
+    private func take(_ suggestion: String) {
+        text = suggestion
+        draftFocus += 1
     }
 
     private func attach(_ item: PhotosPickerItem) async {

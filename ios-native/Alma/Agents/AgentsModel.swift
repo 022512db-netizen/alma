@@ -308,6 +308,28 @@ final class AgentsModel {
         try await rpc("pane.send_keys", ["pane_id": .string(pane.id), "keys": .array(keys.map { .string($0) })])
     }
 
+    /// Stops the agent's turn (Esc). Claude Code, stopped before it
+    /// answers, puts the prompt back in its input box: that text is taken
+    /// out of the box and returned, for the phone's own field. Left there,
+    /// the next message would be typed onto its end and sent with it.
+    /// `sent`: the user's latest messages, oldest first, to give the
+    /// prompt back as written rather than as the terminal wrapped it.
+    func stop(_ pane: HerdrPane, sent: [String]) async -> String? {
+        try? await sendKeys(pane, ["esc"])
+        guard pane.agent == "claude" else { return nil }
+        for delay in [0.3, 0.5, 0.7, 1.0, 1.5] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard let before = try? await self.screen(pane, ansi: true),
+                  let rows = ClaudeInput.typedRows(ansi: before) else { continue }
+            // ⌃U clears a row, and one more each joins it to the row above.
+            try? await sendKeys(pane, Array(repeating: "ctrl+u", count: rows.count * 2 + 1))
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let after = try? await self.screen(pane, ansi: true), ClaudeInput.typedRows(ansi: after) == nil else { return nil }
+            return ClaudeInput.restored(rows, sent: sent)
+        }
+        return nil
+    }
+
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
         try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
     }
