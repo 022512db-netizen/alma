@@ -82,7 +82,7 @@ func TestE2ERemoteBrowserOpen(t *testing.T) {
 		}
 		ui.Column(c).Grow(1).FillHeight().Children(func() { a.hdtRemoteScreen(c, pal, pane, func() {}) })
 	})
-	a.hdtStartRemoteOpen("mini", "Studio Mac", b, "https://claude.ai/artifact/5cSem39UQ1RgUmtimnwRcB")
+	a.hdtStartRemoteOpen("mini", "Studio Mac", b, "https://claude.ai/artifact/5cSem39UQ1RgUmtimnwRcB", nil)
 	shown = true
 	tt.Frame()
 	hdtSettle(p, tt, 300*time.Millisecond)

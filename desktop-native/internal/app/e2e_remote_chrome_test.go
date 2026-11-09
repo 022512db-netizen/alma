@@ -126,7 +126,7 @@ func TestE2ERemoteBrowserChrome(t *testing.T) {
 		return r.X + float32(x)*r.W/float32(ls.Width), r.Y + float32(y)*r.H/float32(ls.Height)
 	}
 
-	a.hdtStartRemoteOpen("mini", "Studio Mac", b, site.URL+"/")
+	a.hdtStartRemoteOpen("mini", "Studio Mac", b, site.URL+"/", nil)
 	waitTitle("the page", "Orders · Acme Admin")
 	if a.hdt().remoteTab["mini"] <= 0 {
 		t.Fatalf("not a Chrome tab: %+v", a.hdt().remoteTab)
@@ -188,7 +188,7 @@ func TestE2ERemoteBrowserChrome(t *testing.T) {
 	waitTitle("back", "Search: paid")
 
 	// A second link from the conversation: a second tab, the strip shows.
-	a.hdtStartRemoteOpen("mini", "Studio Mac", b, site.URL+"/orders/1043")
+	a.hdtStartRemoteOpen("mini", "Studio Mac", b, site.URL+"/orders/1043", nil)
 	p.until(t, "two tabs", 20*time.Second, tt, func() bool { return len(state().Tabs) == 2 })
 	waitTitle("the second tab", "Order #1043")
 	if !tt.HasText("Search: paid") {

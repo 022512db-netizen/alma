@@ -33,7 +33,7 @@ func (a *App) hdtOpenLinkThere(link string, mods ui.Modifiers) bool {
 		return false
 	}
 	sel := a.hdcSelection()
-	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil {
+	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil || a.hdt().linksHere[sel.HostID] {
 		return false
 	}
 	a.hdtOpenOnRemote(sel.HostID, sel.HostName, sel.Store.Backend, link)
@@ -42,13 +42,21 @@ func (a *App) hdtOpenLinkThere(link string, mods ui.Modifiers) bool {
 
 // hdtOpenOnRemote opens link in host's browser and shows its window.
 func (a *App) hdtOpenOnRemote(hostID, hostName string, b *herdr.Backend, link string) {
-	a.hdtStartRemoteOpen(hostID, hostName, b, link)
-	a.navigate(herdr.ScreenRoute(hostID))
+	route := herdr.ScreenRoute(hostID)
+	a.hdtStartRemoteOpen(hostID, hostName, b, link, func() {
+		// It didn't open there: back to the conversation, not that
+		// computer's whole screen.
+		if a.cvRoute() == route {
+			a.goBack()
+		}
+	})
+	a.navigate(route)
 }
 
 // hdtStartRemoteOpen asks host to open link; its Remote Screen shows
 // "Opening…" until the window is known, then that window alone.
-func (a *App) hdtStartRemoteOpen(hostID, hostName string, b *herdr.Backend, link string) {
+// failed runs when it didn't open there.
+func (a *App) hdtStartRemoteOpen(hostID, hostName string, b *herdr.Backend, link string, failed func()) {
 	s := a.hdt()
 	s.remoteOpening[hostID] = link
 	go func() {
@@ -60,8 +68,13 @@ func (a *App) hdtStartRemoteOpen(hostID, hostName string, b *herdr.Backend, link
 				return // another link since, or the page was left
 			}
 			delete(s.remoteOpening, hostID)
+			if err != nil && failed != nil {
+				failed()
+			}
 			if errors.Is(err, herdr.ErrOpenURLUnsupported) {
-				// That computer's Alma is older: open it here, as before.
+				// That computer's Alma is older: open it here, as before,
+				// and its next links too, until it's updated (a restart).
+				s.linksHere[hostID] = true
 				openExternal(link)
 				a.showToast(i18n.T("herdr.remoteBrowser.unsupported", "{{name}}'s Alma can't open links yet, so it opened here. Update Alma there.", "name", hostName))
 				return

@@ -45,6 +45,9 @@ type hdtState struct {
 	// instead of the screen. browsers are those pages while shown.
 	remoteTab map[string]int
 	browsers  map[string]*hdtBrowserState
+	// linksHere are the computers whose Alma can't open links (too old):
+	// their links open on this computer, without a trip to their screen.
+	linksHere map[string]bool
 
 	// Prefs (origin's localStorage keys).
 	prefsRead bool
@@ -98,7 +101,7 @@ func (a *App) hdt() *hdtState {
 	s := hdtStates[a]
 	if s == nil {
 		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, sims: map[string]*hdtSimState{},
-			remoteWin: map[string]int{}, remoteOpening: map[string]string{},
+			remoteWin: map[string]int{}, remoteOpening: map[string]string{}, linksHere: map[string]bool{},
 			remoteTab: map[string]int{}, browsers: map[string]*hdtBrowserState{},
 			mode: "reflow", size: 0, dockW: 340}
 		hdtStates[a] = s
