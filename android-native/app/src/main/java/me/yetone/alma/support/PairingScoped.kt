@@ -59,6 +59,22 @@ object PairingScoped {
         s.set(MIGRATED, "1")
     }
 
+    /**
+     * A computer paired again under a new code: what was kept for its old
+     * pairing (unsent messages, drafts, picks) moves to the new one. A value
+     * the new pairing already has wins; the old keys are dropped.
+     */
+    fun adopt(fromId: String, toId: String) {
+        if (fromId.isEmpty() || toId.isEmpty() || fromId == toId) return
+        val s = store
+        for (k in keys) {
+            val v = s.get(key(k, fromId)) ?: continue
+            val target = key(k, toId)
+            if (!s.contains(target)) s.set(target, v)
+            s.set(key(k, fromId), null)
+        }
+    }
+
     /** A forgotten computer's stored state goes with it. */
     fun forget(pairingId: String) {
         if (pairingId.isEmpty()) return

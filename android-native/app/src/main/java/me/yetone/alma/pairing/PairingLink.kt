@@ -56,6 +56,21 @@ data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant,
         }
 
     fun isSameMac(other: PairingLink) = link.target == other.target && link.code == other.code
+
+    /**
+     * Whether this pairing is a re-pair of the computer [older] was paired
+     * with: the same relay, the same computer name (learned from
+     * /api/health), but a new code. Pairing again after the Mac regenerated
+     * its code used to leave the old pairing beside the new one, two rows
+     * with one name, and the old one (its dead code, its dead tunnel) could
+     * come back on screen and sit at "Reconnecting" for good. A name match
+     * alone never retires anything: the Mac must also prove the old code
+     * replaced (RelayTunnel.probeReplaced).
+     */
+    fun supersedes(older: Pairing): Boolean =
+        id != older.id && link.e2e && older.link.e2e &&
+            link.target == older.link.target && link.code != older.link.code &&
+            name != null && name == older.name
 }
 
 /** The saved pairings and which one is on screen. */
@@ -116,6 +131,9 @@ object PairingStore {
         all[i] = all[i].copy(name = name)
         write(all)
     }
+
+    /** The pairings [newer] is a re-pair of (see [Pairing.supersedes]). */
+    fun superseded(newer: Pairing, among: List<Pairing>): List<Pairing> = among.filter { newer.supersedes(it) }
 
     fun remove(id: String) {
         write(rows().filter { it.id != id })

@@ -446,6 +446,14 @@ class AppModel {
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.app.error("bootstrap failed: ${e.message}")
+            // Requests that only waited on the failed dial carry a plain
+            // Closed; the tunnel itself remembers why.
+            val b = api.backend
+            if (e is RelayError.PairingReplaced || (b as? RelayBackend)?.tunnel?.pairingReplaced == true) {
+                status = ConnectionStatus.Offline(RelayError.PairingReplaced().message ?: "Pair again")
+                activePairingReplaced(b)
+                return
+            }
             if (socket?.isConnected == true) {
                 // The live socket says the Mac is there: one request failing
                 // (a slow answer, one endpoint's error) is not a lost link.
@@ -478,11 +486,53 @@ class AppModel {
         scope.launch {
             val name = runCatching { api.macName() }.getOrNull() ?: return@launch
             val i = pairings.indexOfFirst { it.id == id }
-            if (i < 0 || pairings[i].name == name) return@launch
-            PairingStore.setName(name, id)
-            pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name) }
-            if (pairing?.id == id) pairing = pairing?.copy(name = name)
+            if (i < 0) return@launch
+            if (pairings[i].name != name) {
+                PairingStore.setName(name, id)
+                pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name) }
+                if (pairing?.id == id) pairing = pairing?.copy(name = name)
+            }
+            retireSuperseded(id)
         }
+    }
+
+    /**
+     * [id] answered with its name: an older pairing of the same computer
+     * (same relay, same name, a code the Mac has since replaced) is the one
+     * this re-pair replaces. It goes, and what was kept for it moves here,
+     * so the dead code can never be put back on screen (a tap on its row,
+     * a notification it posted, the fallback after a Forget).
+     */
+    private fun retireSuperseded(id: String) {
+        val current = pairings.firstOrNull { it.id == id } ?: return
+        for (old in PairingStore.superseded(current, pairings)) {
+            scope.launch {
+                val replaced = runCatching { RelayTunnel(old.link.target, old.link.code).probeReplaced() }.getOrDefault(false)
+                if (!replaced) return@launch
+                if (pairings.none { it.id == old.id } || pairing?.id == old.id) return@launch
+                Log.app.info("pairing ${old.id} was replaced by $id (same computer, new code); dropping it")
+                retire(old, into = id)
+            }
+        }
+    }
+
+    /** The computer on screen proved its code replaced: hand over to its re-pair if there is one. */
+    private fun activePairingReplaced(b: Backend) {
+        val old = pairing ?: return
+        if (backend !== b) return
+        val successor = pairings.firstOrNull { it.supersedes(old) } ?: return
+        Log.app.info("pairing ${old.id} was replaced by ${successor.id} (same computer, new code); switching")
+        switchTo(successor.id, force = true)
+        retire(old, into = successor.id)
+        loadComposerPicks()
+    }
+
+    private fun retire(old: Pairing, into: String) {
+        PairingScoped.adopt(old.id, into)
+        PairingStore.remove(old.id)
+        DeviceIdentity.forget(old.link)
+        me.yetone.alma.agents.AgentCache.forPairing(old.id)?.clear()
+        pairings = PairingStore.loadAll()
     }
 
     suspend fun refreshThreads() {

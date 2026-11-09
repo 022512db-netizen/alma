@@ -107,6 +107,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var installedAt: Long? = null
     private var lanUpgrade: Job? = null
     private var tryingDirect = false
+    /** The Mac proved this code was replaced: every dial from now on is pointless. */
+    @Volatile var pairingReplaced = false
+        private set
     val routeSwitch = RouteSwitchMarker()
     val isSwitchingRoute: Boolean get() = routeSwitch.active
 
@@ -245,6 +248,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             TunnelState.Connecting -> return@withContext waitReady()
             else -> Unit
         }
+        if (pairingReplaced) throw RelayError.PairingReplaced()
         epoch += 1
         Log.relay.info("tunnel dialing (epoch $epoch)")
         val myEpoch = epoch
@@ -298,6 +302,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val reason = dialFailureReason(e.status, e.cause ?: e)
                 fail(reason)
                 throw RelayError.Closed(reason)
+            } catch (e: DialError.Replaced) {
+                if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+                pairingReplaced = true
+                val replaced = RelayError.PairingReplaced()
+                fail(replaced.message ?: "pairing replaced")
+                throw replaced
             } catch (e: DialError.Failed) {
                 if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
                 fail(e.message ?: "Relay tunnel closed")
@@ -360,6 +370,28 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     suspend fun close() = withContext(actor) { teardown("Client disconnected") }
 
+    /**
+     * One handshake through the relay, only to learn whether the Mac has
+     * replaced this code (it answers a retired code with a signed
+     * pairing-replaced). Anything else, a working handshake included, is
+     * false; the link is dropped either way and nothing is installed.
+     */
+    suspend fun probeReplaced(): Boolean = withContext(actor) {
+        if (pairingReplaced) return@withContext true
+        val url = relayURL ?: return@withContext false
+        try {
+            dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null).ws.cancel()
+            false
+        } catch (e: DialError.Replaced) {
+            pairingReplaced = true
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun fail(reason: String) {
         Log.relay.error("tunnel failed: $reason")
         val since = installedAt
@@ -405,6 +437,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private sealed class DialError(message: String, cause: Throwable? = null) : Exception(message, cause) {
         class Unreachable(val status: Int?, cause: Throwable) : DialError("unreachable", cause)
         class Failed(message: String) : DialError(message)
+        /** The Mac proved it replaced this pairing code. */
+        class Replaced : DialError("pairing replaced")
     }
 
     private fun describeError(e: Throwable): String = when (e) {
@@ -471,7 +505,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             }
                             return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c))
                         }
-                        "err" -> throw DialError.Failed("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}")
+                        "err" -> {
+                            if (RelayCrypto.isPairingReplaced(obj, code, myNonce)) throw DialError.Replaced()
+                            throw DialError.Failed("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}")
+                        }
                         else -> continue
                     }
                 }

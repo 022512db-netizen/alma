@@ -37,6 +37,26 @@ object RelayCrypto {
 
     fun randomNonce16(): ByteArray = ByteArray(16).also { random.nextBytes(it) }
 
+    /** The `err` a Mac answers with for a code it replaced (PAIRING_REPLACED in src/lib/relayE2E/session.ts). */
+    const val PAIRING_REPLACED = "pairing-replaced"
+
+    /**
+     * What a Mac signs when it answers for a code it replaced
+     * (pairingReplacedProof in src/lib/relayE2E/crypto.ts): HMAC-SHA256 keyed
+     * with the old code over "alma-pairing-replaced" + the phone's nonce. Only
+     * the old code's holder can make it, so the relay cannot talk the phone
+     * into giving up a pairing.
+     */
+    fun pairingReplacedProof(code: String, nonce: ByteArray): ByteArray =
+        hmacSha256(code.toByteArray(), "alma-pairing-replaced".toByteArray() + nonce)
+
+    /** Whether a handshake `err` frame proves [code] was replaced on the Mac. */
+    fun isPairingReplaced(err: me.yetone.alma.support.JsonValue, code: String, nonce: ByteArray): Boolean {
+        if (err["message"]?.string != PAIRING_REPLACED) return false
+        val proof = err["proof"]?.string?.let { Base64URL.decode(it) } ?: return false
+        return timingSafeEqual(proof, pairingReplacedProof(code, nonce))
+    }
+
     fun sha256(vararg parts: ByteArray): ByteArray {
         val md = MessageDigest.getInstance("SHA-256")
         parts.forEach { md.update(it) }
@@ -187,4 +207,6 @@ sealed class RelayError(message: String) : Exception(message) {
     class Peer(m: String) : RelayError(m)
     class Closed(m: String) : RelayError(m)
     class Upstream(m: String) : RelayError(m)
+    /** The Mac replaced this pairing code; only pairing again helps. */
+    class PairingReplaced : RelayError("This computer's pairing code was changed. Pair again.")
 }
