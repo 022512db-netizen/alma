@@ -640,6 +640,9 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
 	if a.rc.parent != nil { // updates, onboarding: this computer's (rc_host.go)
 		a.cvMainCover(c, p)
+		// The parent's View doesn't run while a remote chat shows, so its
+		// Software Update dialog draws here, over the remote chat.
+		a.rc.parent.cvUpdaterDialog(c, p)
 		return
 	}
 	st := a.cvApp()

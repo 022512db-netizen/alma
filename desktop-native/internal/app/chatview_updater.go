@@ -252,7 +252,10 @@ func (a *App) cvUpdaterCheck() {
 // ---- the dialog ----
 
 // cvOpenUpdater opens the Software Update dialog (setIsUpdaterOpen(true)).
+// The update is this computer's, so a remote chat's badge opens its
+// parent's dialog (rc_host.go): the remote chat draws no dialog of its own.
 func (a *App) cvOpenUpdater() {
+	a = a.rcRoot()
 	st := a.cvApp()
 	st.updOpen = true
 	if aboutUpd.status == "downloading" {
@@ -263,7 +266,7 @@ func (a *App) cvOpenUpdater() {
 	}
 }
 
-func (a *App) cvCloseUpdater() { a.cvApp().updOpen = false }
+func (a *App) cvCloseUpdater() { a.rcRoot().cvApp().updOpen = false }
 
 // cvUpdHTML is formatReleaseNotes's tag strip.
 var cvUpdHTML = regexp.MustCompile(`<[^>]+>`)
