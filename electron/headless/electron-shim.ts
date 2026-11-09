@@ -322,6 +322,14 @@ export const systemPreferences = {
         if (mediaType === 'screen' && nativeScreenAccess !== null) return nativeScreenAccess ? 'granted' : 'denied';
         return 'granted';
     },
+    // Accessibility as the native app holds it (its power feed). The app
+    // does the asking, so `prompt` only reads; without the feed, false.
+    // Missing, every caller threw: computerUseManager's adoptOrReplace among
+    // them, which then kept the daemon an Alma that quit for an update left
+    // behind, and the phone's remote screen was refused for good.
+    isTrustedAccessibilityClient(_prompt?: boolean): boolean {
+        return nativeAccessibility === true;
+    },
     askForMediaAccess: async (_mediaType: string): Promise<boolean> => true,
     getColor(_color: string): string { return '#000000'; },
     getAccentColor(): string { return '0000ff'; },
@@ -357,6 +365,7 @@ interface ShimDisplay {
 }
 let nativeDisplays: Array<ShimDisplay & { primary: boolean }> | null = null;
 let nativeScreenAccess: boolean | null = null;
+let nativeAccessibility: boolean | null = null;
 
 function shimRect(v: unknown): ShimRect | null {
     if (!v || typeof v !== 'object') return null;
@@ -438,14 +447,15 @@ export const powerMonitor = {
     /** Whether the native app's main window has focus (headless only). */
     nativeFocused(): boolean { return nativeFocused; },
     /** The native app's feed (headless only); returns an error message or null. */
-    nativeUpdate(update: { idleSeconds?: unknown; focused?: unknown; event?: unknown; displays?: unknown; screenAccess?: unknown }): string | null {
-        const { idleSeconds, focused, event, displays, screenAccess } = update || {};
+    nativeUpdate(update: { idleSeconds?: unknown; focused?: unknown; event?: unknown; displays?: unknown; screenAccess?: unknown; accessibility?: unknown }): string | null {
+        const { idleSeconds, focused, event, displays, screenAccess, accessibility } = update || {};
         if (displays !== undefined) {
             const list = shimDisplays(displays);
             if (!list) return 'displays must be a non-empty list of {id, bounds}';
             nativeDisplays = list;
         }
         if (screenAccess !== undefined) nativeScreenAccess = screenAccess === true;
+        if (accessibility !== undefined) nativeAccessibility = accessibility === true;
         if (idleSeconds !== undefined) {
             if (typeof idleSeconds !== 'number' || !Number.isFinite(idleSeconds) || idleSeconds < 0) return 'idleSeconds must be a number >= 0';
             nativeIdle = { seconds: idleSeconds, at: Date.now() };

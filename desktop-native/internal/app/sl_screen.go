@@ -16,10 +16,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// slPowerScreen adds displays and screenAccess to a power feed update.
+// slPowerScreen adds displays, screenAccess and accessibility to a power
+// feed update. The server's computer-use manager compares the two grants
+// with a helper daemon it finds already running, and replaces one that
+// lacks them (one an Alma that quit for an update left behind).
 func slPowerScreen(update map[string]any) {
 	if granted, known := slScreenAccess(); known {
 		update["screenAccess"] = granted
+	}
+	if granted, known := slAXAccess(); known {
+		update["accessibility"] = granted
 	}
 	if !mygo.App.IsReady() {
 		return

@@ -92,8 +92,21 @@ async function serve(options: CliOptions) {
         process.exit(1);
     }
 
-    const shutdown = () => {
+    let shuttingDown = false;
+    const shutdown = async () => {
+        if (shuttingDown) return;
+        shuttingDown = true;
         console.log('\n[alma-server] Shutting down...');
+        // The Computer Use helper outlives a plain exit; left running, macOS
+        // charges its Screen Recording to this Alma once it is gone (after an
+        // update, to the replaced one), and the next Alma's remote screen
+        // would be refused through it.
+        try {
+            const { stopComputerUseForExit } = await import('../tools/computerUseManager.js');
+            await stopComputerUseForExit(2_000);
+        } catch (err) {
+            console.error('[alma-server] Could not stop the computer-use helper:', err);
+        }
         process.exit(0);
     };
     process.on('SIGINT', shutdown);

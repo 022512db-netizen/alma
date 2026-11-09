@@ -624,7 +624,11 @@ class ComputerUseManager {
                 await this.connectOnce();
                 if (await this.adoptOrReplace()) return;
             } catch {
-                /* fall through to spawn */
+                // Never keep a daemon that could not be vetted: the poll
+                // below would otherwise find it still on the socket before
+                // ours replaces it, and adopt it after all.
+                this.conn?.close();
+                this.conn = null;
             }
 
             this.spawnDaemon(helper);
@@ -665,8 +669,20 @@ class ComputerUseManager {
      */
     private async adoptOrReplace(): Promise<boolean> {
         if (this.child) return true;
-        const appScreen = systemPreferences.getMediaAccessStatus('screen') === 'granted';
-        const appAX = systemPreferences.isTrustedAccessibilityClient(false);
+        // Each read on its own: one the host lacks (the headless shim had no
+        // isTrustedAccessibilityClient) must not skip the check altogether.
+        let appScreen = false;
+        let appAX = false;
+        try {
+            appScreen = systemPreferences.getMediaAccessStatus('screen') === 'granted';
+        } catch {
+            /* unknown: not required of the daemon */
+        }
+        try {
+            appAX = systemPreferences.isTrustedAccessibilityClient(false);
+        } catch {
+            /* unknown: not required of the daemon */
+        }
         if (!appScreen && !appAX) return true;
         let perms: { accessibility?: boolean; screen_recording?: boolean };
         try {
@@ -787,6 +803,25 @@ class ComputerUseManager {
 }
 
 export const computerUseManager = new ComputerUseManager();
+
+/**
+ * Stops the daemon before this process exits, bounded by `timeoutMs`. The
+ * headless server (the native app's backend) calls it on SIGINT/SIGTERM,
+ * where the shim's `app` never emits before-quit: without it every quit —
+ * an update's above all — left the helper running, attributed by macOS to
+ * the Alma that had quit, and the next Alma's remote screen adopted it.
+ */
+export async function stopComputerUseForExit(timeoutMs = 2_000): Promise<void> {
+    computerUseManager.markQuitting();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+        computerUseManager.shutdown().catch(() => {}),
+        new Promise<void>(resolve => {
+            timer = setTimeout(resolve, timeoutMs);
+        }),
+    ]);
+    if (timer) clearTimeout(timer);
+}
 
 // Tear down on app quit so we don't leak a daemon when the user closes Alma.
 if (app && typeof app.on === 'function') {
