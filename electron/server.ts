@@ -304,7 +304,12 @@ import { withUsageTracking } from './usage-tracking';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
-import { getAnthropicThinkingOptions, getForcedResponsesReasoningOptions, getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
+import {
+    getAnthropicThinkingOptions,
+    getForcedResponsesReasoningOptions,
+    getGoogleThinkingConfig,
+    getOpenAICompatibleOptionsKey,
+} from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -22410,10 +22415,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     const isThinkingModel =
                         pluginSdkType === 'google' ? (isClaudeModel ? modelNameHasThinking : modelSupportsReasoning) : modelSupportsReasoning;
                     if (isThinkingModel && reasoningEnabled) {
-                        googleOptions.thinkingConfig = {
-                            thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
-                            includeThoughts: true,
-                        };
+                        googleOptions.thinkingConfig = getGoogleThinkingConfig(modelId, effectiveReasoningEffort);
                     }
                     providerOptions.google = googleOptions;
                 }
@@ -22611,7 +22613,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         if (modelSupportsReasoning && reasoningEnabled) {
                             providerOptions.google = {
                                 ...(providerOptions.google || {}),
-                                thinkingConfig: { thinkingBudget: getThinkingBudget(effectiveReasoningEffort), includeThoughts: true },
+                                thinkingConfig: getGoogleThinkingConfig(modelId, effectiveReasoningEffort),
                             };
                         }
                     } else if (openCodeGoFormat === 'openai-responses') {

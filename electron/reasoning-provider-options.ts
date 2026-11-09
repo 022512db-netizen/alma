@@ -42,6 +42,91 @@ export function getThinkingBudget(effort: string): number {
 }
 
 /**
+ * Gemini 3+ (gemini-3*, gemini-3.1*, gemini-4*, …) take `thinkingConfig.thinkingLevel`;
+ * a `thinkingBudget` is rejected upstream with 400 "Thinking budget is not
+ * supported for this model. Use thinking level instead." (Discord: OpenCode Go
+ * gemini-4-argon). Gemini 2.x and unrecognized ids keep the budget.
+ */
+function parseGeminiVersion(modelId: string): { major: number; minor: number; variant: string } | null {
+    const m = /(?:^|[/:_-])gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?/i.exec(modelId);
+    if (!m) return null;
+    return { major: Number(m[1]), minor: m[2] ? Number(m[2]) : 0, variant: (m[3] || '').toLowerCase() };
+}
+
+export function geminiUsesThinkingLevel(modelId: string): boolean {
+    const v = parseGeminiVersion(modelId);
+    return !!v && v.major >= 3;
+}
+
+export type GoogleThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
+/**
+ * Alma effort → Google `thinkingLevel` (@ai-sdk/google accepts
+ * 'minimal' | 'low' | 'medium' | 'high'). Everything above high saturates at
+ * high. Gemini 3.0 Pro only accepts low/high, so its medium rounds up.
+ */
+export function getGoogleThinkingLevel(modelId: string, effort: string): GoogleThinkingLevel {
+    switch (effort) {
+        case 'low':
+            return 'low';
+        case 'medium': {
+            const v = parseGeminiVersion(modelId);
+            return v && v.major === 3 && v.minor === 0 && v.variant === 'pro' ? 'high' : 'medium';
+        }
+        default:
+            return 'high';
+    }
+}
+
+/** `google.thinkingConfig` that makes a Gemini model think at `effort` (caller ensures effort !== 'off'). */
+export function getGoogleThinkingConfig(modelId: string, effort: string): JSONObject {
+    if (geminiUsesThinkingLevel(modelId)) {
+        return { thinkingLevel: getGoogleThinkingLevel(modelId, effort), includeThoughts: true };
+    }
+    return { thinkingBudget: getThinkingBudget(effort), includeThoughts: true };
+}
+
+function thinkingLevelForBudget(budget: number): GoogleThinkingLevel {
+    if (budget <= 4096) return 'low';
+    if (budget <= 16384) return 'medium';
+    return 'high';
+}
+
+const THINKING_BUDGET_UNSUPPORTED = /thinking budget is not supported/i;
+
+/**
+ * Safety net for Gemini ids the version check doesn't recognize (aliases,
+ * proxies' renamed models): when a generateContent request carrying
+ * `thinkingConfig.thinkingBudget` comes back 400 "Thinking budget is not
+ * supported", resend it once with the equivalent `thinkingLevel`.
+ */
+export function wrapFetchWithGoogleThinkingLevelFallback(baseFetch: typeof globalThis.fetch): typeof globalThis.fetch {
+    return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const response = await baseFetch(input, init);
+        if (response.status !== 400 || typeof init?.body !== 'string' || !init.body.includes('thinkingBudget')) return response;
+        let errorText: string;
+        try {
+            errorText = await response.clone().text();
+        } catch {
+            return response;
+        }
+        if (!THINKING_BUDGET_UNSUPPORTED.test(errorText)) return response;
+        let body: any;
+        try {
+            body = JSON.parse(init.body);
+        } catch {
+            return response;
+        }
+        const thinkingConfig = body?.generationConfig?.thinkingConfig;
+        if (!thinkingConfig || typeof thinkingConfig.thinkingBudget !== 'number') return response;
+        const { thinkingBudget, ...rest } = thinkingConfig;
+        body.generationConfig.thinkingConfig = { ...rest, thinkingLevel: thinkingLevelForBudget(thinkingBudget) };
+        console.warn(`[Google] thinkingBudget rejected upstream; retrying with thinkingLevel=${body.generationConfig.thinkingConfig.thinkingLevel}`);
+        return baseFetch(input, { ...init, body: JSON.stringify(body) });
+    }) as typeof globalThis.fetch;
+}
+
+/**
  * Claude 4.6+ (Opus/Sonnet 4.6, Opus 4.7+, every 5.x) think adaptively: the
  * level travels as `output_config.effort`, and `budget_tokens` is deprecated.
  * Gateways that rewrite `enabled` → `adaptive` drop the budget, so sending only
@@ -167,7 +252,7 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
         const lowerId = ctx.modelId.toLowerCase();
         const isThinkingModel = ctx.pluginSdkType === 'google' && lowerId.includes('claude') ? lowerId.includes('thinking') : true;
         if (isThinkingModel && enabled) {
-            options.google = { thinkingConfig: { thinkingBudget: getThinkingBudget(effort), includeThoughts: true } };
+            options.google = { thinkingConfig: getGoogleThinkingConfig(ctx.modelId, effort) };
         }
     }
 

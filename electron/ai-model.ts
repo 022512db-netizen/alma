@@ -24,6 +24,7 @@ import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
 import { withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
+import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -57,7 +58,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const google = createGoogleGenerativeAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: openaiNetworkFetch,
+                fetch: wrapFetchWithGoogleThinkingLevelFallback(openaiNetworkFetch),
             });
             return google(modelId);
         }
@@ -386,7 +387,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const google = createGoogleGenerativeAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithProxy(sdkConfig.fetch),
+                fetch: wrapFetchWithGoogleThinkingLevelFallback(wrapFetchWithProxy(sdkConfig.fetch)),
                 headers: sdkConfig.headers,
             });
             return google(modelId);

@@ -1,7 +1,12 @@
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
 import {
     buildReasoningProviderOptions,
+    geminiUsesThinkingLevel,
+    getGoogleThinkingConfig,
     getOpenAICompatibleOptionsKey,
+    wrapFetchWithGoogleThinkingLevelFallback,
     mergeProviderOptions,
     type ReasoningProviderContext,
 } from './reasoning-provider-options';
@@ -146,5 +151,119 @@ describe('mergeProviderOptions', () => {
         });
         expect(mergeProviderOptions(undefined, { openai: { reasoningEffort: 'high' } })).toEqual({ openai: { reasoningEffort: 'high' } });
         expect(mergeProviderOptions({ openai: { store: false } }, undefined)).toEqual({ openai: { store: false } });
+    });
+});
+
+describe('Gemini thinkingConfig', () => {
+    it('uses thinkingLevel for Gemini 3+ and thinkingBudget for 2.x / unknown ids', () => {
+        for (const id of ['gemini-3-pro-preview', 'gemini-3-flash', 'gemini-3.1-pro-preview', 'gemini-4-argon', 'models/gemini-4-pro', 'google/gemini-3-flash', 'gemini-10-x']) {
+            expect(geminiUsesThinkingLevel(id), id).toBe(true);
+        }
+        for (const id of ['gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-thinking-exp', 'gemini-exp-1206', 'claude-sonnet-4-5-thinking', 'm1']) {
+            expect(geminiUsesThinkingLevel(id), id).toBe(false);
+        }
+    });
+
+    it('maps Alma levels onto Google thinkingLevel values', () => {
+        const level = (id: string, effort: string) => getGoogleThinkingConfig(id, effort).thinkingLevel;
+        expect(level('gemini-4-argon', 'low')).toBe('low');
+        expect(level('gemini-4-argon', 'medium')).toBe('medium');
+        for (const effort of ['high', 'xhigh', 'max', 'ultra']) expect(level('gemini-4-argon', effort)).toBe('high');
+        // Gemini 3.0 Pro only accepts low/high.
+        expect(level('gemini-3-pro-preview', 'medium')).toBe('high');
+        expect(level('gemini-3.1-pro-preview', 'medium')).toBe('medium');
+        expect(level('gemini-3-flash-preview', 'medium')).toBe('medium');
+        expect(getGoogleThinkingConfig('gemini-4-argon', 'xhigh')).toEqual({ thinkingLevel: 'high', includeThoughts: true });
+        expect(getGoogleThinkingConfig('gemini-2.5-pro', 'xhigh')).toEqual({ thinkingBudget: 131072, includeThoughts: true });
+    });
+
+    it('OpenCode Go Gemini 4 (Discord) sends thinkingLevel, never thinkingBudget', () => {
+        for (const effort of ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const) {
+            const opts = buildReasoningProviderOptions({ ...base, providerType: 'opencode-go', openCodeGoFormat: 'google', modelId: 'gemini-4-argon' }, effort);
+            expect(opts?.google?.thinkingConfig).toHaveProperty('thinkingLevel');
+            expect(opts?.google?.thinkingConfig).not.toHaveProperty('thinkingBudget');
+        }
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'google', modelId: 'gemini-3-flash' }, 'low')).toEqual({
+            google: { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } },
+        });
+    });
+});
+
+function okGeminiResponse(): Response {
+    return new Response(
+        JSON.stringify({
+            candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP', index: 0 }],
+            usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+}
+
+const budgetRejected = () =>
+    new Response(
+        JSON.stringify({ error: { code: 400, message: 'Thinking budget is not supported for this model. Use thinking level instead.', status: 'INVALID_ARGUMENT' } }),
+        { status: 400, headers: { 'content-type': 'application/json' } }
+    );
+
+describe('wrapFetchWithGoogleThinkingLevelFallback', () => {
+    it('puts thinkingLevel on the wire through @ai-sdk/google', async () => {
+        const bodies: any[] = [];
+        const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+            bodies.push(JSON.parse(String(init?.body)));
+            return okGeminiResponse();
+        }) as typeof globalThis.fetch;
+        const google = createGoogleGenerativeAI({ apiKey: 'k', baseURL: 'https://example.test/v1beta', fetch });
+        await generateText({
+            model: google('gemini-4-argon'),
+            prompt: 'hi',
+            providerOptions: { google: { thinkingConfig: getGoogleThinkingConfig('gemini-4-argon', 'high') } },
+        });
+        expect(bodies[0].generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'high', includeThoughts: true });
+    });
+
+    it('retries once with thinkingLevel when upstream rejects thinkingBudget', async () => {
+        const bodies: any[] = [];
+        const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body));
+            bodies.push(body);
+            return 'thinkingBudget' in (body.generationConfig?.thinkingConfig ?? {}) ? budgetRejected() : okGeminiResponse();
+        }) as typeof globalThis.fetch;
+        const google = createGoogleGenerativeAI({ apiKey: 'k', baseURL: 'https://example.test/v1beta', fetch: wrapFetchWithGoogleThinkingLevelFallback(fetch) });
+        const result = await generateText({
+            model: google('some-renamed-gemini'),
+            prompt: 'hi',
+            maxRetries: 0,
+            providerOptions: { google: { thinkingConfig: { thinkingBudget: 16384, includeThoughts: true } } },
+        });
+        expect(result.text).toBe('ok');
+        expect(bodies).toHaveLength(2);
+        expect(bodies[1].generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'medium', includeThoughts: true });
+    });
+
+    it('passes other 400s through untouched and retries a budget rejection only once', async () => {
+        let calls = 0;
+        const other400 = (async () => {
+            calls++;
+            return new Response('{"error":{"message":"bad"}}', { status: 400 });
+        }) as typeof globalThis.fetch;
+        const res = await wrapFetchWithGoogleThinkingLevelFallback(other400)('https://x', {
+            method: 'POST',
+            body: JSON.stringify({ generationConfig: { thinkingConfig: { thinkingBudget: 4096 } } }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('bad');
+        expect(calls).toBe(1);
+
+        calls = 0;
+        const rejecting = (async () => {
+            calls++;
+            return budgetRejected();
+        }) as typeof globalThis.fetch;
+        const res2 = await wrapFetchWithGoogleThinkingLevelFallback(rejecting)('https://x', {
+            method: 'POST',
+            body: JSON.stringify({ generationConfig: { thinkingConfig: { thinkingBudget: 4096 } } }),
+        });
+        expect(res2.status).toBe(400);
+        expect(calls).toBe(2);
     });
 });
