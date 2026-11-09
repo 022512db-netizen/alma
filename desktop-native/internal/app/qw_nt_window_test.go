@@ -12,11 +12,15 @@ import (
 // clear everywhere but the card, in both appearances. The theme's
 // background once filled all of it behind the card.
 func TestQwNtWindowClear(t *testing.T) {
-	chime, speak, use := qwNtChime, qwNtSpeak, hdnUseSystem
+	chime, speak, use, bottom := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
 	hdnUseSystem = func() bool { return false } // the card window, not Linux's system daemon
+	qwNtAtBottom = false                        // the top-right stack's tall window
 	qwNt = qwNtManager{}
-	t.Cleanup(func() { qwNtChime, qwNtSpeak, hdnUseSystem = chime, speak, use; qwNt = qwNtManager{} })
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom = chime, speak, use, bottom
+		qwNt = qwNtManager{}
+	})
 	a := New()
 	a.qwNtNotify(qwNtNotification{Title: "Inbox", Message: "2 new emails", CTA: "View"})
 	it := qwNtTop()
@@ -36,5 +40,45 @@ func TestQwNtWindowClear(t *testing.T) {
 				t.Errorf("dark=%v: window not clear at %v below the card (alpha %d)", dark, pt, al>>8)
 			}
 		}
+	}
+}
+
+// TestQwNtBottomCard: where notifications show at the bottom right
+// (Windows), the window is one card tall and the card's bottom sits
+// qwNtPadTop above the window's, whatever the card's height.
+func TestQwNtBottomCard(t *testing.T) {
+	chime, speak, use, bottom := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	hdnUseSystem = func() bool { return false }
+	qwNtAtBottom = true
+	qwNt = qwNtManager{}
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom = chime, speak, use, bottom
+		qwNt = qwNtManager{}
+	})
+	a := New()
+	a.qwNtNotify(qwNtNotification{Title: "Inbox", Message: "2 new emails"})
+	it := qwNtTop()
+	w, h := qwNtWindowSize(mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1040})
+	if want := int(qwNtPadTop*2 + qwNtCardMaxH); h != want {
+		t.Fatalf("window height %d, want %d", h, want)
+	}
+	tt := ui.NewTester(func(c *ui.Context) { a.qwNtItemView(c, it) }, w, h)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	img := tt.Image()
+	// The lowest opaque row in the card's column.
+	x, low := w/2, -1
+	for y := 0; y < h; y++ {
+		if _, _, _, al := img.At(x, y).RGBA(); al > 0x8000 {
+			low = y
+		}
+	}
+	if low < 0 {
+		t.Fatal("no card drawn")
+	}
+	if gap := h - 1 - low; gap < int(qwNtPadTop)-4 || gap > int(qwNtPadTop)+4 {
+		t.Errorf("card bottom %dpx above the window's, want about %v (card height %v)", gap, qwNtPadTop, it.cardH)
 	}
 }

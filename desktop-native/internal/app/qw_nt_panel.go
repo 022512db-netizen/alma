@@ -53,6 +53,10 @@ const (
 	qwNtRepack       = 250 * time.Millisecond  // the addon's animated setFrame
 )
 
+// qwNtAtBottom: on Windows notifications show at the bottom right, where
+// the system's own appear, over the taskbar's tray.
+var qwNtAtBottom = runtime.GOOS == "windows"
+
 // qwNtMaxVisible is MAX_VISIBLE on macOS; the fallback panel shows one
 // (qw_nt_platform.go).
 var qwNtMaxVisible = qwNtMaxVisibleFor(runtime.GOOS, os.Getenv)
@@ -280,6 +284,10 @@ func (a *App) qwNtCloseWindow(it *qwNtItem) {
 // qwNtWindowSize is the frame every card's window shares: room for a full
 // stack, within the work area.
 func qwNtWindowSize(wa mygo.Rectangle) (int, int) {
+	if qwNtAtBottom {
+		// One card, its bottom qwNtPadTop above the window's.
+		return qwNtPanelW, int(qwNtPadTop + qwNtCardMaxH + qwNtPadTop)
+	}
 	h := qwNtPanelH + (qwNtMaxVisible-1)*(qwNtCardMaxH+qwNtStackGap)
 	if wa.Height > 0 {
 		h = min(h, wa.Height-12)
@@ -288,7 +296,7 @@ func qwNtWindowSize(wa mygo.Rectangle) (int, int) {
 }
 
 // qwNtEnsureWindow creates the card's window at the top right of the
-// display under the pointer and shows it without activating it.
+// display under the pointer (bottom right on Windows, qwNtAtBottom) and shows it without activating it.
 func (a *App) qwNtEnsureWindow(it *qwNtItem) {
 	if a.win == nil || it.win != nil || it.opening {
 		return // headless: tests drive qwNtPanelView themselves
@@ -304,6 +312,9 @@ func (a *App) qwNtEnsureWindow(it *qwNtItem) {
 		wa := d.WorkArea
 		pw, ph := qwNtWindowSize(wa)
 		x, y := wa.X+wa.Width-pw-16, wa.Y+12
+		if qwNtAtBottom {
+			y = wa.Y + wa.Height - ph - 12
+		}
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Alma Notifications", Width: pw, Height: ph, X: x, Y: y,
 			Hidden: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000",
@@ -454,7 +465,13 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 	if it.exiting {
 		slot = frame.Jump(qwNtStackKey{}, slot)
 	}
-	y := -18*(1-e) + slot
+	enterY := float32(-18)
+	if qwNtAtBottom {
+		// The card sits on the window's bottom edge and rises into place.
+		slot += qwNtCardMaxH - it.cardH
+		enterY = 18
+	}
+	y := enterY*(1-e) + slot
 	scale := 0.6 + 0.4*e
 	blur := max(2*(1-e), 0)
 
