@@ -78,6 +78,7 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     /// Every tab under its workspace instead of Working and Settled.
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    @AppStorage("agents.needsYouFolded") private var needsYouFolded = false
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
     /// The chats pinned to the top, per computer, in the order they were
@@ -301,15 +302,14 @@ struct AgentsHomeView: View {
     private func needsYouSection(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         let rows = AgentAttention.needsYou(snapshot, urgent: urgent)
         Section {
-            ForEach(rows, id: \.tab.id) { row in
-                tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
+            if !needsYouFolded {
+                ForEach(rows, id: \.tab.id) { row in
+                    tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
+                }
             }
         } header: {
             if !rows.isEmpty {
-                Text("Needs You")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Text.secondary)
-                    .textCase(nil)
+                foldHeader("Needs You", count: rows.count, folded: $needsYouFolded)
             }
         }
         .listSectionSeparator(.hidden)
