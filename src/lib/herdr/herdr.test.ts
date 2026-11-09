@@ -115,6 +115,21 @@ Do you want to make this edit?    │ + let a = 2
         expect(p.options.map(o => o.label)).toEqual(['Yes', 'Yes, allow all edits', 'No']);
     });
 
+    it("reads Claude's trust-this-folder screen, which Chat answers like any other question", () => {
+        const p = parse(
+            [
+                ' Accessing workspace:',
+                ' /work/app',
+                ' Quick safety check: Is this a project you created or one you trust?',
+                ' ❯ 1. Yes, I trust this folder',
+                '   2. No, exit',
+                ' Enter to confirm · Esc to cancel',
+            ].join('\n')
+        );
+        expect(p.options.map(o => o.label)).toEqual(['Yes, I trust this folder', 'No, exit']);
+        expect(p.cursor).toBe(0);
+    });
+
     it('finds no prompt in plain output', () => {
         expect(parsePrompt('$ ls\nREADME.md\n1. only one item')).toBeNull();
     });

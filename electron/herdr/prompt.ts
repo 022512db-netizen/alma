@@ -57,3 +57,26 @@ export function trustPrompt(screen: string): string | null {
     if (!asks.length) return null;
     return asks.find(r => r.includes('?')) ?? asks[0];
 }
+
+/** The bottom line a screen shows: where a shell's cursor is when it waits. */
+function lastLine(screen: string): string {
+    const rows = screen.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    while (rows.length && !rows[rows.length - 1].trim()) rows.pop();
+    return rows[rows.length - 1] ?? '';
+}
+
+/**
+ * A yes/no question a shell's startup waits on ("[oh-my-zsh] Would you
+ * like to update? [Y/n]"). It reads one key, so a command typed at it loses
+ * its first letter ("laude: command not found"). Returns the question.
+ */
+export function shellQuestion(screen: string): string | null {
+    const line = lastLine(screen).trim();
+    return /(\[(y\/n|yes\/no)\]|\((y\/n|yes\/no)\))\s*[:?]?$/i.test(line) ? line : null;
+}
+
+/** Whether the bottom line ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`…). */
+export function looksLikeShellPrompt(screen: string): boolean {
+    const line = lastLine(screen).trim();
+    return /[%$#>❯➜λ»→✗)\]]$/u.test(line) || /^[➜❯→λ]\s/u.test(line);
+}

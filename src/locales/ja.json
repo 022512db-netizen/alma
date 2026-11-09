@@ -5072,7 +5072,8 @@
             "remove": "削除",
             "tooBig": "{{name}} は 30 MB を超えています。",
             "empty": "{{name}} は空のファイルです。",
-            "suggestionHint": "クリックで送信、右クリックで編集してから送信。"
+            "suggestionHint": "クリックで送信、右クリックで編集してから送信。",
+            "answerFirst": "{{name}} が上で質問しています。先に答えてください。メッセージはここに残ります。"
         },
         "annotate": {
             "action": "注釈",

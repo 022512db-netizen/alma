@@ -5190,7 +5190,8 @@
             "remove": "移除",
             "tooBig": "{{name}} 超过 30 MB。",
             "empty": "{{name}} 是空文件。",
-            "suggestionHint": "点击发送，右键可先编辑。"
+            "suggestionHint": "点击发送，右键可先编辑。",
+            "answerFirst": "{{name}} 正在上方提问，请先选择，你的消息会保留在这里。"
         },
         "annotate": {
             "action": "标注",

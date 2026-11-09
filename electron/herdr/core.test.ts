@@ -1238,6 +1238,45 @@ describe('HerdrCoreSource', () => {
         await expect(source.call('agent.start', { kind: 'codex', pane_id: 'hc:t1' }, 1_000)).rejects.toThrow(/not an available shell/);
     });
 
+    it("doesn't type an agent's command into a question the shell's startup asks (oh-my-zsh's update took the c of claude)", async () => {
+        core.terminals.set('t1', term('t1'));
+        core.readText = 'Last login: Mon Nov  9 10:38:01\n[oh-my-zsh] Would you like to update? [Y/n] ';
+        await expect(source.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 5_000)).rejects.toThrow(
+            /not an available shell: the shell asks "\[oh-my-zsh\] Would you like to update\? \[Y\/n\]"/
+        );
+        expect(core.typed).toEqual([]);
+    });
+
+    it('types the command once the shell is at its prompt', async () => {
+        core.terminals.set('t1', term('t1'));
+        core.readText = 'Last login: Mon Nov  9 10:38:01\nme@mac app % ';
+        await expect(source.call('agent.start', { kind: 'claude', pane_id: 'hc:t1', timeout_ms: 300 }, 5_000)).rejects.toThrow(/didn't start/);
+        expect(core.typed).toEqual(['claude\r']);
+    });
+
+    it("shows a new agent's trust question as waiting on the person, and keeps a message from answering it", async () => {
+        core.terminals.set('t1', claude('t1', { status: undefined, labels: { 'herdr.space': 'sp1' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        core.readText = [
+            '────────────────────────────────────────',
+            ' Accessing workspace:',
+            ' /work/app',
+            ' Quick safety check: Is this a project you created or one you trust?',
+            ' ❯ 1. Yes, I trust this folder',
+            '   2. No, exit',
+            ' Enter to confirm · Esc to cancel',
+        ].join('\n');
+        await vi.waitFor(
+            async () => {
+                const snap = await source.snapshot();
+                expect((snap.panes as { pane_id: string; agent_status: string }[]).find(p => p.pane_id === 'hc:t1')?.agent_status).toBe('blocked');
+            },
+            { timeout: 2_000, interval: 50 }
+        );
+        await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'fix the bug' }, 1_000)).rejects.toMatchObject({ code: 'agent_blocked' });
+        expect(core.calls.some(c => c.method === 'terminal.send')).toBe(false);
+    });
+
     it('opens workspaces and tabs in the window doc, and edits it', async () => {
         const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
             workspace: { workspace_id: string };

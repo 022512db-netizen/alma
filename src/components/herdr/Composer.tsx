@@ -20,7 +20,7 @@ import {
     slashQuery,
     type HerdrSlashCommand,
 } from '@/lib/herdr/agentCommands';
-import type { HerdrPane } from '@/lib/herdr/models';
+import { paneAgentName, type HerdrPane } from '@/lib/herdr/models';
 import { AnnotateDialog, type Annotated } from './AnnotateDialog';
 import { KeyStrip, KeysToggle } from './ScreenView';
 import { ENTER, LEAVE, Reveal, SPRING } from './motion';
@@ -38,6 +38,8 @@ const MAX_ATTACHMENTS = 6;
 const MAX_FILE = 30_000_000;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The computer's refusal of a message while the agent's screen asks a question a message would answer. */
+const answersFirst = (e: unknown) => errorText(e).includes('answer the question on screen first');
 
 const NO_COMMANDS: HerdrSlashCommand[] = [];
 
@@ -248,7 +250,7 @@ export const Composer = forwardRef<
                 setAttachments(() => []);
                 onSent(message);
             } catch (e) {
-                setError(errorText(e));
+                setError(answersFirst(e) ? t('herdr.composer.answerFirst', { name: paneAgentName(pane) }) : errorText(e));
             } finally {
                 setSending(false);
             }

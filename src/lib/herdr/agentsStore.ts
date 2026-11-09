@@ -79,6 +79,11 @@ export function shellNotReady(e: unknown): boolean {
     return e instanceof Error && e.message.includes('not an available shell');
 }
 
+/** herdr-core's refusal of a shell whose startup asks a yes/no question ("Would you like to update? [Y/n]"). */
+export function shellAsks(e: unknown): boolean {
+    return e instanceof Error && e.message.includes('the shell asks');
+}
+
 // How long a new tab's shell gets to reach its prompt: 60 × 500ms.
 const START_ATTEMPTS = 60;
 const START_RETRY_MS = 500;
@@ -411,7 +416,8 @@ export class AgentsStore {
                         await sleep(START_RETRY_MS);
                         continue;
                     }
-                    if (!lacksMethod(e) && !shellNotReady(e)) {
+                    // A question the shell's startup still waits on would take the typed command.
+                    if (!lacksMethod(e) && (!shellNotReady(e) || shellAsks(e))) {
                         console.warn(`[herdr] agent.start ${agent} in ${paneID} failed:`, e);
                         return;
                     }

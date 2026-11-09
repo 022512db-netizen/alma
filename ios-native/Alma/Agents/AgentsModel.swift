@@ -495,7 +495,8 @@ final class AgentsModel {
                     return
                 } catch let e as AgentError where Self.shellNotReady(e) && attempt < 59 {
                     try? await Task.sleep(for: .milliseconds(500))
-                } catch let e as AgentError where Self.lacksMethod(e) || Self.shellNotReady(e) {
+                } catch let e as AgentError where Self.lacksMethod(e) || (Self.shellNotReady(e) && !e.message.contains("the shell asks")) {
+                    // A question the shell's startup still waits on would take the typed command.
                     break
                 } catch {
                     return

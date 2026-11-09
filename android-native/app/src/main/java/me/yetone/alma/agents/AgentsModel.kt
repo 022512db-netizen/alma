@@ -431,7 +431,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     throw e
                 } catch (e: AgentError) {
                     if (shellNotReady(e) && attempt < 59) { delay(500); continue }
-                    if (lacksMethod(e) || shellNotReady(e)) break
+                    // A question the shell's startup still waits on would take the typed command.
+                    if (lacksMethod(e) || (shellNotReady(e) && "the shell asks" !in e.message)) break
                     return@launch
                 } catch (_: Throwable) {
                     return@launch

@@ -5207,7 +5207,8 @@
             "remove": "Remove",
             "tooBig": "{{name}} is over 30 MB.",
             "empty": "{{name}} is empty.",
-            "suggestionHint": "Click to send. Right-click to edit first."
+            "suggestionHint": "Click to send. Right-click to edit first.",
+            "answerFirst": "{{name}} is asking a question above. Answer it first; your message stays here."
         },
         "annotate": {
             "action": "Annotate",

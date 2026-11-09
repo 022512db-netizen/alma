@@ -20,6 +20,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
+import { looksLikeShellPrompt, shellQuestion } from './prompt';
 import { piResumes, piSessionIn, piSessionTouchedSince } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
@@ -77,6 +78,16 @@ const RAW_KEYS: Record<string, string> = {
     'shift+tab': '\x1b[Z',
 };
 const TYPED_RECENTLY_MS = 4_000;
+/** Agents that open on a question (Claude's and Codex's "do you trust this folder?") before any turn. */
+const FIRST_SCREEN_AGENTS = new Set(['claude', 'codex']);
+
+function statMtime(file: string): number | null {
+    try {
+        return fs.statSync(file).mtimeMs;
+    } catch {
+        return null;
+    }
+}
 /** How long a found Codex rollout is trusted before looking for a newer one. */
 const TRANSCRIPT_RECHECK_MS = 60_000;
 
@@ -321,6 +332,10 @@ export class HerdrCoreSource {
     /** Terminals whose screen asks the person to allow something, and when each screen was last read. */
     private asking = new Map<string, boolean>();
     private screenReadAt = new Map<string, number>();
+    /** A new shell's screen, and since when it has looked so, for `startAgent`. */
+    private shellScreens = new Map<string, { text: string; since: number }>();
+    /** Since when an agent with no transcript yet has shown a question (a trust screen). */
+    private screenAskedAt = new Map<string, number>();
     /** Each terminal's last title: on Windows a new one is a program starting or ending in the shell. */
     private titles = new Map<string, string>();
     private readonly startedAt = Date.now();
@@ -447,7 +462,11 @@ export class HerdrCoreSource {
      * copy here, brought up to date. `unavailable` when hc can't read that
      * machine (one on Windows, or an hc without `machine.exec`).
      */
-    async remoteTranscript(address: string, agent: string, sessionId: string): Promise<{ file: string; home: string | null } | { error: 'transcript_not_found' | 'remote_unavailable' }> {
+    async remoteTranscript(
+        address: string,
+        agent: string,
+        sessionId: string
+    ): Promise<{ file: string; home: string | null } | { error: 'transcript_not_found' | 'remote_unavailable' }> {
         const name = machineOf(address);
         if (!name) return { error: 'transcript_not_found' };
         const m = this.machine(name);
@@ -976,13 +995,22 @@ export class HerdrCoreSource {
             const read = agent ? TURN_READERS[agent] : undefined;
             const session = agent && read ? this.sessionOf(t, agent) : null;
             const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
-            if (!agent || !read || !file) continue;
-            let mtime: number;
-            try {
-                mtime = fs.statSync(file).mtimeMs;
-            } catch {
+            const mtime = file ? statMtime(file) : null;
+            if (agent && mtime === null && FIRST_SCREEN_AGENTS.has(agent)) {
+                // No turn yet: the agent may be on its first screen, asking
+                // whether to trust the folder. That waits on the person, so
+                // Chat offers its choices; a task typed at it would answer it.
+                kept.add(t.address);
+                this.readScreen(t.address);
+                if (!this.asking.get(t.address)) this.screenAskedAt.delete(t.address);
+                else {
+                    if (!this.screenAskedAt.has(t.address)) this.screenAskedAt.set(t.address, now);
+                    t.status = { ...t.status, app: agent, state: 'blocked' };
+                    t.status_ms = this.screenAskedAt.get(t.address)!;
+                }
                 continue;
             }
+            if (!agent || !read || !file || mtime === null) continue;
             kept.add(t.address);
             let entry = this.turns.get(t.address);
             if (!entry || entry.file !== file || entry.mtime !== mtime) {
@@ -1028,6 +1056,7 @@ export class HerdrCoreSource {
         for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);
         for (const a of this.asking.keys()) if (!kept.has(a)) this.asking.delete(a);
         for (const a of this.screenReadAt.keys()) if (!kept.has(a)) this.screenReadAt.delete(a);
+        for (const a of this.screenAskedAt.keys()) if (!kept.has(a)) this.screenAskedAt.delete(a);
     }
 
     /**
@@ -1259,6 +1288,16 @@ export class HerdrCoreSource {
             case 'agent.prompt': {
                 const target = String(params.target ?? '');
                 const address = this.started.get(target) ?? fromCoreId(target);
+                // An agent with no turn yet that shows a question (Claude's
+                // "Do you trust this folder?") would take the message as the
+                // answer: Enter picks the highlighted choice, "No, exit" quits.
+                if (!this.turns.has(address) && this.screenAskedAt.has(address)) {
+                    const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                        text?: string;
+                    } | null;
+                    if (r && waitsOnPerson(r.text ?? ''))
+                        throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
+                }
                 try {
                     return await this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs);
                 } catch (err) {
@@ -1350,6 +1389,7 @@ export class HerdrCoreSource {
         // The words herdr uses, which the phone and the restart wait out.
         if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
+        await this.waitForShellPrompt(pane);
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
 
@@ -1365,6 +1405,39 @@ export class HerdrCoreSource {
             if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };
         }
         throw new HerdrRpcError('timeout', `${kind} didn't start`);
+    }
+
+    /**
+     * Waits, up to a moment, for a new shell to be at its prompt: its screen
+     * still for half a second and ending like a prompt (or still for 3 s),
+     * and not asking a yes/no question. Typed sooner, the command can go to
+     * what the startup reads ("[oh-my-zsh] Would you like to update? [Y/n]"
+     * takes its first letter and the shell runs `laude`). Otherwise refused
+     * with the words the caller asks again on; a question is the person's to
+     * answer, in the terminal.
+     */
+    private async waitForShellPrompt(pane: string): Promise<void> {
+        const until = Date.now() + 2_000;
+        for (;;) {
+            const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, 3_000).catch(() => null)) as { text?: string } | null;
+            if (!r) return; // A core that can't read the screen gets the command typed, as before.
+            const text = r.text ?? '';
+            const now = Date.now();
+            const seen = this.shellScreens.get(pane);
+            const since = seen && seen.text === text ? seen.since : now;
+            this.shellScreens.set(pane, { text, since });
+            const question = shellQuestion(text);
+            const still = now - since;
+            if (!question && text.trim() && (still >= 3_000 || (still >= 500 && looksLikeShellPrompt(text)))) {
+                this.shellScreens.delete(pane);
+                return;
+            }
+            if (now >= until) {
+                const why = question ? `: the shell asks "${question.slice(0, 120)}"` : '';
+                throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${why}`);
+            }
+            await sleep(150);
+        }
     }
 }
 
