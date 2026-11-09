@@ -226,7 +226,22 @@ private struct UserRow: View {
                 if !parsed.pickedElements.isEmpty {
                     PickedElementsCard(elements: parsed.pickedElements)
                 }
-                if !parsed.plain.isEmpty, parsed.imageEdit == nil {
+                if let voice = message.metadata.voice {
+                    // Said, not typed: the recording, its words under it.
+                    VStack(alignment: .leading, spacing: 6) {
+                        VoiceCapsule(voice: voice)
+                        if !parsed.plain.isEmpty {
+                            MentionText(segments: parsed.segments)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.Personal.muted)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 14)
+                    .padding(.vertical, 8)
+                    .personalGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), .light, shadow: false)
+                } else if !parsed.plain.isEmpty, parsed.imageEdit == nil {
                     MentionText(segments: parsed.segments)
                         .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
@@ -603,6 +618,7 @@ private struct AssistantRow: View {
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     @Environment(\.personalChat) private var personal
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The sessions this message stands for (a dispatched job, a routed
     /// message's work thread). Read once the message is whole, like the
@@ -623,6 +639,7 @@ private struct AssistantRow: View {
             }
             ReactionChips(message: message, alignment: .leading)
         }
+        .animation(VoiceCapsule.arrival, value: message.metadata.voice?.url)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
         // While this row is on screen, the runs it points at stay live.
@@ -678,6 +695,13 @@ private struct AssistantRow: View {
         // Her speaker, by the last bubble of a finished reply.
         let speakerGroup = streaming || !SpeechText.hasContent(message.plainText) ? nil
             : shown.last { switch $0 { case .text, .completion: return true; default: return false } }?.id
+        // Her reply as a voice message: the capsule above her words.
+        if let voice = message.metadata.voice {
+            VoiceCapsule(voice: voice)
+                .padding(.leading, -7)
+                .modifier(PersonalBubble())
+                .transition(VoiceCapsule.arrivalTransition(reduceMotion: reduceMotion))
+        }
         SwiftUI.Group {
             ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
@@ -767,6 +791,10 @@ private struct AssistantRow: View {
 
     @ViewBuilder
     private func workLogBody(_ groups: [Group]) -> some View {
+            if let voice = message.metadata.voice {
+                VoiceCapsule(voice: voice, tint: .primary, onTint: Color(uiColor: .systemBackground))
+                    .transition(VoiceCapsule.arrivalTransition(reduceMotion: reduceMotion))
+            }
             let groups = Self.foldedActivity(groups)
             let answer = answerStart(groups)
             ForEach(groups, id: \.id) { group in

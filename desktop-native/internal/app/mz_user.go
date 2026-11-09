@@ -44,7 +44,8 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 	default:
 		txt = msgStripHidden(full)
 	}
-	draws := false
+	voice, hasVoice := m.Voice() // vc_voice.go
+	draws := hasVoice
 	for k := range m.Message.Parts {
 		pt := &m.Message.Parts[k]
 		if pt.Type == "file" || pt.Type == "text" && strings.TrimSpace(msgStripHidden(pt.Text)) != "" {
@@ -59,11 +60,21 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 		MaxWidthPercent(80).Clip()) // mp_messages.go: floatIn
 	w3Bubble(bubble, p) // w3_retro.go
 	bubble.Children(func() {
+		if hasVoice {
+			// The voice note: its capsule, the transcript under it in
+			// smaller, secondary text.
+			a.vcCapsule(c, p, m, voice, true)
+			if t := strings.TrimSpace(txt); t != "" {
+				ui.Text(c.Key("vc:t"), t).FontSize(textSm).LineHeight(lhSm).TextColor(w3UserFg(p).Alpha(.72)).Margin(6.5, 0, 0, 0)
+			}
+		}
 		for k := range m.Message.Parts {
 			pt := &m.Message.Parts[k]
 			switch pt.Type {
 			case "text":
-				a.mzUserTextPart(c.Key(fmt.Sprint(m.ID, ":t", k)), p, m, k, pt.Text)
+				if !hasVoice {
+					a.mzUserTextPart(c.Key(fmt.Sprint(m.ID, ":t", k)), p, m, k, pt.Text)
+				}
 			case "file":
 				a.msgFilePart(c, p, ts, m, k)
 			}

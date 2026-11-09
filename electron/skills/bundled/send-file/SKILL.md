@@ -32,6 +32,9 @@ alma send video /path/to/video.mp4 "optional caption"
 
 # Send a voice message (ogg format)
 alma send voice /path/to/voice.ogg
+
+# GUI thread: say something in the user's own Alma voice (a voice capsule)
+alma send voice --text "Morning! Your 9:30 moved to 10."
 ```
 
 ## Type Aliases
@@ -53,7 +56,8 @@ alma send voice /path/to/voice.ogg
 
 - GUI threads support `photo`/`image` for inline images and `file`/`document`/`doc` for downloadable original files, including spreadsheets and unsupported preview formats.
 - `alma send file` creates a file card on the current assistant turn without loading file bytes into the model context. In project handoff windows, the card downloads from the original host to the current computer.
-- `audio`/`video`/`voice` player delivery is only supported for channel chat targets; use `alma send file` to deliver those originals in a GUI thread.
+- `voice` works in GUI threads too: it shows as a voice capsule (play button, waveform, duration) on the current reply, or as a message of its own outside a turn. Pass an audio file, or `--text "…"` to have it read out with the user's on-device voice (the words are shown with it).
+- `audio`/`video` player delivery is only supported for channel chat targets; use `alma send file` to deliver those originals in a GUI thread.
 - A stale/finished turn may return an error; never claim delivery succeeded without the CLI's positive receipt or retry into an unrelated thread.
 
 ## Tips

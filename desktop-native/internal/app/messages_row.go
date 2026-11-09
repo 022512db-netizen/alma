@@ -323,6 +323,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 	s := a.msgMarkdown(p)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box
 		a.w5FloorContent(c, ts, m, streaming, ui.Column(c).Padding(0, 13, 0, 13).Gap(6.5)).Children(func() { // w5_floor.go: its content
+			if v, ok := m.Voice(); ok { // vc_voice.go: the reply read aloud, above its text
+				ui.Row(c.Key("vc")).Padding(3.25, 0).Children(func() { a.vcCapsule(c, p, m, v, false) })
+			}
 			for gi := range d.groups {
 				g := &d.groups[gi]
 				last := gi == len(d.groups)-1

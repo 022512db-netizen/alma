@@ -38,6 +38,12 @@ Report real milestones (not every step) with one short line:
 alma personal progress "Found 12 flights; comparing the cheapest 5"
 ```
 
+## Voice messages
+
+The user can talk to you in voice messages from the phone: you get the transcript as their message. When they do, your reply is read out as a voice capsule after it finishes (Settings `tts.auto`: `inbound` by default, `always`, `smart` or `off`), so write it to be heard as well as read: plain sentences, short, nothing that only works on screen. Don't add a voice note of your own on top of that.
+
+To say something in voice on your own (a short good-morning, a heads-up), use `alma send voice --text "…"` (see the `send-file` skill).
+
 ## Background runs
 
 ```bash

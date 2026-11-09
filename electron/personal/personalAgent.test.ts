@@ -930,6 +930,18 @@ describe('PersonalAgent', () => {
 
     // ── replies quote what the user asked (replyTarget.ts) ──────────────
 
+    it('asks the host to read out replies to the user in the main conversation only', async () => {
+        const voiced: string[] = [];
+        const { agent } = setup({ voiceReply: (threadId, messageId) => voiced.push(`${threadId}/${messageId}`) });
+        agent.onThreadEvent('generation_completed', { threadId: 'main', assistantMessageId: 'a1' });
+        agent.onThreadEvent('generation_completed', { threadId: 'main', source: 'steering-followup', assistantMessageId: 'a2' });
+        // A routine or a dispatched job's turn, another thread: not a reply to the user.
+        agent.onThreadEvent('generation_completed', { threadId: 'main', source: 'cron', assistantMessageId: 'a3' });
+        agent.onThreadEvent('generation_completed', { threadId: 'other', assistantMessageId: 'a4' });
+        agent.onThreadEvent('generation_completed', { threadId: 'main' });
+        expect(voiced).toEqual(['main/a1', 'main/a2']);
+    });
+
     describe('replyTo', () => {
         const user = (id: string, text: string, metadata: Record<string, unknown> = {}): PathRow => ({
             id,

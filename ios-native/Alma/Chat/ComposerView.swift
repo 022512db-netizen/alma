@@ -488,7 +488,7 @@ struct ComposerView: View {
                 default: .none
                 }
                 hold = .recording
-                dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText)
+                dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText, recordingVoice: recordsVoice)
                 if DevFlags.holdSample == "release" {
                     try? await Task.sleep(for: .seconds(4))
                     endHold(.send)
@@ -692,7 +692,8 @@ struct ComposerView: View {
 
     /// `spoken`: the words were said (hold to talk), so in the personal
     /// chat the reply is read out when it comes (VoiceOut).
-    private func primaryAction(spoken: Bool = false) {
+    /// `voice`: the recording the words were said as (a voice message).
+    private func primaryAction(spoken: Bool = false, voice: VoiceNote? = nil) {
         if showsStop {
             Haptics.impact(.rigid)
             Task { await model.stop() }
@@ -727,10 +728,15 @@ struct ComposerView: View {
                 VoiceOut.shared.forgetReply(thread: model.threadId)
             }
         }
-        Task { await model.send(text: t, files: files, replyTo: reply) }
+        Task { await model.send(text: t, files: files, replyTo: reply, voice: voice) }
     }
 
     // MARK: Voice
+
+    /// Holding to talk in Alma's conversation sends a voice message: the
+    /// recording, with the words under it. Anywhere else (and for an edit,
+    /// which is text) only the words go.
+    private var recordsVoice: Bool { personalChat && model.editing == nil }
 
     private func startTapDictation() {
         handsFree = false
@@ -753,10 +759,11 @@ struct ComposerView: View {
         holdAim = .none
         holdStartedAt = Date()
         hold = .recording
+        let record = recordsVoice
         #if DEBUG
-        if DevFlags.dictationSample { dictation.startSample("明天早上九点提醒我给妈妈打电话"); return }
+        if DevFlags.dictationSample { dictation.startSample("明天早上九点提醒我给妈妈打电话", recordingVoice: record); return }
         #endif
-        Task { await dictation.start() }
+        Task { await dictation.start(recordingVoice: record) }
     }
 
     /// The holding finger moved somewhere that changes what letting go
@@ -788,14 +795,17 @@ struct ComposerView: View {
             // nothing sent; the composer just settles back.
             hold = .sending
             Task {
-                let words = await dictation.finish()
-                guard hold == .sending else { return }
+                let (words, recording) = await dictation.finishRecorded()
+                guard hold == .sending else {
+                    if let recording { try? FileManager.default.removeItem(at: recording.file) }
+                    return
+                }
                 hold = nil
                 guard !words.isEmpty else { return }
                 // Words typed before the hold go with what was said.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
-                sendSpoken()
+                sendSpoken(voice: recording?.note)
             }
         case .cancel:
             Haptics.selection()
@@ -838,9 +848,9 @@ struct ComposerView: View {
     /// Said rather than typed: sent at once, and in Alma's conversation
     /// the reply is read out. With the Mac out of reach it waits in the
     /// outbox; the reader is told why nothing comes back yet.
-    private func sendSpoken() {
+    private func sendSpoken(voice: VoiceNote? = nil) {
         if !app.status.isOnline { note(IntentWords.offline, for: 3) }
-        primaryAction(spoken: true)
+        primaryAction(spoken: true, voice: voice)
     }
 
     // MARK: Shortcuts (AlmaIntents.swift)

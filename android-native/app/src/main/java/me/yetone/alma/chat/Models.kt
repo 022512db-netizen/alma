@@ -333,13 +333,16 @@ data class ChatMessage(
             )
         }
 
-        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null): ChatMessage {
+        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null, voice: VoiceNote? = null): ChatMessage {
             val ps = mutableListOf<Part>()
             for (f in files) {
                 ps.add(Part.from(JsonValue.of("type" to "file", "mediaType" to f.mediaType, "url" to f.dataURL, "filename" to f.filename), ps.size))
             }
             ps.add(Part.from(JsonValue.of("type" to "text", "text" to text), ps.size))
-            val meta = if (replyTo != null) MessageMetadata(JsonValue.of("replyTo" to replyTo.json)) else MessageMetadata()
+            val fields = linkedMapOf<String, JsonValue>()
+            replyTo?.let { fields["replyTo"] = it.json }
+            voice?.let { fields["voice"] = it.json }
+            val meta = MessageMetadata(JsonValue.Obj(fields))
             return ChatMessage(optimisticId, threadId, MessageRole.User, ps, meta, Instant.now())
         }
     }

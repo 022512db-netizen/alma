@@ -372,7 +372,21 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             parsed.notes.forEach { note -> androidx.compose.runtime.key(note.id) { NoteCard(note) } }
             parsed.imageEdit?.let { ImageEditCard(it) }
             if (parsed.pickedElements.isNotEmpty()) PickedElementsCard(parsed.pickedElements)
-            if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
+            val voice = message.metadata.voice
+            if (voice != null) {
+                // A voice message: the audio, its words under it.
+                Column(
+                    Modifier
+                        .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Light, shadow = false)
+                        .padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = if (parsed.plain.isEmpty()) 8.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary)
+                    if (parsed.plain.isNotEmpty()) {
+                        T(mentionText(parsed.segments), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp))
+                    }
+                }
+            } else if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
                 T(
                     mentionText(parsed.segments),
                     IosFont.message,
@@ -921,6 +935,24 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
     val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
     val chats = if (streaming) emptyList() else remember(message.parts) { HerdrChatMade.find(message.parts) }
     val lastText = if (made == null && chats.isEmpty()) null else shown.lastOrNull { it is Group.Text }?.id
+    // Her reply read aloud on the computer: the audio sits above the words.
+    // It lands after the reply (a metadata merge), so it pops in then, not
+    // when the row merely scrolls back into view.
+    val voiceAtFirstSight = remember(message.id) { message.metadata.voice != null }
+    message.metadata.voice?.let { voice ->
+        val appear = remember(message.id) { Animatable(if (voiceAtFirstSight) 1f else 0f) }
+        LaunchedEffect(voice.url) { appear.animateTo(1f, Motion.snappy()) }
+        val still = me.yetone.alma.design.LocalReduceMotion.current
+        Box(
+            Modifier.graphicsLayer {
+                val k = if (still) 1f else 0.94f + 0.06f * appear.value
+                scaleX = k; scaleY = k; alpha = appear.value
+                transformOrigin = TransformOrigin(0f, 1f)
+            },
+        ) {
+            PersonalBubble { VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary) }
+        }
+    }
     shown.forEach { g ->
         androidx.compose.runtime.key(g.id) {
             // Each message arrives whole: it pops in from her side.

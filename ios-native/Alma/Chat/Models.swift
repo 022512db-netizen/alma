@@ -296,7 +296,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
     }
 
-    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil) {
+    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) {
         id = optimisticId
         self.threadId = threadId
         role = .user
@@ -306,7 +306,10 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         }
         ps.append(Part(.object(["type": "text", "text": .string(text)]), index: ps.count))
         parts = ps
-        metadata = MessageMetadata(.object(replyTo.map { ["replyTo": $0.json] } ?? [:]))
+        var meta: [String: JSONValue] = [:]
+        if let replyTo { meta["replyTo"] = replyTo.json }
+        if let voice { meta["voice"] = voice.json }
+        metadata = MessageMetadata(.object(meta))
         createdAt = Date()
     }
 

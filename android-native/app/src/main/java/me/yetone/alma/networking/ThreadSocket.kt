@@ -160,6 +160,8 @@ class ThreadSocket(private val backend: Backend) {
         val steer: Boolean = false,
         /** The message this one answers (`userMessageMetadata.replyTo`). */
         val replyTo: me.yetone.alma.chat.ReplyTo? = null,
+        /** The voice message's uploaded audio (`userMessageMetadata.voice`). */
+        val voice: me.yetone.alma.chat.VoiceNote? = null,
     )
 
     suspend fun generate(r: GenerateRequest) {
@@ -180,6 +182,7 @@ class ThreadSocket(private val backend: Backend) {
         val meta = linkedMapOf<String, JsonValue>("sentAtTimeZone" to JsonValue.Str(TimeZone.getDefault().id))
         if (r.optimisticId != null && r.replaceMessageId == null) meta["optimisticId"] = JsonValue.Str(r.optimisticId)
         r.replyTo?.let { meta["replyTo"] = it.json }
+        r.voice?.let { meta["voice"] = it.json }
         data["userMessageMetadata"] = JsonValue.Obj(meta)
         data["fromQuickChat"] = JsonValue.Bool(false)
         send(if (r.steer) "steer_generation" else "generate_response", JsonValue.Obj(data))

@@ -169,6 +169,7 @@ func (a *App) msgResendEdit(text string) bool {
 	idx := indexOf(ts.data.Messages, id)
 	orig := ts.data.Messages[idx].Clone()
 	edited := orig.Clone()
+	delete(edited.Metadata.Extra, "voice") // vc_voice.go: an edit sends the words alone
 	parts := a.w4EditParts(threadID, text) // w4_edit.go: the composer's text + attachments
 	edited.Message.Parts = parts
 	now := time.Now().UTC().Format(time.RFC3339Nano)

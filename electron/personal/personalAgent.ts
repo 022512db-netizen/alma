@@ -250,6 +250,12 @@ export interface PersonalHost {
      * to every client. True when it was written.
      */
     ackMessage?(messageId: string, emoji: string): boolean;
+    /**
+     * A finished reply in the main conversation: the host reads it out into
+     * a voice capsule (metadata.voice) when the user's settings want one —
+     * always for an answer to a voice message. Fire and forget.
+     */
+    voiceReply?(threadId: string, assistantMessageId: string): void;
 }
 
 /** What the agent needs of the cron service to keep its check-in routine. */
@@ -1193,6 +1199,7 @@ export class PersonalAgent {
             // neither quotes anything nor earns a follow-up of its own.
             if (this.hideIfRepeat(data)) return;
             this.tagReply(data);
+            this.voiceReply(data);
             this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
         } else if (type === 'generation_error') this.onError(data);
         else if (type === 'generation_stopped') this.onStopped(data);
@@ -1324,6 +1331,19 @@ export class PersonalAgent {
             host.setReplyTo(data.assistantMessageId, replyTo);
         } catch (err) {
             console.warn('[Personal] reply tag failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    /** A reply to the user in the main conversation may also be read out as a voice capsule (the host decides from the settings). */
+    private voiceReply(data: ThreadEventData): void {
+        const host = this.host;
+        const main = this.mainThreadId();
+        if (!host?.voiceReply || !main || data.threadId !== main || !data.assistantMessageId) return;
+        if (data.source && !REPLYING_SOURCES.has(data.source)) return;
+        try {
+            host.voiceReply(main, data.assistantMessageId);
+        } catch (err) {
+            console.warn('[Personal] voice reply failed:', err instanceof Error ? err.message : err);
         }
     }
 

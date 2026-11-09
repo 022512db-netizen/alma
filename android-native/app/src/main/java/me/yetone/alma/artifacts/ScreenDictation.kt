@@ -102,6 +102,11 @@ class Dictation {
 
     private var pipe: DictationPipe? = null
     private var sample: Job? = null
+    /** Recording the audio as well as hearing the words (chat hold-to-talk). */
+    private var recorder: me.yetone.alma.chat.VoiceRecorder? = null
+    /** The audio of the last [finish], when it was started with `record`. */
+    var lastRecording: me.yetone.alma.chat.VoiceRecording? = null
+        private set
     private val main = MainScope()
 
     // MARK: Lifecycle
@@ -109,11 +114,15 @@ class Dictation {
     /** Start listening. The microphone permission is asked for by the
      *  button that calls this (see `rememberDictationStarter`); without it
      *  this fails with the Settings hint. Must run on the main thread. */
-    fun start() {
+    fun start(record: Boolean = false) {
         if (isActive) return
         stopSample()
         transcript = ""
         level = 0.0
+        lastRecording?.file?.delete()
+        lastRecording = null
+        // Talking over a voice message being played back helps no one.
+        me.yetone.alma.chat.VoicePlayback.stop()
         state = State.Starting
         val engine = DictationEngine.current
         if (!authorized()) {
@@ -147,6 +156,14 @@ class Dictation {
             }
         }
         this.pipe = pipe
+        // The system recognizer listens in its own process, so its audio
+        // never reaches the app: with it a hold-to-talk sends words only.
+        if (record && engine != DictationEngine.System) {
+            me.yetone.alma.chat.VoiceRecorder.create()?.let { r ->
+                recorder = r
+                MicTap.tee = r::write
+            }
+        }
         // Pipes report from their own threads; the state is the UI's.
         val onMain = android.os.Handler(android.os.Looper.getMainLooper())
         main.launch {
@@ -158,6 +175,7 @@ class Dictation {
                         onMain.post {
                             if (this@Dictation.pipe === pipe && this@Dictation.isActive) {
                                 this@Dictation.pipe = null
+                                dropRecording()
                                 pipe.stop()
                                 state = State.Failed(message)
                             }
@@ -168,6 +186,7 @@ class Dictation {
                 pipe.stop()
                 if (this@Dictation.pipe === pipe) {
                     this@Dictation.pipe = null
+                    dropRecording()
                     state = State.Failed(e.message ?: "No microphone input.")
                 }
                 return@launch
@@ -181,6 +200,13 @@ class Dictation {
      *  settled the last words. Empty if dictation was cancelled meanwhile. */
     suspend fun finish(): String {
         val pipe = this.pipe
+        // The recording ends at the release, not when the words settle.
+        val rec = recorder
+        recorder = null
+        if (rec != null) {
+            MicTap.tee = null
+            lastRecording = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { rec.finish() }
+        }
         if (state == State.Listening && pipe != null) {
             state = State.Finishing
             val settled = pipe.finish()
@@ -192,8 +218,20 @@ class Dictation {
         return text
     }
 
+    /** Hand over the last recording; the caller owns the file from here. */
+    fun takeRecording(): me.yetone.alma.chat.VoiceRecording? = lastRecording.also { lastRecording = null }
+
+    private fun dropRecording() {
+        recorder?.let { r ->
+            recorder = null
+            MicTap.tee = null
+            r.cancel()
+        }
+    }
+
     fun cancel() {
         stopSample()
+        dropRecording()
         pipe?.stop()
         pipe = null
         state = State.Idle
@@ -310,6 +348,7 @@ class MicTap {
                     continue
                 }
                 gauge.take(buf, n)?.let(onLevel)
+                tee?.invoke(buf, n)
                 onBuffer(buf, n)
             }
         }, "alma-mic").apply { start() }
@@ -324,6 +363,13 @@ class MicTap {
         thread?.join(300)
         thread = null
         r?.release()
+    }
+
+    companion object {
+        /** A copy of every buffer any tap reads, while set: the chat
+         *  composer's hold-to-talk records the voice message from it while
+         *  the engine hears the words. Called on the microphone thread. */
+        @Volatile var tee: ((ShortArray, Int) -> Unit)? = null
     }
 }
 

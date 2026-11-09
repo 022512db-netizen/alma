@@ -6623,6 +6623,7 @@ Environment:
         let chatIdExplicit = false;
         let threadIdExplicit = false;
         const positional = [];
+        let voiceText;
 
         for (let i = 0; i < sendArgs.length; i++) {
             const token = sendArgs[i];
@@ -6636,14 +6637,24 @@ Environment:
                 threadIdExplicit = true;
                 continue;
             }
+            if (token === '--text' && sendArgs[i + 1] !== undefined) {
+                voiceText = sendArgs[++i];
+                continue;
+            }
             positional.push(token);
         }
 
         const actualFilePath = positional[0];
         const actualCaption = positional.slice(1).join(' ') || undefined;
+        const isVoice = (subcmd || '').toLowerCase() === 'voice';
 
-        if (!subcmd || !actualFilePath) {
+        if (voiceText !== undefined && !isVoice) {
+            console.error('❌ --text only goes with `alma send voice`.');
+            process.exit(1);
+        }
+        if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
             console.error('Usage: alma send <photo|file|audio|video|voice> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
+            console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
             console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
             process.exit(1);
         }
@@ -6653,20 +6664,24 @@ Environment:
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');
             process.exit(1);
         }
-        if (!actualFilePath) {
+        if (voiceText !== undefined && targetMode !== 'thread') {
+            console.error('❌ --text works for GUI threads only. For a chat, make the audio file first and pass its path.');
+            process.exit(1);
+        }
+        if (!actualFilePath && !voiceText) {
             console.error('❌ No file path provided.');
             process.exit(1);
         }
 
         const fs = await import('fs');
-        if (!fs.existsSync(actualFilePath)) {
+        if (actualFilePath && !voiceText && !fs.existsSync(actualFilePath)) {
             console.error(`❌ File not found: ${actualFilePath}`);
             process.exit(1);
         }
 
         // 🔒 Block sending files from selfie album to non-owner chats
         const _pathMod = await import('path');
-        const resolvedPath = _pathMod.resolve(actualFilePath);
+        const resolvedPath = _pathMod.resolve(actualFilePath || '.');
         const selfieAlbumDir = _pathMod.join(process.env.HOME || '', '.config', 'alma', 'selfies');
         if (targetMode === 'chat' && resolvedPath.startsWith(selfieAlbumDir)) {
             // Allow sending to owner only — check settings for ownerId
@@ -6705,7 +6720,7 @@ Environment:
             console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice`);
             process.exit(1);
         }
-        if (targetMode === 'thread' && endpoint !== 'send-photo' && endpoint !== 'send-document') {
+        if (targetMode === 'thread' && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {
             console.error(
                 `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send file\` to deliver the original file, or target an external chat with --chat <chatId>.`
             );
@@ -6715,7 +6730,9 @@ Environment:
         try {
             const targetId = targetMode === 'chat' ? chatId : threadId;
             const targetEndpoint = targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
-            const body = { filePath: actualFilePath, caption: actualCaption };
+            const body = voiceText
+                ? { text: voiceText }
+                : { filePath: endpoint === 'send-voice' && targetMode === 'thread' ? _pathMod.resolve(actualFilePath) : actualFilePath, caption: actualCaption };
             // For GUI threads: if this command runs inside a live assistant turn,
             // hand the server the in-flight message + tool call so the photo is
             // spliced inline into THAT message (right after this bash call) rather

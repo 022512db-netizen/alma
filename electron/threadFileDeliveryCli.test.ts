@@ -69,9 +69,12 @@ describe('actual CLI GUI document delivery routing', () => {
             responseStatus = 200;
         }
     });
-    it('retains player-mode limits; original bytes can instead use file delivery', async () => {
-        const count = requests.length;
-        await expect(cli('voice')).rejects.toMatchObject({ code: 1 });
-        expect(requests).toHaveLength(count);
+    it('sends voice to a GUI thread as a voice capsule', async () => {
+        const { stdout } = await cli('voice');
+        expect(stdout).toContain('to thread gui-thread');
+        expect(requests.at(-1)).toMatchObject({
+            url: '/api/threads/gui-thread/send-voice',
+            body: { filePath: filename, caption: 'test return' },
+        });
     });
 });

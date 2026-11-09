@@ -3,7 +3,9 @@
 // back this is the only copy: kept in UserDefaults, it survives the app
 // being closed or killed while the link is down, and the chat restores it
 // as an unsent bubble with Retry (Discord report: a message sent during a
-// ten-minute disconnect was simply gone). Attachments are not kept. Kept
+// ten-minute disconnect was simply gone). Attachments are not kept; a
+// voice message keeps its clip (the recording on the phone, or the Mac's
+// copy once uploaded) as long as the file is still there. Kept
 // per paired computer (MacScope): a message waiting for one computer stays
 // with it while another is on screen, and comes back when it is again.
 
@@ -14,6 +16,7 @@ enum SendOutbox {
         let id: String
         let text: String
         let at: Date
+        var voice: VoiceNote? = nil
     }
 
     private static let base = "chat.outbox"
@@ -25,12 +28,12 @@ enum SendOutbox {
         return (load(mac, defaults)[threadId] ?? []).filter { $0.at > cutoff }
     }
 
-    static func put(_ threadId: String, id: String, text: String, mac: String?, defaults: UserDefaults = .standard) {
+    static func put(_ threadId: String, id: String, text: String, voice: VoiceNote? = nil, mac: String?, defaults: UserDefaults = .standard) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         var all = load(mac, defaults)
         var list = all[threadId] ?? []
         list.removeAll { $0.id == id }
-        list.append(Entry(id: id, text: text, at: Date()))
+        list.append(Entry(id: id, text: text, at: Date(), voice: voice))
         all[threadId] = list
         store(all, mac, defaults)
     }

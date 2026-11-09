@@ -199,6 +199,7 @@ func (a *App) ttsToggleSpeak(st *ttsState, id, text string) {
 	}
 	st.mu.Unlock()
 	a.ttsStop(st)
+	a.vcStop() // vc_voice.go: read-aloud stops a voice capsule
 	st.mu.Lock()
 	gen := st.playGen
 	st.playID, st.playStat = id, "loading"

@@ -11,7 +11,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.WorkspaceModel
@@ -281,7 +283,7 @@ class ThreadModel private constructor(
         val waiting = unacked.values.toList() + listOfNotNull(pendingSend)
         // A draft never created on the computer has no thread to send into.
         if (draftId == null || thread != null) {
-            for (p in waiting) SendOutbox.hold(pairingId, threadId, p.optimisticId, p.text)
+            for (p in waiting) SendOutbox.hold(pairingId, threadId, p.optimisticId, p.text, p.voice)
         }
         unacked.clear()
         pendingSend = null
@@ -339,29 +341,34 @@ class ThreadModel private constructor(
 
     // Sending
 
-    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0, val replyTo: ReplyTo? = null)
+    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0, val replyTo: ReplyTo? = null, val voice: VoiceSend? = null)
     private var pendingSend: PendingSend? = null
     private val unacked = HashMap<String, PendingSend>()
     private val ackWatches = HashMap<String, Job>()
 
     val hasPendingWork: Boolean get() = isGenerating || unacked.isNotEmpty() || pendingSend != null
 
-    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null) {
+    /** Send [text]; with [voice] it is a voice message whose words are [text]
+     *  (personal chat hold-to-talk): the audio is uploaded first and rides in
+     *  `userMessageMetadata.voice`. */
+    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null, voice: VoiceSend? = null) {
         val t0 = Instant.now()
         val replacing = editing?.id
+        // An edit changes the words only.
+        var voice = if (replacing == null) voice else null
         // An edit keeps the reply the original message carried.
         val replyTo = if (replacing == null) replyTo else replyTo ?: editing?.replyTo
         editing = null
         val optimisticId = if (replacing == null) "optimistic-${System.currentTimeMillis()}" else null
         val steer = isGenerating && replacing == null
-        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo))
+        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
         isGenerating = true
         lastError = null
         pendingSend = null
         sendTick += 1
         Log.chat.info("send: optimistic ${optimisticId ?: "none (edit)"} messages=${messages.size}")
         fun fail(reason: String) {
-            pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt, replyTo) }
+            pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt, replyTo, voice) }
             if (!steer) isGenerating = false
             lastError = reason
         }
@@ -380,7 +387,22 @@ class ThreadModel private constructor(
             fail("Couldn't send the photo to your computer: ${e.message}")
             return
         }
-        if (optimisticId != null) SendOutbox.put(pairingId, threadId, optimisticId, text)
+        if (voice != null && voice.url == null) {
+            voice = try {
+                uploadVoice(voice)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.chat.error("send: voice upload failed after ${secs(t0)}: ${e.message}")
+                fail("Couldn't send the voice message to your computer: ${e.message}")
+                return
+            }
+            // Going as words alone: the bubble must not show audio the computer won't have.
+            if (voice == null && optimisticId != null && messages.any { it.id == optimisticId && it.isOptimistic }) {
+                mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo))
+            }
+        }
+        if (optimisticId != null) SendOutbox.put(pairingId, threadId, optimisticId, text, voice = voice)
         val socket = liveSocket
         if (socket == null) {
             Log.chat.error("send: no thread socket")
@@ -390,10 +412,10 @@ class ThreadModel private constructor(
         val model = thread?.model ?: app.selectedModel
         val effort = if (app.models.firstOrNull { it.id == model }?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
         try {
-            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo))
-            Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}")
+            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server))
+            Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}${if (voice?.server != null) " with voice" else ""}")
             if (optimisticId != null) {
-                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo)
+                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice)
                 watchAck(optimisticId)
             }
         } catch (e: CancellationException) {
@@ -438,6 +460,46 @@ class ThreadModel private constructor(
         return out
     }
 
+    /**
+     * Upload a voice message's recording. Returns it with the server's url;
+     * null when it is to go as words alone: the Mac is an older Alma (404)
+     * or the recording is gone from the phone.
+     */
+    private suspend fun uploadVoice(v: VoiceSend): VoiceSend? {
+        val api = liveApi ?: throw RelayError.NotConnected()
+        val file = java.io.File(v.localPath)
+        val data = withContext(Dispatchers.IO) { if (file.exists()) file.readBytes() else null }
+        if (data == null || data.isEmpty()) {
+            Log.chat.error("send: voice recording ${file.name} is gone; sending the words")
+            return null
+        }
+        val t0 = Instant.now()
+        var attempt = 0
+        while (true) {
+            try {
+                val up = api.uploadVoiceNote(data, v.mediaType)
+                Log.chat.info("send: uploaded voice ${data.size}B in ${secs(t0)}")
+                // The capsule this phone plays for that url is the file it already has.
+                VoicePlayback.seed(up.url, file)
+                return v.copy(url = up.url, mediaType = up.mediaType.takeIf { it.startsWith("audio/") } ?: v.mediaType)
+            } catch (e: ApiError) {
+                if (e.status != 404) throw e
+                Log.chat.error("send: Mac has no voice-notes endpoint; sending the words")
+                return null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (attempt < uploadRetryDelays.size && isTunnelDrop(e)) {
+                    Log.chat.error("send: voice upload hit a dropped tunnel (${e.message}); retrying")
+                    delay(uploadRetryDelays[attempt])
+                    attempt += 1
+                    continue
+                }
+                throw e
+            }
+        }
+    }
+
     private fun acknowledge(optimisticId: String) {
         SendOutbox.remove(pairingId, threadId, optimisticId)
         if (unacked.remove(optimisticId) == null) return
@@ -464,12 +526,12 @@ class ThreadModel private constructor(
                 // Left behind by a switch, not failed: it goes now.
                 Log.chat.info("send ${e.id} held by a switch; sending to its computer")
                 SendOutbox.remove(pairingId, threadId, e.id)
-                send(e.text, emptyList())
+                send(e.text, emptyList(), voice = e.voice)
                 continue
             }
             Log.chat.error("send ${e.id} restored from the outbox: never reached the Mac")
-            mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList()))
-            pendingSend = PendingSend(e.id, e.text, emptyList(), MAX_AUTO_RESENDS)
+            mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList(), voice = e.voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
+            pendingSend = PendingSend(e.id, e.text, emptyList(), MAX_AUTO_RESENDS, voice = e.voice)
             lastError = "Your message didn't reach your computer."
         }
     }
@@ -492,7 +554,7 @@ class ThreadModel private constructor(
             Log.chat.error("send $id never reached the Mac; resending")
             messages = messages.filter { it.id != id }
             SendOutbox.remove(pairingId, threadId, id)
-            send(p.text, p.files, p.attempt + 1, p.replyTo)
+            send(p.text, p.files, p.attempt + 1, p.replyTo, p.voice)
         }
     }
 
@@ -517,7 +579,7 @@ class ThreadModel private constructor(
             pendingSend = null
             messages = messages.filter { it.id != p.optimisticId }
             SendOutbox.remove(pairingId, threadId, p.optimisticId)
-            send(p.text, p.files, replyTo = p.replyTo)
+            send(p.text, p.files, replyTo = p.replyTo, voice = p.voice)
             return
         }
         if (draftId != null && thread == null) { ensureCreated(); return }

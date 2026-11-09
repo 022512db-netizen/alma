@@ -10,6 +10,9 @@ import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, 
 import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
+import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
+import { prepareVoiceAudio } from './personal/voiceAudio';
+import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
 import express from 'express';
@@ -90,7 +93,7 @@ import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes
 import { defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
-import { textToSpeech } from './channels/tts-utils';
+import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
@@ -7528,6 +7531,9 @@ export class APIServer {
 
         // Skills-first API routes (voice, reaction, todo, plan-mode)
         this.app.post('/api/voice/send', this.sendVoiceApi.bind(this));
+        // Voice capsules (electron/personal/voiceNote.ts): a phone uploads what the user said here first.
+        this.app.post('/api/voice-notes', express.raw({ type: () => true, limit: '25mb' }), this.uploadVoiceNote.bind(this));
+        this.app.post('/api/threads/:threadId/send-voice', this.sendThreadVoice.bind(this));
         this.app.post('/api/reaction/set', this.setReactionApi.bind(this));
         this.app.get('/api/todos', this.getTodosApi.bind(this));
         this.app.post('/api/todos', this.writeTodosApi.bind(this));
@@ -16502,7 +16508,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             } = payload.data;
                             // A reply's target arrives from any client (desktop, iOS over the
                             // relay): store only a well-formed, bounded replyTo.
-                            const userMessageMetadata = withNormalizedReplyTo(payload.data.userMessageMetadata as Record<string, unknown> | undefined);
+                            const userMessageMetadata = withNormalizedVoice(
+                                withNormalizedReplyTo(payload.data.userMessageMetadata as Record<string, unknown> | undefined)
+                            );
 
                             // A user message must never race a running generation — fold it into
                             // the running turn instead (steer). Explicit steer_generation always
@@ -34166,6 +34174,9 @@ ${result.logs}
                 this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
                 return true;
             },
+            voiceReply: (threadId, messageId) => {
+                this.maybeVoiceReply(threadId, messageId).catch(err => console.warn('[Voice] reply failed:', err instanceof Error ? err.message : err));
+            },
         });
         this.personalAgent = agent;
         setPersonalAgent(agent);
@@ -34745,6 +34756,156 @@ Return a JSON array of 4-5 suggestion strings.`;
 
     // Export data for backup with selective options as ZIP
     // ── Skills-first API endpoints ─────────────────────────────────
+
+    // ── Voice capsules (electron/personal/voiceNote.ts) ─────────────────────────
+
+    private voiceRepliesInFlight = new Set<string>();
+
+    /** Audio as a voice capsule: converted to what every client plays, measured, kept in the gallery cache. */
+    private async storeVoiceNote(bytes: Buffer, fileName: string): Promise<VoiceNote> {
+        const prepared = await prepareVoiceAudio(bytes, fileName);
+        const saved = await persistBinaryAttachment(this.galleryCacheDir, prepared.bytes, encodeURIComponent(`voice${prepared.ext}`));
+        return { url: `/api/gallery/cache/${saved.filename}`, mediaType: prepared.mediaType, durationMs: prepared.durationMs, waveform: prepared.waveform };
+    }
+
+    /** POST /api/voice-notes: raw audio bytes (`x-alma-filename` names the type) → the capsule's url, duration and waveform. */
+    private async uploadVoiceNote(req: express.Request, res: express.Response) {
+        try {
+            const buffer = req.body as Buffer;
+            if (!Buffer.isBuffer(buffer) || buffer.length === 0) return res.status(400).json({ error: 'No audio in request body' });
+            const header = req.headers['x-alma-filename'];
+            let name = (Array.isArray(header) ? header[0] : header) || '';
+            try {
+                name = decodeURIComponent(name);
+            } catch {
+                /* keep as is */
+            }
+            if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
+                const type = String(req.headers['content-type'] || '').toLowerCase();
+                name = `voice.${type.includes('wav') ? 'wav' : type.includes('mpeg') ? 'mp3' : type.includes('ogg') ? 'ogg' : type.includes('webm') ? 'webm' : 'm4a'}`;
+            }
+            const voice = await this.storeVoiceNote(buffer, path.basename(name));
+            res.json({ ...voice, size: buffer.length });
+        } catch (error) {
+            console.error('[Voice] upload failed:', error);
+            res.status(500).json({ error: 'Voice upload failed' });
+        }
+    }
+
+    /** `text` read out with the user's on-device voice, as a capsule; null when no voice is installed or synthesis fails. */
+    private async synthesizeVoiceNote(text: string): Promise<VoiceNote | null> {
+        const spoken = stripMarkdownForSpeech(text);
+        if (!spoken) return null;
+        const wav = await textToSpeech(spoken);
+        if (!wav) return null;
+        return this.storeVoiceNote(wav, 'voice.wav');
+    }
+
+    /**
+     * A reply in the personal main conversation just finished: read it out
+     * into a capsule when Settings → tts.auto wants one — always for an
+     * answer to a voice message, as on Telegram. The text is already shown;
+     * the capsule joins it a moment later (message_updated).
+     */
+    private async maybeVoiceReply(threadId: string, messageId: string): Promise<void> {
+        const msg = databaseService.getMessageById(messageId);
+        if (!msg || msg.threadId !== threadId || msg.message.role !== 'assistant') return;
+        if (voiceOf(msg.metadata) || (msg.metadata as Record<string, unknown> | undefined)?.personalDuplicateOf) return;
+        const text = (msg.message.parts ?? [])
+            .map(p => (p.type === 'text' && typeof (p as { text?: unknown }).text === 'string' ? (p as { text: string }).text : ''))
+            .filter(Boolean)
+            .join('\n\n')
+            .trim();
+        if (!text) return;
+        const activePath = databaseService.getActivePathMessages(threadId);
+        const at = activePath.findIndex(m => m.id === messageId);
+        let answered: (typeof activePath)[number] | undefined;
+        for (let i = at - 1; i >= 0; i--) {
+            if (activePath[i].message.role === 'user') {
+                answered = activePath[i];
+                break;
+            }
+        }
+        const settings = parseStoredSettings(databaseService.getSettings());
+        let want = voiceReplyPolicy((settings as { tts?: { auto?: unknown } }).tts?.auto, at >= 0 && !!answered && !!voiceOf(answered.metadata));
+        if (want === 'ask') want = await shouldSendVoiceSmart(text, false, false);
+        if (!want || this.voiceRepliesInFlight.has(messageId)) return;
+        this.voiceRepliesInFlight.add(messageId);
+        try {
+            const voice = await this.synthesizeVoiceNote(text);
+            if (!voice) {
+                console.log('[Voice] no on-device voice to read the reply with; text only');
+                return;
+            }
+            // Re-read: `alma send voice` may have put one on it meanwhile.
+            const current = databaseService.getMessageById(messageId);
+            if (!current || voiceOf(current.metadata)) return;
+            const updated = databaseService.updateMessageMetadata(messageId, { voice });
+            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+        } finally {
+            this.voiceRepliesInFlight.delete(messageId);
+        }
+    }
+
+    /**
+     * `alma send voice` into a GUI thread: an audio file, or `text` read out
+     * with the user's voice. Inside a live turn the capsule goes on that
+     * turn's reply; otherwise it is a message of its own (the words, when
+     * given, are its text).
+     */
+    private async sendThreadVoice(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const body = (req.body ?? {}) as Record<string, unknown>;
+            const words = typeof body.text === 'string' ? body.text.trim() : '';
+            const caption = typeof body.caption === 'string' ? body.caption.trim().slice(0, 2000) : '';
+            const requestedId = typeof body.messageId === 'string' && body.messageId.trim() ? body.messageId : undefined;
+            if (!databaseService.getThreadById(threadId)) return res.status(404).json({ error: 'Thread not found' });
+            let voice: VoiceNote | null;
+            if (words) {
+                if (words.length > 4000) return res.status(400).json({ error: 'text must be at most 4000 characters' });
+                voice = await this.synthesizeVoiceNote(words);
+                if (!voice) return res.status(503).json({ error: 'No on-device voice is installed (Settings → Text-to-Speech → Read Aloud)' });
+            } else {
+                const filePath = typeof body.filePath === 'string' ? body.filePath : '';
+                if (!filePath || filePath.includes('\0')) return res.status(400).json({ error: 'filePath or text required' });
+                const stat = await fs.promises.stat(filePath).catch(() => null);
+                if (!stat) return res.status(404).json({ error: `File not found: ${filePath}` });
+                if (!stat.isFile()) return res.status(400).json({ error: `Not a file: ${filePath}` });
+                if (stat.size > 25 * 1024 * 1024) return res.status(400).json({ error: 'Voice files are limited to 25 MB' });
+                voice = normalizeVoiceNote(await this.storeVoiceNote(await fs.promises.readFile(filePath), path.basename(filePath))) ?? null;
+                if (!voice) return res.status(400).json({ error: 'Not an audio file' });
+            }
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) return res.status(404).json({ error: 'Thread not found' });
+            const generating = this.activeGenerations.has(threadId);
+            const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
+            const messageId = resolveThreadFileMessage(requestedId, liveId, generating);
+            if (messageId) {
+                const current = databaseService.getMessageById(messageId);
+                if (!current || current.threadId !== threadId || current.message.role !== 'assistant') {
+                    return res.status(409).json({ error: 'Voice delivery message is unavailable' });
+                }
+                const updated = databaseService.updateMessageMetadata(messageId, { voice });
+                if (!updated) return res.status(409).json({ error: 'Voice delivery message is unavailable' });
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                return res.json({ ok: true, messageId, injected: true });
+            }
+            const text = words || caption;
+            const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+            const [saved] = databaseService.addMessage(
+                threadId,
+                { id: databaseService.generateId(), role: 'assistant', parts: text ? [{ type: 'text', text }] : [] },
+                { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { voice } }
+            );
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+            return res.json({ ok: true, messageId: saved.id });
+        } catch (error) {
+            if (error instanceof ThreadFileDeliveryError) return res.status(error.status).json({ error: error.message });
+            console.error('[Voice] send failed:', error);
+            return res.status(500).json({ error: 'Voice delivery failed' });
+        }
+    }
 
     private async sendVoiceApi(req: express.Request, res: express.Response) {
         try {

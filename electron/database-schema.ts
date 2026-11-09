@@ -227,6 +227,12 @@ export interface ChatMessageMetadata {
     /** Reply to an earlier message in this thread (ChatMessageReplyTo). */
     replyTo?: ChatMessageReplyTo;
     /**
+     * A voice capsule (electron/personal/voiceNote.ts): on a user message, what they
+     * said (the text is its transcript); on an assistant message, the reply
+     * read aloud or a voice note Alma sent.
+     */
+    voice?: { url: string; mediaType: string; durationMs: number; waveform: number[] };
+    /**
      * Personal main chat: this reply repeats the earlier one with this id
      * (src/lib/duplicateReply.ts). Clients render nothing for it; the row
      * stays for the model's context.

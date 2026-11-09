@@ -294,9 +294,13 @@ final class ThreadModel {
 
     /// `attempt` counts automatic resends of the same message (see
     /// `settleUnacked`); a send by the reader starts at zero.
-    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil) async {
+    /// `voice`: the text was spoken, and this is its recording (a file on
+    /// the phone until uploaded here, or the Mac's clip on a resend).
+    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) async {
         let t0 = Date()
         let replacing = editing?.id
+        // An edit is text: the old recording no longer says what it says.
+        var voice = replacing == nil ? voice : nil
         // An edit keeps the reply the original message carried.
         let replyTo = replacing == nil ? replyTo : (replyTo ?? editing?.replyTo)
         editing = nil
@@ -312,7 +316,7 @@ final class ThreadModel {
         // An edit branches the tree, so it is never a steer.
         let steer = isGenerating && replacing == nil
         if let optimisticId {
-            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo), into: &messages)
+            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice), into: &messages)
         }
         isGenerating = true
         lastError = nil
@@ -322,7 +326,7 @@ final class ThreadModel {
         // Whatever fails below, the bubble stays and Retry resends it: a
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
-            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo) }
+            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo, voice: voice) }
             // A failed steer leaves the running reply running.
             if !steer { isGenerating = false }
             lastError = reason
@@ -342,8 +346,25 @@ final class ThreadModel {
             fail("Couldn't send the photo to your computer: \(error.localizedDescription)")
             return
         }
+        // The recording goes up the same way; the message then names the clip.
+        if let v = voice, v.localFile != nil {
+            do {
+                voice = try await uploadVoice(v)
+            } catch let e as APIError where e.status == 404 {
+                // A Mac from before voice messages: the words still go.
+                Log.chat.error("send: Mac has no voice-note endpoint; sending the transcript only")
+                voice = nil
+                if let optimisticId, messages.contains(where: { $0.id == optimisticId }) {
+                    ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo), into: &messages)
+                }
+            } catch {
+                Log.chat.error("send: voice upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
+                fail("Couldn't send the voice message to your computer: \(error.localizedDescription)")
+                return
+            }
+        }
         // From here the text is kept on disk until the Mac acknowledges it.
-        if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text, mac: mac) }
+        if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text, voice: voice, mac: mac) }
         guard let socket = self.socket else {
             Log.chat.error("send: no thread socket")
             fail(RelayError.notConnected.localizedDescription)
@@ -352,14 +373,14 @@ final class ThreadModel {
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo))
+            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo, voice: voice))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
             // the Mac echoes it back (message_added with our optimistic id)
             // or a resync proves it landed; otherwise it is sent again.
             if let optimisticId {
-                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt, replyTo: replyTo)
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt, replyTo: replyTo, voice: voice)
                 watchAck(optimisticId)
             }
         } catch {
@@ -376,6 +397,30 @@ final class ThreadModel {
         let files: [(mediaType: String, dataURL: String, filename: String)]
         var attempt = 0
         var replyTo: ReplyTo?
+        var voice: VoiceNote?
+    }
+
+    /// Upload a recording; the clip as the Mac names it. Its bytes are
+    /// already on the phone, so its bubble plays without a fetch.
+    private func uploadVoice(_ v: VoiceNote) async throws -> VoiceNote {
+        guard let api = self.api else { throw RelayError.notConnected }
+        guard let file = v.localFile, let data = try? Data(contentsOf: file), !data.isEmpty else {
+            throw APIError(status: 0, message: "The recording is gone")
+        }
+        let t0 = Date()
+        var attempt = 0
+        while true {
+            do {
+                let up = try await api.uploadVoiceNote(data, mediaType: v.mediaType)
+                Log.chat.info("send: uploaded voice \(data.count)B in \(Date().timeIntervalSince(t0).secs)")
+                VoiceNoteFiles.seed(up.url, mediaType: up.mediaType, from: file)
+                return VoiceNote(url: up.url, mediaType: up.mediaType, durationMs: v.durationMs, waveform: v.waveform)
+            } catch where attempt < Self.uploadRetryDelays.count && Self.isTunnelDrop(error) {
+                Log.chat.error("send: voice upload hit a dropped tunnel (\(error.localizedDescription)); retrying")
+                try await Task.sleep(for: Self.uploadRetryDelays[attempt])
+                attempt += 1
+            }
+        }
     }
     /// A photo inlined as a data URL rode inside the generate frame: a
     /// multi-megabyte frame "sent" once buffered, so the 15s ack check fired
@@ -471,8 +516,10 @@ final class ThreadModel {
             guard unacked[e.id] == nil, pendingSend?.optimisticId != e.id,
                   !messages.contains(where: { $0.id == e.id }) else { continue }
             Log.chat.error("send \(e.id) restored from the outbox: never reached the Mac")
-            ledger.merge(ChatMessage(optimisticId: e.id, threadId: threadId, text: e.text, files: []), into: &messages)
-            pendingSend = PendingSend(optimisticId: e.id, text: e.text, files: [], attempt: Self.maxAutoResends)
+            // A recording the system has since cleared goes as words only.
+            let voice = e.voice?.relocated()
+            ledger.merge(ChatMessage(optimisticId: e.id, threadId: threadId, text: e.text, files: [], voice: voice), into: &messages)
+            pendingSend = PendingSend(optimisticId: e.id, text: e.text, files: [], attempt: Self.maxAutoResends, voice: voice)
             lastError = "Your message didn't reach your computer."
         }
     }
@@ -501,7 +548,7 @@ final class ThreadModel {
             Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
             SendOutbox.remove(threadId, id: id, mac: mac)
-            await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo)
+            await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo, voice: p.voice)
         }
     }
 
@@ -529,7 +576,7 @@ final class ThreadModel {
             pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
             SendOutbox.remove(threadId, id: p.optimisticId, mac: mac)
-            await send(text: p.text, files: p.files, replyTo: p.replyTo)
+            await send(text: p.text, files: p.files, replyTo: p.replyTo, voice: p.voice)
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }

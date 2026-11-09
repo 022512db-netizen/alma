@@ -176,6 +176,8 @@ actor ThreadSocket {
         var steer = false
         /// The message this one answers (`userMessageMetadata.replyTo`).
         var replyTo: ReplyTo?
+        /// The voice message this text was spoken as (`userMessageMetadata.voice`).
+        var voice: VoiceNote?
     }
 
     func generate(_ r: GenerateRequest) async throws {
@@ -194,6 +196,7 @@ actor ThreadSocket {
         var meta: [String: JSONValue] = ["sentAtTimeZone": .string(TimeZone.current.identifier)]
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }
         if let reply = r.replyTo { meta["replyTo"] = reply.json }
+        if let voice = r.voice { meta["voice"] = voice.json }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
         try await send(r.steer ? "steer_generation" : "generate_response", .object(data))

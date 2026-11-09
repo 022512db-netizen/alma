@@ -56,6 +56,12 @@ final class Dictation {
     /// Tests: a pipe in place of the chosen engine (no permission asked).
     @ObservationIgnored var testPipe: (() -> any DictationPipe)?
     @ObservationIgnored var startTimeout: Duration = .seconds(12)
+    /// The audio being kept as a voice message (`start(recordingVoice:)`).
+    @ObservationIgnored private var recorder: VoiceNoteRecorder?
+    #if DEBUG
+    /// The sample dictation stands in a recording too (no microphone).
+    @ObservationIgnored private var sampleRecords = false
+    #endif
     @ObservationIgnored var settleTimeout: Duration = .seconds(3)
 
     /// Every dictation alive, for `anyActive`.
@@ -90,11 +96,16 @@ final class Dictation {
 
     // MARK: Lifecycle
 
-    func start() async {
+    /// `recordingVoice`: also keep the audio, for a voice message
+    /// (`finishRecorded`). The recognizer hears exactly the same.
+    func start(recordingVoice: Bool = false) async {
         guard !isActive else { return }
-        // Talking over her reading stops it; the session goes to the microphone.
+        // Talking over her reading stops it, and any voice message playing;
+        // the session goes to the microphone.
         VoiceOut.shared.stop()
+        VoiceNotePlayer.shared.stop()
         stopSample()
+        discardRecorder()
         transcript = ""
         level = 0
         accessDenied = false
@@ -153,6 +164,10 @@ final class Dictation {
             return
         }
         self.pipe = pipe
+        if recordingVoice, let r = try? VoiceNoteRecorder() {
+            recorder = r
+            MicTee.shared.attach(r)
+        }
         do {
             try await pipe.start(
                 onText: { [weak self] text in Task { @MainActor in self?.transcript = text } },
@@ -169,6 +184,7 @@ final class Dictation {
                     Task { @MainActor in
                         guard let self, self.pipe === pipe, self.isActive else { return }
                         self.pipe = nil
+                        self.discardRecorder()
                         self.state = .failed(message)
                     }
                 }
@@ -177,6 +193,7 @@ final class Dictation {
             pipe.stop()
             if self.pipe === pipe {
                 self.pipe = nil
+                discardRecorder()
                 state = .failed(error.localizedDescription)
             }
             return
@@ -190,32 +207,64 @@ final class Dictation {
 
     /// Stop listening and hand back what was heard, once the engine has
     /// settled the last words. Empty if dictation was cancelled meanwhile.
-    func finish() async -> String {
+    func finish() async -> String { await finishRecorded().text }
+
+    /// `finish()`, and the voice message recorded alongside (when started
+    /// with `recordingVoice`): nil when nothing was heard or nothing kept.
+    func finishRecorded() async -> (text: String, voice: VoiceRecording?) {
         // Let go while the recognizer was still loading behind an open
         // microphone: give it a moment to take the audio it has buffered.
         let mine = attempt
+        let rec = recorder
+        func dropped() -> (text: String, voice: VoiceRecording?) {
+            if let rec, recorder === rec { discardRecorder() }
+            return ("", nil)
+        }
+        #if DEBUG
+        let sampled = sample != nil && sampleRecords
+        #endif
         var waited = 0
         while state == .listening, !ready, pipe != nil, waited < 100 {
             try? await Task.sleep(for: .milliseconds(30))
             waited += 1
         }
-        guard mine == attempt else { return "" }
+        guard mine == attempt else { return dropped() }
         if state == .listening, ready, let pipe {
             state = .finishing
             // A recognizer that never settles must not hold the words (or
             // the next start) hostage: after a few seconds, keep what was shown.
             let settled = await Self.settle(pipe, within: settleTimeout)
-            guard self.pipe === pipe, state == .finishing else { return "" }
+            guard self.pipe === pipe, state == .finishing else { return dropped() }
             if let settled { transcript = settled }
         }
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The microphone has stopped feeding it; cancel() must not throw it away.
+        let kept = recorder
+        recorder = nil
+        if let kept { MicTee.shared.detach(kept) }
         cancel()
-        return text
+        #if DEBUG
+        if sampled, !text.isEmpty { return (text, await VoiceNoteRecorder.sample()) }
+        #endif
+        guard let kept else { return (text, nil) }
+        guard !text.isEmpty else {
+            kept.discard()
+            return (text, nil)
+        }
+        return (text, await kept.finish())
+    }
+
+    private func discardRecorder() {
+        guard let r = recorder else { return }
+        recorder = nil
+        MicTee.shared.detach(r)
+        r.discard()
     }
 
     func cancel() {
         attempt &+= 1
         stopSample()
+        discardRecorder()
         pipe?.stop()
         pipe = nil
         state = .idle
@@ -232,6 +281,7 @@ final class Dictation {
     private func lost(_ message: String) {
         guard isActive, sample == nil else { return }
         attempt &+= 1
+        discardRecorder()
         pipe?.stop()
         pipe = nil
         transcript = ""
@@ -355,8 +405,9 @@ final class Dictation {
     #if DEBUG
     /// A listening pill with words arriving, for screenshot runs on a
     /// simulator that has no microphone.
-    func startSample(_ text: String = "帮我把这个页面的标题改成深色模式下也能看清") {
+    func startSample(_ text: String = "帮我把这个页面的标题改成深色模式下也能看清", recordingVoice: Bool = false) {
         cancel()
+        sampleRecords = recordingVoice
         state = .listening
         sample = Task { @MainActor [weak self] in
             var shown = 0
@@ -619,6 +670,7 @@ final class MicTap: @unchecked Sendable {
         }
         mic.installTap(onBus: 0, bufferSize: 1024, format: micFormat) { [weak self] buffer, _ in
             guard let self, self.running else { return }
+            MicTee.shared.feed(buffer)
             if let level = self.gauge.take(buffer) { onLevel(level) }
             let ratio = format.sampleRate / micFormat.sampleRate
             let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 16
@@ -836,6 +888,7 @@ private final class AudioPipe: DictationPipe, AudioSharing, @unchecked Sendable 
             guard let self, !self.stopped else { return }
             self.request.append(buffer)
             self.onAudio?(buffer)
+            MicTee.shared.feed(buffer)
             if let level = self.gauge.take(buffer) { onLevel(level) }
         }
         engine.prepare()

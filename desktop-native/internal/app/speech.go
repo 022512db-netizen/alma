@@ -126,6 +126,7 @@ func (a *App) spStart(key string) {
 	if st.pending || st.phase != spIdle || a.client == nil {
 		return
 	}
+	a.vcStop() // vc_voice.go: dictation stops a voice capsule
 	st.err = ""
 	st.gen++
 	st.pending = true

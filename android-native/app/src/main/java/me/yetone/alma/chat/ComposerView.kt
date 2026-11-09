@@ -177,6 +177,8 @@ private object KeptAttachments {
     fun key(pairingId: String?, threadId: String) = "${pairingId.orEmpty()}/$threadId"
 }
 
+private enum class HoldPhase { Recording, Sending }
+
 @Composable
 fun ComposerView(model: ThreadModel) {
     val app: AppModel = LocalApp.current ?: return
@@ -222,6 +224,27 @@ fun ComposerView(model: ThreadModel) {
     // you send joins the turn she is on.
     val personalChat = LocalPersonalChat.current
     val showsStop = model.isGenerating && !canSend && !personalChat
+
+    // Hold to talk (HoldToTalk.kt), in Alma's conversation: the resting
+    // field is the button; what is said goes as a voice message.
+    val dictation = remember { me.yetone.alma.artifacts.Dictation() }
+    var hold by remember { mutableStateOf<HoldPhase?>(null) }
+    var holdStartedAt by remember { mutableStateOf(0L) }
+    var holdAim by remember { mutableStateOf(HoldToTalk.Aim.None) }
+    var holdButtons by remember { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>?>(null) }
+    var holdNote by remember { mutableStateOf<String?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) holdNote = "Allow Alma to use the microphone in Settings."
+    }
+    DisposableEffect(Unit) { onDispose { dictation.cancel() } }
+    val holdAvailable = personalChat && model.editing == null
+    LaunchedEffect(holdNote) {
+        if (holdNote != null) {
+            delay(3000)
+            holdNote = null
+        }
+    }
 
     // MARK: attachments
 
@@ -384,7 +407,7 @@ fun ComposerView(model: ThreadModel) {
         model.cancelReply()
     }
 
-    fun primaryAction() {
+    fun primaryAction(voice: VoiceSend? = null) {
         if (model.isGenerating && !(text.trim().isNotEmpty() || attachments.isNotEmpty())) {
             Haptics.impact(Haptics.Impact.Rigid)
             scope.launch { model.stop() }
@@ -405,7 +428,108 @@ fun ComposerView(model: ThreadModel) {
         if (wasEditing) restoreDraft()
         Haptics.impact(Haptics.Impact.Light)
         val reply = model.takeReply()
-        app.scope.launch { model.send(t, files, replyTo = reply) }
+        app.scope.launch { model.send(t, files, replyTo = reply, voice = voice) }
+    }
+
+    // MARK: hold to talk
+
+    fun beginHold(): Boolean {
+        if (hold != null || dictation.isActive) return false
+        if (!me.yetone.alma.artifacts.Dictation.authorized()) {
+            // Asked once; the next hold talks.
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return false
+        }
+        Haptics.impact(Haptics.Impact.Medium)
+        // As in WeChat, the keyboard goes away for the recording.
+        focusManager.clearFocus()
+        holdNote = null
+        holdAim = HoldToTalk.Aim.None
+        holdButtons = null
+        holdStartedAt = android.os.SystemClock.uptimeMillis()
+        hold = HoldPhase.Recording
+        dictation.start(record = true)
+        return true
+    }
+
+    fun aimHold(finger: androidx.compose.ui.geometry.Offset, dy: Float) {
+        if (hold != HoldPhase.Recording) return
+        val aim = with(density) {
+            HoldToTalk.aim(finger, dy, HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx(), holdButtons?.first, holdButtons?.second, 8.dp.toPx())
+        }
+        if (aim == holdAim) return
+        holdAim = aim
+        if (aim.onButton) Haptics.impact(Haptics.Impact.Rigid) else Haptics.selection()
+    }
+
+    /** The words heard, put after what was typed. */
+    fun withHeard(words: String): String {
+        val typed = text.trim()
+        return if (typed.isEmpty()) words else text + (if (text.last().isWhitespace()) "" else " ") + words
+    }
+
+    fun endHold() {
+        if (hold != HoldPhase.Recording) return
+        val outcome = HoldToTalk.outcome(holdAim, android.os.SystemClock.uptimeMillis() - holdStartedAt)
+        holdAim = HoldToTalk.Aim.None
+        // Couldn't listen (no model, no recognizer): say why, briefly.
+        (dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed)?.let { f ->
+            hold = null
+            holdNote = f.message
+            dictation.dismissFailure()
+            Haptics.notify(Haptics.Notify.Error)
+            return
+        }
+        when (outcome) {
+            HoldToTalk.Outcome.Send, HoldToTalk.Outcome.Tap -> {
+                hold = HoldPhase.Sending
+                scope.launch {
+                    val words = dictation.finish()
+                    val rec = dictation.takeRecording()
+                    if (hold != HoldPhase.Sending) { rec?.file?.delete(); return@launch }
+                    hold = null
+                    // Nothing heard, nothing sent.
+                    if (words.isEmpty()) { rec?.file?.delete(); return@launch }
+                    // A voice message is the words alone; said after typed
+                    // words or with attachments, it all goes as text.
+                    val voiceOnly = text.isBlank() && attachments.isEmpty()
+                    val voice = if (voiceOnly && rec != null) VoiceSend(rec.file.absolutePath, rec.durationMs, rec.waveform) else null
+                    if (voice == null) rec?.file?.delete()
+                    text = withHeard(words)
+                    primaryAction(voice)
+                }
+            }
+            HoldToTalk.Outcome.Edit -> {
+                Haptics.selection()
+                hold = HoldPhase.Sending
+                scope.launch {
+                    val words = dictation.finish()
+                    dictation.takeRecording()?.file?.delete()
+                    if (hold != HoldPhase.Sending) return@launch
+                    hold = null
+                    if (words.isEmpty()) return@launch
+                    text = withHeard(words)
+                    runCatching { focusRequester.requestFocus() }
+                }
+            }
+            HoldToTalk.Outcome.Cancel -> {
+                Haptics.selection()
+                dictation.cancel()
+                hold = null
+            }
+            // A slip: nothing happens.
+            HoldToTalk.Outcome.TooShort -> {
+                dictation.cancel()
+                hold = null
+            }
+        }
+    }
+
+    fun interruptHold() {
+        if (hold != HoldPhase.Recording) return
+        holdAim = HoldToTalk.Aim.None
+        dictation.cancel()
+        hold = null
     }
 
     // MARK: `/` and `@`
@@ -694,6 +818,18 @@ fun ComposerView(model: ThreadModel) {
                 attachments.forEach { a -> AttachmentThumb(a) { remove(a) } }
             }
         }
+        AnimatedVisibility(hold != null, enter = enterBottom, exit = exitBottom) {
+            HoldToTalkCard(
+                dictation, holdAim, sending = hold == HoldPhase.Sending,
+                onButtons = { c, e -> holdButtons = c to e },
+                modifier = Modifier.padding(horizontal = Theme.Spacing.gutter),
+            )
+        }
+        AnimatedVisibility(holdNote != null && hold == null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            var last by remember { mutableStateOf(holdNote) }
+            if (holdNote != null) last = holdNote
+            last?.let { HoldToTalkNote(it) }
+        }
         // One glass capsule: the field, then + and send inside it.
         val capsule = RoundedCornerShape(26.dp)
         val strokeAlpha by animateFloatAsState(if (dropTargeted) 1f else 0f, Motion.snappy(), label = "drop")
@@ -715,8 +851,14 @@ fun ComposerView(model: ThreadModel) {
                 Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (text.isEmpty()) {
-                    T(if (model.editing == null) "Message Alma" else "Edit message", IosFont.message, Sys.tertiaryLabel, maxLines = 1)
+                if (text.isEmpty() && hold == null) {
+                    T(
+                        if (model.editing != null) "Edit message" else if (holdAvailable && !focused) HoldToTalk.Words.placeholder else "Message Alma",
+                        IosFont.message, Sys.tertiaryLabel, maxLines = 1,
+                    )
+                }
+                if (hold != null) {
+                    HoldToTalkStrip(dictation, holdStartedAt, holdAim.cancels, Modifier.fillMaxWidth())
                 }
                 BasicTextField(
                     value = text,
@@ -731,7 +873,7 @@ fun ComposerView(model: ThreadModel) {
                             text = new
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
+                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
                         // Return on a hardware keyboard sends, as on a Mac;
                         // Shift-Return breaks the line (f1763f84). The on-screen
                         // keyboard's Return is a typed "\n", not a key press, and
@@ -754,9 +896,22 @@ fun ComposerView(model: ThreadModel) {
                     minLines = 1,
                     maxLines = 6,
                 )
+                // The resting field is the hold-to-talk button; with the
+                // keyboard up, the text owns its touches (cursor, selection).
+                if (hold != null || (holdAvailable && !focused)) {
+                    Box(
+                        Modifier.matchParentSize().holdToTalkZone(
+                            onTap = { runCatching { focusRequester.requestFocus() } },
+                            onBegin = ::beginHold,
+                            onMove = ::aimHold,
+                            onRelease = ::endHold,
+                            onInterrupted = ::interruptHold,
+                        ),
+                    )
+                }
             }
 
-            Box {
+            if (hold == null) Box {
                 Box(
                     Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
@@ -786,7 +941,7 @@ fun ComposerView(model: ThreadModel) {
             }
 
             AnimatedVisibility(
-                canSend || (model.isGenerating && !personalChat),
+                hold == null && (canSend || (model.isGenerating && !personalChat)),
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {

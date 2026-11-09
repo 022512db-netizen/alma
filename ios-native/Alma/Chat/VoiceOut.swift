@@ -283,6 +283,8 @@ final class VoiceOut {
     @discardableResult
     func speak(id: String, text: String, source: (any VoiceSource)?) -> Bool {
         stop()
+        // One voice at a time: reading aloud stops a voice message playing.
+        VoiceNotePlayer.shared.stop()
         let pieces = SpeechText.chunks(SpeechText.spoken(text))
         guard !pieces.isEmpty, !micBusy(), sink.begin() else { return false }
         generation &+= 1

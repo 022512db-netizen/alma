@@ -251,6 +251,26 @@ final class AlmaAPI: Sendable {
         return UploadedImage(url: url, filePath: j["filePath"]?.string)
     }
 
+    /// Upload a recorded voice message (AAC in .m4a). A 404 (`APIError`
+    /// with status 404) means the Mac predates voice messages.
+    func uploadVoiceNote(_ data: Data, mediaType: String = "audio/mp4") async throws -> (url: String, mediaType: String) {
+        let r = try check(await backend.request("POST", "/api/voice-notes",
+                                                headers: ["content-type": mediaType, "x-alma-filename": "voice.m4a"],
+                                                body: data))
+        guard let j = r.json, let url = j["url"]?.string, !url.isEmpty else { throw APIError(status: r.status, message: "Bad upload reply") }
+        return (url, j["mediaType"]?.string ?? mediaType)
+    }
+
+    /// The bytes of a voice clip the Mac serves (through the relay when remote).
+    func voiceNoteData(url: String) async throws -> Data {
+        if let path = VoiceNote.backendPath(for: url) {
+            return try check(await backend.get(path)).body
+        }
+        guard let u = URL(string: url), u.scheme == "https" || u.scheme == "http" else { throw APIError(status: 0, message: "Bad URL") }
+        let (data, _) = try await URLSession.shared.data(from: u)
+        return data
+    }
+
     /// Fetch bytes for an image URL the server handed us. Host-local gallery
     /// URLs are rewritten onto this backend so they resolve through the tunnel.
     func imageData(url: String) async throws -> Data {

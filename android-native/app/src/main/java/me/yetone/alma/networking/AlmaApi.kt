@@ -179,12 +179,25 @@ class AlmaApi(val backend: Backend) {
     }
 
     data class UploadedImage(val url: String, val filePath: String?)
+    data class UploadedVoice(val url: String, val mediaType: String, val size: Long)
 
     suspend fun uploadImage(data: ByteArray, mediaType: String): UploadedImage {
         val r = check(backend.request("POST", "/api/attachments/image", mapOf("content-type" to mediaType), data))
         val j = r.json
         val url = j?.get("url")?.string ?: throw ApiError(r.status, "Bad upload reply")
         return UploadedImage(url, j["filePath"]?.string)
+    }
+
+    /**
+     * Store a voice message's audio in the Mac's gallery cache
+     * (`POST /api/voice-notes`, raw body). A 404 is an older Alma without
+     * voice messages: the caller sends the words alone.
+     */
+    suspend fun uploadVoiceNote(data: ByteArray, mediaType: String = "audio/mp4", filename: String = "voice.m4a"): UploadedVoice {
+        val r = check(backend.request("POST", "/api/voice-notes", mapOf("content-type" to mediaType, "x-alma-filename" to filename), data))
+        val j = r.json
+        val url = j?.get("url")?.string?.takeIf { it.isNotEmpty() } ?: throw ApiError(r.status, "Bad upload reply")
+        return UploadedVoice(url, j["mediaType"]?.string ?: mediaType, j["size"]?.long ?: data.size.toLong())
     }
 
     /** Fetch bytes for an image URL the server handed us; host-local URLs go through the backend. */
