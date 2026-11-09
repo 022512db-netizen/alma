@@ -385,6 +385,9 @@ func hdsILoader2Opt(on bool) *ui.SVG {
 	return nil
 }
 
+// hdsITextCursor is SF Symbols' text.cursor, the mark iOS gives each title.
+var hdsITextCursor = lucide(`<path d="M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1"></path><path d="M7 22h1a4 4 0 0 0 4-4v-1"></path><path d="M7 2h1a4 4 0 0 1 4 4v1"></path>`)
+
 // hdsSessionTitles offers the tab's session titles as the RenameTabSheet
 // does on iOS: one click renames the tab to it.
 func (a *App) hdsSessionTitles(c *ui.Context, p *theme.Palette, titles []string, pick func(string)) {
@@ -402,7 +405,8 @@ func (a *App) hdsSessionTitles(c *ui.Context, p *theme.Palette, titles []string,
 				b.Background(p.Muted.Alpha(0.5))
 			}
 			b.Transition(colorFade(hoverDuration))
-			b.Children(func() {
+			b.Gap(8.125).Children(func() {
+				ui.Icon(c, hdsITextCursor).Size(14, 14).TextColor(p.Primary).Shrink(0)
 				ui.Text(c, t).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 			})
 			if b.Clicked() {
