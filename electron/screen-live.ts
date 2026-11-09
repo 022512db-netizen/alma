@@ -43,7 +43,7 @@
  *                  {type:'rtc_start', relayOnly?, audio?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
-import { clipboard, desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
+import { desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -53,6 +53,7 @@ import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
 import { readScreenLockSetting } from './screenLockSetting';
+import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
@@ -106,6 +107,9 @@ const FOCUS_POLL_MS = 1_500;
 /** Clipboard text longer than this stays on the machine it was copied on. */
 const CLIPBOARD_MAX_CHARS = 64 * 1024;
 const CLIPBOARD_POLL_MS = 1000;
+// Each Windows read starts PowerShell: fewer of them.
+const CLIPBOARD_POLL_MS_WIN = 2500;
+const CLIPBOARD_TYPING_QUIET_MS = 1500;
 /** How often the lock screen is checked while the phone watches. */
 const LOCK_POLL_MS = 1500;
 /** Wrong passwords in a row before unlocking pauses (macOS adds its own delays after a few). */
@@ -277,7 +281,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let lastErrorAt = 0;
     let inputQueue: Promise<void> = Promise.resolve();
     let clipTimer: NodeJS.Timeout | null = null;
+    let clipReading = false;
     let lastClip: string | null = null;
+    // When the phone last typed text: with an input method on the Mac, the
+    // helper types through a transient paste and puts the clipboard back
+    // after 0.8s (RemoteControl.swift).
+    let lastTextAt = 0;
     // The lock screen: ScreenCaptureKit and Chromium's capture see nothing
     // behind it, so the helper's legacy capture carries the picture and the
     // phone can type the password (see LockScreen.swift).
@@ -558,26 +567,26 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // the Mac's clipboard beforehand is not the phone's business.
     const watchClipboard = () => {
         if (clipTimer || INPUT_DRY_RUN) return;
-        try {
-            lastClip = clipboard.readText();
-        } catch {
-            lastClip = '';
-        }
-        clipTimer = setInterval(() => {
-            let text: string;
-            try {
-                // Text typed from the phone while the Mac has an input method
-                // on goes in through a transient paste (RemoteControl.swift);
-                // it is the phone's own typing, not a copy to sync back.
-                if (process.platform === 'darwin' && clipboard.has('org.nspasteboard.TransientType')) return;
-                text = clipboard.readText();
-            } catch {
+        const poll = async (first: boolean) => {
+            if (clipReading || closed) return;
+            // Text typed from the phone while the Mac has an input method on
+            // goes in through a transient paste (RemoteControl.swift); it is
+            // the phone's own typing, not a copy to sync back. Headless can't
+            // see the transient mark, so it waits out the paste instead.
+            if (!first && (clipboardIsTransient() || Date.now() - lastTextAt < CLIPBOARD_TYPING_QUIET_MS)) return;
+            clipReading = true;
+            const text = await readClipboardText().finally(() => (clipReading = false));
+            if (text === null || closed) return;
+            if (first) {
+                lastClip ??= text;
                 return;
             }
             if (text === lastClip) return;
             lastClip = text;
             if (text && text.length <= CLIPBOARD_MAX_CHARS) send({ type: 'clipboard', text });
-        }, CLIPBOARD_POLL_MS);
+        };
+        void poll(true);
+        clipTimer = setInterval(() => void poll(false), process.platform === 'win32' ? CLIPBOARD_POLL_MS_WIN : CLIPBOARD_POLL_MS);
     };
     const acceptClipboard = (msg: Record<string, unknown>) => {
         const text = typeof msg.text === 'string' ? msg.text : '';
@@ -586,13 +595,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             console.log('[screen-live] dry-run clipboard', JSON.stringify({ chars: text.length, paste: msg.paste === true }));
             return;
         }
-        try {
-            clipboard.writeText(text);
-            lastClip = text; // not echoed back to the phone
-        } catch (e) {
-            sendError(e instanceof Error ? e.message : String(e));
-            return;
-        }
+        lastClip = text; // not echoed back to the phone
+        // In the input queue, so the paste below (and any key after it) waits
+        // for the clipboard to hold the text.
+        inputQueue = inputQueue
+            .then(() => writeClipboardText(text))
+            .catch(e => sendError(`Couldn't set the clipboard: ${e instanceof Error ? e.message : String(e)}`));
         if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: displayId });
     };
 
@@ -746,6 +754,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 remote({ kind: 'scroll', x: frac(msg.x), y: frac(msg.y), dx: num(msg.dx), dy: num(msg.dy), display_id, window_id });
                 break;
             case 'text':
+                if (typeof msg.text === 'string' && msg.text) lastTextAt = Date.now();
                 if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id, window_id });
                 break;
             case 'key':
