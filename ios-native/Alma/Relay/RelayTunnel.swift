@@ -133,6 +133,17 @@ actor RelayTunnel {
     /// Waits between attempts to open the tunnel (see `connect`).
     static let dialRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3)]
     static let relayHandshakeTimeout: Duration = .seconds(20)
+    /// A relay handshake still pending after this gets a second connection
+    /// alongside it, and the first to finish wins. On cellular (worse
+    /// through a proxy app) one stalled flow otherwise held the first
+    /// connect for the whole `relayHandshakeTimeout`.
+    static let relayHedgeDelay: Duration = .seconds(4)
+    static let relayDialAttempts = 2
+    /// How far past its own timeout a dial may run before it is settled
+    /// without the handshake: a URLSessionWebSocketTask told to cancel
+    /// doesn't always end its pending receive, and a dial waiting on it
+    /// left the tunnel `.connecting` until the app was killed.
+    static let dialDeadlineSlack: Duration = .seconds(2)
 
     // LAN-direct (see LanDirect.swift)
 
@@ -565,9 +576,27 @@ actor RelayTunnel {
 
     /// Open `url` and run the handshake over it, relay or direct alike.
     /// Cancelled by a teardown while in flight.
+    /// The dial settles by `timeout` (plus `dialDeadlineSlack`) even when
+    /// URLSession never ends a handshake it was told to cancel, and on the
+    /// relay a second attempt joins after `relayHedgeDelay` (see HedgedDial.swift).
     private func dial(_ url: URL, route: TunnelRoute, timeout: Duration, overCellular: Bool = false) async throws -> Link {
         let code = code
-        let attempt = Task { try await Self.handshake(url: url, code: code, route: route, timeout: timeout, overCellular: overCellular) }
+        let attempts = route == .relay ? Self.relayDialAttempts : 1
+        let attempt = Task {
+            do {
+                return try await HedgedDial.run(
+                    attempts: attempts,
+                    stagger: Self.relayHedgeDelay,
+                    deadline: timeout + Self.dialDeadlineSlack,
+                    discard: { $0.cancel() },
+                    onLaunch: { n in if n > 0 { Log.relay.info("\(route.rawValue) handshake slow; trying a second connection alongside") } }
+                ) { _ in
+                    try await Self.handshake(url: url, code: code, route: route, timeout: timeout, overCellular: overCellular)
+                }
+            } catch is HedgedDial.Timeout {
+                throw DialError.failed(route == .relay ? "Encrypted relay connection timed out" : "Direct connection timed out")
+            }
+        }
         dialing = attempt
         defer { if dialing == attempt { dialing = nil } }
         return try await attempt.value
@@ -589,6 +618,7 @@ actor RelayTunnel {
             guard !Task.isCancelled else { return }
             timedOut.set()
             task.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
         }
         defer { watchdog.cancel() }
         let closed = route == .relay ? "Relay tunnel closed" : "Direct connection closed"
@@ -670,6 +700,7 @@ actor RelayTunnel {
                 }
             } onCancel: {
                 task.cancel(with: .goingAway, reason: nil)
+                session.invalidateAndCancel()
             }
         } catch {
             task.cancel(with: .goingAway, reason: nil)
