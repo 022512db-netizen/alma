@@ -664,8 +664,10 @@ struct ChatView: View {
                         }
                     }
                     }
-                    .padding(.leading, sideInsets.leading)
-                    .padding(.trailing, sideInsets.trailing)
+                    // No sideInsets padding here: an overlay's content still
+                    // sees the page's safe area even though the scroll view
+                    // ignores it, so padding by the rail again put the empty
+                    // state a rail-width/2 left of the reading area's centre.
                 }
                 .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
