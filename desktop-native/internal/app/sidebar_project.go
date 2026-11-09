@@ -737,8 +737,14 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 	hdr.Children(func() {
 		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
 			// The column Pinned's chevron takes holds the Projects mode's
-			// icon, so the header doesn't start with a gap.
-			ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			// icon, so the header doesn't start with a gap. The folder
+			// fills 19 of lucide's 24 units: at 9.5 it stands as tall as
+			// the 10.5px caps (7.5); at 11 it overhung them above and
+			// below and read as sitting off the text's line. The slot
+			// stays 11 wide so PROJECTS starts where PINNED does.
+			ui.Box(c).Size(11, 11).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			})
 			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
 			label := i18n.T("workspace.selectDirectory", "Add Project")
 			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
