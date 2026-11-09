@@ -190,7 +190,9 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 		return nil, errors.New("mygo: cannot create a window")
 	}
 	b.windows[w.hwnd] = w
-	if o.Panel || o.Frameless && o.CornerRadius > 0 {
+	if w.clearFrame() {
+		w.unframeClear()
+	} else if o.Panel || o.Frameless && o.CornerRadius > 0 {
 		// Windows 11 gives tool windows the small corners of menus, and
 		// frameless windows none: rounded, they take its own corners,
 		// whatever the radius.
@@ -529,10 +531,17 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 			w.surface.showing()
 		}
 		w.maximizeInWorkArea(pos)
-		if !w.movable {
-			pos.Flags |= swpNoMove
-		}
 		return 0, false
+	case wmMoving:
+		// Movable is whether the user can move the window, as Electron's
+		// movable: a drag of its caption or of a drag region keeps it where
+		// it is. The app still places it (X and Y, SetBounds): a stop on
+		// every move left a window that cannot move at the top left of the
+		// screen, where Windows creates it, whatever its options asked.
+		if !w.movable {
+			procGetWindowRect.Call(w.hwnd, lp)
+			return 1, true
+		}
 	case wmCommand:
 		if hiword(wp) == 0 && lp == 0 { // a menu item
 			w.b.menuCommand(loword(wp), w)

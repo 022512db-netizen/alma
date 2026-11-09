@@ -40,6 +40,27 @@ func (w *window) roundFlyout() {
 	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&pref)), 4)
 }
 
+// clearFrame reports a frameless window whose content shows what is
+// behind it where the content is transparent (a transparent window of
+// native UI, outside a flyout), so that DWM must draw nothing of its own
+// around it: the content draws whatever shape it has.
+func (w *window) clearFrame() bool {
+	o := w.opts
+	return o.Frameless && o.Transparent && o.Surface && o.Flyout == nil && w.noRedirect
+}
+
+// unframeClear takes Windows 11's frame off a clear window (clearFrame):
+// rounded, as a tool window is, DWM clips the window's rectangle and
+// outlines it, so a toast's mostly clear window showed as a large outlined
+// box around its card. Its corners stay square and its border has no
+// color; Windows 10 draws neither.
+func (w *window) unframeClear() {
+	pref := int32(dwmwcpDoNotRound)
+	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&pref)), 4)
+	border := uint32(dwmColorNone)
+	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaBorderColor, uintptr(unsafe.Pointer(&border)), 4)
+}
+
 // SetSquareCorners asks DWM not to round the window's corners, as
 // Windows 11 does to every window with a frame, or to round them again.
 func (w *window) SetSquareCorners(on bool) {
