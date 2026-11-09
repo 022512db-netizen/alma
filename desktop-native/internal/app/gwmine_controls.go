@@ -137,13 +137,24 @@ func gwmWindowControls(c *ui.Context, p *theme.Palette, w *mygo.Window) ui.Eleme
 // gwmChromeRightPadding is windowChromeRightPadding (windowChrome.ts):
 // 6.5rem kept clear at the window's top right for the controls gwmChrome
 // draws there on Windows and Linux; 0 on macOS (traffic lights on the
-// left), under a retro theme and while the controls are hidden.
+// left) and while the controls are hidden. A retro theme's cluster sits
+// there on every OS, over the dock's tab row in the title band: its room
+// is gwmRetroControlsRoom (Electron reserved none, and the tabs ran under
+// the buttons — email report, Windows, win98).
 func (a *App) gwmChromeRightPadding(dark bool) float32 {
-	if gwmGOOS == "darwin" || gwmHideWindowControls() || a.gwmRetroName(dark) != "" {
+	if a.gwmRetroName(dark) != "" {
+		return gwmRetroControlsRoom
+	}
+	if gwmGOOS == "darwin" || gwmHideWindowControls() {
 		return 0
 	}
 	return 84.5
 }
+
+// gwmRetroControlsRoom is the room of gwmWin98Controls at the window's top
+// right: its 6px inset, 4px right margin, three 16px buttons with 2px
+// before close, and a 6px gap before what sits left of it.
+const gwmRetroControlsRoom float32 = 6 + 4 + 16*3 + 2 + 6
 
 // gwmRetroTokens are a retro theme's --w98-* bevel colours.
 type gwmRetroTokens struct {
@@ -233,7 +244,7 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	gwmDark = p.Dark
 	a.gwmTrailAttach()
 	name := a.gwmRetroName(p.Dark)
-	gwmSyncTrafficLights(a.win, name != "")
+	gwmSyncTrafficLights(a.win, name != "", gwmGOOS == "darwin")
 	if name != "" {
 		// .win98-controls-host: fixed top 2, right 6, 26 high.
 		ui.Row(c).Absolute().Top(2).Right(6).Height(26).AlignItems(ui.Center).Children(func() {
@@ -261,9 +272,12 @@ var gwmRetroChrome = map[*mygo.Window]bool{}
 // draws its own controls and square corners, while one shows, and its own
 // back after. Electron recreates the window then (roundedCorners: false,
 // traffic lights off screen): the system rounds a window's corners
-// whatever its content draws (macOS, Windows 11). Only macOS has traffic
-// lights to hide.
-func gwmSyncTrafficLights(w *mygo.Window, retro bool) {
+// whatever its content draws (macOS, Windows 11). system is whether w
+// shows the system's own controls outside a retro theme — the traffic
+// lights on macOS, and on Windows and Linux a window not created with
+// HideWindowButtons, as Settings: those hide while the retro cluster
+// shows, or the two sets sit side by side (email report, Windows).
+func gwmSyncTrafficLights(w *mygo.Window, retro, system bool) {
 	if w == nil || gwmRetroChrome[w] == retro {
 		return
 	}
@@ -272,14 +286,14 @@ func gwmSyncTrafficLights(w *mygo.Window, retro bool) {
 	}
 	gwmRetroChrome[w] = retro
 	if retro {
-		if gwmGOOS == "darwin" {
+		if system {
 			w.SetWindowButtonsHidden(true)
 		}
 		w.SetSquareCorners(true)
 		return
 	}
 	w.SetSquareCorners(false)
-	if gwmGOOS == "darwin" {
+	if system {
 		w.SetWindowButtonsHidden(false)
 	}
 }

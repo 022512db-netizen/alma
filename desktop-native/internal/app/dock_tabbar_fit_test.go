@@ -63,3 +63,59 @@ func TestDockTabBarLeavesRoomForResources(t *testing.T) {
 		}
 	}
 }
+
+// The same report under the win98 theme (0.4.537, "在win98的主题下，这个问题
+// 依旧存在"): the retro min/max/close cluster sits in the title band over
+// the dock's header row, and the header reserved nothing for it, so the
+// last tabs and their count badge ran under the buttons. Every header
+// control must end left of the cluster's Minimize, on every OS.
+func TestDockTabBarClearsRetroControls(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		gwmGOOS = goos
+		for _, win := range []int{820, 1280} {
+			for _, dockW := range []float32{280, 420} {
+				a, tt := narrowApp(t, win, true)
+				if a.settingsTree == nil {
+					a.settingsTree = map[string]any{}
+				}
+				a.settingsTree["themeConfig"] = map[string]any{"lightTheme": "win98", "darkTheme": "win98"}
+				s := a.artS()
+				s.width = dockW
+				s.fileWrites = make([]json.RawMessage, 21)
+				s.git = &api.ArtGitStatus{Staged: make([]api.ArtGitChange, 12), Unstaged: make([]api.ArtGitChange, 9)}
+				for i := 0; i < 4; i++ {
+					tt.Advance(500e6)
+					tt.Frame()
+				}
+				var minX float32 = -1
+				for _, r := range tt.FindAll(i18n.T("windowControls.minimize", "Minimize")) {
+					if minX < 0 || r.X > minX {
+						minX = r.X
+					}
+				}
+				if minX < 0 {
+					t.Fatalf("%s win %d dock %v: no retro Minimize", goos, win, dockW)
+				}
+				res, ok := tt.Find("Outputs & Sources")
+				if !ok {
+					t.Fatalf("%s win %d dock %v: Outputs & Sources not in the dock header", goos, win, dockW)
+				}
+				labels := []string{"Outputs & Sources", i18n.T("common.close", "Close"), i18n.T("artifactsUi.moreTabs", "More tabs")}
+				for _, tab := range s.tabs() {
+					labels = append(labels, tab.title())
+				}
+				for _, l := range labels {
+					for _, r := range tt.FindAll(l) {
+						if r.Y > res.Y+res.H || r.Y+r.H < res.Y || r.W < 1 || r.X >= minX-0.5 {
+							continue // not in the header row, or the cluster's own Close
+						}
+						if r.X+r.W > minX+0.5 {
+							t.Errorf("%s win %d dock %v: %q %+v runs under the retro Minimize at x=%v", goos, win, dockW, l, r, minX)
+						}
+					}
+				}
+			}
+		}
+	}
+}

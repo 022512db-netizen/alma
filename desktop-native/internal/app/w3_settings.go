@@ -143,7 +143,7 @@ var w3XPPressed = w3Stops("#cdcac3", 0.0, "#e3e3db", 0.08, "#e5e5de", 0.94, "#f2
 // w3SettingsChrome is the Settings window's band, titled "Settings", with
 // the retro window controls, and the frame over it all.
 func (a *App) w3SettingsChrome(c *ui.Context) {
-	gwmSyncTrafficLights(a.sw.win, w3On())
+	gwmSyncTrafficLights(a.sw.win, w3On(), true) // its own system controls on every OS
 	if !w3On() {
 		return
 	}
