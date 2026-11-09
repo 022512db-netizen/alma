@@ -117,42 +117,67 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 }
 
 // n3aCardHost is the computer whose herdr holds the card's chat, and its
-// state. The chat lives on the herdr of whichever Alma ran the turn, which
-// need not be this computer: the computer picked on the Herdr side comes
-// first, then this one, then the other computers already connected. A pane
+// state. The chat lives on the herdr of whichever Alma ran the turn: the
+// computer this chat is on (a remote chat's, when the Alma side shows
+// another computer) comes first, then the computer picked on the Herdr
+// side, then this one, then the other computers already connected. A pane
 // id (w2:p31) repeats across computers, so its workspace's name has to
-// match too. Nothing known yet: this computer, as before.
+// match too. Nothing known yet: the computer this chat is on.
+//
+// The herdr registry is this computer's App's: a remote chat has none of
+// its own (rc_host.go), which is why a card in a remote chat used to open
+// This computer.
 func (a *App) n3aCardHost(ch n3aHerdrChat) (string, *herdr.State) {
 	if z6CardState != nil { // z6: a test's live herdr
 		return herdr.LocalHostID, z6CardState()
 	}
-	reg := a.hds.reg
+	home := a.rcHostID()
+	r := a.rcRoot()
+	reg := r.hds.reg
 	if reg == nil || !reg.State().Ready {
-		return herdr.LocalHostID, nil
+		return home, nil
 	}
 	hs := reg.State()
-	order := make([]string, 0, len(hs.Hosts)+1)
-	if hs.Selected != "" && hs.Selected != herdr.LocalHostID {
-		order = append(order, hs.Selected)
-	}
-	order = append(order, herdr.LocalHostID)
-	for _, h := range hs.Hosts {
-		if h.Remote && h.ID != hs.Selected && reg.Running(h.ID) != nil {
-			order = append(order, h.ID)
-		}
-	}
-	var local *herdr.State
+	order := n3aCardHostOrder(home, hs, func(id string) bool { return reg.Running(id) != nil })
+	var homeSt *herdr.State
 	for _, id := range order {
-		store, _ := a.hdsWatch(id)
+		store, _ := r.hdsWatch(id)
 		st := store.State()
-		if id == herdr.LocalHostID {
-			local = &st
+		if id == home {
+			homeSt = &st
 		}
 		if n3aHoldsChat(st.Snapshot, ch) {
 			return id, &st
 		}
 	}
-	return herdr.LocalHostID, local
+	return home, homeSt
+}
+
+// n3aCardHostOrder is the order n3aCardHost looks in: home (the computer
+// the chat is on), the Herdr side's pick, this computer, then the other
+// remembered computers already running, each once.
+func n3aCardHostOrder(home string, hs herdr.HostsState, running func(string) bool) []string {
+	order := make([]string, 0, len(hs.Hosts)+2)
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		for _, o := range order {
+			if o == id {
+				return
+			}
+		}
+		order = append(order, id)
+	}
+	add(home)
+	add(hs.Selected)
+	add(herdr.LocalHostID)
+	for _, h := range hs.Hosts {
+		if h.Remote && running(h.ID) {
+			add(h.ID)
+		}
+	}
+	return order
 }
 
 // n3aHoldsChat: snap has the chat's pane, in a workspace of its name.
