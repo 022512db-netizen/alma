@@ -276,21 +276,31 @@ func (a *App) n3aReplyQuote(c *ui.Context, p *theme.Palette, ts *threadState, ms
 		} else {
 			frame = ui.Column(c.Key("frame")).Opacity(.8).Tooltip(i18n.T("chat.reply.unavailable", "Original message is no longer in this chat"))
 		}
-		frame.Column().AlignItems(ui.Start).Justify(ui.Start).Shrink(1).MinWidth(0).MaxWidth(maxW).
-			Radius(radiusMd).BorderWidth(0, 0, 0, 2).BorderColor(p.Primary.Alpha(.7)).Padding(3.25, 9.75, 3.25, 6.5)
+		frame.Row().AlignItems(ui.Stretch).Justify(ui.Start).Gap(6.5).Shrink(1).MinWidth(0).MaxWidth(maxW).
+			Radius(radiusMd).Padding(4, 9.75, 4, 4)
 		bg := p.Muted.Alpha(.4)
 		if listed && frame.Hovered() {
 			bg = p.Muted.Alpha(.7)
 		}
 		frame.Background(bg)
 		frame.Children(func() {
-			ui.Text(c, label).FontSize(11).LineHeight(1.5).FontWeight(500).TextColor(p.Primary).MaxLines(1).TextAlign(ui.Start)
-			ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).TextAlign(ui.Start)
+			n3aAccentBar(c, p)
+			ui.Column(c).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
+				ui.Text(c, label).FontSize(11).LineHeight(1.5).FontWeight(500).TextColor(p.Primary).MaxLines(1).TextAlign(ui.Start)
+				ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).TextAlign(ui.Start)
+			})
 		})
 		if listed && frame.Clicked() {
 			a.n3aJump(c, ts, msgs, rt.MessageID)
 		}
 	})
+}
+
+// n3aAccentBar is the quote's accent: a straight bar with round ends set
+// inside the rounded frame. A border-left on the rounded box curved into a
+// crescent at both corners.
+func n3aAccentBar(c *ui.Context, p *theme.Palette) {
+	ui.Column(c).Width(2).Shrink(0).AlignSelf(ui.Stretch).Radius(1).Background(p.Primary.Alpha(.7))
 }
 
 // ---- the composer strip ----
@@ -312,8 +322,9 @@ func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
 		body = i18n.T("chat.reply.noText", "Attachment or tool output")
 	}
 	ui.Row(c.Key("n3a-reply-bar")).Margin(6.5, 6.5, 0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusMd).
-		BorderWidth(0, 0, 0, 2).BorderColor(p.Primary.Alpha(.7)).Background(p.Muted.Alpha(.4)).Padding(3.25, 3.25, 3.25, 6.5).
+		Background(p.Muted.Alpha(.4)).Padding(4, 3.25, 4, 4).
 		Children(func() {
+			n3aAccentBar(c, p)
 			ui.Icon(c, n3aIcReply).Size(11.375, 11.375).Shrink(0).TextColor(p.Primary)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, i18n.T("chat.reply.replyingTo", "Replying to {{name}}", "name", name)).
