@@ -223,6 +223,8 @@ class FakeCore {
     calls: { method: string; params: Record<string, unknown> }[] = [];
     typed: string[] = [];
     screen = '';
+    /** What the program keeps drawing after the redraw, a frame every few ms, as an animating TUI does. */
+    drawing = '';
     readText = 'hello\n';
     features: string[] = [];
     ansi = { text: '', complete: true };
@@ -279,6 +281,11 @@ class FakeCore {
                     conn.write(encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: t } }))));
                     // A watcher is sent the screen redrawn first.
                     if (req.params.observe) conn.write(encodeFrame(7, 0, Buffer.from(this.screen)));
+                    if (req.params.observe && this.drawing) {
+                        const drawing = this.drawing;
+                        const tick = setInterval(() => (conn.destroyed ? clearInterval(tick) : conn.write(encodeFrame(7, 0, Buffer.from(drawing)))), 5);
+                        conn.on('close', () => clearInterval(tick));
+                    }
                 } else if (f.type === 0) {
                     this.typed.push(f.payload.toString());
                 } else if (f.type === 2) {
@@ -893,6 +900,39 @@ describe('HerdrCoreSource', () => {
         expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', lines: 50 }, 1_000)).toMatchObject({
             read: { text: expect.stringMatching(/^old\n/) },
         });
+    });
+
+    it("takes the cursor with the text from one redraw, since hc's own read joins wrapped rows and drops blank ones", async () => {
+        core.terminals.set('t1', claude('t1', { cols: 10, rows: 4 }));
+        core.features = ['framed', 'ansi'];
+        // hc's read: the wrapped row joined, the blank bottom row gone.
+        core.ansi = { text: 'aaaaaaaaaabbb\n> \n', complete: true };
+        core.screen = '\x18\x1b[!p\x1b[H\x1b[2Jaaaaaaaaaabbb\r\n> \x1b[3;3H\x1b[?9001l';
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', cursor: true }, 1_000)).toEqual({
+            read: { pane_id: 'hc:t1', text: 'aaaaaaaaaa\nbbb\n>', cursor: { row: 2, col: 2, visible: true } },
+        });
+        expect(core.calls.some(c => c.method === 'terminal.read')).toBe(false);
+    });
+
+    it('stops reading at the end of the redraw even while the program keeps drawing', async () => {
+        core.terminals.set('t1', claude('t1', { cols: 10, rows: 2 }));
+        // A spinner that never stops: no 15ms of quiet ever comes.
+        core.screen = '\x18\x1b[!p\x1b[H\x1b[2Jhi\x1b[?25l\x1b[1;3H\x1b[?25h\x1b[?9001l';
+        core.drawing = '\x1b[?25l\x1b[2;1Hspin\x1b[2;9H';
+        const started = Date.now();
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', cursor: true }, 3_000)).toEqual({
+            read: { pane_id: 'hc:t1', text: 'hi', cursor: { row: 0, col: 2, visible: true } },
+        });
+        expect(Date.now() - started).toBeLessThan(1_000);
+    });
+
+    it('reads a redraw without the end marker for a moment, not until the timeout', async () => {
+        core.terminals.set('t1', claude('t1', { cols: 10, rows: 2 }));
+        core.screen = '\x1b[H\x1b[2Jhi';
+        core.drawing = 'x';
+        const started = Date.now();
+        await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', cursor: true }, 3_000);
+        expect(Date.now() - started).toBeLessThan(1_000);
     });
 
     it("calls a gone terminal a pane that's no longer open, as the old herdr does", async () => {

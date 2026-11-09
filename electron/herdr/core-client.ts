@@ -116,6 +116,10 @@ const MAX_LINE = 64 * 1024 * 1024;
 const FRAME_DATA = 0;
 const FRAME_CLOSE = 2;
 const HEADER = 9;
+/** What herdr-core writes right after an attach's redraw (its win32-input-mode report, `h` or `l`). */
+const PAINT_END = Buffer.from('\x1b[?9001');
+/** How long a redraw without that marker may run once it has started. */
+const PAINT_CAP_MS = 150;
 
 export function encodeFrame(channel: number, type: number, payload: Buffer): Buffer {
     const head = Buffer.alloc(HEADER);
@@ -251,12 +255,15 @@ export class HerdrCoreClient {
             let size = { cols: 80, rows: 24 };
             const screen: Buffer[] = [];
             let quiet: ReturnType<typeof setTimeout> | null = null;
+            let cap: ReturnType<typeof setTimeout> | null = null;
+            let seen = 0;
             let settled = false;
             const finish = (err: Error | null) => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
                 if (quiet) clearTimeout(quiet);
+                if (cap) clearTimeout(cap);
                 if (channel) conn.write(encodeFrame(channel, FRAME_CLOSE, Buffer.alloc(0)));
                 conn.destroy();
                 if (err) reject(err);
@@ -294,10 +301,26 @@ export class HerdrCoreClient {
                     } else if (stage === 'screen' && f.channel === channel) {
                         if (f.type === FRAME_CLOSE) return finish(null);
                         if (f.type !== FRAME_DATA) continue;
+                        const before = seen;
                         screen.push(f.payload);
-                        // The redraw is one write; whatever follows closely is the program drawing on.
+                        seen += f.payload.length;
+                        // herdr-core ends the redraw with a ?9001 mode report;
+                        // what comes after it is the program drawing on, so
+                        // stop there rather than wait for it to go quiet (a
+                        // TUI that never does would hold the read to the
+                        // timeout and cut it mid-frame).
+                        const all = Buffer.concat(screen);
+                        const end = all.indexOf(PAINT_END, Math.max(0, before - PAINT_END.length));
+                        if (end >= 0 && all.length > end + PAINT_END.length) {
+                            screen.length = 0;
+                            screen.push(all.subarray(0, end + PAINT_END.length + 1));
+                            return finish(null);
+                        }
+                        // Cores without the marker: the redraw is one write;
+                        // whatever follows closely is the program drawing on.
                         if (quiet) clearTimeout(quiet);
                         quiet = setTimeout(() => finish(null), 15);
+                        if (!cap) cap = setTimeout(() => finish(null), PAINT_CAP_MS);
                     }
                 }
             });

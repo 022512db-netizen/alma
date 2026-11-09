@@ -18,7 +18,7 @@ import {
     type CoreTerminal,
     type HerdrAppLayout,
 } from './core-snapshot';
-import { renderRepaintScreen, type RepaintCursor } from './core-screen';
+import { renderRepaintScreen } from './core-screen';
 import { piSessionIn } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, samePath, type ClaudeJob } from './claude-session';
@@ -1019,22 +1019,16 @@ export class HerdrCoreSource {
                 const wantsCursor = params.cursor === true && !lines;
                 if (params.format === 'ansi') {
                     // A core with herdrdev/herdr-core#68 reads colors itself, but a
-                    // full-screen app's history only in plain text.
-                    if (await this.hasFeature('ansi', timeoutMs)) {
-                        const [r, cursor] = await Promise.all([
-                            this.client.call('terminal.read', { terminal: pane, lines, format: 'ansi' }, timeoutMs) as Promise<{
-                                text?: string;
-                                complete?: boolean;
-                            }>,
-                            wantsCursor
-                                ? this.client
-                                      .observe(pane, 0, timeoutMs)
-                                      .then(screen => renderRepaintScreen(screen.data, screen.cols, screen.rows).cursor)
-                                      .catch((): RepaintCursor | null => null)
-                                : Promise.resolve(null),
-                        ]);
-                        if (!lines || r?.complete !== false)
-                            return { read: { pane_id: params.pane_id, text: (r?.text ?? '').replace(/\n$/, ''), ...(cursor ? { cursor } : {}) } };
+                    // full-screen app's history only in plain text. Its screen read
+                    // joins soft-wrapped rows and drops blank ones at the bottom, so
+                    // its lines aren't the screen's rows: the cursor, which is in
+                    // rows, comes with the text from one redraw instead.
+                    if (!wantsCursor && (await this.hasFeature('ansi', timeoutMs))) {
+                        const r = (await this.client.call('terminal.read', { terminal: pane, lines, format: 'ansi' }, timeoutMs)) as {
+                            text?: string;
+                            complete?: boolean;
+                        };
+                        if (!lines || r?.complete !== false) return { read: { pane_id: params.pane_id, text: (r?.text ?? '').replace(/\n$/, '') } };
                     }
                     // Older cores read text only; the colors are in what an attach draws.
                     const screen = await this.client.observe(pane, lines, timeoutMs);
