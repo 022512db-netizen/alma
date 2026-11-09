@@ -238,12 +238,14 @@ func (t k2VendorTool) fetch(platform string) (string, error) {
 }
 
 // k2Download fetches url into a temporary file and checks its SHA-256,
-// retrying a transient failure as origin's download scripts do.
+// retrying a transient failure as origin's download scripts do. GitHub's
+// release downloads fail in bursts of 504s that last minutes, so the retries
+// span about three minutes.
 func k2Download(url, sum string) (string, error) {
 	var last error
-	for attempt := 1; attempt <= 4; attempt++ {
+	for attempt := 1; attempt <= 8; attempt++ {
 		if attempt > 1 {
-			time.Sleep(time.Duration(attempt*2) * time.Second)
+			time.Sleep(time.Duration(min(attempt*5, 30)) * time.Second)
 		}
 		f, err := os.CreateTemp("", "almapack-dl-*")
 		if err != nil {

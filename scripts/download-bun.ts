@@ -94,6 +94,21 @@ async function downloadFile(url: string, dest: string): Promise<void> {
     });
 }
 
+// GitHub's release downloads fail in bursts of 504s that last minutes, not
+// seconds: retry for about three minutes before giving up.
+async function downloadFileWithRetry(url: string, dest: string, attempts = 8): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await downloadFile(url, dest);
+            return;
+        } catch (err) {
+            if (attempt >= attempts) throw err;
+            console.warn(`Download failed (attempt ${attempt}/${attempts}): ${err instanceof Error ? err.message : err} — retrying...`);
+            await new Promise(resolve => setTimeout(resolve, Math.min(attempt * 5000, 30000)));
+        }
+    }
+}
+
 async function downloadBunBinary(binary: BunBinary): Promise<void> {
     const platformDir = path.join(VENDOR_DIR, `${binary.platform}-${binary.arch}`);
     const binaryPath = path.join(platformDir, binary.filename);
@@ -117,7 +132,7 @@ async function downloadBunBinary(binary: BunBinary): Promise<void> {
     fs.mkdirSync(platformDir, { recursive: true });
 
     // Download zip
-    await downloadFile(binary.url, zipPath);
+    await downloadFileWithRetry(binary.url, zipPath);
 
     // Extract zip
     console.log(`Extracting ${binary.filename}...`);
