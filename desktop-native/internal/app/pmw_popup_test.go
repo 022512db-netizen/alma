@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestPmwUsePopup(t *testing.T) {
 
 func TestPmwGeometry(t *testing.T) {
 	trig := ui.Rect{X: 15.625, Y: 781.625, W: 22.75, H: 22.75}
-	r := pmwGeometry(trig, 1280, 220, 300)
+	r := pmwGeometry(trig, 1280, 220, 300, 1)
 	// 16px gutters, 16 above and 13 below the bubble.
 	if r.Width != 252 || r.Height != 329 {
 		t.Fatalf("size %dx%d", r.Width, r.Height)
@@ -74,21 +75,59 @@ func TestPmwGeometry(t *testing.T) {
 		t.Fatalf("x %d", r.X)
 	}
 	// Room on both sides: centred.
-	mid := pmwGeometry(ui.Rect{X: 600, Y: 400, W: 20, H: 20}, 1280, 220, 300)
+	mid := pmwGeometry(ui.Rect{X: 600, Y: 400, W: 20, H: 20}, 1280, 220, 300, 1)
 	if mid.X != 610-126 {
 		t.Fatalf("centred x %d", mid.X)
 	}
 	// Near the right edge: kept inside.
-	right := pmwGeometry(ui.Rect{X: 1260, Y: 400, W: 20, H: 20}, 1280, 220, 300)
+	right := pmwGeometry(ui.Rect{X: 1260, Y: 400, W: 20, H: 20}, 1280, 220, 300, 1)
 	if right.X+right.Width != 1280+12 {
 		t.Fatalf("right edge %d", right.X+right.Width)
 	}
 	// The arrow under the button's centre, at least 8px into the bubble.
-	if al := pmwArrowLeft(trig, -12, 220); al != 27-(-12)-16-8 {
+	if al := pmwArrowLeft(trig, -12, 220, 1); al != 27-(-12)-16-8 {
 		t.Fatalf("arrow %v", al)
 	}
-	if al := pmwArrowLeft(ui.Rect{X: 0, W: 2}, 0, 220); al != 8 {
+	if al := pmwArrowLeft(ui.Rect{X: 0, W: 2}, 0, 220, 1); al != 8 {
 		t.Fatalf("arrow clamp %v", al)
+	}
+}
+
+// TestPmwZoomedWindow is the Discord report (deentu): with the main
+// window zoomed (ui.fontSize above 13, or the View menu's zoom), the
+// popup sat far above the ··· button, the sidebar's rows showing between
+// them. The button's Bounds are the zoomed content's, the popup is placed
+// in window DIPs: its bottom must still be on the button's top, and the
+// popup zoomed as the main window is, sized to its zoomed bubble.
+func TestPmwZoomedWindow(t *testing.T) {
+	a, main, f := pmwSetup(t)
+	a.settingsTree = map[string]any{"ui": map[string]any{"fontSize": float64(uiSFontSizeDefault) * 1.25}}
+	main.Frame()
+	z := float32(1.25 * fa6ZoomLevel())
+	pmwOpen(t, a, main, f)
+	b, ok := main.Find("More") // the window's DIPs
+	if !ok {
+		t.Fatal("no More button")
+	}
+	last := f.places[len(f.places)-1]
+	if bottom := last.Y + last.Height; bottom < int(b.Y)-1 || bottom > int(b.Y)+1 {
+		t.Fatalf("popup bottom %d, button top %v (zoom %v): %+v", bottom, b.Y, z, f.places)
+	}
+	bh := a.menus.pmw.bubH
+	if want := int(math.Ceil(float64((float32(math.Ceil(float64(bh))) + pmwPadTop + pmwPadBottom) * z))); last.Height != want {
+		t.Fatalf("height %d for bubble %v at zoom %v, want %d", last.Height, bh, z, want)
+	}
+	// The popup draws its bubble zoomed, filling the window down to the
+	// arrow: not a run of sidebar rows between it and the button.
+	g, ok := f.tt.Find("Settings")
+	if !ok {
+		t.Fatalf("popup texts %v", f.tt.Texts())
+	}
+	if g.H < float32(pmItemH)*z-1 {
+		t.Fatalf("Settings row %v tall: the popup is not zoomed (%v)", g.H, z)
+	}
+	if room := float32(last.Height) - (g.Y + g.H); room > 120*z {
+		t.Fatalf("%v DIPs between Settings and the window's bottom", room)
 	}
 }
 

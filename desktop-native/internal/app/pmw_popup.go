@@ -41,7 +41,7 @@ const (
 // pmwHost is the popup window, as the main window drives it: the real
 // mygo flyout (pmwWindow), or a test's fake.
 type pmwHost interface {
-	// Place sizes the window and puts it at r (the owner's content DIPs).
+	// Place sizes the window and puts it at r (the owner's window DIPs).
 	Place(r mygo.Rectangle)
 	Show()
 	Hide()
@@ -52,10 +52,11 @@ type pmwHost interface {
 type pmwState struct {
 	host    pmwHost
 	pres    presence
-	visible bool    // Show was asked, Hide not since
-	bubH    float32 // the bubble's measured height, 0 until measured
-	trig    ui.Rect // the ··· button, owner content DIPs
-	ownerW  float32
+	visible bool           // Show was asked, Hide not since
+	bubH    float32        // the bubble's measured height, 0 until measured
+	trig    ui.Rect        // the ··· button, in the owner's window DIPs
+	ownerW  float32        // the owner's width, window DIPs
+	zoom    float32        // the owner's content zoom (uiSApply), 0 = 1
 	placed  mygo.Rectangle // the last Place
 	winX    float32        // the window's left as placed (after any slide into the display)
 	was     bool           // m.open as the main window last saw it
@@ -111,16 +112,21 @@ func (a *App) pmwTick(c *ui.Context) {
 }
 
 // pmwGeometry is placeMoreMenu: the window's rectangle in the owner's
-// content DIPs, the bubble centred on the button and kept inside the
+// window DIPs, the bubble centred on the button and kept inside the
 // owner (the 16px gutter may stick out), its bottom on the button's top
-// so the arrow's tip is GAP above it.
-func pmwGeometry(trig ui.Rect, ownerW, bubbleW, bubbleH float32) mygo.Rectangle {
-	w := int(math.Ceil(float64(bubbleW))) + 2*pmwPadX
-	h := int(math.Ceil(float64(bubbleH))) + pmwPadTop + pmwPadBottom
+// so the arrow's tip is GAP above it. trig and ownerW are window DIPs;
+// the bubble's size is in the popup's content DIPs, which the popup
+// zooms by z as the main window zooms its own (ui.fontSize, View zoom).
+func pmwGeometry(trig ui.Rect, ownerW, bubbleW, bubbleH, z float32) mygo.Rectangle {
+	if z <= 0 {
+		z = 1
+	}
+	w := int(math.Ceil(float64((float32(math.Ceil(float64(bubbleW))) + 2*pmwPadX) * z)))
+	h := int(math.Ceil(float64((float32(math.Ceil(float64(bubbleH))) + pmwPadTop + pmwPadBottom) * z)))
 	cx := int(math.Round(float64(trig.X + trig.W/2)))
 	x := cx - int(math.Round(float64(w)/2))
-	lo := -pmwPadX + 4
-	hi := int(math.Floor(float64(ownerW))) + pmwPadX - w - 4
+	lo := -int(math.Round(float64(pmwPadX*z))) + 4
+	hi := int(math.Floor(float64(ownerW))) + int(math.Round(float64(pmwPadX*z))) - w - 4
 	if hi >= lo {
 		x = max(lo, min(x, hi))
 	}
@@ -129,9 +135,21 @@ func pmwGeometry(trig ui.Rect, ownerW, bubbleW, bubbleH float32) mygo.Rectangle 
 }
 
 // pmwArrowLeft is MoreMenuWindow's arrow left, in the bubble's padding
-// box: under the button's centre, at least 8px in.
-func pmwArrowLeft(trig ui.Rect, winX, bubbleW float32) float32 {
-	return min(max(8, trig.X+trig.W/2-winX-pmwPadX-pmArrowW/2), bubbleW-pmArrowW-8)
+// box (the popup's content DIPs): under the button's centre, at least 8px
+// in. trig and winX are window DIPs, z the popup's zoom.
+func pmwArrowLeft(trig ui.Rect, winX, bubbleW, z float32) float32 {
+	if z <= 0 {
+		z = 1
+	}
+	return min(max(8, (trig.X+trig.W/2-winX)/z-pmwPadX-pmArrowW/2), bubbleW-pmArrowW-8)
+}
+
+// pmwZoom is the zoom the popup shares with the main window, 1 for none.
+func (s *pmwState) pmwZoom() float32 {
+	if s.zoom <= 0 {
+		return 1
+	}
+	return s.zoom
 }
 
 // pmwPlace asks the host to place the window for the current button,
@@ -146,7 +164,7 @@ func (a *App) pmwPlace() {
 	if h <= 0 {
 		h = pmwDefaultH
 	}
-	r := pmwGeometry(s.trig, s.ownerW, m.w, h)
+	r := pmwGeometry(s.trig, s.ownerW, m.w, h, s.pmwZoom())
 	if r == s.placed {
 		return
 	}
@@ -165,8 +183,15 @@ func (a *App) pmwMain(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 	open := m.open
 	if open {
 		a.pmWidth(c, a.palRetro(p.Dark))
-		s.trig = anchor.Bounds()
-		s.ownerW, _ = c.Size()
+		// Bounds and Size are the zoomed content's (uiSApply's
+		// ui.fontSize and View zoom); the popup is placed in the
+		// window's DIPs, z of them to the content's.
+		z := c.Zoom()
+		b := anchor.Bounds()
+		s.zoom = z
+		s.trig = ui.Rect{X: b.X * z, Y: b.Y * z, W: b.W * z, H: b.H * z}
+		ow, _ := c.Size()
+		s.ownerW = ow * z
 		a.pmwPlace()
 		if !s.visible {
 			s.visible = true
@@ -210,6 +235,11 @@ func (a *App) pmwView(c *ui.Context) {
 	// The root paints the theme's background unless told not to: the
 	// gutter around the bubble (its shadow's room) stays see-through.
 	c.Root().Background(ui.Transparent)
+	// The popup is zoomed as the main window is (MoreMenuWindow's root
+	// font size follows ui.fontSize as the main window's does).
+	if z := s.pmwZoom(); c.Zoom() != z {
+		c.SetZoom(z)
+	}
 	ui.Box(c).Fill().Children(func() {
 		if !shown {
 			m.bubHover = false
@@ -242,7 +272,7 @@ func (a *App) pmwView(c *ui.Context) {
 				Shadow(0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.32)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.2))
 			bubble.Children(func() {
 				a.pmContent(c, p, open, retro)
-				al := pmwArrowLeft(s.trig, s.winX, w)
+				al := pmwArrowLeft(s.trig, s.winX, w, s.pmwZoom())
 				ui.Icon(c, pmArrow).Size(pmArrowW, pmArrowH).TextColor(p.Border).Absolute().Left(al).Bottom(-pmArrowH)
 				ui.Icon(c, pmArrow).Size(pmArrowW, pmArrowH).TextColor(p.Popover).Absolute().Left(al).Bottom(-pmArrowH + 1)
 			})
