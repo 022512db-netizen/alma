@@ -504,6 +504,7 @@ import { subscribeUserQuestions } from './user-question';
 import { subscribeToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
+import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 /** An agent-supplied environment name that does not exist, as a message for a 400; null when fine. */
@@ -1940,6 +1941,19 @@ async function* processACPFullStream(
         }
     };
 
+    // A result the agent reported only through tool_call_update (see
+    // toolPartSettlement.ts). Taken into the stream's own state, because every
+    // yield rewrites the stored row from that state.
+    const adoptSideChannelResult = (tool: { toolCallId: string; originalPartId?: string; state: string; output?: any; error?: string }) => {
+        if (tool.state !== 'input-streaming' && tool.state !== 'input-available') return;
+        const side = getSideChannelToolResult(tool.toolCallId) ?? (tool.originalPartId ? getSideChannelToolResult(tool.originalPartId) : undefined);
+        if (!side) return;
+        const settled = settleUnfinishedToolPart({ state: tool.state, output: tool.output } as Record<string, unknown>, side);
+        tool.state = settled.state as typeof tool.state;
+        if (settled.state === 'output-error') tool.error = settled.errorText as string;
+        else tool.output = settled.output;
+    };
+
     // Helper to build current UIMessage
     const buildUIMessage = (): UIMessage => {
         const messageParts: UIPart[] = [...parts];
@@ -1964,6 +1978,7 @@ async function* processACPFullStream(
 
         // Update tool parts in place
         for (const [, tool] of toolCalls) {
+            adoptSideChannelResult(tool);
             const existingIndex = messageParts.findIndex(
                 p => (p as any).toolCallId === tool.toolCallId && (p.type.startsWith('tool-') || p.type === 'dynamic-tool')
             );
@@ -2377,21 +2392,23 @@ async function* processACPFullStream(
         // handleACPToolExecutionResult). However the streaming loop overwrites
         // those DB updates with the stream's local state on every iteration,
         // leaving tools stuck as "Running" after the stream ends.
-        // Since ACP tools are provider-executed, if the stream ended normally
-        // the model already received the tool result and continued, so mark
-        // them as output-available.
+        // Settle them with the result the agent reported through that side channel;
+        // one that never reported any is an error saying so, not a success with
+        // output '' (which reads as "ran and printed nothing").
         for (const [, tool] of toolCalls) {
             if (tool.state === 'input-streaming' || tool.state === 'input-available') {
-                console.log(`[processACPFullStream] Fixing stuck tool ${tool.toolCallId} from ${tool.state} to output-available`);
-                tool.state = 'output-available';
-                if (tool.output === undefined) {
-                    tool.output = '';
+                const fromState = tool.state;
+                adoptSideChannelResult(tool);
+                if (tool.state === 'input-streaming' || tool.state === 'input-available') {
+                    const settled = settleUnfinishedToolPart({ state: tool.state, output: tool.output } as Record<string, unknown>);
+                    tool.state = settled.state as typeof tool.state;
+                    if (settled.state === 'output-error') tool.error = settled.errorText as string;
                 }
+                console.log(`[processACPFullStream] Settled stuck tool ${tool.toolCallId} from ${fromState} to ${tool.state}`);
                 if (parts[tool.partIndex]) {
-                    (parts[tool.partIndex] as any).state = 'output-available';
-                    if ((parts[tool.partIndex] as any).output === undefined) {
-                        (parts[tool.partIndex] as any).output = '';
-                    }
+                    (parts[tool.partIndex] as any).state = tool.state;
+                    if (tool.output !== undefined) (parts[tool.partIndex] as any).output = tool.output;
+                    if (tool.error !== undefined) (parts[tool.partIndex] as any).errorText = tool.error;
                 }
             }
         }
@@ -3535,6 +3552,13 @@ export class APIServer {
                     this.deniedAcpToolCallIds.set(threadId, new Set());
                 }
                 this.deniedAcpToolCallIds.get(threadId)!.add(toolCallId);
+            }
+
+            // The running stream rewrites the stored row from its own copy of the
+            // part, so it has to learn the result too (toolPartSettlement.ts) —
+            // also when the part has not reached the database yet.
+            if (status === 'completed' || status === 'failed') {
+                recordSideChannelToolResult(toolCallId, { output, isError });
             }
 
             // Find the message containing this tool call
@@ -24781,17 +24805,20 @@ Never:
                             }
                             // Safety net: fix tool parts stuck in input-streaming/input-available after
                             // stream completed normally.
+                            // A part that never got a result is settled as an error saying so,
+                            // not as a success with output '' (toolPartSettlement.ts).
                             if (
                                 (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
                                 ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
                             ) {
                                 changed = true;
-                                console.log(`[PostGen] Fixing stuck tool state: ${(part as any).toolCallId} from ${(part as any).state} to output-available`);
-                                return {
-                                    ...part,
-                                    state: 'output-available' as const,
-                                    output: (part as any).output ?? '',
-                                };
+                                const toolCallId = (part as any).toolCallId as string | undefined;
+                                const settled = settleUnfinishedToolPart(
+                                    part as unknown as Record<string, unknown>,
+                                    toolCallId ? getSideChannelToolResult(toolCallId) : undefined
+                                );
+                                console.log(`[PostGen] Settled stuck tool: ${toolCallId} from ${(part as any).state} to ${settled.state}`);
+                                return settled as unknown as typeof part;
                             }
                             return part;
                         });

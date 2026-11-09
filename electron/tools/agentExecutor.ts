@@ -77,6 +77,7 @@ import { providerRegistry } from '../plugins/providerRegistry';
 import { serviceTierHeader } from '../network-hints';
 import { injectPtcExecutor } from './ptcExecutorTool';
 import { stripImagesForNonVisionModel } from '../visionImagePolicy';
+import { settleUnfinishedToolPart } from '../toolPartSettlement';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1548,7 +1549,7 @@ async function executeWithACPProvider(
                       parts: lastMessage.parts.map(part => {
                           const toolPart = part as { type?: string; state?: string; output?: unknown };
                           if (toolPart.type?.startsWith('tool-') && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
-                              return { ...part, state: 'output-available', output: toolPart.output ?? '' } as UIPart;
+                              return settleUnfinishedToolPart(part as unknown as Record<string, unknown>) as unknown as UIPart;
                           }
                           return part;
                       }),
