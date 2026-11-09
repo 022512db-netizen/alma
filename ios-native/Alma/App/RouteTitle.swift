@@ -185,8 +185,15 @@ private struct TitleRoom: UIViewRepresentable {
                   let item = bar.topItem else { return }
             let leading = item.leadingItemGroups.flatMap(\.barButtonItems) + (item.leftBarButtonItems ?? [])
             let trailing = item.trailingItemGroups.flatMap(\.barButtonItems) + (item.rightBarButtonItems ?? [])
+            // Only buttons laid out in the bar, level with the title, flank
+            // it. On an iPhone Duo's rail the bar's buttons stand down the
+            // right edge: those report a frame at the bar's origin (or
+            // below it), and counted, they left the title no room — the
+            // name was cut to nothing, a chevron and road glyph alone up top.
+            let title = convert(bounds, to: bar)
             func frames(_ items: [UIBarButtonItem]) -> [CGRect] {
-                items.filter { !$0.isHidden }.compactMap { $0.frame(in: bar) }.filter { !$0.isNull && !$0.isEmpty }
+                items.filter { !$0.isHidden }.compactMap { $0.frame(in: bar) }
+                    .filter { !$0.isNull && !$0.isEmpty && $0.origin != .zero && $0.minY < title.maxY && $0.maxY > title.minY }
             }
             var left = frames(leading).map(\.maxX).max()
             // The back button is the system's own, with no item to ask:
