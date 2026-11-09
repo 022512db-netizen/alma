@@ -43,6 +43,13 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(settledPin.settled.map(\.id), ["t2", "t3"])
     }
 
+    func testPinnedTabsLeaveWorkingAndSettled() {
+        let snap = Self.snapshot([("t1", "w1", "codex", "working"), ("t2", "w1", "claude", "idle"), ("t3", "w2", "claude", "idle")])
+        let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: nil, pinned: ["t1", "t3"])
+        XCTAssertEqual(split.working.map(\.id), [])
+        XCTAssertEqual(split.settled.map(\.id), ["t2"])
+    }
+
     func testNeedsYouIsOneRowPerTab() {
         let snap = HerdrSnapshot(.object([
             "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),

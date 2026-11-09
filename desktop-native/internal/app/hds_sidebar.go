@@ -836,6 +836,24 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			urgent = append(urgent, cv)
 		}
 	}
+	// Pinned chats (hds_pinned.go) sit in their own section, out of the others.
+	var pinned []herdr.Conversation
+	if sel.Host != nil {
+		if st.Live {
+			a.hdsPrunePins(sel.Host.ID, snap)
+		}
+		pinned, list = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), list)
+		if s.unreadOnly {
+			var keep []herdr.Conversation
+			for _, cv := range pinned {
+				if cv.Unread || cv.Tab.ID == activeTab {
+					keep = append(keep, cv)
+				}
+			}
+			pinned = keep
+		}
+		urgent = hdsWithout(urgent, pinned)
+	}
 	shown := list
 	if s.unreadOnly {
 		shown = nil
@@ -850,6 +868,10 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsWorkspaceBar(c, p, sel, pid)
 	}
 	a.hds.folding = false
+	now := c.Now()
+	if len(pinned) > 0 {
+		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, now.UnixMilli())
+	}
 	if len(urgent) > 0 {
 		a.hdsNeedsYou(c, p, sel, urgent, activeTab)
 	}
@@ -861,14 +883,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		})
 		return
+	case len(list) == 0 && len(pinned) > 0:
+		return
 	case len(list) == 0:
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
 		return
 	}
-	now := c.Now()
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
 	// Only a header with nothing above it sits close to the top.
-	first := len(urgent) == 0 && len(snap.Workspaces) <= 1
+	first := len(urgent) == 0 && len(pinned) == 0 && len(snap.Workspaces) <= 1
 	if s.byWorkspace {
 		a.hdsSpaces(c, p, sel, project, shown, activeTab, first, now.UnixMilli())
 		return
@@ -1337,7 +1360,11 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		bb := b.Bounds()
 		x, y, _ := b.PointerPosition()
 		t := cv.Tab
-		a.hdsOpenCtx(&hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil})
+		m := &hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
+		if sel.Host != nil {
+			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
+		}
+		a.hdsOpenCtx(m)
 	}
 	return b
 }
@@ -1383,6 +1410,16 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					return &hdsPending{kind: kind + "Workspace", ws: *m.ws}
 				}
 				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
+			}
+			if m.tab != nil && sel.Host != nil {
+				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
+				if m.pinned {
+					icon, iconFg, label = sbIPinFill, p.Primary, i18n.T("herdr.menu.unpin", "Unpin")
+				}
+				if sbMenuItem(c, p, "pin", icon, iconFg, label, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsSetPinned(sel.Host.ID, m.tab.ID, !m.pinned)
+				}
 			}
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
 				s.ctxMenu = nil

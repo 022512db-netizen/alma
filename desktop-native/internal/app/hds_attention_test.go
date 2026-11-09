@@ -57,3 +57,14 @@ func TestHdsSections(t *testing.T) {
 		t.Fatalf("after the card: working %q settled %q", hdsIDs(wk), hdsIDs(st))
 	}
 }
+
+func TestHdsSplitPinned(t *testing.T) {
+	rows := []herdr.Conversation{hdsConv("a", herdr.StatusIdle), hdsConv("b", herdr.StatusBlocked), hdsConv("c", herdr.StatusWorking)}
+	pinned, rest := hdsSplitPinned([]string{"c", "gone", "a"}, rows)
+	if hdsIDs(pinned) != "c a " || hdsIDs(rest) != "b " {
+		t.Fatalf("pinned %q rest %q", hdsIDs(pinned), hdsIDs(rest))
+	}
+	if hdsIDs(hdsWithout(rows, pinned)) != "b " {
+		t.Fatalf("without %q", hdsIDs(hdsWithout(rows, pinned)))
+	}
+}

@@ -253,7 +253,7 @@ final class AgentsModel {
     }
 
     /// The snapshot came from the Mac, not the disk cache.
-    private var live = false
+    private(set) var live = false
 
     /// Panes that needed the user at the last snapshot.
     private var waiting: Set<String>?

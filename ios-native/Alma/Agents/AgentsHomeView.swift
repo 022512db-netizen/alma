@@ -80,6 +80,10 @@ struct AgentsHomeView: View {
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
+    /// The chats pinned to the top, per computer, in the order they were
+    /// pinned (tab ids, one per line).
+    @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
+    @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
     /// The tab open beside an iPad's sidebar stays in the section it was
     /// opened from until another is opened: it never moves under you.
     @State private var pin: (tab: String, working: Bool)?
@@ -100,7 +104,9 @@ struct AgentsHomeView: View {
         let snapshot = agents?.snapshot ?? .empty
         // Questions first, then finished agents.
         let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
-        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
+        // A pinned chat stays in Pinned, whatever its agent is doing.
+        let pins = Set(pinnedIDs)
+        let urgent = (mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }).filter { !pins.contains($0.tabID) }
         Group {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
@@ -134,6 +140,12 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: byWorkspace)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
             pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
+        }
+        // A pin whose tab the Mac's herdr no longer has goes.
+        .onChange(of: snapshot, initial: true) { _, snap in
+            guard agents?.live == true, agents?.herdrOnline == true, !pinnedIDs.isEmpty else { return }
+            let kept = pinnedIDs.filter { snap.tab($0) != nil }
+            if kept != pinnedIDs { pinnedIDs = kept }
         }
         .sensoryFeedback(trigger: (agents?.needsYou ?? []).map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
@@ -271,6 +283,7 @@ struct AgentsHomeView: View {
                 .padding(.bottom, 4)
             }
         }
+        pinnedSection(snapshot)
         // By workspace, every row is under its workspace with its own
         // status, so Needs You would list it twice.
         needsYouSection(snapshot, urgent: byWorkspace ? [] : urgent)
@@ -302,11 +315,48 @@ struct AgentsHomeView: View {
         .listSectionSeparator(.hidden)
     }
 
+    private var pinnedIDs: [String] {
+        get { pinnedRaw.split(separator: "\n").map(String.init) }
+        nonmutating set { pinnedRaw = newValue.joined(separator: "\n") }
+    }
+
+    private func setPinned(_ tab: HerdrTab, _ on: Bool) {
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            pinnedIDs = pinnedIDs.filter { $0 != tab.id } + (on ? [tab.id] : [])
+        }
+    }
+
+    /// The pinned chats of the spaces shown, in the order they were pinned.
+    private func pinnedTabs(_ snapshot: HerdrSnapshot) -> [HerdrTab] {
+        let spaces = Set(shown(snapshot).map(\.id))
+        return pinnedIDs.compactMap { snapshot.tab($0) }.filter { spaces.contains($0.workspaceID) }
+    }
+
+    /// The chats pinned to the top. Reordering shows every chat in its
+    /// workspace instead, so none is listed twice. The section stays when
+    /// empty, as the header's does.
+    @ViewBuilder
+    private func pinnedSection(_ snapshot: HerdrSnapshot) -> some View {
+        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot)
+        Section {
+            if !pinnedFolded {
+                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
+            }
+        } header: {
+            if !tabs.isEmpty {
+                foldHeader("Pinned", count: tabs.count, folded: $pinnedFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
+        let pins = editMode.isEditing ? [] : Set(pinnedIDs)
         ForEach(shown(snapshot)) { ws in
             Section {
-                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort)
+                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
                 ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
                     // Drag to reorder, in herdr's own order only.
                     .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
@@ -347,7 +397,7 @@ struct AgentsHomeView: View {
     /// between them never adds or drops a section in the same update.
     @ViewBuilder
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin)
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs))
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
@@ -443,13 +493,20 @@ struct AgentsHomeView: View {
                     .tint(.red)
             }
             .swipeActions(edge: .leading) {
+                pinButton(tab).tint(.orange)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
             }
             .contextMenu {
+                pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    private func pinButton(_ tab: HerdrTab) -> some View {
+        let on = pinnedIDs.contains(tab.id)
+        return Button(on ? "Unpin" : "Pin", systemImage: on ? "pin.slash" : "pin") { setPinned(tab, !on) }
     }
 
     /// On a phone, none: the row sits on the page. On an iPad, the page
@@ -599,8 +656,8 @@ struct AgentsHomeView: View {
 /// into the agents at work and the rest, each in the workspaces' order. A
 /// pinned tab (the one open) stays in the section it was opened from.
 enum AgentAttention {
-    static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?) -> (working: [HerdrTab], settled: [HerdrTab]) {
-        let carded = Set(urgent.map(\.tabID))
+    static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?, pinned: Set<String> = []) -> (working: [HerdrTab], settled: [HerdrTab]) {
+        let carded = Set(urgent.map(\.tabID)).union(pinned)
         var working: [HerdrTab] = [], settled: [HerdrTab] = []
         for ws in workspaces {
             for tab in snapshot.tabs(in: ws, sortedBy: sort) where !carded.contains(tab.id) {

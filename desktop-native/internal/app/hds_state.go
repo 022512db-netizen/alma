@@ -29,11 +29,12 @@ type hdsPending struct {
 
 // hdsCtxMenu is a row's or a chip's context menu.
 type hdsCtxMenu struct {
-	tab   *herdr.Tab
-	ws    *herdr.Workspace
-	x, y  float32
-	muted bool // tab/workspace muted now
-	canMu bool // the host's Alma can mute it
+	tab    *herdr.Tab
+	ws     *herdr.Workspace
+	x, y   float32
+	muted  bool // tab/workspace muted now
+	canMu  bool // the host's Alma can mute it
+	pinned bool // tab pinned now
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -74,6 +75,9 @@ type hdsState struct {
 	byWorkspace                  bool
 	workingFolded, settledFolded bool
 	pinTab, pinSec               string
+	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order.
+	pinned       map[string][]string
+	pinnedFolded bool
 	// Once the space chips scroll away, the header names the space and
 	// switches it (origin's IntersectionObserver on the bar, rooted at the
 	// nav): barBottom is the chips' bottom in the list's content, with

@@ -5012,7 +5012,8 @@
             "workingSection": "进行中",
             "settled": "已处理",
             "groupByWorkspace": "按工作区分组",
-            "groupByStatus": "按状态分组"
+            "groupByStatus": "按状态分组",
+            "pinned": "已置顶"
         },
         "newTab": {
             "button": "新标签页",
@@ -5034,6 +5035,8 @@
             "closeWorkspace": "关闭工作区…",
             "renameTab": "重命名标签页…",
             "muteTab": "静音通知",
+            "pin": "置顶",
+            "unpin": "取消置顶",
             "unmuteTab": "取消静音",
             "closeTab": "关闭标签页…",
             "muteFailed": "无法更改通知设置：{{error}}",

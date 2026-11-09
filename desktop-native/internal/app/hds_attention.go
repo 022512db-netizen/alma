@@ -43,6 +43,7 @@ func (a *App) hdsPrefs() {
 	s.workingFolded = flag("alma.herdr.workingFolded")
 	s.settledFolded = flag("alma.herdr.settledFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
+	s.pinnedFolded = flag("alma.herdr.pinnedFolded")
 }
 
 func hdsPrefFlag(key string, on bool) {
@@ -95,12 +96,12 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 	s := &a.hds
 	working, settled := a.hdsSections(shown, urgent, activeTab)
 	if len(working) > 0 {
-		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(working), &s.workingFolded, "alma.herdr.workingFolded", func() {
+		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(working), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
 		})
 	}
 	if len(settled) > 0 {
-		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), &s.settledFolded, "alma.herdr.settledFolded", func() {
+		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
 			a.hdsSpaces(c, p, sel, project, settled, activeTab, true, now)
 		})
 	}
@@ -108,12 +109,12 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 
 // hdsFoldSection is a section like Needs you: a header that folds a body,
 // coming and going by its height, and following a fold above it.
-func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string, count int, folded *bool, pref string, body func()) {
+func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string, count int, blocked bool, folded *bool, pref string, body func()) {
 	s := &a.hds
 	t := a.hdsGroupMotion()
 	t.Enter, t.Exit = &ui.Motion{Collapse: true}, &ui.Motion{}
 	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
-		if a.hdsFoldHead(c, p, key, label, count, false, *folded) {
+		if a.hdsFoldHead(c, p, key, label, count, blocked, *folded) {
 			*folded = !*folded
 			hdsPrefFlag(pref, *folded)
 		}

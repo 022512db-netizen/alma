@@ -4895,7 +4895,8 @@
             "workingSection": "作業中",
             "settled": "完了",
             "groupByWorkspace": "ワークスペースでまとめる",
-            "groupByStatus": "状態でまとめる"
+            "groupByStatus": "状態でまとめる",
+            "pinned": "ピン留め"
         },
         "newTab": {
             "button": "新規タブ",
@@ -4917,6 +4918,8 @@
             "closeWorkspace": "ワークスペースを閉じる…",
             "renameTab": "タブ名を変更…",
             "muteTab": "通知をミュート",
+            "pin": "ピン留め",
+            "unpin": "ピン留めを解除",
             "unmuteTab": "ミュートを解除",
             "closeTab": "タブを閉じる…",
             "muteFailed": "通知を変更できませんでした：{{error}}",

@@ -5029,7 +5029,8 @@
             "workingSection": "Working",
             "settled": "Settled",
             "groupByWorkspace": "Group by workspace",
-            "groupByStatus": "Group by status"
+            "groupByStatus": "Group by status",
+            "pinned": "Pinned"
         },
         "newTab": {
             "button": "New tab",
@@ -5051,6 +5052,8 @@
             "closeWorkspace": "Close workspace…",
             "renameTab": "Rename tab…",
             "muteTab": "Mute notifications",
+            "pin": "Pin",
+            "unpin": "Unpin",
             "unmuteTab": "Unmute notifications",
             "closeTab": "Close tab…",
             "muteFailed": "Couldn't change notifications: {{error}}",
