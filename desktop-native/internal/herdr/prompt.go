@@ -18,6 +18,10 @@ type PromptOption struct {
 	Selected bool   `json:"selected"`
 	// Checked: nil for a plain choice; ticked or not in a multiple choice.
 	Checked *bool `json:"checked"`
+	// Value: a field's setting beside its name, changed with ←/→ (Cycles:
+	// drawn as ‹ Mixed ›). Only in a list without numbers.
+	Value  string `json:"value,omitempty"`
+	Cycles bool   `json:"cycles,omitempty"`
 }
 
 // PromptContext is what the question is about.
@@ -42,6 +46,10 @@ type PendingPrompt struct {
 	Submit   *PromptSubmit
 	// Cursor: the row the cursor is on, -1 when unknown.
 	Cursor int
+	// Bare: the choices carry no numbers on screen (theirs are made up), so
+	// an answer moves the cursor; Cancel: Esc dismisses it.
+	Bare   bool
+	Cancel bool
 }
 
 // RowOfOption is rowOfOption.
@@ -236,7 +244,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	if best == nil {
-		return nil
+		return parseBarePrompt(raw)
 	}
 	above := lines[:best.start]
 	p := &PendingPrompt{Options: best.options, Cursor: -1}

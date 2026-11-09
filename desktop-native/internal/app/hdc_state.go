@@ -104,6 +104,9 @@ type hdcPaneSt struct {
 	barGhost hdcBarGhostSt // the bar handed over, fading out
 
 	prompt hdcPromptSt
+	// screenAsk: a question on the pane's screen the agent doesn't report
+	// itself blocked on (hdc_screenask.go).
+	screenAsk bool
 	// focusComposer: PromptBanner's onChat; the composer takes focus.
 	focusComposer bool
 

@@ -1,0 +1,117 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// hdcScreenAskEffect watches the screen for a question the agent doesn't
+// report itself blocked on: Claude Code's own dialogs ("Teach auto mode
+// about your environment?") and pi's ask-user extensions leave the pane
+// idle or working, so the prompt banner never came up and the chat showed
+// nothing to answer (Discord: melvin0713_nnm, heliar0352).
+func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
+	pane := sel.Pane
+	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
+	if pane.Agent == "" || pane.AgentStatus == "blocked" {
+		ps.screenAsk = false
+		ps.effect("screen-ask", dep, func(context.Context) {})
+		return
+	}
+	b, id := sel.Backend, pane.ID
+	ps.effect("screen-ask", dep, func(ctx context.Context) {
+		for ctx.Err() == nil {
+			ask := false
+			if screen, err := b.Screen(ctx, id, false); err == nil {
+				ask = hdcScreenAsks(screen)
+			} else if ctx.Err() != nil {
+				return
+			}
+			a.update(func() {
+				if ctx.Err() == nil && ps.screenAsk != ask {
+					ps.screenAsk = ask
+				}
+			})
+			if !hdcSleep(ctx, 1500*time.Millisecond) {
+				return
+			}
+		}
+	})
+}
+
+// hdcScreenAsks: the screen ends in a choice the banner can answer.
+func hdcScreenAsks(screen string) bool {
+	return herdr.ScreenDialog(screen) && herdr.ParsePrompt(herdr.PromptStripAnsi(screen)) != nil
+}
+
+var hdcaChevronLeft = lucide(`<path d="m15 18-6-6 6-6"></path>`)
+
+// hdcPromptField is a field's row: its name, then its value at the end,
+// ‹ Mixed › with both ways to turn it, or a plain value (true) that a click
+// on the row turns.
+func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int) {
+	o := prompt.Options[index]
+	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
+	if o.Selected {
+		fg, bg = p.Foreground, p.Foreground.Alpha(.045)
+	}
+	ui.Row(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(6.5).Radius(6.5).Padding(0, 4.875, 0, 0).
+		Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
+		row := ui.ButtonBase(c.Key("name")).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(4.875, 9.75).Label(o.Label)
+		row.Children(func() {
+			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
+		})
+		if row.Clicked() {
+			a.hdcPromptCycle(ps, index, prompt, "right")
+		}
+		arrow := func(key string, icon *ui.SVG, dir string) {
+			if !o.Cycles {
+				return
+			}
+			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
+				build(c.Key(key), p, icon, dir).Clicked() {
+				a.hdcPromptCycle(ps, index, prompt, dir)
+			}
+		}
+		arrow("left", hdcaChevronLeft, "left")
+		ui.Text(c, o.Value).FontSize(12.5).TextColor(p.MutedForeground).Shrink(0)
+		arrow("right", hdciChevronRight, "right")
+	})
+}
+
+// hdcPromptCycle turns a field's value: the cursor to its row, then ←/→.
+func (a *App) hdcPromptCycle(ps *hdcPaneSt, index int, seen *herdr.PendingPrompt, dir string) {
+	gen, sel := ps.prompt.gen, ps.sel
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+		if now == nil {
+			return
+		}
+		steps, ok := now.StepsTo(now.RowOfOption(index))
+		if !ok {
+			return
+		}
+		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), dir)...)
+		hdcSleep(ctx, 300*time.Millisecond)
+		a.hdcPromptReread(ctx, ps, gen)
+	}()
+}
+
+// hdcPromptEsc dismisses the question, if it is still the one on screen.
+func (a *App) hdcPromptEsc(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
+	gen, sel := ps.prompt.gen, ps.sel
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if a.hdcPromptConfirm(ctx, ps, gen, seen) == nil {
+			return
+		}
+		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+	}()
+}

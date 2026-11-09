@@ -96,6 +96,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 
 	a.hdcSuggestionEffect(sel, ps)
 	a.hdcStatusEffect(sel, ps)
+	a.hdcScreenAskEffect(sel, ps)
 	showsWorking := pane.AgentStatus == "working" || (ps.statusLine != nil && ps.statusLine.Live)
 	activity := ""
 	if ps.statusLine != nil {
@@ -218,7 +219,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"
-	case pane.AgentStatus == "blocked":
+	case pane.AgentStatus == "blocked" || ps.screenAsk:
 		bar = "prompt"
 	case showsWorking || len(subagents) > 0:
 		bar = "working"

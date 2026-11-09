@@ -299,6 +299,9 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 	option := seen.Options[index]
 	gen, sel := pr.gen, ps.sel
 	switch {
+	case option.Value != "":
+		// A field: its value turns, the dialog stays.
+		a.hdcPromptCycle(ps, index, seen, "right")
 	case seen.IsFreeText(index):
 		pr.draft = option.Label
 		if strings.HasPrefix(option.Label, "Type something") {
@@ -443,6 +446,12 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 				q = *prompt.Question
 			}
 			ui.Text(c, q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			if prompt != nil && prompt.Cancel {
+				if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
+					build(c.Key("cancel"), p, hdciX, i18n.T("herdr.prompt.cancel", "Cancel (Esc)")).Clicked() {
+					a.hdcPromptEsc(ps, prompt)
+				}
+			}
 			label := i18n.T("herdr.pane.showScreen", "Show terminal")
 			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
 				build(c.Key("screen"), p, hdciScanText, label).Clicked() {
@@ -484,6 +493,10 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, onChat func()) {
 	pr := &ps.prompt
 	o := prompt.Options[index]
+	if o.Value != "" {
+		a.hdcPromptField(c, p, ps, prompt, index)
+		return
+	}
 	editing := pr.editing == o.Number
 	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
@@ -495,7 +508,9 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	}
 	row.Background(bg).Transition(colorFade(hoverDuration))
 	row.Children(func() {
-		ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(11.375).Shrink(0)
+		if !prompt.Bare {
+			ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(11.375).Shrink(0)
+		}
 		if o.Checked != nil {
 			if *o.Checked {
 				ui.Icon(c, hdciSquareCheck).Size(11.375, 11.375).TextColor(p.Primary).Shrink(0)
@@ -523,6 +538,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 		} else {
 			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
 		}
+
 		if pr.chosen == o.Number {
 			ui.Icon(c, hdcs2Check).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
 		}
