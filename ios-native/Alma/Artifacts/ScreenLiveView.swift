@@ -151,6 +151,7 @@ struct ScreenLiveView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Text.primary)
+                .accessibilityIdentifier("screen.zoomReset")
             }
             if live.hasPicture {
                 Button {
@@ -876,6 +877,9 @@ struct ScreenStage: View {
                 .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
                 .background(Color.black)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Computer screen")
+                .accessibilityIdentifier("screen.stage")
                 .frame(width: room.size.width, height: room.size.height)
                 // The room changed shape (the phone turned): a zoom
                 // measured in the old one no longer lines up.

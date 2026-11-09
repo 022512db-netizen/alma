@@ -383,8 +383,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             windowInfo.height !== next.height ||
             windowInfo.title !== next.title ||
             windowInfo.displayId !== next.displayId;
+        const resized = !!windowInfo && (windowInfo.width !== next.width || windowInfo.height !== next.height || windowInfo.displayId !== next.displayId);
         windowInfo = next;
         if (changed) sendStatus();
+        // The video was sized for the window as it was: refit it, or the
+        // window is drawn into the old size, top-left, black beside it.
+        if (resized) refitVideo(true);
     };
 
     /** The window is gone (closed, minimised, its app quit): back to the whole display. */
@@ -788,11 +792,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
                 if ('quality' in msg) videoQuality = parseVideoQuality(msg.quality);
                 if (typeof msg.background === 'boolean') videoBackground = msg.background;
-                if (rtc && rtcCaptures) {
-                    const src = videoSourceSize();
-                    const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
-                    rtc.update({ maxWidth: l.edge, maxHeight: l.edge, fps: l.fps, maxBitrate: l.maxBitrate });
-                }
+                refitVideo(false);
                 break;
             }
             case 'rtc_answer':
@@ -815,6 +815,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const win = windowMode() ? windowInfo : null;
         const shown = win ? { width: win.width, height: win.height, scale: displayInfo(win.displayId).scale } : display;
         return { w: Math.round(shown.width * (shown.scale || 1)), h: Math.round(shown.height * (shown.scale || 1)) };
+    };
+    /** New limits for the running capture; `resized`: the window changed shape, and the capture is told its new size. */
+    const refitVideo = (resized: boolean) => {
+        if (!rtc || !rtcCaptures) return;
+        if (resized && !windowMode()) return;
+        const src = videoSourceSize();
+        const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
+        rtc.update({
+            maxWidth: l.edge,
+            maxHeight: l.edge,
+            fps: l.fps,
+            maxBitrate: l.maxBitrate,
+            ...(resized ? { sourceWidth: src.w, sourceHeight: src.h } : {}),
+        });
     };
     const stopRtc = (state: string) => {
         const wasConnected = rtcConnected;

@@ -41,9 +41,12 @@ type SlCapture interface {
 }
 
 // SlReconfigurer is a capture whose box and frame rate change while it
-// runs (ScreenCaptureKit's updateConfiguration).
+// runs (ScreenCaptureKit's updateConfiguration). srcW×srcH is the
+// source's new size in pixels when it changed (a window resized; 0 keeps
+// it): the stream is sized when it starts, and a window that changes
+// shape is otherwise drawn into the old size, top-left, black beside it.
 type SlReconfigurer interface {
-	Reconfigure(maxW, maxH, fps int) error
+	Reconfigure(maxW, maxH, fps, srcW, srcH int) error
 }
 
 // SlSource is one capturable thing, as desktopCapturer lists it.

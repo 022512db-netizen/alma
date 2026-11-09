@@ -70,13 +70,22 @@ type slFakeCap struct {
 	audio   bool
 	stopped bool
 	reconf  [][3]int
+	src     [2]int
 }
 
-// Reconfigure fits the box like slFit would for a 2560x1662 display.
-func (c *slFakeCap) Reconfigure(mw, mh, fps int) error {
+// Reconfigure fits the box like slFit would for a 2560x1662 display, or
+// for the source size it is given (a window resized).
+func (c *slFakeCap) Reconfigure(mw, mh, fps, sw, sh int) error {
 	c.reconf = append(c.reconf, [3]int{mw, mh, fps})
-	sc := min(1, float64(mw)/2560, float64(mh)/1662)
-	c.w, c.h = int(2560*sc)&^1, int(1662*sc)&^1
+	if c.src == [2]int{} {
+		c.src = [2]int{2560, 1662}
+	}
+	if sw > 0 && sh > 0 {
+		c.src = [2]int{sw, sh}
+	}
+	pw, ph := float64(c.src[0]), float64(c.src[1])
+	sc := min(1, float64(mw)/pw, float64(mh)/ph)
+	c.w, c.h = int(pw*sc)&^1, int(ph*sc)&^1
 	return nil
 }
 
@@ -414,5 +423,25 @@ func TestSlBridgeUpdate(t *testing.T) {
 	h.in(map[string]any{"t": "update", "id": "nope", "fps": 5})
 	if len(r.limits) != 1 {
 		t.Fatal("update reached another session")
+	}
+}
+
+// TestSlBridgeUpdateWindowResized: a captured window that changed shape
+// reaches the capture as its new size, so the stream is refitted to it
+// rather than drawing it into the old size with black beside it.
+func TestSlBridgeUpdateWindowResized(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "window:42:0", "maxWidth": 2560, "maxHeight": 2560}, false))
+	c, r := h.caps[0], h.rtcs[0]
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1400, "maxHeight": 1400, "sourceWidth": 1200, "sourceHeight": 1400})
+	if c.src != [2]int{1200, 1400} || c.w != 1200 || c.h != 1400 {
+		t.Fatalf("capture source %v size %dx%d", c.src, c.w, c.h)
+	}
+	if len(r.limits) != 1 || r.limits[0].MaxW != 1200 || r.limits[0].MaxH != 1400 {
+		t.Fatalf("limits %+v", r.limits)
+	}
+	out := h.sent()
+	if last := out[len(out)-1]; last["t"] != "source" || last["width"] != float64(1200) || last["height"] != float64(1400) {
+		t.Fatalf("source after resize %v", last)
 	}
 }

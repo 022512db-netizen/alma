@@ -385,6 +385,9 @@ final class ScreenLiveModel: Identifiable {
 
     func reconnect() {
         disconnect()
+        #if DEBUG
+        if DevFlags.screenWindows != "" { debugReconnect(); return }
+        #endif
         if holders > 0 { connect() }
     }
 
@@ -631,6 +634,74 @@ final class ScreenLiveModel: Identifiable {
     #endif
 
     #if DEBUG
+    /// The stand-in Mac's picture as live video (ALMA_DEV_SCREEN_VIDEO):
+    /// a local track drawn by the same RTCMTLVideoView a real stream uses.
+    /// "static" sends one frame and then nothing, as ScreenCaptureKit does
+    /// for a window whose content is not changing; "live" keeps sending, as
+    /// a display stream does; "WxH" (e.g. "2400x1400") sends a frame of
+    /// that size whatever the picture's own, as a stream sized before its
+    /// window changed shape.
+    @ObservationIgnored private var debugVideo: (source: RTCVideoSource, task: Task<Void, Never>?)?
+    private static let debugFactory = RTCPeerConnectionFactory()
+
+    private func debugFeedVideo(_ image: UIImage) {
+        let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_VIDEO"] ?? ""
+        guard !mode.isEmpty else { return }
+        debugVideo?.task?.cancel()
+        var px = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let dims = mode.split(separator: "x").compactMap { Double($0) }
+        if dims.count == 2 { px = CGSize(width: dims[0], height: dims[1]) }
+        guard let buffer = Self.debugPixelBuffer(image, size: px) else { return }
+        let source = Self.debugFactory.videoSource()
+        let track = Self.debugFactory.videoTrack(with: source, trackId: "debug-screen")
+        let capturer = RTCVideoCapturer(delegate: source)
+        let send = {
+            let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: buffer), rotation: ._0,
+                                      timeStampNs: Int64(CACurrentMediaTime() * 1_000_000_000))
+            source.capturer(capturer, didCapture: frame)
+        }
+        // "live" keeps sending, as a changing desktop does; "static" sends
+        // for a moment and then stops, as ScreenCaptureKit does for a
+        // window that sits still.
+        let task = Task { @MainActor in
+            var sent = 0
+            while !Task.isCancelled, mode == "live" || sent < 20 {
+                send()
+                sent += 1
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        debugVideo = (source, task)
+        videoTrack = track
+        rtcState = "connected"
+    }
+
+    private static func debugPixelBuffer(_ image: UIImage, size: CGSize) -> CVPixelBuffer? {
+        var pb: CVPixelBuffer?
+        let attrs = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+                     kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary
+        guard CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, attrs, &pb) == kCVReturnSuccess,
+              let pb, let cg = image.cgImage else { return nil }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: Int(size.width), height: Int(size.height),
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        // The picture at its own size, top-left, as ScreenCaptureKit lays
+        // a window into a stream sized for another shape; black elsewhere.
+        let own = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let k = min(size.width / own.width, size.height / own.height)
+        let w = own.width * k, h = own.height * k
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(origin: .zero, size: size))
+        ctx.draw(cg, in: CGRect(x: 0, y: size.height - h, width: w, height: h))
+        return pb
+    }
+    #endif
+
+    #if DEBUG
     /// Feed a message as if the Mac had sent it (screenshot runs).
     func debugReceive(_ json: JSONValue) { handle(json) }
 
@@ -648,7 +719,10 @@ final class ScreenLiveModel: Identifiable {
         ]
         handle(status)
         seedFakeFrame()
-        guard targeting, let first = Self.debugWindows().first else { return }
+        guard targeting, let first = Self.debugWindows().first else {
+            if let frame { debugFeedVideo(frame) }
+            return
+        }
         windowChoices = Self.debugWindows()
         windowTarget = first.id
         status = [
@@ -657,6 +731,28 @@ final class ScreenLiveModel: Identifiable {
             "window": ["id": .number(Double(first.id)), "app": .string(first.app), "title": .string(first.title)],
         ]
         handle(status)
+    }
+
+    /// The stand-in Mac answering a reopened socket as screen-live.ts
+    /// does: a status before the window has been captured (the display's
+    /// size, no window), then the first shot of the window with its
+    /// status (its size in points) and the shot's own pixel size.
+    private func debugReconnect() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self else { return }
+            connected = true
+            handle(["type": "status", "bound": true, "width": 1512, "height": 982, "displayId": 1, "windows": true, "mode": "jpeg"])
+            guard let id = windowTarget else { seedFakeFrame(); return }
+            let w = Self.debugWindows().first { $0.id == id } ?? Self.debugWindows()[0]
+            try? await Task.sleep(for: .milliseconds(200))
+            handle(["type": "status", "bound": true, "width": .number(Double(w.width)), "height": .number(Double(w.height)),
+                    "displayId": 1, "windows": true, "mode": "jpeg",
+                    "window": ["id": .number(Double(w.id)), "app": .string(w.app), "title": .string(w.title)]])
+            frame = w.thumb
+            handle(["type": "viewport", "width": .number(Double(w.width * 2)), "height": .number(Double(w.height * 2))])
+            if let thumb = w.thumb { debugFeedVideo(thumb) }
+        }
     }
 
     /// The fake list, after a beat (or never, for a loading screenshot).

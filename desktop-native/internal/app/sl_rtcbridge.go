@@ -88,6 +88,10 @@ type slUpdate struct {
 	MaxHeight  int `json:"maxHeight"`
 	FPS        int `json:"fps"`
 	MaxBitrate int `json:"maxBitrate"`
+	// SourceWidth×SourceHeight is the captured window's new pixel size
+	// after it was resized (0: unchanged).
+	SourceWidth  int `json:"sourceWidth"`
+	SourceHeight int `json:"sourceHeight"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
@@ -200,7 +204,7 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 	s.mu.Unlock()
 	l := herdr.Z4RTCLimits{MaxBitrate: u.MaxBitrate, FPS: u.FPS}
 	if r, ok := cp.(herdr.SlReconfigurer); ok {
-		if err := r.Reconfigure(u.MaxWidth, u.MaxHeight, u.FPS); err != nil {
+		if err := r.Reconfigure(u.MaxWidth, u.MaxHeight, u.FPS, u.SourceWidth, u.SourceHeight); err != nil {
 			b.log(s.id, "display capture update: "+err.Error())
 		} else if w, h := cp.Size(); w > 0 && h > 0 {
 			l.MaxW, l.MaxH = w, h

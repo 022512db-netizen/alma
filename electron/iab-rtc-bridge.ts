@@ -106,6 +106,9 @@ export interface RtcSessionLimits {
     fps?: number;
     /** Encoder ceiling, bit/s. */
     maxBitrate?: number;
+    /** The captured window's new size in pixels, after it was resized: the capture refits to it. */
+    sourceWidth?: number;
+    sourceHeight?: number;
 }
 
 // Frames still queued on the loopback socket past this are stale: the

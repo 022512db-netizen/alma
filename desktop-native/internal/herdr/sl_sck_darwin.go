@@ -414,7 +414,7 @@ func (c *slSCKCapture) config(w, h, fps int) objc.ID {
 
 // Reconfigure changes the picture's box and frame rate while the stream
 // runs (a viewer's new quality, a session gone to the background).
-func (c *slSCKCapture) Reconfigure(maxW, maxH, fps int) error {
+func (c *slSCKCapture) Reconfigure(maxW, maxH, fps, srcW, srcH int) error {
 	if c.stopped.Load() || c.stream == 0 {
 		return errors.New("capture stopped")
 	}
@@ -426,8 +426,13 @@ func (c *slSCKCapture) Reconfigure(maxW, maxH, fps int) error {
 	if fps <= 0 {
 		fps = c.o.FPS
 	}
-	w, h := slFit(c.pw, c.ph, maxW, maxH)
+	pw, ph := c.pw, c.ph
+	if srcW >= 2 && srcH >= 2 {
+		pw, ph = float64(srcW), float64(srcH)
+	}
+	w, h := slFit(pw, ph, maxW, maxH)
 	if w == c.w && h == c.h && fps == c.o.FPS {
+		c.pw, c.ph = pw, ph
 		return nil
 	}
 	var cfg objc.ID
@@ -446,6 +451,7 @@ func (c *slSCKCapture) Reconfigure(maxW, maxH, fps int) error {
 		return errors.New("ScreenCaptureKit: updateConfiguration timed out")
 	}
 	c.w, c.h = w, h
+	c.pw, c.ph = pw, ph
 	c.o.MaxW, c.o.MaxH, c.o.FPS = maxW, maxH, fps
 	return nil
 }
