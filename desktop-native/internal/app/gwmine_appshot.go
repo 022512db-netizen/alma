@@ -169,10 +169,10 @@ func (a *App) gwmPlayAppshotFly(img []byte, src mygo.Rectangle, dst *mygo.Rectan
 		close(done)
 		return done
 	}
-	if prev := gwmFlyState; prev != nil {
-		close(prev.done)
-		prev.done = nil
-	}
+	// The last flight has usually landed already and gwmFlyView closed its
+	// done: closing it again panicked and quit the app on every appshot
+	// after the first.
+	gwmFlyEnd(gwmFlyState)
 	var win *mygo.Window
 	if gwmFlyState != nil && gwmFlyState.win != nil && !gwmFlyState.win.IsDestroyed() {
 		win = gwmFlyState.win
@@ -204,6 +204,16 @@ func (a *App) gwmPlayAppshotFly(img []byte, src mygo.Rectangle, dst *mygo.Rectan
 	return done
 }
 
+// gwmFlyEnd closes f's done once; f may be nil or already ended. Main
+// thread.
+func gwmFlyEnd(f *gwmFly) {
+	if f == nil || f.done == nil {
+		return
+	}
+	close(f.done)
+	f.done = nil
+}
+
 func gwmFlyView(c *ui.Context) {
 	f := gwmFlyState
 	if f == nil || f.img == nil {
@@ -212,12 +222,14 @@ func gwmFlyView(c *ui.Context) {
 	p := float64(c.Now().Sub(f.start)) / float64(gwmFlyDuration)
 	if p >= 1 {
 		f.img = nil
-		if f.done != nil {
-			close(f.done)
-			f.done = nil
-		}
+		gwmFlyEnd(f)
+		// Hide after this frame, unless the next shot took the window.
 		w := f.win
-		go w.Hide()
+		go mygo.RunOnMain(func() {
+			if gwmFlyState == f && w != nil && !w.IsDestroyed() {
+				w.Hide()
+			}
+		})
 		return
 	}
 	c.After(time.Second / 120)
