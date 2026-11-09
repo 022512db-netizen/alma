@@ -20,6 +20,8 @@ export interface Turn {
      * AskUserQuestion): the agent waits on them whatever else reports it done.
      */
     asks?: boolean;
+    /** When the line that settled it was written (ms), where the transcript says. */
+    at?: number;
 }
 
 const parse = (line: string): Record<string, unknown> | null => {
@@ -35,43 +37,70 @@ type Block = { type?: string; text?: string; name?: string };
 const blocks = (content: unknown): Block[] => (Array.isArray(content) ? (content as Block[]) : []);
 
 /**
+ * What a person runs in Claude Code without asking Claude (`/model`,
+ * `/cost`, `/compact`, a `!` shell command…) is written in the user role as
+ * the command and then its output, and no turn follows it.
+ */
+const LOCAL_OUTPUT = /^<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr)>/;
+const LOCAL_COMMAND = /^<(?:command-name|bash-input)>/;
+
+/**
  * Claude Code: a turn ends with `system/turn_duration` (after the stop
  * hooks), or with an answer that ended the turn in versions without it; a
  * person's interruption ends it too. A prompt or a tool's result means
- * Claude is at it.
+ * Claude is at it. A command the person ran themselves leaves the turn as
+ * it was: read as a prompt, `/model` after a turn had it working until the
+ * next turn ended (Windows, where this is all Alma has to go on).
  */
 export function claudeTurn(lines: string[]): Turn | null {
+    // Output of a local command was passed, so its command line is skipped too.
+    let local = false;
+    // A manual /compact was passed: the conversation before it is not where things stand.
+    let ranLocal = false;
     for (let i = lines.length - 1; i >= 0; i--) {
         const j = parse(lines[i]);
         if (!j) continue;
         if (j.isSidechain === true) continue;
+        const stamp = typeof j.timestamp === 'string' ? Date.parse(j.timestamp) : NaN;
+        const at = Number.isFinite(stamp) ? { at: stamp } : {};
         if (j.type === 'system') {
-            if (j.subtype === 'turn_duration' || j.subtype === 'stop_hook_summary') return { state: 'done', toolPending: false };
+            if (j.subtype === 'turn_duration' || j.subtype === 'stop_hook_summary') return { state: 'done', toolPending: false, ...at };
+            if (j.subtype === 'compact_boundary' && ranLocal) return { state: 'done', toolPending: false, ...at };
             continue;
         }
         const message = (j.message ?? {}) as { role?: string; stop_reason?: string | null; content?: unknown };
         if (j.type === 'user') {
             const content = message.content;
-            const text =
+            const text = (
                 typeof content === 'string'
                     ? content
                     : blocks(content)
                           .map(b => b.text ?? '')
-                          .join('');
-            if (/^\[Request interrupted by user/.test(text.trim())) return { state: 'done', toolPending: false };
-            // Claude's own notes in the user role (command output, caveats) aren't a turn starting.
-            if (j.isMeta === true) continue;
-            return { state: 'working', toolPending: false };
+                          .join('')
+            ).trim();
+            if (/^\[Request interrupted by user/.test(text)) return { state: 'done', toolPending: false, ...at };
+            // Claude's own notes in the user role (command output, caveats,
+            // the summary a compaction leaves) aren't a turn starting.
+            if (j.isMeta === true || j.isCompactSummary === true) continue;
+            if (LOCAL_OUTPUT.test(text)) {
+                local = ranLocal = true;
+                continue;
+            }
+            if (local && LOCAL_COMMAND.test(text)) {
+                local = false;
+                continue;
+            }
+            return { state: 'working', toolPending: false, ...at };
         }
         if (j.type === 'assistant') {
             const kinds = blocks(message.content).map(b => b.type);
             if (kinds.includes('tool_use')) {
                 const asks = blocks(message.content).some(b => b.type === 'tool_use' && b.name === 'AskUserQuestion');
-                return { state: 'working', toolPending: true, ...(asks ? { asks } : {}) };
+                return { state: 'working', toolPending: true, ...(asks ? { asks } : {}), ...at };
             }
             // Thinking comes before the answer, with the same stop reason.
-            if (message.stop_reason === 'end_turn' && kinds.includes('text')) return { state: 'done', toolPending: false };
-            return { state: 'working', toolPending: false };
+            if (message.stop_reason === 'end_turn' && kinds.includes('text')) return { state: 'done', toolPending: false, ...at };
+            return { state: 'working', toolPending: false, ...at };
         }
     }
     return null;

@@ -21,7 +21,7 @@ import {
 import { renderRepaintScreen } from './core-screen';
 import { piSessionIn } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
-import { claudeBorderTitle, claudeJobs, claudeShownSession, samePath, type ClaudeJob } from './claude-session';
+import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
 interface ClaudeFileSession {
@@ -29,6 +29,9 @@ interface ClaudeFileSession {
     cwd: string | null;
     parkedJobId: string | null;
     dir: string;
+    /** What Claude says it is doing (`busy`, `idle`, `waiting`, `shell`), and since when (ms). */
+    status?: string | null;
+    statusAt?: number | null;
 }
 import { claudeProcessConfigDirsAsync, findClaudeTranscript, findCodexTranscript, findPiTranscript } from './transcript';
 
@@ -452,10 +455,25 @@ export class HerdrCoreSource {
                     if (cached.session) return cached.session;
                     continue;
                 }
-                const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; cwd?: unknown; parkedJobId?: unknown };
+                const j = (parseClaudeSessionFile(fs.readFileSync(file, 'utf8')) ?? {}) as {
+                    sessionId?: unknown;
+                    cwd?: unknown;
+                    parkedJobId?: unknown;
+                    status?: unknown;
+                    statusUpdatedAt?: unknown;
+                };
                 const id = typeof j.sessionId === 'string' && /^[\w-]{8,}$/.test(j.sessionId) ? j.sessionId : null;
                 const parked = typeof j.parkedJobId === 'string' && /^[\w-]{4,}$/.test(j.parkedJobId) ? j.parkedJobId : null;
-                const session = id ? { id, cwd: typeof j.cwd === 'string' ? j.cwd : null, parkedJobId: parked, dir } : null;
+                const session = id
+                    ? {
+                          id,
+                          cwd: typeof j.cwd === 'string' ? j.cwd : null,
+                          parkedJobId: parked,
+                          dir,
+                          status: typeof j.status === 'string' ? j.status : null,
+                          statusAt: typeof j.statusUpdatedAt === 'number' ? j.statusUpdatedAt : null,
+                      }
+                    : null;
                 this.claudeFiles.set(file, { mtime, session });
                 if (session) return session;
             } catch {
@@ -861,6 +879,13 @@ export class HerdrCoreSource {
                 continue;
             }
             let state: string = entry.turn.state;
+            // Claude says in its session file when it is idle. Said after the
+            // line the transcript is read as working from, the turn is over
+            // however it ended there.
+            if (state === 'working' && !entry.turn.asks && agent === 'claude' && session) {
+                const idleAt = this.claudeIdleAt(t, session.value);
+                if (idleAt !== null && entry.turn.at !== undefined && idleAt >= entry.turn.at) state = 'done';
+            }
             if (state === 'done' && mtime < this.startedAt) state = 'idle';
             // A tool that hasn't answered for a moment may be waiting to be allowed.
             if (entry.turn.asks) state = 'blocked';
@@ -878,6 +903,21 @@ export class HerdrCoreSource {
         for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);
         for (const a of this.asking.keys()) if (!kept.has(a)) this.asking.delete(a);
         for (const a of this.screenReadAt.keys()) if (!kept.has(a)) this.screenReadAt.delete(a);
+    }
+
+    /**
+     * When the Claude in a terminal last said it was idle, in its session
+     * file, if it is idle now in `sessionId`: the terminal's own process
+     * elsewhere, a Claude under its shell on Windows.
+     */
+    private claudeIdleAt(t: CoreTerminal, sessionId: string): number | null {
+        const pids = [t.foreground?.pid, t.pid, ...this.claudesUnder(t).map(c => c.pid)].filter((p): p is number => !!p);
+        for (const pid of new Set(pids)) {
+            const s = this.claudeSession(pid);
+            if (!s || s.id !== sessionId || s.parkedJobId) continue;
+            return (s.status === 'idle' || s.status === 'shell') && s.statusAt ? s.statusAt : null;
+        }
+        return null;
     }
 
     /** Reads a terminal's screen in the background, at most every 2 s, for `asking`. */

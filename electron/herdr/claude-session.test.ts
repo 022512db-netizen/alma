@@ -11,11 +11,32 @@ import {
     claudeSessionsByFolder,
     claudeShownSession,
     liveClaudeSessions,
+    parseClaudeSessionFile,
     type ClaudeJob,
 } from './claude-session';
 
 const A = '/work/a';
 const B = '/work/b';
+
+describe("Claude Code's session file", () => {
+    it('is read up to its object when a shorter rewrite left the old last bytes after it', () => {
+        const file = { pid: 30651, sessionId: '784b2d4d-5c5d', cwd: 'C:\\work\\a "b"', name: 'a}b', status: 'busy', statusUpdatedAt: 1794152034632 };
+        expect(parseClaudeSessionFile(JSON.stringify(file))).toEqual(file);
+        expect(parseClaudeSessionFile(JSON.stringify(file) + '}')).toEqual(file);
+        expect(parseClaudeSessionFile(JSON.stringify(file) + '432}')).toEqual(file);
+        expect(parseClaudeSessionFile('{"pid":1,"sessionId":"x')).toBeNull();
+        expect(parseClaudeSessionFile('')).toBeNull();
+        expect(parseClaudeSessionFile('[1]')).toBeNull();
+    });
+
+    it('torn, still names a live Claude', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-'));
+        fs.mkdirSync(path.join(dir, 'sessions'));
+        fs.writeFileSync(path.join(dir, 'sessions', '7.json'), JSON.stringify({ pid: 7, sessionId: 'abc12345-0000', cwd: A }) + '}');
+        expect(liveClaudeSessions([dir], () => true)).toEqual([expect.objectContaining({ id: 'abc12345-0000', pid: 7 })]);
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+});
 
 describe('Claude sessions for panes herdr left unnamed (Discord: mamba)', () => {
     it('names a pane by the one live Claude in its folder', () => {

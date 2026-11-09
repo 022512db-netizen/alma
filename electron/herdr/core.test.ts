@@ -662,6 +662,107 @@ describe('HerdrCoreSource', () => {
             );
         });
 
+        describe("a Claude turn, read from its transcript (hc reports no status for what's under the shell)", () => {
+            // A real session id, which the transcript is found by.
+            const sid = 'c1a0de00-0000-4000-8000-00000000c1a0';
+            const T = Date.parse('2026-11-09T10:00:00.000Z');
+            const at = (ms: number) => new Date(T + ms).toISOString();
+            let transcript: string;
+            const sessionFile = () => path.join(dir, '.claude', 'sessions', `${process.pid}.json`);
+            const writeTranscript = (...lines: object[]) => {
+                fs.writeFileSync(transcript, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+                // Written now, while Alma watches: a turn that ends is done, not idle.
+                fs.utimesSync(transcript, new Date(), new Date(Date.now() + 1_000));
+            };
+            const prompt = { type: 'user', timestamp: at(0), message: { role: 'user', content: 'fix the build' } };
+            const answer = {
+                type: 'assistant',
+                timestamp: at(30_000),
+                message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixed.' }] },
+            };
+            const ended = { type: 'system', subtype: 'turn_duration', timestamp: at(30_100) };
+            const statusOf = async (address: string) =>
+                ((await source.snapshot()).panes as { pane_id: string; agent_status: string }[]).find(p => p.pane_id === `hc:${address}`)?.agent_status;
+            const settle = async (address: string, want: string) =>
+                vi.waitFor(async () => expect(await statusOf(address)).toBe(want), { timeout: 2_000, interval: 50 });
+
+            beforeEach(() => {
+                const project = path.join(dir, '.claude', 'projects', 'C--work-app');
+                fs.mkdirSync(project, { recursive: true });
+                transcript = path.join(project, `${sid}.jsonl`);
+                writeTranscript(prompt);
+                fs.writeFileSync(sessionFile(), JSON.stringify({ pid: process.pid, sessionId: sid, cwd: 'C:\\work\\app' }));
+                source = make('win32');
+            });
+
+            it('is done after the turn even when the person then runs /model or a ! command', async () => {
+                await settle('t1', 'working');
+                writeTranscript(
+                    prompt,
+                    answer,
+                    ended,
+                    {
+                        type: 'user',
+                        isMeta: true,
+                        timestamp: at(40_000),
+                        message: { role: 'user', content: '<local-command-caveat>Caveat: run directly in Claude Code</local-command-caveat>' },
+                    },
+                    {
+                        type: 'user',
+                        timestamp: at(40_000),
+                        message: { role: 'user', content: '<command-name>/model</command-name>\n<command-message>model</command-message>' },
+                    },
+                    {
+                        type: 'user',
+                        timestamp: at(40_100),
+                        message: { role: 'user', content: '<local-command-stdout>Set model to opus</local-command-stdout>' },
+                    },
+                    { type: 'user', timestamp: at(50_000), message: { role: 'user', content: '<bash-input>dir</bash-input>' } },
+                    {
+                        type: 'user',
+                        timestamp: at(50_200),
+                        message: { role: 'user', content: '<bash-stdout>build  src</bash-stdout><bash-stderr></bash-stderr>' },
+                    }
+                );
+                await settle('t1', 'done');
+            });
+
+            it("is done when Claude's session file says it is idle since the line read as working", async () => {
+                // A turn that ended in a way the transcript doesn't say (an API error, a version that writes it otherwise).
+                writeTranscript(prompt, { ...answer, message: { ...answer.message, stop_reason: 'stop_sequence', model: '<synthetic>' } });
+                const say = (status: string, since: number) =>
+                    fs.writeFileSync(
+                        sessionFile(),
+                        JSON.stringify({ pid: process.pid, sessionId: sid, cwd: 'C:\\work\\app', status, statusUpdatedAt: T + since })
+                    );
+                say('busy', 1);
+                await settle('t1', 'working');
+                // Idle since before the line: that was the turn before this one.
+                say('idle', -5_000);
+                await new Promise(r => setTimeout(r, 100));
+                expect(await statusOf('t1')).toBe('working');
+                say('idle', 31_000);
+                await settle('t1', 'done');
+            });
+
+            it('reads a session file Claude left torn (`…}}`)', async () => {
+                fs.writeFileSync(
+                    sessionFile(),
+                    JSON.stringify({ pid: process.pid, sessionId: sid, cwd: 'C:\\work\\app', status: 'idle', statusUpdatedAt: T + 31_000 }) + '}'
+                );
+                writeTranscript(prompt, { ...answer, message: { ...answer.message, stop_reason: 'stop_sequence', model: '<synthetic>' } });
+                await vi.waitFor(
+                    async () =>
+                        expect((await source.snapshot()).panes).toEqual(
+                            expect.arrayContaining([
+                                expect.objectContaining({ pane_id: 'hc:t1', agent_status: 'done', agent_session: { agent: 'claude', kind: 'id', value: sid } }),
+                            ])
+                        ),
+                    { timeout: 2_000, interval: 50 }
+                );
+            });
+        });
+
         it('leaves a shell in front alone elsewhere, where hc follows the foreground', async () => {
             source = make('darwin');
             await source.snapshot();

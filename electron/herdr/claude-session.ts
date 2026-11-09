@@ -64,6 +64,41 @@ export function samePath(p: string): string {
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
+/**
+ * A Claude Code `sessions/<pid>.json`. Claude rewrites it in place, and a
+ * shorter version can land over a longer one, leaving the longer one's last
+ * bytes after the object (`…"status":"idle"}}`): it is read up to the end
+ * of its object, not dropped, which lost the terminal its session.
+ */
+export function parseClaudeSessionFile(text: string): Record<string, unknown> | null {
+    const object = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+    try {
+        return object(JSON.parse(text));
+    } catch {
+        /* torn: read its first object */
+    }
+    const from = text.indexOf('{');
+    if (from < 0) return null;
+    let depth = 0;
+    let quoted = false;
+    for (let i = from; i < text.length; i++) {
+        const ch = text[i];
+        if (quoted) {
+            if (ch === '\\') i++;
+            else if (ch === '"') quoted = false;
+        } else if (ch === '"') quoted = true;
+        else if (ch === '{' || ch === '[') depth++;
+        else if ((ch === '}' || ch === ']') && --depth === 0) {
+            try {
+                return object(JSON.parse(text.slice(from, i + 1)));
+            } catch {
+                return null;
+            }
+        }
+    }
+    return null;
+}
+
 /** The folders Claude Code may keep its state in: CLAUDE_CONFIG_DIR, ~/.claude, and `extra` (those of running Claudes). */
 export function claudeConfigDirs(home = os.homedir(), extra: string[] = [], envDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): string[] {
     return [...new Set([envDir, path.join(home, '.claude'), ...extra].filter((d): d is string => !!d))];
@@ -85,8 +120,8 @@ export function liveClaudeSessions(configDirs: string[], alive: (pid: number) =>
             const pid = Number(name.slice(0, -5));
             if (seen.has(pid) || !alive(pid)) continue;
             try {
-                const j = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { sessionId?: unknown; cwd?: unknown };
-                if (typeof j.sessionId !== 'string' || !/^[\w-]{8,}$/.test(j.sessionId) || typeof j.cwd !== 'string') continue;
+                const j = parseClaudeSessionFile(fs.readFileSync(path.join(dir, name), 'utf8')) as { sessionId?: unknown; cwd?: unknown } | null;
+                if (!j || typeof j.sessionId !== 'string' || !/^[\w-]{8,}$/.test(j.sessionId) || typeof j.cwd !== 'string') continue;
                 seen.add(pid);
                 out.push({ id: j.sessionId, cwd: samePath(j.cwd), pid });
             } catch {
