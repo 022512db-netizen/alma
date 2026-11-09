@@ -138,6 +138,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import me.yetone.alma.design.isFromHardwareKeyboard
 import androidx.compose.ui.input.key.type
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -876,9 +877,9 @@ fun ComposerView(model: ThreadModel) {
                     modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
                         // Return on a hardware keyboard sends, as on a Mac;
                         // Shift-Return breaks the line (f1763f84). The on-screen
-                        // keyboard's Return is a typed "\n", not a key press, and
-                        // an input method composing a word (pinyin) sees the key
-                        // first and commits it, so neither reaches here.
+                        // keyboard's Return breaks the line too: many input
+                        // methods send it as an Enter key event, so only a
+                        // physical keyboard's Enter is taken here.
                         .onPreviewKeyEvent { e ->
                             val k = e.key
                             if (k == Key.Escape && model.replying != null && model.editing == null) {
@@ -886,6 +887,7 @@ fun ComposerView(model: ThreadModel) {
                                 return@onPreviewKeyEvent true
                             }
                             if (k != Key.Enter && k != Key.NumPadEnter) return@onPreviewKeyEvent false
+                            if (!e.isFromHardwareKeyboard) return@onPreviewKeyEvent false
                             if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
                             // Never Stop: an empty field's Return does nothing.
                             if (e.type == KeyEventType.KeyDown && canSend) primaryAction()

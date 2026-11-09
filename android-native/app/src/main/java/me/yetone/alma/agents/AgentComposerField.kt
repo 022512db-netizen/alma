@@ -43,6 +43,7 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.isFromHardwareKeyboard
 
 @Composable
 fun AgentComposerField(
@@ -54,7 +55,7 @@ fun AgentComposerField(
     /** Raised to put the cursor in the field. */
     focusRequest: Int = 0,
     /** A hardware keyboard's Return: sends, as in Alma's own chats.
-     *  Shift-Return still breaks the line. */
+     *  Shift-Return and the on-screen keyboard's Return break the line. */
     onReturn: (() -> Unit)? = null,
     /** ⌃ is armed on the key strip: the next character typed goes to
      *  `onControl`, not into the field. */
@@ -128,6 +129,9 @@ fun AgentComposerField(
             .onPreviewKeyEvent { e ->
                 val send = currentOnReturn
                 if (send == null || (e.key != Key.Enter && e.key != Key.NumPadEnter) || e.isShiftPressed) return@onPreviewKeyEvent false
+                // The on-screen keyboard's Return (often sent as an Enter key
+                // event) breaks the line; only a physical keyboard's sends.
+                if (!e.isFromHardwareKeyboard) return@onPreviewKeyEvent false
                 // Both halves of the press are taken, so the Up doesn't type
                 // a newline after the field has cleared.
                 if (e.type == KeyEventType.KeyDown) send()
