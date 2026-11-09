@@ -207,7 +207,8 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		}
 	}
-	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(14, 8, 8, 8).Gap(2).AlignItems(ui.Center).Children(func() {
+	// Flush under the toggle, as the chat sidebar's rc-head (rc_host.go).
+	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 8, 8).Gap(2).AlignItems(ui.Center).Children(func() {
 		// The computer.
 		b := ui.ButtonBase(c.Key("hds-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
 			Label(hdsHostName(sel.Host))
