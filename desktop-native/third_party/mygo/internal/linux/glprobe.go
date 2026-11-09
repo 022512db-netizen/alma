@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/egoist/mygo/internal/platform"
 )
 
 // Surfaces draw with OpenGL only where it runs on a GPU. A software
@@ -63,7 +65,7 @@ func gpuGL() bool {
 	glProbe.probe.Do(func() {
 		// MYGO_GPU=1 draws with OpenGL wherever GDK makes a context, on
 		// the CPU too: tests of the GL surface run so without a GPU.
-		if os.Getenv("MYGO_GPU") == "1" {
+		if platform.GPU() == platform.GPUOn {
 			glProbe.gpu = true
 			return
 		}

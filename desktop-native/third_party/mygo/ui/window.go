@@ -2,8 +2,8 @@ package ui
 
 import (
 	"log"
-	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -301,6 +301,33 @@ func (h *windowHost) rightToLeft() bool { return h.conn.RightToLeft != nil && h.
 // newGPU makes the GPU renderer of a surface; tests replace it.
 var newGPU = newGPURenderer
 
+// gpuWanted reports whether windows may draw on the GPU. MYGO_GPU=0
+// (false, off, no) has them draw in memory and MYGO_GPU=1 (true, on, yes)
+// on the GPU wherever they can; otherwise they do but on legacy GPUs that
+// hang the machine (legacyGPU).
+func gpuWanted() bool {
+	switch platform.GPU() {
+	case platform.GPUOff:
+		gpuOffLog.Do(func() { log.Print("mygo: drawing without the GPU: MYGO_GPU is off") })
+		return false
+	case platform.GPUOn:
+		return true
+	}
+	return legacyGPUOnce() == ""
+}
+
+var (
+	gpuOffLog sync.Once
+	// legacyGPUOnce asks legacyGPU once; tests replace it.
+	legacyGPUOnce = sync.OnceValue(func() string {
+		why := legacyGPU()
+		if why != "" {
+			log.Printf("mygo: drawing without the GPU: %s (MYGO_GPU=1 draws with it)", why)
+		}
+		return why
+	})
+)
+
 // event handles an event of the surface, noting when it asks for a frame:
 // only then may renderers draw (OpenGL's context is current only then).
 func (h *windowHost) event(ev platform.SurfaceEvent) bool {
@@ -588,7 +615,7 @@ func (h *windowHost) makeGPU() {
 	retry := h.gpuTried
 	h.gpuTried, h.retryAt = true, time.Time{}
 	n := h.conn.Surface.Native()
-	if os.Getenv("MYGO_GPU") == "0" || n == (platform.SurfaceNative{}) {
+	if n == (platform.SurfaceNative{}) || !gpuWanted() {
 		return
 	}
 	r, err := newGPU(n)

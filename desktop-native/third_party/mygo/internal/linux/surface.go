@@ -6,7 +6,6 @@ import (
 	"image"
 	"log"
 	"math"
-	"os"
 	"sync"
 	"unicode/utf8"
 
@@ -211,7 +210,7 @@ func (w *window) createSurface() {
 	data := ptr(w.id)
 	s := &surface{w: w}
 	s.im = gtkIMMulticontextNew()
-	s.newArea(gtkGLAreaNew != nil && os.Getenv("MYGO_GPU") != "0" && gpuGL())
+	s.newArea(gtkGLAreaNew != nil && platform.GPU() != platform.GPUOff && gpuGL())
 	connect(s.im, "commit", cbIMCommit, data)
 	connect(s.im, "preedit-changed", cbIMPreedit, data)
 	connect(s.im, "preedit-end", cbIMPreeditEnd, data)
