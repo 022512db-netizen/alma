@@ -21,6 +21,7 @@ import (
 	"encoding/binary"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/interceptor"
@@ -318,7 +319,7 @@ func z4TWCCArrivals(fb *rtcp.TransportLayerCC) map[uint16]int64 {
 type z4BWE struct {
 	*gcc.SendSideBWE
 	pacer *z4Pacer
-	max   int
+	max   atomic.Int64 // the cap the viewer set (setMax); GCC's own is z4RTCCeiling
 	log   func(string) // set before the first packet
 
 	mu        sync.Mutex
@@ -334,14 +335,15 @@ func newZ4BWE(start, minRate, maxRate int) (*z4BWE, error) {
 	inner, err := gcc.NewSendSideBWE(
 		gcc.SendSideBWEInitialBitrate(start),
 		gcc.SendSideBWEMinBitrate(minRate),
-		gcc.SendSideBWEMaxBitrate(maxRate),
+		gcc.SendSideBWEMaxBitrate(max(maxRate, z4RTCCeiling)),
 		gcc.SendSideBWEPacer(pacer),
 	)
 	if err != nil {
 		pacer.Close()
 		return nil, err
 	}
-	b := &z4BWE{SendSideBWE: inner, pacer: pacer, max: maxRate, last: start, nextProbe: start * z4ProbeFirst}
+	b := &z4BWE{SendSideBWE: inner, pacer: pacer, last: start, nextProbe: start * z4ProbeFirst}
+	b.max.Store(int64(maxRate))
 	inner.OnTargetBitrateChange(b.gccChanged)
 	return b, nil
 }
@@ -377,7 +379,15 @@ func (b *z4BWE) WriteRTCP(pkts []rtcp.Packet, a interceptor.Attributes) error {
 	return b.SendSideBWE.WriteRTCP(pkts, a)
 }
 
-func (b *z4BWE) GetTargetBitrate() int { return min(b.pacer.effective(), b.max) }
+func (b *z4BWE) GetTargetBitrate() int { return min(b.pacer.effective(), b.cap()) }
+
+func (b *z4BWE) cap() int { return int(b.max.Load()) }
+
+// setMax changes the cap (a viewer's new quality preset).
+func (b *z4BWE) setMax(bps int) {
+	b.max.Store(int64(bps))
+	b.report()
+}
 
 func (b *z4BWE) OnTargetBitrateChange(f func(int)) {
 	b.mu.Lock()
@@ -410,15 +420,15 @@ func (b *z4BWE) probeResult(r int) {
 	}
 	b.mu.Lock()
 	b.probed = true
-	if r >= int(z4ProbeFurther*float64(b.lastProbe)) && r < b.max {
-		b.nextProbe = min(int(z4ProbeGrow*float64(r)), b.max)
+	if r >= int(z4ProbeFurther*float64(b.lastProbe)) && r < b.cap() {
+		b.nextProbe = min(int(z4ProbeGrow*float64(r)), b.cap())
 	} else {
 		b.nextProbe = 0
 	}
 	b.mu.Unlock()
 	b.pacer.mu.Lock()
 	if r > max(b.pacer.rate, b.pacer.floor) {
-		b.pacer.floor = min(r, b.max)
+		b.pacer.floor = min(r, b.cap())
 	}
 	b.pacer.mu.Unlock()
 	b.report()

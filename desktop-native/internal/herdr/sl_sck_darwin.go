@@ -290,14 +290,20 @@ type slSCKCapture struct {
 	stream  objc.ID
 	output  objc.ID
 	w, h    int
+	pw, ph  float64 // the source's size in pixels
+	cfgMu   sync.Mutex
 	audio   bool
 	stopped atomic.Bool
 	pcm     []float32
 	warned  bool
 }
 
-func (c *slSCKCapture) Size() (int, int) { return c.w, c.h }
-func (c *slSCKCapture) Audio() bool      { return c.audio }
+func (c *slSCKCapture) Size() (int, int) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	return c.w, c.h
+}
+func (c *slSCKCapture) Audio() bool { return c.audio }
 
 func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 	if o.DisplayID == 0 && o.WindowID == 0 {
@@ -347,24 +353,11 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 		if pw < 2 || ph < 2 {
 			pw, ph = 1920, 1080
 		}
+		c.pw, c.ph = pw, ph
 		c.w, c.h = slFit(pw, ph, o.MaxW, o.MaxH)
-		cfg := objc.ID(objc.GetClass("SCStreamConfiguration")).Send(slSCK.sNew)
+		c.audio = o.Audio
+		cfg := c.config(c.w, c.h, o.FPS)
 		defer cfg.Send(slSCK.sRelease)
-		cfg.Send(sel("setWidth:"), uintptr(c.w))
-		cfg.Send(sel("setHeight:"), uintptr(c.h))
-		cfg.Send(sel("setMinimumFrameInterval:"), z4CMTime{Value: 1, Timescale: int32(o.FPS), Flags: 1})
-		cfg.Send(sel("setPixelFormat:"), uint32(slPix420v))
-		cfg.Send(sel("setShowsCursor:"), true)
-		cfg.Send(sel("setQueueDepth:"), 5)
-		if slResponds(cfg, "setScalesToFit:") {
-			cfg.Send(sel("setScalesToFit:"), true)
-		}
-		if o.Audio && slResponds(cfg, "setCapturesAudio:") {
-			cfg.Send(sel("setCapturesAudio:"), true)
-			cfg.Send(sel("setSampleRate:"), SlOpusRate)
-			cfg.Send(sel("setChannelCount:"), SlOpusChannels)
-			c.audio = true
-		}
 		c.output = objc.ID(slSCK.outClass).Send(slSCK.sNew)
 		slSCK.live.Store(c.output, c)
 		c.stream = objc.ID(objc.GetClass("SCStream")).Send(slSCK.sAlloc).Send(sel("initWithFilter:configuration:delegate:"), filter, cfg, c.output)
@@ -393,6 +386,68 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 		return nil, startErr
 	}
 	return c, nil
+}
+
+// config is a new (+1) SCStreamConfiguration for w×h at fps; audio as
+// c.audio, which it clears when the OS cannot capture sound.
+func (c *slSCKCapture) config(w, h, fps int) objc.ID {
+	sel := slSCK.sel
+	cfg := objc.ID(objc.GetClass("SCStreamConfiguration")).Send(slSCK.sNew)
+	cfg.Send(sel("setWidth:"), uintptr(w))
+	cfg.Send(sel("setHeight:"), uintptr(h))
+	cfg.Send(sel("setMinimumFrameInterval:"), z4CMTime{Value: 1, Timescale: int32(max(fps, 1)), Flags: 1})
+	cfg.Send(sel("setPixelFormat:"), uint32(slPix420v))
+	cfg.Send(sel("setShowsCursor:"), true)
+	cfg.Send(sel("setQueueDepth:"), 5)
+	if slResponds(cfg, "setScalesToFit:") {
+		cfg.Send(sel("setScalesToFit:"), true)
+	}
+	if c.audio && slResponds(cfg, "setCapturesAudio:") {
+		cfg.Send(sel("setCapturesAudio:"), true)
+		cfg.Send(sel("setSampleRate:"), SlOpusRate)
+		cfg.Send(sel("setChannelCount:"), SlOpusChannels)
+	} else {
+		c.audio = false
+	}
+	return cfg
+}
+
+// Reconfigure changes the picture's box and frame rate while the stream
+// runs (a viewer's new quality, a session gone to the background).
+func (c *slSCKCapture) Reconfigure(maxW, maxH, fps int) error {
+	if c.stopped.Load() || c.stream == 0 {
+		return errors.New("capture stopped")
+	}
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	if maxW <= 0 || maxH <= 0 {
+		maxW, maxH = c.o.MaxW, c.o.MaxH
+	}
+	if fps <= 0 {
+		fps = c.o.FPS
+	}
+	w, h := slFit(c.pw, c.ph, maxW, maxH)
+	if w == c.w && h == c.h && fps == c.o.FPS {
+		return nil
+	}
+	var cfg objc.ID
+	slPool(func() { cfg = c.config(w, h, fps) })
+	defer slPool(func() { cfg.Send(slSCK.sRelease) })
+	ch := make(chan error, 1)
+	block := objc.NewBlock(func(_ objc.Block, nserr objc.ID) { ch <- slNSError(nserr) })
+	defer block.Release()
+	slPool(func() { c.stream.Send(slSCK.sel("updateConfiguration:completionHandler:"), cfg, block) })
+	select {
+	case err := <-ch:
+		if err != nil {
+			return err
+		}
+	case <-time.After(10 * time.Second):
+		return errors.New("ScreenCaptureKit: updateConfiguration timed out")
+	}
+	c.w, c.h = w, h
+	c.o.MaxW, c.o.MaxH, c.o.FPS = maxW, maxH, fps
+	return nil
 }
 
 // slStreamCall sends a selector that takes a completion handler(NSError)

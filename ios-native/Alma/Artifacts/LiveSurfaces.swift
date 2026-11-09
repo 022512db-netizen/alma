@@ -183,6 +183,10 @@ struct PageTouchSurface: UIViewRepresentable {
         private var twoFinger = TwoFinger.undecided
         private var twoPanning = false
         private var lastTwoPan: CGPoint = .zero
+        /// A two-finger scroll let go mid-flick keeps going and slows (a
+        /// trackpad's momentum): the velocity left, page points a second.
+        private var glide: CGVector = .zero
+        private var glideLink: CADisplayLink?
         /// The pinch's own scale when it was found to be a zoom: the zoom
         /// is measured from there, so it starts without a jump.
         private var pinchBase: CGFloat = 1
@@ -257,6 +261,12 @@ struct PageTouchSurface: UIViewRepresentable {
                 dragging = false
                 holding = false
             }
+        }
+
+        /// Any finger down stops the glide, as on a trackpad.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if glideLink != nil { stopGlide() }
+            return true
         }
 
         @objc func tap(_ g: UITapGestureRecognizer) {
@@ -417,6 +427,7 @@ struct PageTouchSurface: UIViewRepresentable {
             let t = g.translation(in: g.view)
             switch g.state {
             case .began:
+                stopGlide()
                 twoPanning = true
                 lastTwoPan = t
             case .changed:
@@ -427,10 +438,40 @@ struct PageTouchSurface: UIViewRepresentable {
                 let k = pageScale / zoom.wrappedValue.scale
                 onEvent(.scroll(at: pointer(), by: CGVector(dx: -d.x * k, dy: -d.y * k)))
             default:
+                if g.state == .ended, twoFinger == .scroll, !pinching {
+                    let v = g.velocity(in: g.view)
+                    let k = pageScale / zoom.wrappedValue.scale
+                    startGlide(CGVector(dx: -v.x * k, dy: -v.y * k))
+                }
                 twoPanning = false
                 lastTwoPan = .zero
                 if !pinching { twoFinger = .undecided }
             }
+        }
+
+        private func startGlide(_ v: CGVector) {
+            stopGlide()
+            guard hypot(v.dx, v.dy) > 300 else { return }
+            glide = v
+            let link = CADisplayLink(target: self, selector: #selector(glideStep))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
+        }
+
+        func stopGlide() {
+            glideLink?.invalidate()
+            glideLink = nil
+            glide = .zero
+        }
+
+        /// 0.93 a sixtieth of a second, whatever the display's rate.
+        @objc private func glideStep(_ link: CADisplayLink) {
+            guard let pointer else { return stopGlide() }
+            let dt = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
+            let decay = pow(0.93, dt * 60)
+            glide = CGVector(dx: glide.dx * decay, dy: glide.dy * decay)
+            guard hypot(glide.dx, glide.dy) > 30 else { return stopGlide() }
+            onEvent(.scroll(at: pointer(), by: CGVector(dx: glide.dx * dt, dy: glide.dy * dt)))
         }
 
         /// The pinch zooms about its midpoint as in touch mode, but never

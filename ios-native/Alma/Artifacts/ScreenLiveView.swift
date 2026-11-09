@@ -118,6 +118,9 @@ struct ScreenLiveView: View {
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)
             }
+            if live.rtcActive {
+                ScreenQualityMenu(live: live)
+            }
             if live.bound {
                 ScreenMouseModeButton(live: live)
             }
@@ -812,6 +815,7 @@ struct ScreenStage: View {
     let live: ScreenLiveModel
     @Binding var zoom: PageZoom
     var interactive = true
+    @Environment(\.displayScale) private var displayScale
 
     private var aspect: CGFloat {
         let size = live.displaySize
@@ -877,6 +881,10 @@ struct ScreenStage: View {
                 // measured in the old one no longer lines up.
                 .onChange(of: room.size) { _, _ in
                     if zoom.scale != 1 { zoom = PageZoom() }
+                }
+                // How big the picture is shown: the Mac sends no more.
+                .task(id: CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale)) {
+                    live.noteView(CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale))
                 }
             }
             .transaction { $0.animation = nil }

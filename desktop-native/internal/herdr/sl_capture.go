@@ -40,6 +40,12 @@ type SlCapture interface {
 	Stop()
 }
 
+// SlReconfigurer is a capture whose box and frame rate change while it
+// runs (ScreenCaptureKit's updateConfiguration).
+type SlReconfigurer interface {
+	Reconfigure(maxW, maxH, fps int) error
+}
+
 // SlSource is one capturable thing, as desktopCapturer lists it.
 type SlSource struct {
 	ID        string `json:"id"`

@@ -200,6 +200,15 @@ final class ScreenLiveModel: Identifiable {
         }
     }
     private(set) var rtcState = "idle"
+    /// The video preset (Airhand's presets): a ceiling on pixels, frames
+    /// and bits. Kept across launches; switched live.
+    var quality = ScreenQuality.stored {
+        didSet {
+            guard quality != oldValue else { return }
+            UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.key)
+            sendQuality(["quality": quality.json])
+        }
+    }
     /// The Mac encoder's own numbers, every couple of seconds while video streams.
     private(set) var link: ScreenLinkStats?
     var videoReady = false
@@ -222,6 +231,11 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var pendingFrame: Data?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
+    /// The device pixels the picture is shown in, zoom included: the Mac
+    /// sends no more than that (and refines the still picture after).
+    @ObservationIgnored private var viewPixels: CGSize?
+    @ObservationIgnored private var viewReport: Task<Void, Never>?
+    @ObservationIgnored private var lifeObservers: [NSObjectProtocol] = []
 
     // Mouse mode: the phone is a trackpad driving a pointer drawn over the
     // picture, for a desktop too small to hit with a fingertip.
@@ -316,6 +330,17 @@ final class ScreenLiveModel: Identifiable {
 
     init(app: AppModel) {
         self.app = app
+        // In the background the picture is not seen: the Mac drops to a
+        // few frames a second instead of streaming at full rate.
+        let center = NotificationCenter.default
+        lifeObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sendQuality(["background": .bool(true)]) }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sendQuality(["background": .bool(false)]) }
+            },
+        ]
         #if DEBUG
         if DevFlags.screenMouse == "1" { showMouseHint() }
         #endif
@@ -917,7 +942,9 @@ final class ScreenLiveModel: Identifiable {
             }
         }
         rtc = peer
-        sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true)])
+        var start: [String: JSONValue] = ["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true), "quality": quality.json]
+        if let view = viewJSON { start["view"] = view }
+        sendOnSocket(.object(start))
     }
 
     /// The Mac stops sending stills once the link connects, so a video the
@@ -943,6 +970,33 @@ final class ScreenLiveModel: Identifiable {
             rtcRetry = nil
             if bound { requestRTC() }
         }
+    }
+
+    /// The stage shows the picture at `size` device pixels (its 1× fit
+    /// times the zoom); told to the Mac once it has held still a moment.
+    func noteView(_ size: CGSize) {
+        guard size.width >= 1, size.height >= 1 else { return }
+        let rounded = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        guard rounded != viewPixels else { return }
+        viewPixels = rounded
+        viewReport?.cancel()
+        viewReport = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled, let view = viewJSON else { return }
+            sendQuality(["view": view])
+        }
+    }
+
+    private var viewJSON: JSONValue? {
+        guard let v = viewPixels else { return nil }
+        return ["w": .number(Double(v.width)), "h": .number(Double(v.height))]
+    }
+
+    private func sendQuality(_ fields: [String: JSONValue]) {
+        guard rtc != nil else { return }
+        var msg = fields
+        msg["type"] = "rtc_quality"
+        sendOnSocket(.object(msg))
     }
 
     private func stopRTC(state: String) {

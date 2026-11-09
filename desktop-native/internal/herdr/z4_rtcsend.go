@@ -41,7 +41,23 @@ const (
 	z4RTCFallbackW    = 1920 // and to this when the encoder refuses a size
 	z4RTCFallbackH    = 1080
 	z4RTCRedo         = 150 * time.Millisecond // a dropped picture goes again after
-	z4RTCFrameGap     = time.Second / 30       // sendEncodings maxFramerate 30
+	z4RTCFPS          = 30                     // sendEncodings maxFramerate 30
+	z4RTCMaxFPS       = 120
+	// z4RTCCeiling is GCC's own cap: a viewer may raise its preset's
+	// bitrate while the session runs, up to this.
+	z4RTCCeiling = 50_000_000
+
+	// Refining a still picture (Airhand's pipeline.rs): a big change (a
+	// window switch, a scroll) gets about one frame's worth of bits, so its
+	// text is soft, and a capture that only delivers changes would leave
+	// it so. Once the picture has held still this long the last frame is
+	// encoded again, up to z4RefineFrames times: the encoder only adds the
+	// residual, and within a few frames the picture is close to the
+	// source. It stops early once a frame comes out smaller than
+	// z4RefineDoneBytes (nothing left to add).
+	z4RefineAfter     = 200 * time.Millisecond
+	z4RefineFrames    = 8
+	z4RefineDoneBytes = 512
 )
 
 // Z4RTCHandlers are told what the peer connection does (iab-rtc-bridge.ts
@@ -65,6 +81,17 @@ type Z4RTCOptions struct {
 	MaxW, MaxH int
 	// Audio adds a sendonly stereo Opus track (SendAudio feeds it).
 	Audio bool
+	// FPS caps the frame rate (z4RTCFPS when 0).
+	FPS int
+}
+
+// Z4RTCLimits are the limits a viewer may change while the session runs
+// (its quality preset, its window's size, a session gone to the
+// background); zero leaves one as it is.
+type Z4RTCLimits struct {
+	MaxBitrate int
+	MaxW, MaxH int
+	FPS        int
 }
 
 // Z4RTCLive is the bridge's live stats message (RtcLiveStats).
@@ -136,14 +163,23 @@ type Z4RTCSend struct {
 	keyRate   int
 	keyAt     time.Time
 	refreshes int
-	started   time.Time
-	encAt     time.Time // when the last picture went to the encoder
-	gapWait   bool      // a wake-up after the frame gap is pending
-	frames    int
-	bytes     int
-	statAt    time.Time // the last stats message: when, and the counts then
-	statFr    int
-	statBy    int
+	// fresh: the pending picture is a new capture (not a key frame or a
+	// redo of the same one); refineLeft/refineAt: how many more times the
+	// still picture is encoded again, and from when (mu).
+	fresh      bool
+	refineLeft int
+	refineAt   time.Time
+	refineWait bool
+	// refining: the picture in the encoder is a refinement (mu).
+	refining bool
+	started  time.Time
+	encAt    time.Time // when the last picture went to the encoder
+	gapWait  bool      // a wake-up after the frame gap is pending
+	frames   int
+	bytes    int
+	statAt   time.Time // the last stats message: when, and the counts then
+	statFr   int
+	statBy   int
 }
 
 var (
@@ -430,7 +466,7 @@ func (s *Z4RTCSend) Frame(img image.Image) {
 	}
 	s.mu.Lock()
 	old := s.nat
-	s.img, s.nat, s.dirty = rgba, nil, true
+	s.img, s.nat, s.dirty, s.fresh = rgba, nil, true, true
 	s.mu.Unlock()
 	if old != nil {
 		old.Release()
@@ -450,7 +486,7 @@ func (s *Z4RTCSend) FrameNative(f Z4NativeFrame) {
 		return
 	}
 	old := s.nat
-	s.img, s.nat, s.dirty = nil, f, true
+	s.img, s.nat, s.dirty, s.fresh = nil, f, true, true
 	s.mu.Unlock()
 	if old != nil {
 		old.Release()
@@ -520,8 +556,8 @@ func (s *Z4RTCSend) poke() {
 }
 
 func (s *Z4RTCSend) setRate(bps int) {
-	bps = min(max(bps, s.opts.MinBitrate), s.opts.MaxBitrate)
 	s.mu.Lock()
+	bps = min(max(bps, min(s.opts.MinBitrate, s.opts.MaxBitrate)), s.opts.MaxBitrate)
 	s.bitrate = bps
 	s.mu.Unlock()
 	s.encMu.Lock()
@@ -532,6 +568,38 @@ func (s *Z4RTCSend) setRate(bps int) {
 	if enc != nil {
 		enc.SetBitrate(bps)
 	}
+}
+
+// gap is the least time between two encodes (mu held).
+func (s *Z4RTCSend) gap() time.Duration {
+	return time.Second / time.Duration(min(max(s.opts.FPS, 1), z4RTCMaxFPS))
+}
+
+// SetLimits changes the session's limits while it runs.
+func (s *Z4RTCSend) SetLimits(l Z4RTCLimits) {
+	s.mu.Lock()
+	if l.FPS > 0 {
+		s.opts.FPS = min(l.FPS, z4RTCMaxFPS)
+	}
+	if l.MaxW > 0 && l.MaxH > 0 {
+		s.opts.MaxW, s.opts.MaxH = l.MaxW, l.MaxH
+	}
+	var est int
+	if l.MaxBitrate > 0 {
+		s.opts.MaxBitrate = min(l.MaxBitrate, z4RTCCeiling)
+		s.opts.StartBitrate = min(s.opts.StartBitrate, s.opts.MaxBitrate)
+	}
+	est = s.bitrate
+	// A new size or rate: the next picture starts the refinement over.
+	s.dirty = s.has()
+	s.mu.Unlock()
+	if l.MaxBitrate > 0 {
+		if b, ok := s.bwe.(*z4BWE); ok {
+			b.setMax(min(l.MaxBitrate, z4RTCCeiling))
+		}
+		s.setRate(est)
+	}
+	s.poke()
 }
 
 // rtcp turns the phone's PLI/FIR into key frames.
@@ -571,22 +639,28 @@ func (s *Z4RTCSend) loop() {
 			s.mu.Unlock()
 			return
 		}
-		if !s.connected || !s.dirty || !s.has() {
+		if !s.connected || !s.has() {
 			s.mu.Unlock()
 			continue
 		}
+		refine := false
+		if !s.dirty {
+			// Nothing new: refine the still picture when it is due.
+			if s.refineLeft <= 0 {
+				s.mu.Unlock()
+				continue
+			}
+			if wait := time.Until(s.refineAt); wait > 0 {
+				s.wakeAfter(&s.refineWait, wait)
+				s.mu.Unlock()
+				continue
+			}
+			refine = true
+		}
 		// At most maxFramerate: a picture that comes sooner waits (the
 		// latest one wins) until the gap is up.
-		if wait := z4RTCFrameGap - time.Since(s.encAt); !s.encAt.IsZero() && wait > 0 {
-			if !s.gapWait {
-				s.gapWait = true
-				time.AfterFunc(wait, func() {
-					s.mu.Lock()
-					s.gapWait = false
-					s.mu.Unlock()
-					s.poke()
-				})
-			}
+		if wait := s.gap() - time.Since(s.encAt); !s.encAt.IsZero() && wait > 0 {
+			s.wakeAfter(&s.gapWait, wait)
 			s.mu.Unlock()
 			continue
 		}
@@ -594,7 +668,19 @@ func (s *Z4RTCSend) loop() {
 		if nat != nil {
 			nat.Retain() // a newer frame may replace it while it is encoded
 		}
-		s.dirty, s.key = false, false
+		if refine {
+			s.refineLeft--
+			s.refineAt = time.Now().Add(s.gap())
+		} else if s.fresh || key {
+			// A new picture (or a key frame) starts the refinement over.
+			s.refineLeft = z4RefineFrames
+			s.refineAt = time.Now().Add(z4RefineAfter)
+		}
+		s.refining = refine
+		if s.refineLeft > 0 {
+			s.wakeAfter(&s.refineWait, time.Until(s.refineAt))
+		}
+		s.dirty, s.key, s.fresh = false, false, false
 		s.encAt = time.Now()
 		s.lastKey = key
 		s.mu.Unlock()
@@ -616,6 +702,21 @@ func (s *Z4RTCSend) loop() {
 			}
 		}
 	}
+}
+
+// wakeAfter pokes the loop after d unless a wake-up of this kind is
+// already pending (mu held).
+func (s *Z4RTCSend) wakeAfter(pending *bool, d time.Duration) {
+	if *pending {
+		return
+	}
+	*pending = true
+	time.AfterFunc(max(d, time.Millisecond), func() {
+		s.mu.Lock()
+		*pending = false
+		s.mu.Unlock()
+		s.poke()
+	})
 }
 
 func (s *Z4RTCSend) maybeRefresh() {
@@ -846,6 +947,10 @@ func z4RTCDefaults(o Z4RTCOptions) Z4RTCOptions {
 	if o.MaxW <= 0 || o.MaxH <= 0 {
 		o.MaxW, o.MaxH = z4RTCMaxW, z4RTCMaxH
 	}
+	if o.FPS <= 0 {
+		o.FPS = z4RTCFPS
+	}
+	o.FPS = min(o.FPS, z4RTCMaxFPS)
 	return o
 }
 
@@ -949,6 +1054,9 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 	}
 	_ = s.track.WriteSample(media.Sample{Data: au, Duration: dur})
 	s.mu.Lock()
+	if s.refining && !key && len(au) < z4RefineDoneBytes {
+		s.refineLeft = 0 // nothing left to add
+	}
 	s.frames++
 	s.bytes += len(au)
 	s.mu.Unlock()

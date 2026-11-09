@@ -94,7 +94,18 @@ export interface RtcSession {
     sendFrame(frame: IabFrame): void;
     answer(sdp: string): void;
     addIce(candidate: unknown): void;
+    /** New limits while the session runs (a viewer's quality, its size, a session in the background); omitted ones stay. */
+    update(limits: RtcSessionLimits): void;
     close(): void;
+}
+
+export interface RtcSessionLimits {
+    /** The display capture's box, pixels. */
+    maxWidth?: number;
+    maxHeight?: number;
+    fps?: number;
+    /** Encoder ceiling, bit/s. */
+    maxBitrate?: number;
 }
 
 // Frames still queued on the loopback socket past this are stale: the
@@ -135,7 +146,7 @@ function bridgeHtml(wsUrl: string): string {
       // JPEG round trip, so the phone sees the desktop at full motion.
       const video = { mandatory: {
         chromeMediaSource: 'desktop', chromeMediaSourceId: m.source.id,
-        maxWidth: m.source.maxWidth || 1920, maxHeight: m.source.maxHeight || 1920, maxFrameRate: 30,
+        maxWidth: m.source.maxWidth || 1920, maxHeight: m.source.maxHeight || 1920, maxFrameRate: m.fps || 30,
       } };
       // The computer's sound rides along when the phone asked for it: the
       // system loopback (ScreenCaptureKit on macOS, under the same Screen
@@ -184,7 +195,7 @@ function bridgeHtml(wsUrl: string): string {
     const transceiver = pc.addTransceiver(track, {
       direction: 'sendonly',
       streams: [stream],
-      sendEncodings: [{ maxBitrate: m.maxBitrate || 8_000_000, maxFramerate: 30 }],
+      sendEncodings: [{ maxBitrate: m.maxBitrate || 8_000_000, maxFramerate: m.fps || 30 }],
     });
     try {
       // H.264 first, and within it High profile (CABAC + 8x8 transform) before
@@ -222,6 +233,32 @@ function bridgeHtml(wsUrl: string): string {
       await pc.setLocalDescription(offer);
       send({ t: 'offer', id: m.id, sdp: swapH264Profile(pc.localDescription.sdp, H264_HIGH, H264_CONSTRAINED_HIGH) });
     } catch (e) { log(m.id, 'offer: ' + e); send({ t: 'state', id: m.id, state: 'failed' }); }
+  }
+
+  // A viewer's new quality, its window's new size, a session gone to the
+  // background: the capture's box and rate, then the sender's.
+  async function update(s, m) {
+    if (s.track && !s.canvas && (m.maxWidth || m.fps)) {
+      const c = {};
+      if (m.maxWidth && m.maxHeight) { c.width = { max: m.maxWidth }; c.height = { max: m.maxHeight }; }
+      if (m.fps) c.frameRate = { max: m.fps };
+      try { await s.track.applyConstraints(c); } catch (e) { log(m.id, 'update constraints: ' + e); }
+      try {
+        const st = s.track.getSettings ? s.track.getSettings() : {};
+        send({ t: 'source', id: m.id, kind: 'display', width: st.width, height: st.height, audio: !!s.audioTrack });
+      } catch {}
+    }
+    if (s.sender && (m.maxBitrate || m.fps)) {
+      try {
+        const p = s.sender.getParameters();
+        for (const e of p.encodings || []) {
+          if (m.maxBitrate) e.maxBitrate = m.maxBitrate;
+          if (m.fps) e.maxFramerate = m.fps;
+        }
+        await s.sender.setParameters(p);
+        if (m.maxBitrate && s.bitrate) s.bitrate.max = m.maxBitrate;
+      } catch (e) { log(m.id, 'update encoder: ' + e); }
+    }
   }
 
   // Chromium offers H.264 High as profile-level-id 64001f, but the phone's
@@ -438,6 +475,7 @@ function bridgeHtml(wsUrl: string): string {
           if (!s.remoteSet) { s.ice.push(m.candidate); break; }
           try { await s.pc.addIceCandidate(m.candidate); } catch (e) { log(m.id, 'ice: ' + e); }
           break;
+        case 'update': if (s) update(s, m); break;
         case 'close':
           if (!s) return;
           sessions.delete(m.id);
@@ -559,6 +597,8 @@ class IabRtcBridgeHost {
         startBitrate?: number;
         /** Floor for the estimate, bit/s. */
         minBitrate?: number;
+        /** Frame-rate cap (30 when omitted). */
+        fps?: number;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -584,6 +624,7 @@ class IabRtcBridgeHost {
             maxBitrate: opts.maxBitrate,
             startBitrate: opts.startBitrate,
             minBitrate: opts.minBitrate,
+            ...(opts.fps ? { fps: opts.fps } : {}),
         });
         return {
             id,
@@ -596,6 +637,11 @@ class IabRtcBridgeHost {
             },
             answer: (sdp: string) => post({ t: 'answer', id, sdp }),
             addIce: (candidate: unknown) => post({ t: 'ice', id, candidate }),
+            update: (limits: RtcSessionLimits) => {
+                const s = this.sessions.get(id);
+                if (!s || s.closed) return;
+                post({ t: 'update', id, ...limits });
+            },
             close: () => this.closeSession(id),
         };
     }

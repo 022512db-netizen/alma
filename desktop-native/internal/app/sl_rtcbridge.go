@@ -32,6 +32,7 @@ type slRTC interface {
 	Frame(img image.Image)
 	FrameNative(f herdr.Z4NativeFrame)
 	SendAudio(pkt []byte, dur time.Duration)
+	SetLimits(l herdr.Z4RTCLimits)
 	Close()
 }
 
@@ -75,6 +76,18 @@ type slCreate struct {
 	MaxBitrate   int  `json:"maxBitrate"`
 	StartBitrate int  `json:"startBitrate"`
 	MinBitrate   int  `json:"minBitrate"`
+	// FPS caps the frame rate (slSourceFPS when 0).
+	FPS int `json:"fps"`
+}
+
+// slUpdate is an update message (RtcSession.update): a viewer's new
+// quality, its window's new size, a session gone to the background.
+// Zero leaves a limit as it is.
+type slUpdate struct {
+	MaxWidth   int `json:"maxWidth"`
+	MaxHeight  int `json:"maxHeight"`
+	FPS        int `json:"fps"`
+	MaxBitrate int `json:"maxBitrate"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
@@ -143,6 +156,13 @@ func (b *slBridge) in(raw json.RawMessage) {
 	if s == nil {
 		return
 	}
+	if m.T == "update" {
+		var u slUpdate
+		if json.Unmarshal(raw, &u) == nil {
+			b.update(s, u)
+		}
+		return
+	}
 	s.mu.Lock()
 	rtc := s.rtc
 	s.mu.Unlock()
@@ -172,6 +192,28 @@ func (b *slBridge) in(raw json.RawMessage) {
 	}
 }
 
+// update applies a viewer's new limits: the capture's box and frame rate
+// first (a smaller picture costs the Mac less), then the encoder's.
+func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
+	s.mu.Lock()
+	rtc, cp := s.rtc, s.cap
+	s.mu.Unlock()
+	l := herdr.Z4RTCLimits{MaxBitrate: u.MaxBitrate, FPS: u.FPS}
+	if r, ok := cp.(herdr.SlReconfigurer); ok {
+		if err := r.Reconfigure(u.MaxWidth, u.MaxHeight, u.FPS); err != nil {
+			b.log(s.id, "display capture update: "+err.Error())
+		} else if w, h := cp.Size(); w > 0 && h > 0 {
+			l.MaxW, l.MaxH = w, h
+			b.send(map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": w, "height": h})
+		}
+	} else if u.MaxWidth > 0 && u.MaxHeight > 0 {
+		l.MaxW, l.MaxH = u.MaxWidth, u.MaxHeight
+	}
+	if rtc != nil {
+		rtc.SetLimits(l)
+	}
+}
+
 func (b *slBridge) log(id, msg string) {
 	b.send(map[string]any{"t": "log", "id": id, "message": msg})
 }
@@ -187,6 +229,10 @@ func (b *slBridge) create(c slCreate) {
 		old.close()
 	}
 	id := c.ID
+	fps := c.FPS
+	if fps <= 0 {
+		fps = slSourceFPS
+	}
 	kind, w, h := "canvas", c.Width, c.Height
 	audio := false
 	if src := c.Source; src != nil && src.Kind == "display" && src.ID != "" {
@@ -207,7 +253,7 @@ func (b *slBridge) create(c slCreate) {
 				}
 			}
 			cp, err := b.capture(herdr.SlCaptureOptions{
-				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: slSourceFPS, Audio: enc != nil,
+				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: fps, Audio: enc != nil,
 				Video:   s.video,
 				PCM:     s.pcm,
 				Stopped: func(err error) { b.log(id, "display capture ended: "+err.Error()) },
@@ -238,7 +284,7 @@ func (b *slBridge) create(c slCreate) {
 		src["width"], src["height"] = w, h
 	}
 	b.send(src)
-	opts := herdr.Z4RTCOptions{MaxBitrate: c.MaxBitrate, StartBitrate: c.StartBitrate, MinBitrate: c.MinBitrate, Audio: audio}
+	opts := herdr.Z4RTCOptions{MaxBitrate: c.MaxBitrate, StartBitrate: c.StartBitrate, MinBitrate: c.MinBitrate, Audio: audio, FPS: fps}
 	if kind == "display" {
 		opts.MaxW, opts.MaxH = max(w, 2), max(h, 2)
 	}

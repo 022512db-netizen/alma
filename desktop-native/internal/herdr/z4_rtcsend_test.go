@@ -169,5 +169,37 @@ func TestZ4RTCSendLoop(t *testing.T) {
 		}
 	}
 	wait("probe", probed)
+	// A picture that holds still is encoded again (Airhand's refine) —
+	// at most z4RefineFrames more times, and a flat one stops as soon as
+	// a pass adds next to nothing.
+	frames := func() int { s.mu.Lock(); defer s.mu.Unlock(); return s.frames }
+	settle := func() int {
+		n := frames()
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+			time.Sleep(400 * time.Millisecond)
+			if m := frames(); m == n {
+				return n
+			} else {
+				n = m
+			}
+		}
+		return n
+	}
+	before := settle()
+	detail := flat(1280, 720, blue)
+	for i := range detail.Pix {
+		if i%4 != 3 {
+			detail.Pix[i] = byte(i * 2246822519 >> 11)
+		}
+	}
+	s.Frame(detail)
+	if got := settle() - before; got < 2 || got > 1+z4RefineFrames {
+		t.Errorf("a still detailed picture went %d times, want 2..%d", got, 1+z4RefineFrames)
+	}
+	before = settle()
+	s.Frame(flat(1280, 720, red))
+	if got := settle() - before; got < 1 || got > 3 {
+		t.Errorf("a still flat picture went %d times, want 1..3", got)
+	}
 	t.Logf("profile %s, %d frames decoded, estimate %d", z4ProfileOf(s.track.bound()), r.Frames(), s.bwe.GetTargetBitrate())
 }

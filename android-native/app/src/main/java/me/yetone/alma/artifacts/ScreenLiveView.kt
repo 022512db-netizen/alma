@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -224,6 +225,7 @@ private fun ScreenStatusLine(
         // one only its monitors, when it has several.
         if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
         else if (live.displays.size > 1) ScreenDisplayMenu(live)
+        if (live.rtcActive) ScreenQualityMenu(live)
         if (live.hasPicture) ScreenPointerModeButton(live)
         if (live.audioTrack != null) ScreenSoundButton(live)
         if (live.bound && !live.locked) ScreenLockButton(live)
@@ -764,6 +766,21 @@ fun ScreenStage(
                     seenRoom = room
                     if (zoom.scale != 1f) onZoom(PageZoom())
                 }
+            }
+            // How big the picture is shown, in device pixels: the Mac sends no more.
+            val density = LocalDensity.current.density
+            LaunchedEffect(fit, zoom.scale, density) {
+                live.noteView(fit.width * zoom.scale * density, fit.height * zoom.scale * density)
+            }
+            // Out of sight, the Mac sends a few frames a second.
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            DisposableEffect(lifecycle) {
+                val o = LifecycleEventObserver { _, e ->
+                    if (e == Lifecycle.Event.ON_STOP) live.noteBackground(true)
+                    if (e == Lifecycle.Event.ON_START) live.noteBackground(false)
+                }
+                lifecycle.addObserver(o)
+                onDispose { lifecycle.removeObserver(o) }
             }
 
             // Top-leading, never centred: the layers are as big as the

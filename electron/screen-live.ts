@@ -40,7 +40,13 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
- *                  {type:'rtc_start', relayOnly?, audio?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ *                  {type:'rtc_quality', view?, quality?, background?}   // while the video streams
+ *                  view: {w, h} — device pixels the picture is shown in (zoom included): the
+ *                  picture is no bigger than that (short edge at least 360), as Airhand's fit
+ *                  quality: {fps?, kbps?, maxShort?} — the viewer's preset (maxShort 0: uncapped)
+ *                  background: true — the viewer is not looking; 5 fps until it is again
+ *                  Neither given: the old fixed limits (2560 box, 30 fps, 12 Mbit/s).
  */
 
 import { desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
@@ -56,6 +62,7 @@ import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
+import { parseVideoQuality, parseVideoView, videoLimits, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
 
 export interface ScreenLiveOptions {
     /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
@@ -84,21 +91,11 @@ const JPEG_RTC_QUALITY = 0.8;
 // the capture steps aside (see pipFrameSources for the same rule).
 const YIELD_TO_ACTION_MS = 400;
 const MAX_BUFFERED_BYTES = 1_500_000;
-// Chromium's own display capture is scaled to fit this box before encoding:
-// the display's pixel size (a 2x screen included) up to this edge.
-const VIDEO_MAX_EDGE = 2560;
 // The window picker's snapshots: enough to recognise a window on a phone card.
 const WINDOW_THUMB_WIDTH = 400;
 // While Chromium streams one window itself, a tiny capture now and then
 // still notices it moving, resizing or closing.
 const WINDOW_PROBE_WIDTH = 32;
-const VIDEO_MAX_BITRATE = 12_000_000;
-// Where the bandwidth estimate starts and bottoms out. WebRTC's default
-// start (~300 kbit/s) was tuned for a webcam; a 1080p desktop needs a few
-// Mbit/s for text to be legible, and a desktop that holds still never
-// gives the estimator the traffic it needs to climb on its own.
-const VIDEO_START_BITRATE = 4_000_000;
-const VIDEO_MIN_BITRATE = 1_000_000;
 const ERROR_THROTTLE_MS = 2_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
@@ -207,14 +204,13 @@ function pickDisplay(list: ScreenDisplay[], requested?: number): ScreenDisplay |
 }
 
 /** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
-async function displaySource(display: ReturnType<typeof displayInfo>): Promise<RtcDisplaySource | undefined> {
+async function displaySource(display: ReturnType<typeof displayInfo>, edge: number): Promise<RtcDisplaySource | undefined> {
     if (process.platform !== 'darwin') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
     try {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
         const match = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
         if (!match) return undefined;
-        const edge = Math.min(VIDEO_MAX_EDGE, Math.round(Math.max(display.width, display.height) * (display.scale || 1)));
         return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
     } catch (e) {
         console.warn('[screen-live] desktop sources unavailable:', e instanceof Error ? e.message : e);
@@ -223,14 +219,13 @@ async function displaySource(display: ReturnType<typeof displayInfo>): Promise<R
 }
 
 /** The desktopCapturer source for one window (same Screen Recording rule as displaySource). */
-async function windowSource(windowId: number, size: { width: number; height: number; scale: number }): Promise<RtcDisplaySource | undefined> {
+async function windowSource(windowId: number, edge: number): Promise<RtcDisplaySource | undefined> {
     if (process.platform !== 'darwin') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
     try {
         const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
         const match = sources.find(s => s.id.startsWith(`window:${windowId}:`));
         if (!match) return undefined;
-        const edge = Math.min(VIDEO_MAX_EDGE, Math.round(Math.max(size.width, size.height) * (size.scale || 1)));
         return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
     } catch (e) {
         console.warn('[screen-live] window sources unavailable:', e instanceof Error ? e.message : e);
@@ -268,6 +263,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let closed = false;
     let seq = 0;
     let rtc: RtcSession | null = null;
+    // The viewer's picture size, preset and whether it is looking (rtc_start /
+    // rtc_quality), and the pixel size of what the video captures.
+    let videoView: ScreenVideoView | undefined;
+    let videoQuality: ScreenVideoQuality | undefined;
+    let videoBackground = false;
+    // The video captures the screen itself (rtc_quality can resize it).
+    let rtcCaptures = false;
     let rtcConnected = false;
     // The bridge captures the display itself: helper screenshots are not needed while it streams.
     let rtcNative = false;
@@ -777,8 +779,22 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 }
                 break;
             case 'rtc_start':
+                videoView = parseVideoView(msg.view);
+                videoQuality = parseVideoQuality(msg.quality);
+                videoBackground = false;
                 void startRtc(msg.relayOnly === true, msg.audio === true);
                 break;
+            case 'rtc_quality': {
+                if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
+                if ('quality' in msg) videoQuality = parseVideoQuality(msg.quality);
+                if (typeof msg.background === 'boolean') videoBackground = msg.background;
+                if (rtc && rtcCaptures) {
+                    const src = videoSourceSize();
+                    const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
+                    rtc.update({ maxWidth: l.edge, maxHeight: l.edge, fps: l.fps, maxBitrate: l.maxBitrate });
+                }
+                break;
+            }
             case 'rtc_answer':
                 if (typeof msg.sdp === 'string') rtc?.answer(msg.sdp);
                 break;
@@ -794,6 +810,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     // ---- WebRTC ----
+    /** The pixel size of what the video shows: the window, or the display. */
+    const videoSourceSize = () => {
+        const win = windowMode() ? windowInfo : null;
+        const shown = win ? { width: win.width, height: win.height, scale: displayInfo(win.displayId).scale } : display;
+        return { w: Math.round(shown.width * (shown.scale || 1)), h: Math.round(shown.height * (shown.scale || 1)) };
+    };
     const stopRtc = (state: string) => {
         const wasConnected = rtcConnected;
         const session = rtc;
@@ -846,11 +868,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
         // Behind the lock screen only the helper's capture sees anything.
         const win = windowMode() ? windowInfo : null;
+        const src = videoSourceSize();
+        const limits = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
         const source = locked
             ? undefined
             : win && windowId !== undefined
-              ? await windowSource(windowId, { ...win, scale: displayInfo(win.displayId).scale })
-              : await displaySource(display);
+              ? await windowSource(windowId, limits.edge)
+              : await displaySource(display, limits.edge);
+        rtcCaptures = !!source;
         if (closed || generation !== rtcGeneration) return;
         try {
             const session = await iabRtcBridge.createSession({
@@ -860,9 +885,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 height: latestFrame?.height,
                 source,
                 audio,
-                maxBitrate: VIDEO_MAX_BITRATE,
-                startBitrate: VIDEO_START_BITRATE,
-                minBitrate: VIDEO_MIN_BITRATE,
+                maxBitrate: limits.maxBitrate,
+                startBitrate: limits.startBitrate,
+                minBitrate: limits.minBitrate,
+                fps: limits.fps,
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;

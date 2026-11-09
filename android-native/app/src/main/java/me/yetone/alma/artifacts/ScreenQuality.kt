@@ -1,0 +1,69 @@
+package me.yetone.alma.artifacts
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.IosMenu
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Theme
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+
+/** The remote screen's video presets, after Airhand's presets.ts: how many
+ *  pixels (the picture's short edge), frames and bits the Mac may spend.
+ *  The Mac also never sends more pixels than the phone shows the picture
+ *  in (`noteView`), so a preset is a ceiling, not a promise. iOS: ScreenQuality.swift. */
+enum class ScreenQuality(val title: String, val detail: String, val maxShort: Int, val fps: Int, val kbps: Int) {
+    Saver("Data Saver", "720p · 24 fps", 720, 24, 1200),
+    Balanced("Balanced", "1080p · 30 fps", 1080, 30, 4000),
+    Smooth("Smooth", "1080p · 60 fps", 1080, 60, 8000),
+    Hd("HD", "1440p · 60 fps", 1440, 60, 16000),
+    Native("Native", "Full · 60 fps", 0, 60, 30000);
+
+    /** The stored raw value, the same strings as iOS. */
+    val raw: String get() = name.lowercase()
+
+    val json: JsonValue get() = JsonValue.of("fps" to fps, "kbps" to kbps, "maxShort" to maxShort)
+
+    companion object {
+        const val KEY = "screen.quality"
+        fun of(raw: String?): ScreenQuality = entries.firstOrNull { it.raw == raw } ?: Smooth
+    }
+}
+
+/** The preset picker on the status line, while video streams. */
+@Composable
+fun ScreenQualityMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Box(
+            Modifier.size(side)
+                .clickable(remember { MutableInteractionSource() }, null) { open = true }
+                .semanticsLabel("Quality"),
+            contentAlignment = Alignment.Center,
+        ) { Sym("gauge.with.dots.needle.33percent", IosFont.footnote.medium, Theme.Text.primary) }
+        IosMenu(
+            open, { open = false },
+            ScreenQuality.entries.map { q ->
+                MenuItem(q.title, checked = q == live.quality, subtitle = q.detail) {
+                    Haptics.selection()
+                    live.chooseQuality(q)
+                }
+            },
+            alignment = Alignment.TopEnd,
+        )
+    }
+}

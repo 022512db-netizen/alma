@@ -31,7 +31,14 @@ type slFakeRTC struct {
 	frames  []image.Image
 	natives []herdr.Z4NativeFrame
 	audio   [][]byte
+	limits  []herdr.Z4RTCLimits
 	closed  bool
+}
+
+func (f *slFakeRTC) SetLimits(l herdr.Z4RTCLimits) {
+	f.mu.Lock()
+	f.limits = append(f.limits, l)
+	f.mu.Unlock()
 }
 
 func (f *slFakeRTC) Answer(sdp string) {
@@ -62,6 +69,15 @@ type slFakeCap struct {
 	w, h    int
 	audio   bool
 	stopped bool
+	reconf  [][3]int
+}
+
+// Reconfigure fits the box like slFit would for a 2560x1662 display.
+func (c *slFakeCap) Reconfigure(mw, mh, fps int) error {
+	c.reconf = append(c.reconf, [3]int{mw, mh, fps})
+	sc := min(1, float64(mw)/2560, float64(mh)/1662)
+	c.w, c.h = int(2560*sc)&^1, int(1662*sc)&^1
+	return nil
 }
 
 func (c *slFakeCap) Size() (int, int) { return c.w, c.h }
@@ -189,7 +205,7 @@ func TestSlBridgeDisplaySession(t *testing.T) {
 		t.Fatalf("capture options %+v", c.o)
 	}
 	r := h.rtcs[0]
-	if r.opts != (herdr.Z4RTCOptions{MaxBitrate: 12_000_000, StartBitrate: 4_000_000, MinBitrate: 1_000_000, MaxW: 2560, MaxH: 1662, Audio: true}) {
+	if r.opts != (herdr.Z4RTCOptions{MaxBitrate: 12_000_000, StartBitrate: 4_000_000, MinBitrate: 1_000_000, MaxW: 2560, MaxH: 1662, Audio: true, FPS: 30}) {
 		t.Fatalf("rtc options %+v", r.opts)
 	}
 	if l, _ := r.ice.([]any); len(l) != 1 {
@@ -367,5 +383,36 @@ func TestSlDisplaysJSON(t *testing.T) {
 	want := `{"bounds":{"height":982,"width":1512,"x":0,"y":0},"id":69734208,"internal":true,"label":"Built-in","primary":true,"rotation":0,"scaleFactor":2,"workArea":{"height":949,"width":1512,"x":0,"y":33}}`
 	if string(b) != want {
 		t.Fatalf("%s", b)
+	}
+}
+
+// TestSlBridgeUpdate: a viewer's new quality reconfigures the capture,
+// tells the server the new picture size, and hands the encoder its new
+// limits; a create's fps reaches both.
+func TestSlBridgeUpdate(t *testing.T) {
+	h := newSlHarness()
+	m := slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0", "maxWidth": 2560, "maxHeight": 2560}, false)
+	m["fps"] = 60
+	h.in(m)
+	c, r := h.caps[0], h.rtcs[0]
+	if c.o.FPS != 60 || r.opts.FPS != 60 {
+		t.Fatalf("fps capture %d rtc %d", c.o.FPS, r.opts.FPS)
+	}
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1280, "maxHeight": 1280, "fps": 5, "maxBitrate": 1_200_000})
+	if len(c.reconf) != 1 || c.reconf[0] != [3]int{1280, 1280, 5} {
+		t.Fatalf("reconfigure %v", c.reconf)
+	}
+	if len(r.limits) != 1 || r.limits[0] != (herdr.Z4RTCLimits{MaxBitrate: 1_200_000, MaxW: 1280, MaxH: 830, FPS: 5}) {
+		t.Fatalf("limits %+v", r.limits)
+	}
+	out := h.sent()
+	last := out[len(out)-1]
+	if last["t"] != "source" || last["width"] != float64(1280) || last["height"] != float64(830) {
+		t.Fatalf("source after update %v", last)
+	}
+	// An unknown session is ignored.
+	h.in(map[string]any{"t": "update", "id": "nope", "fps": 5})
+	if len(r.limits) != 1 {
+		t.Fatal("update reached another session")
 	}
 }

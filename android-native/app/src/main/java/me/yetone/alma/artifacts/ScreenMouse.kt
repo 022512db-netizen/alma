@@ -10,6 +10,7 @@
 package me.yetone.alma.artifacts
 
 import android.os.SystemClock
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -305,6 +306,9 @@ internal fun ScreenTrackpad(
 
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 down.consume()
+                // A finger down stops a scroll's glide, as on a trackpad.
+                live.stopGlide()
+                val twoVelocity = VelocityTracker()
                 val primary: PointerId = down.id
                 val start = down.position / density
                 var last = start
@@ -349,6 +353,10 @@ internal fun ScreenTrackpad(
                             Phase.Dragging -> live.pointer("up")
                             Phase.Two -> if (now - twoAt < TWO_TAP_MS) rightClick(live)
                             Phase.Pinching -> endPinch(z, ::setZoom, ::follow)
+                            Phase.Scrolling -> {
+                                val v = twoVelocity.calculateVelocity()
+                                live.glideScroll(Offset(-v.x / z.scale * pageScale, -v.y / z.scale * pageScale))
+                            }
                             else -> {}
                         }
                         break
@@ -383,6 +391,7 @@ internal fun ScreenTrackpad(
                                 // Natural, as touch mode: the content follows the fingers.
                                 val d = mid - lastMid
                                 lastMid = mid
+                                twoVelocity.addPosition(now, mid)
                                 live.scroll(live.cursor, Offset(-d.x / z.scale * pageScale, -d.y / z.scale * pageScale))
                             }
                             Phase.Pinching -> {
@@ -401,7 +410,13 @@ internal fun ScreenTrackpad(
                             phase = Phase.Done
                             continue
                         }
-                        Phase.Scrolling -> { phase = Phase.Done; continue }
+                        Phase.Scrolling -> {
+                            // Let go mid-flick: the scroll glides on.
+                            val v = twoVelocity.calculateVelocity()
+                            live.glideScroll(Offset(-v.x / z.scale * pageScale, -v.y / z.scale * pageScale))
+                            phase = Phase.Done
+                            continue
+                        }
                         Phase.Pinching -> { endPinch(z, ::setZoom, ::follow); phase = Phase.Done; continue }
                         Phase.Done -> continue
                         else -> {}

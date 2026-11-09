@@ -276,6 +276,47 @@ class ScreenLiveModel(private val app: AppModel) {
     }
     var rtcState: String by mutableStateOf("idle")
         private set
+    /** The video preset (Airhand's presets): a ceiling on pixels, frames
+     *  and bits. Kept across launches; switched live. */
+    var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
+        private set
+
+    fun chooseQuality(q: ScreenQuality) {
+        if (q == quality) return
+        quality = q
+        Defaults.set(ScreenQuality.KEY, q.raw)
+        sendQuality("quality" to q.json)
+    }
+
+    /** The device pixels the picture is shown in, zoom included: the Mac
+     *  sends no more than that (and refines the still picture after). */
+    private var viewPixels: Pair<Int, Int>? = null
+    private var viewReport: Job? = null
+
+    /** The stage shows the picture at `w`×`h` device pixels (its 1× fit
+     *  times the zoom); told to the Mac once it has held still a moment. */
+    fun noteView(w: Float, h: Float) {
+        if (w < 1 || h < 1) return
+        val v = Math.round(w) to Math.round(h)
+        if (v == viewPixels) return
+        viewPixels = v
+        viewReport?.cancel()
+        viewReport = app.scope.launch {
+            delay(300)
+            viewJson?.let { sendQuality("view" to it) }
+        }
+    }
+
+    private val viewJson: JsonValue? get() = viewPixels?.let { JsonValue.of("w" to it.first, "h" to it.second) }
+
+    /** In the background the picture is not seen: the Mac drops to a few
+     *  frames a second instead of streaming at full rate. */
+    fun noteBackground(background: Boolean) = sendQuality("background" to background)
+
+    private fun sendQuality(vararg fields: Pair<String, Any?>) {
+        if (rtc == null) return
+        sendOnSocket(JsonValue.of("type" to "rtc_quality", *fields))
+    }
     /** The Mac encoder's own numbers, every couple of seconds while video streams. */
     var link: ScreenLinkStats? by mutableStateOf(null)
         private set
@@ -748,7 +789,9 @@ class ScreenLiveModel(private val app: AppModel) {
         rtc = peer
         // `audio`: the Mac sends its sound along (a desktop that predates it
         // ignores the field and sends the picture alone).
-        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly, "audio" to true))
+        // `view`/`quality`: no more pixels, frames or bits than the phone
+        // shows and its preset allows (an older desktop ignores them).
+        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly, "audio" to true, "quality" to quality.json, "view" to viewJson))
     }
 
     /** The Mac stops sending stills once the link connects, so a video the
@@ -950,6 +993,34 @@ class ScreenLiveModel(private val app: AppModel) {
         if (dx == 0f && dy == 0f) return
         scrollRemainder -= Offset(dx, dy)
         send(JsonValue.of("type" to "scroll", "x" to x, "y" to y, "dx" to dx.toDouble(), "dy" to dy.toDouble()))
+    }
+
+    private var glide: Job? = null
+
+    /** A two-finger scroll let go mid-flick keeps going and slows (a
+     *  trackpad's momentum): `velocity` is the page's scroll per second,
+     *  losing 7% a sixtieth of a second. */
+    fun glideScroll(velocity: Offset) {
+        stopGlide()
+        if (velocity.getDistance() < 300f) return
+        glide = app.scope.launch {
+            var v = velocity
+            var last = System.nanoTime()
+            while (isActive) {
+                delay(16)
+                val now = System.nanoTime()
+                val dt = ((now - last) / 1e9f).coerceIn(1f / 240, 0.1f)
+                last = now
+                v *= 0.93f.pow(dt * 60)
+                if (v.getDistance() < 30f) break
+                scroll(cursor, v * dt)
+            }
+        }
+    }
+
+    fun stopGlide() {
+        glide?.cancel()
+        glide = null
     }
 
     // MARK: - Mouse mode
