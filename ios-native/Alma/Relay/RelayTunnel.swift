@@ -166,6 +166,9 @@ actor RelayTunnel {
     static let lanSwitchWait: Duration = .seconds(15)
     /// A big frame handed to the relay this recently may still be draining.
     static let switchSendGrace: Duration = .seconds(5)
+    /// A relay silent this long while requests wait on it is stuck, and the
+    /// direct road is taken without waiting for it to drain.
+    static let stalledRelaySwitchAfter: Duration = .seconds(6)
     /// A network where the direct road just failed (the Mac is elsewhere,
     /// Local Network permission denied) is not tried again on connect for
     /// this long, so a relay connect never pays the probe twice in a row.
@@ -841,15 +844,32 @@ actor RelayTunnel {
     }
 
     /// Waits up to `lanSwitchWait` for `canSwitchRoute`; false if the
-    /// tunnel stayed busy or stopped being the relay meanwhile.
+    /// tunnel stayed busy or stopped being the relay meanwhile. A relay
+    /// that sent nothing for `stalledRelaySwitchAfter` while requests wait
+    /// on it is not busy but stuck: those requests are lost either way, and
+    /// the direct road that just answered is the one that can serve them.
+    /// Waiting it out kept a phone behind a VPN on a dead relay until the
+    /// heartbeat tore it down, and the redial picked the relay again. An
+    /// upload still draining (`uploading`) can be silent for good reason.
     private func waitForSwitchWindow(epoch myEpoch: Int) async -> Bool {
-        let deadline = ContinuousClock.now + Self.lanSwitchWait
+        let started = ContinuousClock.now
+        let deadline = started + Self.lanSwitchWait
         while true {
             guard epoch == myEpoch, case .ready = state, route == .relay else { return false }
             if canSwitchRoute { return true }
+            if !uploading, Self.relayStalled(lastProgress: lastProgress, waitStarted: started, now: .now) {
+                Log.relay.info("direct check: the relay sent nothing for \(Self.stalledRelaySwitchAfter) with \(self.httpCalls.count) requests and \(self.pendingOpens.count) opens waiting; switching anyway")
+                return true
+            }
             guard ContinuousClock.now < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    /// True when not one frame has come from the relay since the switch wait
+    /// began, and that wait has lasted `stalledRelaySwitchAfter`.
+    static func relayStalled(lastProgress: ContinuousClock.Instant, waitStarted: ContinuousClock.Instant, now: ContinuousClock.Instant) -> Bool {
+        lastProgress < waitStarted && now - waitStarted >= stalledRelaySwitchAfter
     }
 
     /// No request waiting on the Mac and no big frame still draining: a
