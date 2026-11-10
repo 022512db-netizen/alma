@@ -21,10 +21,14 @@ import (
 type n3aHerdrChat struct {
 	paneID, agent, workspace string
 	reused                   bool
+	// computer is the remembered computer the chat was opened on
+	// (`alma herdr --computer`): its host id, "" for the turn's own.
+	computer string
 }
 
 // n3aHerdrLine is the fixed line `alma herdr new|send` prints.
-var n3aHerdrLine = regexp.MustCompile(`Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"`)
+// `alma herdr --computer` adds ` on "<name>" (<host id>)`.
+var n3aHerdrLine = regexp.MustCompile(`Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"(?: on "[^"\n]*" \(([a-f0-9]{16})\))?`)
 
 // n3aTextOf is textOf: strings, arrays and object values, line-joined.
 // Object keys go in sorted order (Go maps have none).
@@ -69,10 +73,10 @@ func n3aHerdrChats(m *api.Message) []n3aHerdrChat {
 		for _, mt := range n3aHerdrLine.FindAllStringSubmatch(y1ANSI.ReplaceAllString(n3aTextOf(v), ""), -1) {
 			dup := false
 			for _, o := range out {
-				dup = dup || o.paneID == mt[2]
+				dup = dup || (o.paneID == mt[2] && o.computer == mt[5])
 			}
 			if !dup {
-				out = append(out, n3aHerdrChat{paneID: mt[2], agent: mt[3], workspace: mt[4], reused: mt[1] == "continued"})
+				out = append(out, n3aHerdrChat{paneID: mt[2], agent: mt[3], workspace: mt[4], reused: mt[1] == "continued", computer: mt[5]})
 			}
 		}
 	}
@@ -135,11 +139,20 @@ func (a *App) n3aCardHost(ch n3aHerdrChat) (string, *herdr.State) {
 	r := a.rcRoot()
 	reg := r.hds.reg
 	if reg == nil || !reg.State().Ready {
+		if ch.computer != "" {
+			return ch.computer, nil
+		}
 		return home, nil
 	}
 	hs := reg.State()
 	order := n3aCardHostOrder(home, hs, func(id string) bool { return reg.Running(id) != nil })
+	if ch.computer != "" { // opened there with --computer: that computer, whether or not it is dialled yet
+		order = append([]string{ch.computer}, order...)
+	}
 	var homeSt *herdr.State
+	if ch.computer != "" {
+		home = ch.computer // nothing holds it yet (its snapshot is still loading): still that computer
+	}
 	for _, id := range order {
 		store, _ := r.hdsWatch(id)
 		st := store.State()

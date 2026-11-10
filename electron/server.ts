@@ -90,6 +90,7 @@ import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
 import { followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
@@ -7592,6 +7593,8 @@ export class APIServer {
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
         registerProjectCardRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        // `alma herdr --computer`: herdr on the user's other computers, reached through the desktop app.
+        registerHerdrComputerRoutes(this.app, iabNativeHost);
         // herdr's coding agents on the phone (see electron/herdr).
         registerHerdrRoutes(this.app, {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),

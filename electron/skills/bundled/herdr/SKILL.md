@@ -1,6 +1,6 @@
 ---
 name: herdr
-description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces, through `alma herdr`. Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself, and whenever the user asks to open, list or check herdr workspaces and chats. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
+description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces, through `alma herdr` — on this computer or on another of the user's computers (`--computer`). Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself, and whenever the user asks to open, list or check herdr workspaces and chats, and when they want work run on another of their machines or say this one is too slow. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
 allowed-tools:
   - Bash
 ---
@@ -59,6 +59,23 @@ The chat stays followed until you run `alma herdr follow --pane <pane> --stop` o
 Otherwise the agent's progress, its questions and its result show in that herdr chat, and herdr notifies the user when it needs them or is done.
 
 If the user later asks how it is going, `alma herdr chats <workspace>` shows each chat's status and what it is doing.
+
+## On another computer
+
+herdr also runs on the user's other computers that Alma knows (the ones in the agents sidebar: a desktop at home, a build box, another Mac). When the user asks for the work there — by its name, "on the PC", "on the home machine" — or says this computer is too slow or busy for it, hand it to that computer's herdr:
+
+```bash
+alma herdr computers                                  # id, "name", connected or not
+alma herdr workspaces --computer "Home PC"            # its workspaces and folders, not this computer's
+alma herdr new --computer "Home PC" --workspace game --title "Bake lightmaps" "…"
+alma herdr new --computer "Home PC" --cwd '~/code/game' "…"
+```
+
+- Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `answer`); a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
+- Its folders are its own: find the workspace with `alma herdr workspaces --computer …` first, and quote a `~` path (`'~/code/game'`) so it is that computer's home.
+- The task goes alone: the agent there can't read this conversation's files or this computer's disk. Put what it needs in the task text, or point it at the repo it can pull.
+- A computer that isn't connected yet is dialled on the first call. If it can't be reached, say so in a line and offer to run it here; don't retry in a loop.
+- The card line ends in `on "<name>" (<id>)`, and the card opens the chat on that computer. You don't follow a chat on another computer (`follow` refuses): its herdr tells the user there when it needs them or is done.
 
 ## 4. Answering a chat that waits
 

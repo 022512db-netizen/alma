@@ -357,6 +357,9 @@ func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
 	if body == nil {
 		body = map[string]any{}
 	}
+	if s, out, ok := hcHandle(r.Op, body); ok { // hc_computers.go: alma herdr --computer
+		return s, out
+	}
 	ws := brIabStr(body, "workspace")
 	switch r.Op {
 	case "status":
