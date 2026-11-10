@@ -69,7 +69,7 @@ if (missing.length) console.warn(`build-website-zh: left in English (no ZH entry
 // ---- Head: language, URL, title and descriptions ----
 const TITLE = 'Alma — 最好用的 herdr 图形客户端（Mac、Windows、Linux、iPhone、Android）';
 const DESC =
-    'Alma 是 macOS、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端：每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，谁在等你一目了然，在电脑或手机上点一下就能回复。还支持所有主流 AI 模型和真正属于你的记忆。免费下载。';
+    'Alma 本身就是强大的 AI Agent harness，也是 macOS、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端：每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，谁在等你一目了然，在电脑或手机上点一下就能回复。还支持所有主流 AI 模型、Skills、MCP、内置浏览器和真正属于你的记忆。免费下载。';
 const SHORT = '最好用的 herdr 图形客户端：每个编程 Agent 都是一段干净的对话，支持 Mac、Windows、Linux、iPhone 和 Android。';
 const KEYWORDS =
     'herdr, herdr 客户端, herdr 图形界面, herdr GUI, herdr 桌面客户端, herdr iPhone, herdr Android, herdr Windows, herdr Linux, herdr macOS, Claude Code 客户端, Codex 客户端, pi, 编程 Agent, AI 编程, Alma';
