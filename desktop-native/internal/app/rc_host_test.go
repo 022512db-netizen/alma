@@ -283,3 +283,23 @@ func TestRcLoopbackURLsReachTheRemoteServer(t *testing.T) {
 		t.Fatalf("a web address rewritten: %s", got)
 	}
 }
+
+// The sidebar mode and home's incognito are the window's: switched from a
+// remote computer's chat, they stick (rcSync copies them from the parent
+// every frame) and land in this computer's state.
+func TestRcWindowStateSwitchesFromARemoteChat(t *testing.T) {
+	r := New()
+	r.sidebarMode = "simple"
+	k := New()
+	k.rc.parent = r
+	k.rcSync()
+	k.setSidebarMode("gtd")
+	k.cmpSetIncognito("", true)
+	k.rcSync()
+	if k.sidebarMode != "gtd" || r.sidebarMode != "gtd" {
+		t.Fatalf("sidebar mode: remote %q, parent %q", k.sidebarMode, r.sidebarMode)
+	}
+	if !k.incognito || !r.incognito {
+		t.Fatalf("incognito: remote %v, parent %v", k.incognito, r.incognito)
+	}
+}

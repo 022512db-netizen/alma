@@ -598,11 +598,21 @@ func (a *App) cmpIncognito(key string) bool {
 	return false
 }
 
+// setHomeIncognito sets home's incognito. It is window-wide: a remote
+// computer's chat copies it from the parent every frame (rcSync), so the
+// parent keeps it too.
+func (a *App) setHomeIncognito(v bool) {
+	a.incognito = v
+	if p := a.rc.parent; p != nil {
+		p.incognito = v
+	}
+}
+
 // cmpSetIncognito is handleIncognitoChange: home keeps it for the create;
 // a thread is updated in place (metadata only, never its messages).
 func (a *App) cmpSetIncognito(key string, v bool) {
 	if key == "" {
-		a.incognito = v
+		a.setHomeIncognito(v)
 		return
 	}
 	if ts := a.states[key]; ts != nil && ts.data != nil {
@@ -929,7 +939,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			ts.data = &api.ThreadWithMessages{Thread: *t}
 			a.pushNav(t.ID)
 			a.current = t.ID
-			a.incognito = false
+			a.setHomeIncognito(false)
 			ts.entryFence = nowMs()
 			// The home composer's session choices move to the new thread
 			// (window.__pendingThreadState) and home starts fresh.

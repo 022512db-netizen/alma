@@ -368,7 +368,7 @@ func (a *App) createAndSend(text string) {
 			ts.data = &api.ThreadWithMessages{Thread: *t}
 			a.pushNav(t.ID)
 			a.current = t.ID
-			a.incognito = false
+			a.setHomeIncognito(false)
 			ts.entryFence = nowMs()
 			a.sendTo(t.ID, text)
 		})

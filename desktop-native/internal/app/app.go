@@ -382,8 +382,15 @@ func (a *App) loadSettings(c *api.Client) {
 }
 
 // setSidebarMode switches Simple / Project / GTD (settings.ui.sidebarMode).
+// In a remote computer's chat the sidebar is still the window's: the mode
+// lives in this computer's settings and rcSync copies it from the parent
+// every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
 	a.sidebarMode = mode
+	if p := a.rc.parent; p != nil {
+		p.setSidebarMode(mode)
+		return
+	}
 	c := a.client
 	if c == nil {
 		return
