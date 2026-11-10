@@ -25,6 +25,7 @@ function fakeRelay() {
         sendCDP: async (tab: number, method: string, params: Record<string, unknown> = {}) => {
             sent.push({ tab, method, params });
             if (method === 'Page.getNavigationHistory') return { currentIndex: 1, entries: [{ id: 41 }, { id: 42 }, { id: 43 }] };
+            if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'S1' };
             return {};
         },
         onCDPEvent: (m: string, l: Listener) => {
@@ -147,6 +148,37 @@ describe('attachChromeLiveSocket', () => {
         attachChromeLiveSocket(ws as never, id, relay);
         await flush();
         expect(ws.of('status')[0]).toMatchObject({ bound: true, url: 'https://claude.ai/artifact/z', loading: true });
+    });
+
+    it('with audio=1, sends what the tab plays, and takes the capture away when nobody listens', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay, { audio: true });
+        await flush();
+        const methods = () => relay.sent.filter(s => s.tab === 7).map(s => s.method);
+        expect(methods()).toEqual(expect.arrayContaining(['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.evaluate']));
+        relay.emit('Runtime.bindingCalled', { name: '__almaAudioOut', payload: 'AUD1' }, 7);
+        relay.emit('Runtime.bindingCalled', { name: '__almaAudioOut', payload: 'OTHER' }, 8);
+        relay.emit('Runtime.bindingCalled', { name: 'somethingElse', payload: 'X' }, 7);
+        expect(ws.of('audio')).toEqual([{ type: 'audio', data: 'AUD1', rate: 24000, channels: 2, codec: 'ima-adpcm' }]);
+        // Another tab: the first one's capture goes, the new one's comes.
+        ws.input({ type: 'tab', action: 'view', id: 8 });
+        await flush();
+        expect(relay.sent).toEqual(expect.arrayContaining([{ tab: 7, method: 'Page.removeScriptToEvaluateOnNewDocument', params: { identifier: 'S1' } }]));
+        relay.emit('Runtime.bindingCalled', { name: '__almaAudioOut', payload: 'AUD8' }, 8);
+        expect(ws.of('audio').map(m => m.data)).toEqual(['AUD1', 'AUD8']);
+        ws.emit('close');
+        expect(relay.listenerCount('Runtime.bindingCalled')).toBe(0);
+    });
+
+    it('without audio, installs no capture and sends no sound', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        expect(relay.sent.map(s => s.method)).not.toContain('Runtime.addBinding');
+        relay.emit('Runtime.bindingCalled', { name: '__almaAudioOut', payload: 'AUD1' }, 7);
+        expect(ws.of('audio')).toEqual([]);
     });
 
     it('turns taps, typing, keys and history into CDP on the tab', async () => {

@@ -20,6 +20,7 @@
  *                   {type:'tabs', tabs:[{id, url, title, loading, pinned, agent}], activeId}
  *                   {type:'error', message}
  *                   {type:'rtc', state:'unavailable'}   // JPEG only for now
+ *                   {type:'audio', data, rate, channels, codec}  // with audio=1
  *   viewer -> mac : tap, double_tap, scroll, text, key, navigate, back,
  *                   forward, reload, tab{action:view|close|new},
  *                   frame_ack{seq}
@@ -32,6 +33,9 @@
  * them): the page shows seconds late, and the next tab opened waits behind
  * the last one's frames before its first message arrives.
  *
+ * Sound: a viewer that connects with `audio=1` also gets what the tab plays
+ * (chrome-live-audio.ts), in chunks of about 85ms, none while it is silent.
+ *
  * Tabs: the strip lists the tabs opened for remote viewing (open-url, the
  * strip's "+") plus the one being viewed, not every tab of the user's Chrome.
  */
@@ -39,6 +43,7 @@
 import type { WebSocket } from 'ws';
 import { resolveTypedAddress } from './iab-live';
 import { keyInfo } from './tools/iabManager';
+import { AUDIO_CHANNELS, AUDIO_CODEC, AUDIO_RATE, subscribeAudio } from './chrome-live-audio';
 
 /** What this needs of chromeRelayManager (a fake in tests). */
 export interface ChromeRelay {
@@ -211,7 +216,7 @@ async function stillFrame(relay: ChromeRelay, tabId: number): Promise<ChromeFram
     }
 }
 
-export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: ChromeRelay, opts: { ack?: boolean } = {}): void {
+export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: ChromeRelay, opts: { ack?: boolean; audio?: boolean } = {}): void {
     let closed = false;
     let tabId = firstTab;
     let seq = 0;
@@ -221,6 +226,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     let pending: ChromeFrame | null = null;
     let flushTimer: NodeJS.Timeout | null = null;
     let unsubscribe: (() => void) | null = null;
+    let unsubscribeAudio: (() => void) | null = null;
     let pendingUrl: string | null = null;
     let page = { url: '', title: '', loading: false };
     let tabsKey = '';
@@ -301,6 +307,18 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         if (!flushTimer) flushTimer = setTimeout(flush, Math.max(wait, 10));
     };
 
+    // Small and late is no use: dropped, not queued, when the road is full.
+    const onAudio = (data: string) => {
+        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+        send({ type: 'audio', data, rate: AUDIO_RATE, channels: AUDIO_CHANNELS, codec: AUDIO_CODEC });
+    };
+    const unbind = () => {
+        unsubscribe?.();
+        unsubscribe = null;
+        unsubscribeAudio?.();
+        unsubscribeAudio = null;
+    };
+
     const fail = (e: unknown) => send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
 
     const sendPage = (next: { url: string; title: string; loading: boolean }) => {
@@ -346,8 +364,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     };
 
     const bind = async (id: number) => {
-        unsubscribe?.();
-        unsubscribe = null;
+        unbind();
         tabId = id;
         viewportW = viewportH = 0;
         pending = null;
@@ -366,6 +383,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             return;
         }
         unsubscribe = subscribeCast(relay, id, onFrame, fail);
+        if (opts.audio) unsubscribeAudio = subscribeAudio(relay, id, onAudio);
         send({ type: 'status', bound: true, ...page });
     };
 
@@ -389,8 +407,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         if (!relay.isConnected()) return;
         void refresh().then(alive => {
             if (!alive && unsubscribe) {
-                unsubscribe();
-                unsubscribe = null;
+                unbind();
                 send({ type: 'status', bound: false, error: 'The tab was closed' });
             }
         });
@@ -469,8 +486,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
                         const next = [...remoteTabs].pop();
                         if (next !== undefined) await bind(next);
                         else {
-                            unsubscribe?.();
-                            unsubscribe = null;
+                            unbind();
                             send({ type: 'status', bound: false });
                         }
                     }
@@ -514,7 +530,6 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         relay.offCDPEvent('Page.frameNavigated', onNavigated);
         relay.offCDPEvent('Page.loadEventFired', onLoaded);
         relay.offCDPEvent('Page.navigatedWithinDocument', onLoaded);
-        unsubscribe?.();
-        unsubscribe = null;
+        unbind();
     });
 }

@@ -5091,6 +5091,8 @@
             "title": "远程浏览器",
             "newTab": "新标签页",
             "unavailable": "无法显示 {{name}} 的 Chrome",
+            "mute": "静音",
+            "unmute": "取消静音",
             "wholeScreen": "显示整个屏幕",
             "opening": "正在 {{name}} 上打开…",
             "failed": "没能在 {{name}} 上打开链接：{{error}}",

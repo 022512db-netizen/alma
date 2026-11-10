@@ -16936,7 +16936,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             } else if (path === '/ws/chrome') {
                 // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.
                 const tab = Number(url.searchParams.get('tab'));
-                if (Number.isSafeInteger(tab) && tab > 0) attachChromeLiveSocket(ws, tab, chromeRelayManager, { ack: url.searchParams.get('ack') === '1' });
+                if (Number.isSafeInteger(tab) && tab > 0)
+                    attachChromeLiveSocket(ws, tab, chromeRelayManager, {
+                        ack: url.searchParams.get('ack') === '1',
+                        audio: url.searchParams.get('audio') === '1',
+                    });
                 else ws.close(4400, 'bad chrome tab');
             } else if (path.startsWith('/ws/simulator/')) {
                 // Live view + remote control of an iOS Simulator or Android emulator on this computer (the phone's Simulator screen).

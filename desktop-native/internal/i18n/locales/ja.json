@@ -4973,6 +4973,8 @@
             "title": "リモートブラウザ",
             "newTab": "新しいタブ",
             "unavailable": "{{name}} の Chrome を表示できません",
+            "mute": "ミュート",
+            "unmute": "ミュート解除",
             "wholeScreen": "画面全体を表示",
             "opening": "{{name}} で開いています…",
             "failed": "{{name}} でリンクを開けませんでした：{{error}}",

@@ -8,11 +8,13 @@ package herdr
 // bar go back over the same socket. Each frame is acknowledged (ack=1), so
 // that computer keeps only a few on their way: on a slow road the page shows
 // late by a frame or two, not by everything still queued at the relay.
+// What the tab plays comes too (audio=1), and plays here (browser_audio.go).
 
 import (
 	"encoding/base64"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 // BrowserTab is one tab of the strip.
@@ -33,6 +35,8 @@ type BrowserLiveState struct {
 	Error         string
 	Tabs          []BrowserTab
 	ActiveID      string
+	// Sound: the tab has played something since it was shown. Muted: not here.
+	Sound, Muted bool
 }
 
 // BrowserLive is one remote Chrome tab while shown.
@@ -40,13 +44,19 @@ type BrowserLive struct {
 	mu       sync.Mutex
 	st       BrowserLiveState
 	onChange func()
-	sock     *liveSocket
+	// Set after the socket starts, whose first messages may already be in.
+	sock atomic.Pointer[liveSocket]
+
+	audio     *remoteAudio
+	setVolume func(float64)
+	stopAudio func()
+	closed    bool
 }
 
 // NewBrowserLive connects to tab of b's Chrome.
 func NewBrowserLive(b *Backend, tab int, onChange func()) *BrowserLive {
 	l := &BrowserLive{st: BrowserLiveState{Phase: ScreenConnecting}, onChange: onChange}
-	l.sock = newLiveSocket(b, "/ws/chrome?ack=1&tab="+strconv.Itoa(tab), l.receive, l.dropped)
+	l.sock.Store(newLiveSocket(b, "/ws/chrome?ack=1&audio=1&tab="+strconv.Itoa(tab), l.receive, l.dropped))
 	return l
 }
 
@@ -128,6 +138,8 @@ func (l *BrowserLive) receive(msg map[string]any) {
 				st.Phase = ScreenLivePhase
 			}
 		})
+	case "audio":
+		l.sound(msg)
 	case "tabs":
 		var tabs []BrowserTab
 		list, _ := msg["tabs"].([]any)
@@ -150,6 +162,10 @@ func (l *BrowserLive) receive(msg map[string]any) {
 			if st.ActiveID != "" && active != st.ActiveID {
 				// Another tab: its page, not the last one's, until frames come.
 				st.Still = nil
+				st.Sound = false
+				if l.audio != nil {
+					l.audio.reset()
+				}
 				for _, t := range tabs {
 					if t.ID == active {
 						st.URL, st.Title, st.Loading = t.URL, t.Title, t.Loading
@@ -166,8 +182,8 @@ func (l *BrowserLive) receive(msg map[string]any) {
 }
 
 func (l *BrowserLive) send(msg map[string]any) {
-	if l.sock != nil {
-		l.sock.send(msg)
+	if sock := l.sock.Load(); sock != nil {
+		sock.send(msg)
 	}
 }
 
@@ -208,7 +224,10 @@ func (l *BrowserLive) CloseTab(id string) {
 func (l *BrowserLive) NewTab() { l.send(map[string]any{"type": "tab", "action": "new"}) }
 
 // Close disconnects.
-func (l *BrowserLive) Close() { l.sock.close() }
+func (l *BrowserLive) Close() {
+	l.closeSound()
+	l.sock.Load().close()
+}
 
 // OpenURLResult is where POST /api/herdr/open-url opened a link: a tab of
 // that computer's Chrome (ChromeTab > 0, the Remote Browser) or a window of

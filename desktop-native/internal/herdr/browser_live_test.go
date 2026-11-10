@@ -46,7 +46,7 @@ func TestBrowserLiveAcksFrames(t *testing.T) {
 
 	l := NewBrowserLive(&Backend{Base: srv.URL, HTTP: srv.Client()}, 7, nil)
 	defer l.Close()
-	if q := <-query; q != "ack=1&tab=7" {
+	if q := <-query; q != "ack=1&audio=1&tab=7" {
 		t.Fatalf("query = %q", q)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

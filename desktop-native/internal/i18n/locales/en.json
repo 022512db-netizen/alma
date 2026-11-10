@@ -5107,6 +5107,8 @@
             "title": "Remote Browser",
             "newTab": "New Tab",
             "unavailable": "Can't show {{name}}'s Chrome",
+            "mute": "Mute",
+            "unmute": "Unmute",
             "wholeScreen": "Show the whole screen",
             "opening": "Opening on {{name}}…",
             "failed": "Couldn't open the link on {{name}}: {{error}}",
