@@ -1,5 +1,11 @@
 name = "alma"
 compatibility_date = "2024-12-01"
 
+# alma.now/zh/ is generated from website/index.html (gitignored). Building it
+# here means every `wrangler deploy` ships it, including manual deploys while
+# GitHub Actions is down — a deploy without it 404s the Chinese page.
+[build]
+command = "node scripts/build-website-zh.mjs"
+
 [assets]
 directory = "website"
