@@ -1,21 +1,43 @@
 // The APK is not on Play: each release is a GitHub release on
 // yetone/alma-releases tagged `android-v<versionName>`, with the APK
-// attached. This finds a newer one and hands its download to the browser;
-// it never downloads or installs anything itself.
+// attached. This finds a newer one, downloads it in the background (only
+// the parts that changed, see DeltaApk), and installs it through
+// PackageInstaller when asked, the way the Mac app updates: once Alma has
+// installed itself one time, Android 12+ lets later updates go through
+// without a confirmation, and the app reopens on the new version.
 
 package me.yetone.alma.support
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import me.yetone.alma.BuildConfig
+import me.yetone.alma.R
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /** Tag parsing and version order, kept free of Android for unit tests. */
@@ -69,22 +91,30 @@ object ReleaseTags {
         if (json["draft"]?.bool == true) return null
         val tag = json["tag_name"]?.string ?: return null
         val version = tag.removePrefix(PREFIX).takeIf { version(tag) != null } ?: return null
-        val apk = json["assets"]?.array.orEmpty()
+        val asset = json["assets"]?.array.orEmpty()
             .firstOrNull { it["name"]?.string?.endsWith(".apk", ignoreCase = true) == true }
-            ?.get("browser_download_url")?.string
+        val apk = asset?.get("browser_download_url")?.string
         val url = apk ?: json["html_url"]?.string ?: return null
-        return AppUpdate.Release(version, url)
+        if (apk == null) return AppUpdate.Release(version, url)
+        val digest = asset["digest"]?.string?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+        val size = asset["size"]?.double?.toLong() ?: 0L
+        return AppUpdate.Release(version, url, digest, size)
     }
 }
 
 object AppUpdate {
-    data class Release(val version: String, val url: String)
+    /** [digest] is the APK's SHA-256 (hex) and [size] its length, when the release has an APK; else [url] is the release page. */
+    data class Release(val version: String, val url: String, val digest: String? = null, val size: Long = 0) {
+        val isApk: Boolean get() = url.endsWith(".apk", ignoreCase = true)
+    }
 
     private const val REPO = "https://api.github.com/repos/yetone/alma-releases"
     private const val CHECKED_AT = "update.checkedAt"
-    private const val FOUND_VERSION = "update.version"
-    private const val FOUND_URL = "update.url"
+    private const val FOUND = "update.release"
     private const val NOTICED = "update.noticed"
+    private const val PENDING_INSTALL = "update.pendingInstall"
+    const val STATUS = "me.yetone.alma.UPDATE_STATUS"
+    const val UPDATED_FROM = "update.from"
     private const val LAUNCH_INTERVAL_MS = 12 * 60 * 60 * 1000L
     private const val MANUAL_INTERVAL_MS = 60 * 1000L
 
@@ -98,19 +128,58 @@ object AppUpdate {
     /** The last check finished and found nothing newer. */
     var upToDate by mutableStateOf(false)
         private set
+    /** 0…1 while [available] downloads; null otherwise. */
+    var progress by mutableStateOf<Float?>(null)
+        private set
+    /** [available] is downloaded, checked, and waiting for a restart. */
+    var ready by mutableStateOf(false)
+        private set
+    var installing by mutableStateOf(false)
+        private set
+    /** The in-app update failed; the row offers the browser instead. */
+    var failed by mutableStateOf(false)
+        private set
 
     private val client by lazy {
-        OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).build()
+        OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true).build()
     }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var download: Job? = null
+
+    private val dir: File get() = File(Platform.context.filesDir, "update")
+    private fun apkFile(r: Release) = File(dir, "Alma-${r.version}.apk")
 
     private fun stored(): Release? {
-        val v = Defaults.string(FOUND_VERSION) ?: return null
-        val url = Defaults.string(FOUND_URL) ?: return null
-        return Release(v, url).takeIf { ReleaseTags.isNewer(v, current) }
+        val j = Defaults.json(FOUND) ?: return null
+        val v = j["version"]?.string ?: return null
+        val url = j["url"]?.string ?: return null
+        val r = Release(v, url, j["digest"]?.string, j["size"]?.double?.toLong() ?: 0)
+        if (!ReleaseTags.isNewer(v, current)) {
+            // Already on it (or past it): what was downloaded for it is spent.
+            runCatching { File(Platform.context.filesDir, "update").deleteRecursively() }
+            return null
+        }
+        return r
+    }
+
+    private fun store(r: Release?) {
+        Defaults.setJson(FOUND, r?.let {
+            JsonValue.Obj(
+                mapOf(
+                    "version" to JsonValue.Str(it.version),
+                    "url" to JsonValue.Str(it.url),
+                    "digest" to (it.digest?.let { d -> JsonValue.Str(d) } ?: JsonValue.Null),
+                    "size" to JsonValue.Num(it.size.toDouble()),
+                ),
+            )
+        })
     }
 
     /** Main thread. On launch: at most every 12 hours. From Settings: at most every minute. */
     suspend fun check(manual: Boolean = false) {
+        available?.let { if (apkFile(it).exists()) ready = true }
+        prefetch()
         if (checking) return
         val last = Defaults.double(CHECKED_AT)?.toLong() ?: 0L
         val interval = if (manual) MANUAL_INTERVAL_MS else LAUNCH_INTERVAL_MS
@@ -119,10 +188,15 @@ object AppUpdate {
         try {
             val found = withContext(Dispatchers.IO) { fetchNewest() }
             Defaults.set(CHECKED_AT, System.currentTimeMillis().toDouble())
-            Defaults.set(FOUND_VERSION, found?.version)
-            Defaults.set(FOUND_URL, found?.url)
+            if (found != available) {
+                download?.cancel(); progress = null; ready = false; failed = false
+            }
+            store(found)
             available = found
             upToDate = found == null
+            prefetch()
+            // Debug runs: what a tap on the update does, without the tap.
+            if (found != null && DevFlags.env("ALMA_DEV_UPDATE_NOW") == "1") update(found)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -134,6 +208,9 @@ object AppUpdate {
 
     /** The newest published `android-v*` release above this build, or null. */
     private fun fetchNewest(): Release? {
+        DevFlags.env("ALMA_DEV_UPDATE_RELEASE")?.let { url ->
+            return get(url)?.let(ReleaseTags::release)?.takeIf { ReleaseTags.isNewer(it.version, current) }
+        }
         // Only the Android tags (a few KB); the releases list is mostly the desktop app's, over a megabyte.
         val refs = get("$REPO/git/matching-refs/tags/${ReleaseTags.PREFIX}") ?: return null
         for (tag in ReleaseTags.newerTags(ReleaseTags.tagsFromRefs(refs), current).take(3)) {
@@ -150,7 +227,7 @@ object AppUpdate {
             .build()
         client.newCall(req).execute().use { r ->
             if (r.code == 404) return null
-            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             return JsonValue.parse(r.body?.string() ?: return null)
         }
     }
@@ -162,11 +239,275 @@ object AppUpdate {
         return true
     }
 
+    /** The release page or APK in the browser: the way out when the in-app update cannot run. */
     fun open(release: Release) {
         runCatching {
             Platform.context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(release.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+        }
+    }
+
+    // MARK: - Download
+
+    /** Downloads [available] in the background, but only on an unmetered network; a tap downloads on any. */
+    private fun prefetch() {
+        val r = available ?: return
+        if (ready || failed || !r.isApk) return
+        val cm = Platform.context.getSystemService(ConnectivityManager::class.java)
+        if (cm?.isActiveNetworkMetered != false) return
+        startDownload(r, installAfter = false)
+    }
+
+    /** What a tap on the update does: restart into a downloaded one, else fetch it and then restart. */
+    fun update(release: Release) {
+        if (failed || !release.isApk) { open(release); return }
+        if (ready && apkFile(release).exists()) { install(release); return }
+        startDownload(release, installAfter = true)
+    }
+
+    private var installAfterDownload = false
+
+    private fun startDownload(r: Release, installAfter: Boolean) {
+        if (installAfter) installAfterDownload = true
+        if (download?.isActive == true) return
+        progress = 0f
+        download = scope.launch {
+            try {
+                withContext(Dispatchers.IO) { fetch(r) }
+                ready = true
+                if (installAfterDownload) install(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.app.info("update download failed · ${e.message}")
+                failed = true
+            } finally {
+                progress = null
+                installAfterDownload = false
+            }
+        }
+    }
+
+    private fun fetch(r: Release) {
+        val dest = apkFile(r)
+        if (dest.exists()) return
+        dir.deleteRecursively(); dir.mkdirs()
+        val part = File(dir, dest.name + ".part")
+        val total = r.size.takeIf { it > 0 }
+        val installed = File(Platform.context.applicationInfo.sourceDir)
+        val built = runCatching {
+            val source = RangeSource(r.url, total)
+            val plan = DeltaApk.build(installed, source, part) { n -> progress = (n.toFloat() / source.size).coerceAtMost(1f) }
+            Log.app.info("update ${r.version} · downloaded ${plan.downloadBytes} of ${plan.size} bytes in ${plan.requests} requests")
+            verify(part, r)
+        }.onFailure { Log.app.info("update delta failed, full download · ${it.message}") }.isSuccess
+        if (!built) {
+            progress = 0f
+            full(r, part)
+            verify(part, r)
+        }
+        if (!part.renameTo(dest)) throw IOException("rename failed")
+    }
+
+    private fun verify(f: File, r: Release) {
+        if (r.size > 0 && f.length() != r.size) throw IOException("size ${f.length()} != ${r.size}")
+        val want = r.digest ?: return
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { s ->
+            val buf = ByteArray(256 * 1024)
+            while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        val got = md.digest().joinToString("") { "%02x".format(it) }
+        if (!got.equals(want, ignoreCase = true)) throw IOException("digest mismatch")
+    }
+
+    private fun full(r: Release, out: File) {
+        val req = Request.Builder().url(r.url).header("User-Agent", "Alma-Android/$current").build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body ?: throw IOException("empty")
+            val total = body.contentLength().takeIf { it > 0 } ?: r.size
+            var got = 0L
+            out.outputStream().use { o ->
+                body.byteStream().use { i ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = i.read(buf); if (n < 0) break
+                        o.write(buf, 0, n); got += n
+                        if (total > 0) progress = (got.toFloat() / total).coerceAtMost(1f)
+                    }
+                }
+            }
+        }
+    }
+
+    /** The release asset by byte range, through the address GitHub redirects to (re-asked if that expires). */
+    private class RangeSource(private val url: String, knownSize: Long?) : DeltaApk.Source {
+        private val noRedirects = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+        private var lastTotal = -1L
+        private var target: String = resolve()
+        override val size: Long = knownSize ?: probeSize()
+
+        private fun resolve(): String {
+            var u = url
+            repeat(5) {
+                val req = Request.Builder().url(u).head().header("User-Agent", "Alma-Android/$current").build()
+                noRedirects.newCall(req).execute().use { r ->
+                    val loc = r.header("Location")
+                    if (r.isRedirect && loc != null) u = r.request.url.resolve(loc)?.toString() ?: return u else return u
+                }
+            }
+            return u
+        }
+
+        private fun probeSize(): Long {
+            read(0, 1) { _, _, _ -> }
+            return lastTotal.takeIf { it > 0 } ?: throw IOException("no size")
+        }
+
+        override fun read(offset: Long, length: Long, sink: (ByteArray, Int, Int) -> Unit) {
+            var attempt = 0
+            while (true) {
+                val req = Request.Builder().url(target)
+                    .header("Range", "bytes=$offset-${offset + length - 1}")
+                    .header("User-Agent", "Alma-Android/$current").build()
+                val ok = noRedirects.newCall(req).execute().use { r ->
+                    if (r.code != 206) return@use false
+                    r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { lastTotal = it }
+                    var left = length
+                    r.body!!.byteStream().use { i ->
+                        val buf = ByteArray(256 * 1024)
+                        while (left > 0) {
+                            val n = i.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                            if (n < 0) throw IOException("range ended early")
+                            sink(buf, 0, n); left -= n
+                        }
+                    }
+                    true
+                }
+                if (ok) return
+                if (++attempt > 1) throw IOException("no range support")
+                target = resolve()
+            }
+        }
+    }
+
+    // MARK: - Install
+
+    /** Hands the downloaded APK to PackageInstaller. Alma closes when it takes, and reopens on the new version. */
+    fun install(r: Release) {
+        val ctx = Platform.context
+        val file = apkFile(r)
+        if (!file.exists()) { ready = false; update(r); return }
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            // "Install unknown apps" for Alma, once; installing continues when Alma comes back.
+            Defaults.set(PENDING_INSTALL, r.version)
+            runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { failed = true }
+            return
+        }
+        installing = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { commit(file) }
+            } catch (e: Throwable) {
+                Log.app.info("update install failed · ${e.message}")
+                installing = false
+                failed = true
+            }
+        }
+    }
+
+    /** Alma came back to the front: finish an install that waited on the unknown-apps switch. */
+    fun resume() {
+        val v = Defaults.string(PENDING_INSTALL) ?: return
+        Defaults.set(PENDING_INSTALL, null as String?)
+        val r = available?.takeIf { it.version == v } ?: return
+        if (Platform.context.packageManager.canRequestPackageInstalls()) install(r)
+    }
+
+    private fun commit(file: File) {
+        val ctx = Platform.context
+        val installer = ctx.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(ctx.packageName)
+            setSize(file.length())
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+            s.openWrite("base.apk", 0, file.length()).use { o ->
+                file.inputStream().use { it.copyTo(o, 256 * 1024) }
+                s.fsync(o)
+            }
+            Defaults.set(UPDATED_FROM, current)
+            val intent = Intent(ctx, UpdateReceiver::class.java).setAction(STATUS)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
+        }
+    }
+
+    /** The installer's answer, from [UpdateReceiver]. */
+    fun handle(intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { Platform.context.startActivity(it) } }
+            }
+            PackageInstaller.STATUS_SUCCESS -> Log.app.info("updated to $current")
+            else -> {
+                Log.app.info("update install status $status · ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                installing = false
+                // Cancelled at the prompt: the download stays ready for the next tap.
+                if (status != PackageInstaller.STATUS_FAILURE_ABORTED) failed = true
+                Defaults.set(UPDATED_FROM, null as String?)
+            }
+        }
+    }
+
+    /**
+     * The new version is in. Android closed Alma to install it and lets no
+     * background app open a window, so a notification offers the way back.
+     */
+    fun replaced(ctx: Context) {
+        val from = Defaults.string(UPDATED_FROM) ?: return
+        Defaults.set(UPDATED_FROM, null as String?)
+        if (from == current) return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+        val pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_alma)
+            .setContentTitle("Alma updated to $current")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setTimeoutAfter(10 * 60 * 1000L)
+            .setContentIntent(pi)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify("update", 1, n) }
+    }
+
+    private const val CHANNEL = "updates"
+}
+
+/** PackageInstaller's answer for Alma's own update, and the new version's first moment. */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            AppUpdate.STATUS -> AppUpdate.handle(intent)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> AppUpdate.replaced(context)
         }
     }
 }

@@ -349,18 +349,27 @@ private fun VersionRow() {
     }
 }
 
-/** Under the version: the newer release when there is one, else a check. Opening Settings checks too. */
+/** Under the version: the newer release when there is one (downloading, then a restart), else a check. Opening Settings checks too. */
 @Composable
 private fun UpdateRow() {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AppUpdate.check(manual = true) }
     val release = AppUpdate.available
+    val progress = AppUpdate.progress
     IosRow(onClick = {
-        if (release != null) AppUpdate.open(release) else scope.launch { AppUpdate.check(manual = true) }
+        if (release != null) AppUpdate.update(release) else scope.launch { AppUpdate.check(manual = true) }
     }) {
-        T(if (release != null) "Update to ${release.version}" else "Check for Updates", IosFont.body, Theme.accent, Modifier.weight(1f), maxLines = 1)
+        val title = when {
+            release == null -> "Check for Updates"
+            AppUpdate.failed -> "Download ${release.version}"
+            AppUpdate.ready || AppUpdate.installing -> "Restart to Update"
+            else -> "Update to ${release.version}"
+        }
+        T(title, IosFont.body, Theme.accent, Modifier.weight(1f), maxLines = 1)
         when {
-            AppUpdate.checking -> Spinner(SpinnerSize.mini)
+            AppUpdate.checking || AppUpdate.installing -> Spinner(SpinnerSize.mini)
+            progress != null -> T("${(progress * 100).toInt()}%", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            release != null && AppUpdate.ready -> T(release.version, IosFont.body, Sys.secondaryLabel, maxLines = 1)
             release == null && AppUpdate.upToDate -> T("Up to date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }

@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
 import me.yetone.alma.support.AppUpdate
@@ -242,7 +245,7 @@ private fun LocalRouteNote(app: AppModel) {
 
 /**
  * A newer Alma for Android is out: said once per version at launch,
- * gone on its own. A tap opens the download in the browser.
+ * gone on its own. A tap restarts into it (downloading it first if needed).
  */
 @Composable
 private fun UpdateNote() {
@@ -251,6 +254,8 @@ private fun UpdateNote() {
     val available = AppUpdate.available
     LaunchedEffect(available) {
         val r = available ?: return@LaunchedEffect
+        // On Wi-Fi it downloads first, so the notice can offer the restart.
+        withTimeoutOrNull(120_000) { snapshotFlow { AppUpdate.ready || AppUpdate.progress == null }.first { it } }
         delay(1500)
         if (!AppUpdate.takeNotice(r)) return@LaunchedEffect
         shown = r
@@ -263,13 +268,16 @@ private fun UpdateNote() {
             Modifier
                 .padding(top = 6.dp)
                 .floatingChrome(CircleShape)
-                .clickable(remember { MutableInteractionSource() }, null) { shown = null; AppUpdate.open(r) }
+                .clickable(remember { MutableInteractionSource() }, null) { shown = null; AppUpdate.update(r) }
                 .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Sym("arrow.down.circle.fill", IosFont.subheadline, Theme.accent)
-            T("Alma ${r.version} is available", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
+            T(
+                if (AppUpdate.ready) "Alma ${r.version} is ready · Restart" else "Alma ${r.version} is available",
+                IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1,
+            )
         }
     }
 }
