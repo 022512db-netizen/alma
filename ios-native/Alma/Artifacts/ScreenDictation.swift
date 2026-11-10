@@ -473,6 +473,8 @@ actor AnalyzerCache {
     /// A transcriber and its analyzer, ready for audio: the spare when
     /// there is one, otherwise made now.
     func take(_ locale: Locale) async throws -> (SpeechAnalyzer, SpeechTranscriber, AVAudioFormat) {
+        await acquire()
+        defer { release() }
         if let s = spare, s.locale == locale, let format = formats[locale.identifier] {
             spare = nil
             return (s.analyzer, s.transcriber, format)
@@ -480,9 +482,16 @@ actor AnalyzerCache {
         return try await make(locale)
     }
 
+    /// A dictation let go before it used its analyzer: the next one takes it.
+    func giveBack(_ locale: Locale, _ analyzer: SpeechAnalyzer, _ transcriber: SpeechTranscriber) {
+        keep(locale, analyzer, transcriber)
+    }
+
     func prewarm() async {
         if let warming { return await warming.value }
         let task = Task {
+            await self.acquire()
+            defer { self.release() }
             guard self.spare == nil, let locale = await self.locale(),
                   let made = try? await self.make(locale) else { return }
             self.keep(locale, made.0, made.1)
@@ -500,6 +509,27 @@ actor AnalyzerCache {
 
     private func keep(_ locale: Locale, _ analyzer: SpeechAnalyzer, _ transcriber: SpeechTranscriber) {
         if spare == nil { spare = (locale, analyzer, transcriber) }
+    }
+
+    // One analyzer is made at a time. The actor lets a second caller in at
+    // every await, and a hold let go mid-setup (its stop prewarms) or the
+    // composer's prewarm racing the first hold had two installing the
+    // language's model and preparing analyzers at once: TestFlight
+    // AIKHIKIoM9 and APosvPJZ, right after dictation was first allowed.
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private func acquire() async {
+        guard busy else {
+            busy = true
+            return
+        }
+        // Woken by release(), which hands the turn over with busy still set.
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
     }
 
     private func make(_ locale: Locale) async throws -> (SpeechAnalyzer, SpeechTranscriber, AVAudioFormat) {
@@ -664,6 +694,9 @@ final class MicTap: @unchecked Sendable {
     private func install() throws {
         let mic = engine.inputNode
         let micFormat = mic.outputFormat(forBus: 0)
+        // A second tap on the bus raises an Objective-C exception; never
+        // leave one there to collide with.
+        mic.removeTap(onBus: 0)
         guard let format, let onLevel, let onBuffer, micFormat.sampleRate > 0, micFormat.channelCount > 0,
               let converter = AVAudioConverter(from: micFormat, to: format) else {
             throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
@@ -719,7 +752,10 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var analyzer: SpeechAnalyzer?
     private var results: Task<String, Never>?
+    // stop() comes from the main actor while start() runs elsewhere.
+    private let stopLock = NSLock()
     private var stopped = false
+    private var isStopped: Bool { stopLock.withLock { stopped } }
 
     init(locale: Locale) { self.locale = locale }
 
@@ -735,13 +771,23 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
         // The format is known from an earlier dictation: open the
         // microphone first, the stream holding the audio until the analyzer
         // takes it, so the meter moves at once.
+        // Let go while this was still being set up (stop() came during an
+        // await): the microphone must not open after it, with nobody left
+        // to close it.
         var open = false
         if let format = await AnalyzerCache.shared.format(for: locale) {
+            guard !isStopped else { return }
             try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed)
             open = true
+            guard !isStopped else { return mic.stop() }
         }
         let (analyzer, transcriber, format) = try await AnalyzerCache.shared.take(locale)
-        guard !stopped else { return }
+        guard !isStopped else {
+            mic.stop()
+            // Unused: the next dictation takes it rather than making another.
+            await AnalyzerCache.shared.giveBack(locale, analyzer, transcriber)
+            return
+        }
         self.analyzer = analyzer
 
         results = Task { [weak self] in
@@ -756,13 +802,13 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
                     }
                 }
             } catch {
-                if self?.stopped == false { onError(error.localizedDescription) }
+                if self?.isStopped == false { onError(error.localizedDescription) }
             }
             return String(settled.characters)
         }
 
         if !open { try mic.start(format: format, onLevel: onLevel, onLost: onError, onBuffer: feed) }
-        guard !stopped else { return }
+        guard !isStopped else { return mic.stop() }
         try await analyzer.start(inputSequence: stream)
     }
 
@@ -783,8 +829,10 @@ private final class AnalyzerPipe: DictationPipe, AudioSharing, @unchecked Sendab
     }
 
     func stop() {
-        guard !stopped else { return }
-        stopped = true
+        guard stopLock.withLock({ () -> Bool in
+            defer { stopped = true }
+            return !stopped
+        }) else { return }
         mic.stop()
         input?.finish()
         input = nil
