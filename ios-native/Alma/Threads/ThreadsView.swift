@@ -746,7 +746,7 @@ struct ThreadsView: View {
             // refreshing, the spinner in the room it opens up. Pulling
             // moves the list underneath, not this.
             VStack(spacing: 0) {
-                if app.threadsLoaded && !app.threads.isEmpty {
+                if !app.threads.isEmpty {
                     Picker("Layout", selection: $layout) {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -809,7 +809,7 @@ struct ThreadsView: View {
         if personalOnTop {
             personalEntry
         }
-        if !app.threadsLoaded {
+        if !app.threadsLoaded && app.threads.isEmpty {
             ForEach(0..<6, id: \.self) { _ in
                 ThreadRowSkeleton()
             }

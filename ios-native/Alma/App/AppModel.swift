@@ -78,6 +78,16 @@ final class AppModel {
     let personalRuns = PersonalRunStore()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = []
+    /// This Mac's chats as the phone last saw them (see ThreadCache).
+    var threadCache: ThreadCache? {
+        #if DEBUG
+        if let threadCacheForTesting { return threadCacheForTesting }
+        #endif
+        return ThreadCache(pairing: pairing?.id)
+    }
+    #if DEBUG
+    @ObservationIgnored var threadCacheForTesting: ThreadCache?
+    #endif
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.
     var pendingPairingLink: PairingLink?
@@ -309,6 +319,11 @@ final class AppModel {
                 self.handleQuestion(e)
             }
         }
+        // The list as it was last time, until the Mac's own answer.
+        if !threadsLoaded, threads.isEmpty, let cached = threadCache?.list() {
+            threads = cached.threads.sorted { $0.updatedAt > $1.updatedAt }
+            if workspaces.isEmpty { workspaces = cached.workspaces }
+        }
         let agents = AgentsModel(backend: b, cache: AgentCache(pairing: pairing.id))
         agents.activity = AgentsActivity(backend: b, pairing: pairing.id)
         self.agents = agents
@@ -395,6 +410,7 @@ final class AppModel {
             // Projects are decoration on the list; the list must not wait on them.
             self.workspaces = (try? await w) ?? self.workspaces
             threadsLoaded = true
+            threadCache?.save(threads: self.threads, workspaces: self.workspaces)
             if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
                 selectedModel = settings.defaultModel ?? models.first?.id
             }
@@ -453,8 +469,10 @@ final class AppModel {
         guard let api else { return }
         async let w = api.workspaces()
         async let s = api.settings()
-        if let t = try? await api.threads() { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
+        let t = try? await api.threads()
+        if let t { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
         if let w = try? await w { workspaces = w }
+        if t != nil { threadCache?.save(threads: threads, workspaces: workspaces) }
         if let s = try? await s { settings = s }
     }
 

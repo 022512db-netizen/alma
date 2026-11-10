@@ -63,6 +63,10 @@ final class ThreadModel {
     private var activePath: [String] = []
     private var loadTask: Task<Void, Never>?
     private var creation: Task<Bool, Never>?
+    /// The page opened on the copy kept on disk (ThreadCache) and is still
+    /// waiting for the Mac's answer, which replaces it through the ledger.
+    private(set) var fromCache = false
+    private var cacheSave: Task<Void, Never>?
 
     init(threadId: String, app: AppModel) {
         self.threadId = threadId
@@ -76,7 +80,15 @@ final class ThreadModel {
             thread = t
             isGenerating = t.isGenerating
         }
-        Log.chat.info("model init \(threadId) seeded=\(self.thread != nil) api=\(app.api != nil)")
+        // What this phone last saw, on screen at once; the fetch below
+        // settles it against the Mac.
+        if let cached = app.threadCache?.conversation(threadId), !cached.messages.isEmpty {
+            if thread == nil { thread = cached.thread }
+            messages = cached.messages
+            activePath = cached.thread.activePath
+            fromCache = true
+        }
+        Log.chat.info("model init \(threadId) seeded=\(self.thread != nil) cached=\(self.messages.count) api=\(app.api != nil)")
         load()
     }
 
@@ -266,7 +278,10 @@ final class ThreadModel {
             }
             thread = t
             isGenerating = t.isGenerating || app.generatingIds.contains(threadId)
-            let (merged, _) = ledger.reconcile(prev: loaded ? messages : nil, snapshot: snapshot, requestedAt: requestedAt)
+            // A cached page is reconciled like a loaded one: a cached row
+            // has no live write, so the snapshot replaces or drops it, while
+            // anything sent or streamed since the page opened survives.
+            let (merged, _) = ledger.reconcile(prev: loaded || fromCache ? messages : nil, snapshot: snapshot, requestedAt: requestedAt)
             messages = merged
             activePath = t.activePath
             for m in merged where accumulators[m.id] != nil {
@@ -276,7 +291,9 @@ final class ThreadModel {
             Log.chat.info("fetch \(self.threadId) ok: snapshot=\(snapshot.count) merged=\(merged.count) wasLoaded=\(self.loaded) title=\(t.title) \(Date().timeIntervalSince(requestedAt).secs)")
             let firstLoad = !loaded
             loaded = true
+            fromCache = false
             loadError = nil
+            saveCache()
             if firstLoad { restoreOutbox(snapshot: snapshot) }
             await settleUnacked(snapshot: snapshot)
         } catch {
@@ -286,6 +303,14 @@ final class ThreadModel {
                 return
             }
             Log.chat.error("fetch \(self.threadId) failed: \(error.localizedDescription)")
+            if let e = error as? APIError, e.status == 404 {
+                // Gone on the Mac: so is the copy.
+                app.threadCache?.remove(threadId)
+                if fromCache {
+                    fromCache = false
+                    messages = []
+                }
+            }
             if !loaded { loadError = error.localizedDescription }
         }
     }
@@ -748,6 +773,7 @@ final class ThreadModel {
             if !on && reason != "reset" {
                 for id in accumulators.keys { finalizeStreaming(id) }
                 turnEndTick &+= 1
+                scheduleCacheSave()
             }
         case "message_added":
             guard let m = ChatMessage(e.data) else {
@@ -807,6 +833,7 @@ final class ThreadModel {
             ledger.addTombstone(id)
             messages.removeAll { $0.id == id }
             accumulators[id] = nil
+            scheduleCacheSave()
         case "message_rollback":
             if e.data["mode"]?.string == "files-and-messages" {
                 for id in e.data["deletedMessageIds"]?.array?.compactMap(\.string) ?? [] {
@@ -837,6 +864,7 @@ final class ThreadModel {
         case "generation_completed":
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
             turnEndTick &+= 1
+            scheduleCacheSave()
         case "title_generated":
             if let title = e.data["title"]?.string { thread?.title = title }
         case "context_compaction_started":
@@ -851,6 +879,25 @@ final class ThreadModel {
             }
         default:
             break
+        }
+    }
+
+    // MARK: Cache
+
+    /// Only a page that has the Mac's answer writes the copy: a cached page
+    /// writing itself back would keep a stale copy alive.
+    private func saveCache() {
+        guard loaded, draftId == nil || thread != nil, let thread, let cache = app.threadCache else { return }
+        cache.save(thread: thread, messages: messages)
+    }
+
+    /// After a turn, once the last rows have settled.
+    private func scheduleCacheSave() {
+        cacheSave?.cancel()
+        cacheSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.saveCache()
         }
     }
 
