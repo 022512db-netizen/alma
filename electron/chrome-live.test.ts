@@ -102,6 +102,53 @@ describe('attachChromeLiveSocket', () => {
         expect(ws.of('tabs')[0]).toMatchObject({ activeId: '7', tabs: [{ id: '7', title: 'Artifact' }] });
     });
 
+    it('with ack=1, keeps only a few frames on their way and sends the newest when acked', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay, { ack: true });
+        await flush();
+        const frame = (data: string) => relay.emit('Page.screencastFrame', { data, sessionId: 1, metadata: { deviceWidth: 800, deviceHeight: 600 } }, 7);
+        for (const d of ['F1', 'F2', 'F3', 'F4', 'F5', 'F6']) {
+            frame(d);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        // Three unacknowledged: the rest wait, and only the newest of them is kept.
+        expect(ws.of('frame').map(f => f.data)).toEqual(['F1', 'F2', 'F3']);
+        ws.input({ type: 'frame_ack', seq: 1 });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(ws.of('frame').map(f => f.data)).toEqual(['F1', 'F2', 'F3', 'F6']);
+        // A viewer that stops acknowledging still sees a frame now and then, not a flood.
+        frame('F7');
+        frame('F8');
+        await vi.advanceTimersByTimeAsync(5_100);
+        expect(ws.of('frame').map(f => f.data)).toEqual(['F1', 'F2', 'F3', 'F6', 'F8']);
+        frame('F9');
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(ws.of('frame').map(f => f.data)).toEqual(['F1', 'F2', 'F3', 'F6', 'F8']);
+    });
+
+    it('without ack, frames are not held back by acknowledgements', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        for (const d of ['F1', 'F2', 'F3', 'F4', 'F5']) {
+            relay.emit('Page.screencastFrame', { data: d, sessionId: 1, metadata: { deviceWidth: 800, deviceHeight: 600 } }, 7);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        expect(ws.of('frame').map(f => f.data)).toEqual(['F1', 'F2', 'F3', 'F4', 'F5']);
+    });
+
+    it('shows the link a new tab is opening before Chrome has navigated it', async () => {
+        const relay = fakeRelay();
+        const id = await openChromeTab(relay, 'https://claude.ai/artifact/z');
+        relay.tabs.find(t => t.id === id)!.url = 'about:blank';
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, id, relay);
+        await flush();
+        expect(ws.of('status')[0]).toMatchObject({ bound: true, url: 'https://claude.ai/artifact/z', loading: true });
+    });
+
     it('turns taps, typing, keys and history into CDP on the tab', async () => {
         const relay = fakeRelay();
         const ws = new FakeSocket();

@@ -5,7 +5,9 @@ package herdr
 // conversation there pointed at opens in a tab of its Chrome, with the
 // sign-ins only that computer has, and the page streams here as JPEG
 // frames in the tab's CSS pixels; taps, scrolls, typing and the address
-// bar go back over the same socket.
+// bar go back over the same socket. Each frame is acknowledged (ack=1), so
+// that computer keeps only a few on their way: on a slow road the page shows
+// late by a frame or two, not by everything still queued at the relay.
 
 import (
 	"encoding/base64"
@@ -44,7 +46,7 @@ type BrowserLive struct {
 // NewBrowserLive connects to tab of b's Chrome.
 func NewBrowserLive(b *Backend, tab int, onChange func()) *BrowserLive {
 	l := &BrowserLive{st: BrowserLiveState{Phase: ScreenConnecting}, onChange: onChange}
-	l.sock = newLiveSocket(b, "/ws/chrome?tab="+strconv.Itoa(tab), l.receive, l.dropped)
+	l.sock = newLiveSocket(b, "/ws/chrome?ack=1&tab="+strconv.Itoa(tab), l.receive, l.dropped)
 	return l
 }
 
@@ -109,6 +111,10 @@ func (l *BrowserLive) receive(msg map[string]any) {
 		})
 	case "frame":
 		s, _ := msg["data"].(string)
+		if seq := num(msg["seq"]); seq > 0 {
+			// Taken in: the next one can come (an older Alma there ignores it).
+			l.send(map[string]any{"type": "frame_ack", "seq": seq})
+		}
 		img, err := base64.StdEncoding.DecodeString(s)
 		if err != nil || len(img) == 0 {
 			return
@@ -159,7 +165,11 @@ func (l *BrowserLive) receive(msg map[string]any) {
 	}
 }
 
-func (l *BrowserLive) send(msg map[string]any) { l.sock.send(msg) }
+func (l *BrowserLive) send(msg map[string]any) {
+	if l.sock != nil {
+		l.sock.send(msg)
+	}
+}
 
 // Tap clicks at x, y in the page's CSS pixels; Double double-clicks.
 func (l *BrowserLive) Tap(x, y float64) { l.send(map[string]any{"type": "tap", "x": x, "y": y}) }

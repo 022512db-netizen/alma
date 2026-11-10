@@ -21,7 +21,16 @@
  *                   {type:'error', message}
  *                   {type:'rtc', state:'unavailable'}   // JPEG only for now
  *   viewer -> mac : tap, double_tap, scroll, text, key, navigate, back,
- *                   forward, reload, tab{action:view|close|new}
+ *                   forward, reload, tab{action:view|close|new},
+ *                   frame_ack{seq}
+ *
+ * Frames: a viewer that connects with `ack=1` acknowledges each frame it
+ * has taken in, and only a few unacknowledged frames are on their way at
+ * once (the newest one waits, the ones it replaces are dropped). Without
+ * it the frames pile up wherever the road is slowest (the relay, in front
+ * of a viewer's slow downlink, where this side's bufferedAmount never sees
+ * them): the page shows seconds late, and the next tab opened waits behind
+ * the last one's frames before its first message arrives.
  *
  * Tabs: the strip lists the tabs opened for remote viewing (open-url, the
  * strip's "+") plus the one being viewed, not every tab of the user's Chrome.
@@ -58,9 +67,16 @@ const POLL_MS = 1_500;
 /** A tab Chrome is not painting (behind another window) still shows something. */
 const STILL_AFTER_MS = 1_200;
 const SCREENCAST = { format: 'jpeg', quality: 60, maxWidth: 1600, maxHeight: 1600, everyNthFrame: 1 };
+/** With `ack=1`: at most this many frames, and this many bytes, unacknowledged. */
+const ACK_WINDOW_FRAMES = 3;
+const ACK_WINDOW_BYTES = 400_000;
+/** A viewer that has acknowledged nothing for this long still gets a frame now and then. */
+const ACK_STALL_MS = 5_000;
 
 /** Tabs opened for remote viewing, shown in the viewer's strip. */
 const remoteTabs = new Set<number>();
+/** The link a tab was opened with, its address until Chrome has navigated it (it starts as about:blank). */
+const openingUrls = new Map<number, string>();
 
 export function rememberRemoteTab(id: number): void {
     remoteTabs.add(id);
@@ -114,6 +130,7 @@ export async function openChromeTab(relay: ChromeRelay, url: string): Promise<nu
     const tab = await relay.sendRequest('tabs.create', { url, active: true });
     if (typeof tab?.id !== 'number') throw new Error('Chrome did not open a tab');
     remoteTabs.add(tab.id);
+    if (url !== 'about:blank') openingUrls.set(tab.id, url);
     return tab.id;
 }
 
@@ -194,7 +211,7 @@ async function stillFrame(relay: ChromeRelay, tabId: number): Promise<ChromeFram
     }
 }
 
-export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: ChromeRelay): void {
+export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: ChromeRelay, opts: { ack?: boolean } = {}): void {
     let closed = false;
     let tabId = firstTab;
     let seq = 0;
@@ -208,6 +225,11 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     let page = { url: '', title: '', loading: false };
     let tabsKey = '';
     remoteTabs.add(firstTab);
+    // Frames sent and not yet acknowledged (ack mode), oldest first.
+    const unacked: { seq: number; bytes: number }[] = [];
+    let unackedBytes = 0;
+    let lastAckAt = Date.now();
+    const windowFull = () => opts.ack === true && (unacked.length >= ACK_WINDOW_FRAMES || unackedBytes >= ACK_WINDOW_BYTES);
 
     const send = (msg: Record<string, unknown>) => {
         if (closed || ws.readyState !== ws.OPEN) return;
@@ -230,10 +252,40 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             if (!flushTimer) flushTimer = setTimeout(flush, 50);
             return;
         }
+        if (windowFull()) {
+            const waited = Date.now() - lastAckAt;
+            if (waited < ACK_STALL_MS) {
+                // Sent when an ack makes room (or the stall timer gives up waiting).
+                pending = frame;
+                if (!flushTimer) flushTimer = setTimeout(flush, ACK_STALL_MS - waited);
+                return;
+            }
+            // Nothing acknowledged for a while: one frame, then wait again.
+            lastAckAt = Date.now();
+        }
         lastSentAt = Date.now();
         pending = null;
         seq += 1;
+        if (opts.ack) {
+            if (unacked.length === 0) lastAckAt = lastSentAt;
+            unacked.push({ seq, bytes: frame.data.length });
+            unackedBytes += frame.data.length;
+        }
         send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
+    };
+    const onAck = (acked: number) => {
+        let freed = false;
+        while (unacked.length && unacked[0].seq <= acked) {
+            unackedBytes -= unacked.shift()!.bytes;
+            freed = true;
+        }
+        if (!freed) return;
+        lastAckAt = Date.now();
+        if (pending && !windowFull()) {
+            if (flushTimer) clearTimeout(flushTimer);
+            flushTimer = null;
+            onFrame(pending);
+        }
     };
     const flush = () => {
         flushTimer = null;
@@ -253,6 +305,8 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
 
     const sendPage = (next: { url: string; title: string; loading: boolean }) => {
         if (pendingUrl) next = { url: pendingUrl, title: '', loading: true };
+        // Opened a moment ago and still blank: the link it is opening, not an empty address.
+        else if (!next.url && openingUrls.has(tabId)) next = { url: openingUrls.get(tabId)!, title: '', loading: true };
         if (next.url === page.url && next.title === page.title && next.loading === page.loading) return;
         page = next;
         send({ type: 'page', ...page });
@@ -283,8 +337,10 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             tabsKey = key;
             send({ type: 'tabs', tabs, activeId: String(tabId) });
         }
+        for (const id of openingUrls.keys()) if (!open.has(id)) openingUrls.delete(id);
         const cur = all.find(t => t.id === tabId);
         if (!cur) return false;
+        if (shownUrl(cur.url)) openingUrls.delete(tabId);
         sendPage({ url: shownUrl(cur.url), title: cur.title || '', loading: cur.status === 'loading' });
         return true;
     };
@@ -295,6 +351,9 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         tabId = id;
         viewportW = viewportH = 0;
         pending = null;
+        // The last tab's frames still on their way are acknowledged as they arrive; none are waited for.
+        unacked.length = 0;
+        unackedBytes = 0;
         page = { url: '', title: '', loading: false };
         if (!relay.isConnected()) {
             send({ type: 'status', bound: false, error: 'Chrome Relay is not connected' });
@@ -314,6 +373,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     const onNavigated = (p: any, from?: number) => {
         if (from !== tabId || p?.frame?.parentId) return;
         pendingUrl = null;
+        openingUrls.delete(tabId);
         sendPage({ url: String(p?.frame?.url || page.url), title: page.title, loading: true });
     };
     const onLoaded = (_p: unknown, from?: number) => {
@@ -440,6 +500,8 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             return;
         }
         if (!msg || typeof msg !== 'object') return;
+        // Not queued behind input: the next frame should not wait for a slow CDP call.
+        if (msg.type === 'frame_ack') return onAck(Number(msg.seq) || 0);
         // One at a time, in the order sent: a tap is several CDP calls, and
         // the Enter typed after it must not reach the page before them.
         queue = queue.then(() => handle(msg)).catch(fail);
