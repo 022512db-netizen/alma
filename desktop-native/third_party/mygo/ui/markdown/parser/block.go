@@ -1415,6 +1415,9 @@ func (p *blockParser) addTextToContainer(container int) {
 			p.advanceOffset(p.firstNonspace-p.offset, false)
 			p.addLine(container)
 		}
+	case p.ext&ExtAlerts != 0 && cb.Kind == Quote && cb.parse.lastChild < 0 && cb.Alert == "" && int(cb.parse.startLine) == p.lineNum && alertMarker(p.ln[p.firstNonspace:]) != "":
+		cb.Alert = alertMarker(p.ln[p.firstNonspace:])
+		cb.End = p.lineStart + len(p.ln)
 	default:
 		container = p.addChild(container, Paragraph, p.lineStart+p.firstNonspace)
 		p.advanceOffset(p.firstNonspace-p.offset, false)
@@ -1591,4 +1594,18 @@ func (m sourceMap) source(off int) int {
 	k, _ := slices.BinarySearch(m.marks, off+1)
 	s := segs[k-1]
 	return int(s.start) + max(min(off-m.marks[k-1]-int(s.pad), int(s.end-s.start)), 0)
+}
+
+// alertMarker returns the kind of GitHub alert a block quote's first
+// line, s, marks, lower case, or "".
+func alertMarker(s string) string {
+	s = strings.TrimRight(s, " \t")
+	if len(s) < 4 || s[0] != '[' || s[1] != '!' || s[len(s)-1] != ']' {
+		return ""
+	}
+	switch k := strings.ToLower(s[2 : len(s)-1]); k {
+	case "note", "tip", "important", "warning", "caution":
+		return k
+	}
+	return ""
 }

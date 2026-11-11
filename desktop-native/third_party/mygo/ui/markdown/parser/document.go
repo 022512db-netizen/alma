@@ -30,12 +30,15 @@ const (
 	// dollar followed by a space or a digit, nor before a closing one
 	// following a space or followed by a digit. It needs ExtMath.
 	ExtDollarMath
+	// ExtAlerts are GitHub's alerts: a block quote whose first line is
+	// [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] alone.
+	ExtAlerts
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks
 	// Default is GitHub Flavored Markdown with footnotes and math, as
 	// language models write it.
-	Default = GFM | ExtFootnotes | ExtMath
+	Default = GFM | ExtFootnotes | ExtMath | ExtAlerts
 )
 
 // Kind is what a block is.
@@ -135,6 +138,9 @@ type Block struct {
 	Header bool
 	// Align is the alignment of a table's columns.
 	Align []Align
+	// Alert is a block quote's GitHub alert, lower case (note, tip,
+	// important, warning or caution), or "".
+	Alert string
 
 	// info is a fenced code block's info string or a footnote's label.
 	info string

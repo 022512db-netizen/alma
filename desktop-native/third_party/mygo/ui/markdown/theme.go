@@ -72,6 +72,9 @@ type Theme struct {
 	QuoteBarWidth       float32
 	QuotePadding        float32
 	QuoteItalic         bool
+	// Alert colors the bar and title of GitHub's alerts, in the order of
+	// AlertKinds: note, tip, important, warning and caution.
+	Alert [5]Color
 
 	// Rule colors thematic breaks and the rules of headings.
 	Rule Color
@@ -163,6 +166,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		QuoteText:           t.TextMuted,
 		QuoteBarWidth:       3,
 		QuotePadding:        0.85,
+		Alert:               defaultAlertColors(t.Dark),
 		Rule:                t.Border,
 		CodeBlockBackground: t.Text.Alpha(0.04),
 		CodeBlockBorder:     t.Border,
@@ -246,6 +250,9 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.QuoteText, out.Muted)
 	f(&out.QuoteBarWidth, def.QuoteBarWidth)
 	f(&out.QuotePadding, def.QuotePadding)
+	for k := range out.Alert {
+		c(&out.Alert[k], def.Alert[k])
+	}
 	c(&out.Rule, def.Rule)
 	c(&out.CodeBlockBackground, def.CodeBlockBackground)
 	c(&out.CodeBlockBorder, def.CodeBlockBorder)

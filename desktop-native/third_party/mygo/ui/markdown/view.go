@@ -197,6 +197,8 @@ type viewState struct {
 	ap     appearState
 	codes  map[int]*codeState
 	tables map[int]*tableState
+	// details are the <details> open, by their first block's offset.
+	details map[int]bool
 	// scrollTo is a block to scroll into view, -1 for none.
 	scrollTo      int
 	anchor        string
@@ -334,15 +336,25 @@ func (st *viewState) note(id uint64, block, line int) {
 // blocks builds the children of block parent, spaced; tight tells the
 // items of a tight list.
 func (st *viewState) blocks(c *ui.Context, parent int, tight bool, base spanStyle) {
+	st.blockRange(c, parent+1, st.doc.Block(parent).Next, parent == 0, tight, base)
+}
+
+// blockRange builds the sibling blocks from index from to index to,
+// spaced; top tells the document's own.
+func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bool, base spanStyle) {
 	d := st.doc
 	th := &st.th
 	first := true
 	prevHeading := 0
 	prevRule := false
-	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
+	for j := from; j < to; j = d.Block(j).Next {
 		b := d.Block(j)
 		if b.Kind == parser.FootnoteDefinition {
 			continue
+		}
+		last := -1
+		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && detailsStart(d.Lines(j)) {
+			last = st.detailsEnd(j, to)
 		}
 		top := float32(0)
 		if !first {
@@ -360,9 +372,14 @@ func (st *viewState) blocks(c *ui.Context, parent int, tight bool, base spanStyl
 				top = th.em(th.RuleSpacing)
 			}
 		}
-		el := st.block(c, j, tight, base)
-		st.fadeIn(el, b)
-		if parent == 0 {
+		var el ui.Element
+		if last >= 0 {
+			el = st.detailsBlock(c, j, last, to, base)
+		} else {
+			el = st.block(c, j, tight, base)
+			st.fadeIn(el, b)
+		}
+		if top0 {
 			st.ap.block(c, st, el, j)
 		}
 		if top > 0 {
@@ -378,6 +395,9 @@ func (st *viewState) blocks(c *ui.Context, parent int, tight bool, base spanStyl
 		}
 		prevRule = b.Kind == parser.ThematicBreak
 		first = false
+		if last >= 0 {
+			j = last
+		}
 	}
 }
 
@@ -452,6 +472,9 @@ func (st *viewState) defaultBlock(c *ui.Context, i int, tight bool, base spanSty
 			st.note(el.ID(), i, 0)
 		})
 	case parser.Quote:
+		if b.Alert != "" {
+			return st.alert(c, i, b, base)
+		}
 		s := base
 		s.color = th.QuoteText
 		if th.QuoteItalic {
@@ -971,20 +994,44 @@ func (st *viewState) marker(c *ui.Context, list, item *parser.Block, n, depth in
 	})
 }
 
-// numberNotes numbers the footnotes by the order of their definitions.
+// numberNotes numbers the footnotes by the order of their first
+// references, as GitHub does, then those no text refers to by the order
+// of their definitions.
 func (st *viewState) numberNotes() {
 	clear(st.notes)
+	d := st.doc
+	var defined map[string]bool
+	for i := 1; i < d.Len(); i++ {
+		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
+			if defined == nil {
+				defined = map[string]bool{}
+			}
+			defined[parser.NormalizeLabel(b.Label())] = true
+		}
+	}
+	if defined == nil {
+		return
+	}
+	if st.notes == nil {
+		st.notes = map[string]int{}
+	}
 	n := 0
-	for i := 1; i < st.doc.Len(); i++ {
-		if b := st.doc.Block(i); b.Kind == parser.FootnoteDefinition {
-			if st.notes == nil {
-				st.notes = map[string]int{}
+	number := func(key string) {
+		if _, ok := st.notes[key]; !ok && defined[key] {
+			n++
+			st.notes[key] = n
+		}
+	}
+	for i := 1; i < d.Len(); i++ {
+		for _, in := range d.Inlines(i) {
+			if in.Kind == parser.FootnoteRef {
+				number(parser.NormalizeLabel(in.Text))
 			}
-			key := parser.NormalizeLabel(b.Label())
-			if _, ok := st.notes[key]; !ok {
-				n++
-				st.notes[key] = n
-			}
+		}
+	}
+	for i := 1; i < d.Len(); i++ {
+		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
+			number(parser.NormalizeLabel(b.Label()))
 		}
 	}
 }
@@ -1000,12 +1047,17 @@ func (st *viewState) footnotes(c *ui.Context) {
 	th := &st.th
 	ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch).Margin(th.em(1.2), 0, th.em(0.6), 0)
 	base := spanStyle{color: th.Muted, size: th.em(0.875)}
-	for i := 1; i < d.Len(); i++ {
-		b := d.Block(i)
-		if b.Kind != parser.FootnoteDefinition {
+	// By their numbers; a label defined twice shows its first.
+	defs := make([]int, len(st.notes)+1)
+	for i := d.Len() - 1; i >= 1; i-- {
+		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
+			defs[st.notes[parser.NormalizeLabel(b.Label())]] = i
+		}
+	}
+	for num, i := range defs {
+		if num == 0 || i == 0 {
 			continue
 		}
-		num := st.notes[parser.NormalizeLabel(b.Label())]
 		row := ui.Row(c).AlignItems(ui.Start).Margin(th.em(0.25), 0, 0, 0)
 		if st.scrollTo == i {
 			row.ScrollIntoView()

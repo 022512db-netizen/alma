@@ -17,6 +17,9 @@ var msgMdCases = []struct{ name, ask, reply string }{
 	{"flow", "Draw the login flow.", "```mermaid\nflowchart TD\n    A[User opens app] --> B{Signed in?}\n    B -->|Yes| C[Show threads]\n    B -->|No| D(Sign-in page)\n    D --> E([OAuth provider])\n    E -.-> F[(Session store)]\n    F ==> C\n    C --> G((Done))\n```\n\nAnd left to right:\n\n```mermaid\ngraph LR\n  Draft --> Review --> Merge\n  Review -- changes --> Draft\n```"},
 	{"seq", "And the request sequence?", "```mermaid\nsequenceDiagram\n    actor U as User\n    participant A as App\n    participant S as Server\n    U->>A: Send message\n    A->>S: POST /api/chat\n    loop Streaming\n        S-->>A: chunk\n    end\n    Note right of S: tokens are counted\n    alt ok\n        A-->>U: Render reply\n    else failed\n        A--xU: Show error\n    end\n```"},
 	{"ig", "Make an infographic.", "```infographic\ninfographic list-row-simple-horizontal-arrow\ndata\n  title Release steps\n  items\n    - label Plan\n      desc Scope the work\n    - label Build\n      desc Write the code\n    - label Ship\n      desc Publish it\n```\n\n```infographic\ninfographic chart-pie-plain-text\ndata\n  title Traffic\n  items\n    - label Search\n      value 45\n    - label Direct\n      value 30\n    - label Social\n      value 25\n```"},
+	// Everything an assistant writes when asked for every syntax it knows
+	// (X: pancraslu89217, where the iOS chat showed much of it as source).
+	{"gaps", "Show every Markdown syntax.", "粗体、**粗体**、*斜体*、***粗斜体***、~~删除线~~、`行内代码`。\n\n也可以用 __粗体__ 和 _斜体_。\n\n[行内链接](https://example.com)、[引用式链接][gfm]、隐式 [gfm][]。\n\n[gfm]: https://github.github.com/gfm/\n\n> 这是引用。\n> 引用里可以有**粗体**和`代码`。\n\n- [x] 已完成的任务\n- [ ] 没完成的任务\n\n    这是缩进代码块\n    第二行\n\n脚注在这句话后面。[^note] 还有一个[^1]。\n\n[^1]: 脚注内容，能放 `代码` 和 **格式**。\n[^note]: 具名脚注。\n\n<kbd>Cmd</kbd> + <kbd>K</kbd>\n\nH<sub>2</sub>O 和 E = mc<sup>2</sup>\n\n<mark>高亮</mark> 和 <ins>下划线插入</ins>、<u>下划线</u>\n\n<abbr title=\"CommonMark\">CM</abbr> 是一种规范。\n\n第三行。<br>第四行靠 <br> 换行。\n\n<details>\n<summary>点开才看见的折叠内容</summary>\n\n折叠里面也可以写 **Markdown**。\n\n</details>\n\n行内公式 $E = mc^2$，块级公式：\n\n$$ \\int_0^1 x^2 \\, dx = \\frac{1}{3} $$\n\n> [!NOTE]\n> 这是 GitHub 风格的注意框。\n\n> [!TIP]\n> 提示框。\n\n> [!IMPORTANT]\n> 重要。\n\n> [!WARNING]\n> 警告。\n\n> [!CAUTION]\n> 小心。"},
 	{"strudel", "Make a beat.", "Here's a groove:\n\n```strudel\nstack(\n  s(\"bd*2 [~ bd] sd ~\"),\n  s(\"hh*8\").gain(.4),\n  note(\"<c2 eb2 g2 bb1>\").s(\"sawtooth\").lpf(800)\n).cpm(30)\n```"},
 }
 
@@ -82,6 +85,17 @@ func TestE2EMsgMd(t *testing.T) {
 			tt.Move(640, 20)
 			tt.Advance(700 * time.Millisecond)
 			shot(t, tt, scheme+"-"+k.name)
+			if k.name == "gaps" {
+				// The <details> opens on its summary; then the reply's top.
+				if err := tt.Click("点开才看见的折叠内容"); err != nil {
+					t.Fatalf("details summary: %v", err)
+				}
+				tt.Advance(400 * time.Millisecond)
+				shot(t, tt, scheme+"-gaps-open")
+				tt.Scroll(800, 400, 0, -100000)
+				tt.Advance(400 * time.Millisecond)
+				shot(t, tt, scheme+"-gaps-top")
+			}
 		}
 		// The Mermaid toolbar on hover, zoomed in once.
 		id := "msg-md-flow-" + scheme

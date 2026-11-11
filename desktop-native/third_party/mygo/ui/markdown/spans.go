@@ -64,6 +64,9 @@ type spanStyle struct {
 	underline           bool
 	code                bool
 	sub                 bool
+	// sup raises the text, lower lowers it: superscripts, footnote
+	// references, subscripts (both with sub's smaller size).
+	sup, lower bool
 	mark                bool
 	color               Color
 	size                float32
@@ -85,6 +88,8 @@ type spanBuilder struct {
 	style spanStyle
 	// html is the stack of inline HTML tags open, as <b>.
 	html []string
+	// afterBr tells the inline before was a <br>.
+	afterBr bool
 	// notes numbers footnotes by their definitions' order.
 	notes func(label string) int
 	// linkIndex is the inline of the link being built.
@@ -241,6 +246,11 @@ func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyl
 	if s.inLink && !s.codeLink && th.LinkWeight > s.weight {
 		sp.Weight = th.LinkWeight
 	}
+	if s.sup {
+		sp.BaselineShift = sp.Size * 0.35
+	} else if s.lower {
+		sp.BaselineShift = -sp.Size * 0.15
+	}
 	if s.sub {
 		sp.Size *= 0.75
 	}
@@ -279,8 +289,24 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 	}
 	for k := from; k < to; k = in[k].Next {
 		n := &in[k]
+		afterBr := sb.afterBr
+		sb.afterBr = false
 		switch n.Kind {
 		case parser.Text:
+			if afterBr {
+				// A line <br> begins starts at its text, not the space
+				// written after the tag.
+				t := strings.TrimLeft(n.Text, " \t")
+				if t != n.Text && n.End-n.Start == len(n.Text) {
+					cut := len(n.Text) - len(t)
+					if t == "" {
+						sb.afterBr = true
+						continue
+					}
+					sb.add(t, n.Start+cut, n.End, true, sb.htmlStyle(s), link)
+					continue
+				}
+			}
 			if n.End-n.Start == len(n.Text) && sb.d.Source()[n.Start:n.End] == n.Text {
 				sb.add(n.Text, n.Start, n.End, true, sb.htmlStyle(s), link)
 			} else {
@@ -388,7 +414,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			sb.add(n.Text, mathStart(sb.d.Source(), n), n.End, false, cs, link)
 		case parser.FootnoteRef:
 			cs := s
-			cs.sub = true
+			cs.sub, cs.sup = true, true
 			cs.color = sb.th.Link
 			num := 0
 			if sb.notes != nil {
@@ -597,8 +623,10 @@ func (sb *spanBuilder) inlineHTML(tag string) bool {
 	switch t {
 	case "br":
 		sb.add("\n", 0, 0, false, sb.style, -1)
+		sb.afterBr = true
 		return true
-	case "b", "strong", "i", "em", "u", "ins", "s", "del", "strike", "code", "kbd", "samp", "mark", "sub", "sup", "small":
+	case "b", "strong", "i", "em", "u", "ins", "s", "del", "strike", "code", "kbd", "samp", "mark", "sub", "sup", "small",
+		"cite", "dfn", "var", "abbr", "span", "q", "time", "font", "big", "center", "a", "data", "bdi", "bdo", "wbr", "nobr":
 	default:
 		return false
 	}
@@ -621,7 +649,7 @@ func (sb *spanBuilder) htmlStyle(s spanStyle) spanStyle {
 		switch t {
 		case "b", "strong":
 			s.weight = sb.th.StrongWeight
-		case "i", "em":
+		case "i", "em", "cite", "dfn", "var":
 			s.italic = true
 		case "u", "ins":
 			s.underline = true
@@ -631,7 +659,11 @@ func (sb *spanBuilder) htmlStyle(s spanStyle) spanStyle {
 			s.code = true
 		case "mark":
 			s.mark = true
-		case "sub", "sup", "small":
+		case "sub":
+			s.sub, s.lower = true, true
+		case "sup":
+			s.sub, s.sup = true, true
+		case "small":
 			s.sub = true
 		}
 	}
