@@ -7,6 +7,7 @@ package app
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -427,19 +428,23 @@ func (a *App) bpEnvSection(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 	})
 }
 
+// bpLoadProfiles scans this Mac's browser profiles each time the popover
+// opens, so a browser installed or first run since shows up. The scan is
+// local, not GET /api/iab/profiles: the cookies are read on this machine,
+// and a remote server would list its own Mac's browsers.
 func (a *App) bpLoadProfiles() {
 	b := a.bpS()
-	if a.client == nil || b.profLoading {
+	if b.profScanning {
 		return
 	}
+	b.profScanning = true
 	b.profLoading = !b.profLoaded
+	home, _ := os.UserHomeDir()
 	go func() {
-		list, err := a.client.BpProfiles(a.ctx)
+		list := bpListProfiles(home)
 		a.update(func() {
-			b.profLoading, b.profLoaded = false, true
-			if err == nil {
-				b.profiles = list
-			}
+			b.profScanning, b.profLoading, b.profLoaded = false, false, true
+			b.profiles = list
 		})
 	}()
 }

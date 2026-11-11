@@ -102,12 +102,13 @@ type bpState struct {
 	menuLast bpMenu
 	menuPres presence
 
-	cookieOpen  bool
-	cookiePres  presence
-	profiles    []api.BpProfile
-	profLoading bool
-	profLoaded  bool
-	importing   string
+	cookieOpen   bool
+	cookiePres   presence
+	profiles     []api.BpProfile
+	profLoading  bool
+	profLoaded   bool
+	profScanning bool
+	importing    string
 
 	envDlg  bpEnvDialog
 	envDel  *bpEnv

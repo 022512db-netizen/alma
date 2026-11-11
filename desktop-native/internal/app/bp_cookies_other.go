@@ -10,8 +10,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// bpReadChromiumCookies: the server only lists profiles on macOS
-// (chromeProfileImporter.ts is darwin-only), so other platforms never
+// bpReadChromiumCookies: profiles are only listed on macOS
+// (bp_profiles_other.go), so other platforms never
 // get here.
 func bpReadChromiumCookies(api.BpProfile) ([]mygo.Cookie, error) {
 	return nil, errors.New("cookie import is only supported on macOS")
