@@ -239,6 +239,10 @@ final class Favicons: Sendable {
 /// Markdown's inline images, with `favicon://host` drawn from Favicons.
 struct AlmaInlineImageProvider: InlineImageProvider {
     func image(with url: URL, label: String) async throws -> Image {
+        if let latex = MathImages.latex(from: url) {
+            if let image = await MathImages.image(latex, size: 17, display: false) { return Image(uiImage: image) }
+            return Image(systemName: "function")
+        }
         if url.scheme == "favicon", let host = url.host {
             return Image(uiImage: await Favicons.shared.glyph(for: host))
         }

@@ -50,6 +50,10 @@ enum Theme {
         static let card = dyn(0xf2f4f7, 0x30353f)
         static let composer = Palette.muted
         static let code = Palette.muted
+        /// An inline `code` span: a wash of the text colour, so it shows on
+        /// the white thread and on the grey personal page alike (the muted
+        /// fill was the page's own grey there, and CJK code looked like prose).
+        static let inlineCode = dynA(0x1D1D1F, 0.075, 0xFFFFFF, 0.11)
         static let separator = Palette.border
     }
 

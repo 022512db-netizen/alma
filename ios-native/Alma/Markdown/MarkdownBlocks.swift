@@ -7,51 +7,179 @@ import MarkdownUI
 import SwiftUI
 
 struct MarkdownBlock: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case prose
+        case code
+        /// `$$…$$` or `\[…\]`; the text is the LaTeX.
+        case math
+        /// `> [!NOTE]`…; the text is the quote's body.
+        case alert(String)
+        /// `<details>`; the text is what it folds.
+        case details(summary: String)
+        /// The footnotes, as a markdown ordered list.
+        case footnotes
+    }
+
     let id: Int
     let text: String
-    let isCode: Bool
+    let kind: Kind
+    var isCode: Bool { kind == .code }
 }
 
 enum MarkdownSplitter {
+    static func isFence(_ line: Substring) -> Bool {
+        let t = line.drop(while: { $0 == " " })
+        return t.hasPrefix("```") || t.hasPrefix("~~~")
+    }
+
+    nonisolated(unsafe) private static let alertHead = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$/.ignoresCase()
+    nonisolated(unsafe) private static let listItem = /^ {0,3}([-*+]|\d{1,9}[.)])[ \t]/
+    nonisolated(unsafe) private static let summary = /(?is)<summary[^>]*>(.*?)<\/summary>/
+    nonisolated(unsafe) private static let detailsTag = /(?i)<\/?details[^>]*>/
+
     /// Split on blank lines outside fenced code. Fences stay intact even
-    /// while the closing ``` has not streamed in yet.
-    static func split(_ text: String) -> [MarkdownBlock] {
+    /// while the closing ``` has not streamed in yet; so do `$$` math and
+    /// `<details>`, which may hold blank lines. A list's indented
+    /// continuation after a blank line stays with its list.
+    static func split(_ raw: String) -> [MarkdownBlock] {
+        let (text, notes) = Footnotes.extract(raw)
+        let definitions = LinkDefinitions.collect(text)
         var blocks: [MarkdownBlock] = []
         var current: [Substring] = []
-        var inFence = false
-        var fenceMarker: Substring = ""
-        func flush() {
-            let joined = current.joined(separator: "\n").trimmingCharacters(in: .newlines)
-            if !joined.isEmpty {
-                blocks.append(MarkdownBlock(id: blocks.count, text: joined, isCode: joined.hasPrefix("```") || joined.hasPrefix("~~~")))
-            }
-            current = []
+        enum Mode { case prose, fence(Substring), math(String), details(Int) }
+        var mode = Mode.prose
+
+        func add(_ kind: MarkdownBlock.Kind, _ body: String) {
+            blocks.append(MarkdownBlock(id: blocks.count, text: body, kind: kind))
         }
+        /// The block's text with the link definitions it may need.
+        func linked(_ body: String) -> String {
+            guard !definitions.isEmpty, body.contains("]") else { return body }
+            return body + "\n\n" + definitions.joined(separator: "\n")
+        }
+        // The last prose block's text before `linked` appended definitions,
+        // so a merged continuation lands above them, inside the list.
+        var lastProse = ""
+        func flushProse() {
+            defer { current = [] }
+            let joined = current.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            guard !joined.isEmpty else { return }
+            let lines = joined.split(separator: "\n", omittingEmptySubsequences: false)
+            if lines.allSatisfy({ LinkDefinitions.isDefinition($0) }) { return }
+            if let head = lines.first?.wholeMatch(of: alertHead) {
+                let inline = head.output.2.trimmingCharacters(in: .whitespaces)
+                let rest = lines.dropFirst().map { l -> Substring in
+                    let t = l.drop(while: { $0 == " " })
+                    guard t.hasPrefix(">") else { return l }
+                    let rest = t.dropFirst()
+                    return rest.hasPrefix(" ") ? rest.dropFirst() : rest
+                }
+                let body = ((inline.isEmpty ? [] : [Substring(inline)]) + rest).joined(separator: "\n")
+                add(.alert(head.output.1.uppercased()), linked(body))
+                return
+            }
+            // An indented paragraph after a blank line, under a list, is
+            // that list item's next paragraph (cmark would read it as an
+            // indented code block if it stood alone).
+            if let first = lines.first, first.hasPrefix("  ") || first.hasPrefix("\t"),
+               let last = blocks.last, last.kind == .prose,
+               last.text.split(separator: "\n").contains(where: { $0.firstMatch(of: listItem) != nil }) {
+                lastProse += "\n\n" + joined
+                blocks[blocks.count - 1] = MarkdownBlock(id: last.id, text: linked(lastProse), kind: .prose)
+                return
+            }
+            lastProse = joined
+            add(.prose, linked(joined))
+        }
+        func flushCode() {
+            let joined = current.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            current = []
+            if !joined.isEmpty { add(.code, joined) }
+        }
+        func flushMath() {
+            var latex = current.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            current = []
+            for (open, close) in [("$$", "$$"), ("\\[", "\\]")] where latex.hasPrefix(open) {
+                latex.removeFirst(open.count)
+                if latex.hasSuffix(close) { latex.removeLast(close.count) }
+                break
+            }
+            add(.math, latex.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        func flushDetails() {
+            var joined = current.joined(separator: "\n")
+            current = []
+            var title = ""
+            if let m = joined.firstMatch(of: summary) {
+                title = String(m.output.1).trimmingCharacters(in: .whitespacesAndNewlines)
+                joined.removeSubrange(m.range)
+            }
+            joined = joined.replacing(detailsTag, with: "")
+            add(.details(summary: InlineHTML.rewrite(title)), linked(joined.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        func detailsDepth(_ line: Substring) -> Int {
+            line.matches(of: detailsTag).reduce(0) { $0 + ($1.output.hasPrefix("</") ? -1 : 1) }
+        }
+
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.drop(while: { $0 == " " })
-            if !inFence, trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                flush()
-                inFence = true
-                fenceMarker = trimmed.prefix(3)
+            switch mode {
+            case .fence(let marker):
                 current.append(line)
-                continue
-            }
-            if inFence {
-                current.append(line)
-                if trimmed.hasPrefix(fenceMarker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) && current.count > 1 {
-                    inFence = false
-                    flush()
+                if trimmed.hasPrefix(marker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) && current.count > 1 {
+                    mode = .prose
+                    flushCode()
                 }
                 continue
+            case .math(let close):
+                current.append(line)
+                if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix(close) {
+                    mode = .prose
+                    flushMath()
+                }
+                continue
+            case .details(let depth):
+                current.append(line)
+                let d = depth + detailsDepth(line)
+                if d <= 0 { mode = .prose; flushDetails() } else { mode = .details(d) }
+                continue
+            case .prose:
+                break
             }
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                // Blank line ends a block unless we're inside a list/quote continuation.
-                flush()
+            if isFence(line) {
+                flushProse()
+                mode = .fence(trimmed.prefix(3))
+                current.append(line)
+                continue
+            }
+            let bare = trimmed.trimmingCharacters(in: .whitespaces)
+            if bare.hasPrefix("$$") || bare.hasPrefix("\\[") {
+                let close = bare.hasPrefix("$$") ? "$$" : "\\]"
+                flushProse()
+                current.append(line)
+                if bare.count >= 4, bare.dropFirst(2).hasSuffix(close) { flushMath() } else { mode = .math(close) }
+                continue
+            }
+            if trimmed.lowercased().hasPrefix("<details") {
+                flushProse()
+                current.append(line)
+                let d = detailsDepth(line)
+                if d <= 0 { flushDetails() } else { mode = .details(d) }
+                continue
+            }
+            if bare.isEmpty {
+                flushProse()
             } else {
                 current.append(line)
             }
         }
-        flush()
+        switch mode {
+        case .prose: flushProse()
+        case .fence: flushCode()
+        case .math: flushMath()
+        case .details: flushDetails()
+        }
+        if !notes.isEmpty { add(.footnotes, notes) }
         return blocks
     }
 }
@@ -135,7 +263,7 @@ enum MarkdownCache {
     static func content(_ block: String, store: Bool = true) -> MarkdownContent {
         let key = block as NSString
         if let hit = contents.object(forKey: key) { return hit.value }
-        let value = MarkdownContent(WebLinks.decorate(CJKStrong.rescue(block)))
+        let value = MarkdownContent(WebLinks.decorate(CJKStrong.rescue(InlineHTML.rewrite(block))))
         if store { contents.setObject(Content(value), forKey: key) }
         return value
     }
@@ -149,18 +277,23 @@ struct MarkdownText: View, Equatable {
         let blocks = MarkdownCache.blocks(text, streaming: streaming)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
-                if block.isCode {
-                    CodeBlockView(source: block.text, streaming: streaming && block.id == blocks.count - 1)
-                } else {
-                    Markdown(MarkdownCache.content(block.text, store: !(streaming && block.id == blocks.count - 1)))
+                let live = streaming && block.id == blocks.count - 1
+                switch block.kind {
+                case .code:
+                    CodeBlockView(source: block.text, streaming: live)
+                case .math:
+                    MathBlockView(latex: block.text)
+                case .alert(let kind):
+                    AlertBlockView(kind: kind, text: block.text, streaming: live)
+                case .details(let summary):
+                    DetailsBlockView(summary: summary, text: block.text, streaming: live)
+                case .footnotes:
+                    FootnotesView(text: block.text)
+                case .prose:
+                    Markdown(MarkdownCache.content(block.text, store: !live))
                         .markdownTheme(.alma)
                         .markdownImageProvider(AlmaImageProvider())
                         .markdownInlineImageProvider(AlmaInlineImageProvider())
-                        .markdownTextStyle(\.code) {
-                            FontFamilyVariant(.monospaced)
-                            FontSize(.em(0.9))
-                            BackgroundColor(Theme.Surface.code)
-                        }
                         // Per block, not on the stack: selection turns its
                         // host into one backing layer, and a long reply is
                         // taller than a layer can be (16384 px, ~5400 pt at
@@ -175,6 +308,14 @@ struct MarkdownText: View, Equatable {
 extension MarkdownUI.Theme {
     @MainActor static let alma = MarkdownUI.Theme()
         .text { FontSize(17) }
+        // In the theme: a `.markdownTextStyle(\.code)` outside
+        // `.markdownTheme` is overwritten by the theme's own, so code spans
+        // never had their fill and CJK code read as prose.
+        .code {
+            FontFamilyVariant(.monospaced)
+            FontSize(.em(0.9))
+            BackgroundColor(Theme.Surface.inlineCode)
+        }
         .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3) }
         .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4) }
         .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2) }
@@ -184,7 +325,9 @@ extension MarkdownUI.Theme {
         .blockquote { cfg in
             cfg.label
                 .padding(.leading, 12)
-                .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
+                // The text colour, faint: the separator grey is the grey of
+                // the personal page and vanished on it.
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.Text.primary.opacity(0.22)).frame(width: 2) }
                 .foregroundStyle(.secondary)
         }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.25)) }
@@ -209,6 +352,16 @@ extension MarkdownUI.Theme {
                 .frame(minWidth: 72, alignment: .leading)
         }
         .thematicBreak { Divider().padding(.vertical, 6) }
+        // Indented code, and fences cmark finds inside lists and quotes,
+        // which the splitter does not lift out: the same box as a fence.
+        .codeBlock { cfg in
+            CodeBlockView(source: "```\(cfg.language ?? "")\n\(cfg.content.hasSuffix("\n") ? String(cfg.content.dropLast()) : cfg.content)\n```")
+                .markdownMargin(top: .em(0.4), bottom: .em(0.4))
+        }
+
+    @MainActor static let almaFootnotes = alma
+        .text { FontSize(14); ForegroundColor(Theme.Text.secondary) }
+        .listItem { cfg in cfg.label.markdownMargin(top: .em(0.15)) }
 }
 
 // MARK: - Code

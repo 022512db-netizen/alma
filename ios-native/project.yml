@@ -25,6 +25,10 @@ packages:
   Highlightr:
     url: https://github.com/raspu/Highlightr
     from: "2.2.1"
+  # LaTeX in chat ($…$, $$…$$), drawn natively as the desktop's KaTeX does.
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    from: "1.7.3"
   # Prebuilt Google WebRTC xcframework (H.264 video + data channels) for the
   # live Mac browser stream.
   WebRTC:
@@ -54,6 +58,7 @@ targets:
       - target: AlmaWidgets
       - package: MarkdownUI
       - package: Highlightr
+      - package: SwiftMath
       - package: WebRTC
       - package: SwiftTerm
       - package: SherpaOnnx
