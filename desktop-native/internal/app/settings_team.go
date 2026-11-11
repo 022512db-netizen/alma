@@ -558,12 +558,14 @@ func (a *App) teamProfile(c *ui.Context, p *theme.Palette, st *teamState, status
 		}
 	}
 	teamSection(c.Key("s-me"), p, last, T("team.settings.profileTitle", ""), T("team.settings.profileHint", ""), action, func() {
-		ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+		// The avatar is as tall as the inputs and sits level with them,
+		// below their labels.
+		ui.Row(c).Gap(9.75).AlignItems(ui.End).Children(func() {
 			n := curName
 			if n == "" {
 				n = "?"
 			}
-			a.teamAvatar(c.Key("me-av"), st, n, me.Avatar, 36).Margin(16.25, 0, 0, 0)
+			a.teamAvatar(c.Key("me-av"), st, n, me.Avatar, swControlH)
 			ui.Row(c).Grow(1).MinWidth(0).Gap(9.75).Children(func() {
 				teamField(c.Key("f-me-name"), p, T("team.settings.name", ""), func() {
 					v := curName

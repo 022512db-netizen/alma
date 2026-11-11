@@ -10,9 +10,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// AgentsSettings.tsx: the crew overview and control ring, the roster,
-// and the selected profile's editor with its routing preview. At the
-// Settings window's width the xl/2xl two-column grids are stacked.
+// The Agents section: the crew's switches, the roster, and the selected
+// profile's editor.
 
 func init() {
 	settingsPages["agents"] = (*App).settingsAgents
@@ -55,14 +54,6 @@ const (
 	agEffortDefault = "__agent_provider_default_effort__"
 )
 
-var (
-	agBlack10  = ui.RGBA(0, 0, 0, 0.1)
-	agWhite55  = ui.RGBA(255, 255, 255, 0.55)
-	agShadowSm = func(e ui.Element) ui.Element {
-		return e.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
-	}
-)
-
 // agCommit is commitAgents: onUpdate with the normalized settings.
 func (a *App) agCommit(next agSettings) {
 	a.sw.set("agents", agToJSON(agNormalize(agToJSON(next))))
@@ -103,42 +94,9 @@ func (a *App) settingsAgents(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// agCard is Card className="overflow-hidden": bg-card, 1px border, 12px
-// corners, shadow-sm.
-func agCard(c *ui.Context, p *theme.Palette) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	return agShadowSm(ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Background(bg).Clip())
-}
-
 // agText is a single text run.
 func agText(c *ui.Context, s string, size float32, weight int, lh float32, fg ui.Color) ui.Element {
 	return ui.Text(c, s).FontSize(size).FontWeight(weight).LineHeight(lh / size).TextColor(fg)
-}
-
-// agPill is a rounded-full Badge: 1px border, px/py, its text tracked.
-func agPill(c *ui.Context, s string, size float32, weight int, lh, track, px, py float32, fg, bg, border ui.Color) ui.Element {
-	b := ui.Row(c).Padding(py, px).Radius(999).AlignItems(ui.Center).Shrink(0).Border(1, border)
-	if bg != (ui.Color{}) {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		agText(c, s, size, weight, lh, fg).LetterSpacing(track).MaxLines(1)
-	})
-}
-
-// agOutlineButton is Button variant="outline" size="sm" with a leading
-// 13px icon (mr-1.5), rounded-xl.
-func agOutlineButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	agOutlineLook(b, p)
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(fg).Margin(0, 9.75, 0, 0)
-		agText(c, label, textSm, 500, 16.25, fg).MaxLines(1)
-	})
 }
 
 func agOutlineLook(b ui.Element, p *theme.Palette) {
@@ -157,138 +115,69 @@ func agOutlineLook(b ui.Element, p *theme.Palette) {
 	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
 }
 
-// agSwitchRow is a label.flex.justify-between around a title, its text-xs
-// hint and a Switch; the whole row toggles it. It reports a toggle.
-func agSwitchRow(c *ui.Context, p *theme.Palette, title, desc string, on, disabled bool, look func(ui.Element)) bool {
-	row := ui.ButtonBase(c).Padding(9.75, 13).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(title)
-	look(row)
-	clicked := row.Clicked()
-	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			agText(c, title, textSm, 500, 16.25, p.Foreground)
-			agText(c, desc, textXs, 400, 13, p.MutedForeground)
-		})
-		box := ui.Box(c).Shrink(0)
-		if disabled {
-			box.Opacity(0.5)
-		}
-		box.Children(func() {
-			if sSwitch(c, p, title, on) {
-				clicked = true
-			}
-		})
-	})
-	return clicked && !disabled
-}
-
+// agOverview is the switches that govern the whole crew.
 func (a *App) agOverview(c *ui.Context, p *theme.Palette, o agSettings) {
 	T := i18n.T
-	enabled, links, custom := 0, 0, 0
-	for _, pr := range o.profiles {
-		if pr.enabled {
-			enabled++
-		}
-		if !pr.builtIn {
-			custom++
-		}
-		links += len(pr.delegatesTo)
-	}
-	fg := p.Foreground
-	agCard(c, p).Padding(35.75, 29.25).Gap(19.5).Children(func() {
-		ui.Column(c).Gap(16.25).Children(func() {
-			// The kicker pill.
-			ui.Row(c).AlignSelf(ui.Start).Padding(3.25, 9.75).Gap(6.5).Radius(999).AlignItems(ui.Center).
-				Border(1, dnAgDark(p, agBlack10, dnAgW(0.1))).Background(dnAgDark(p, agWhite55, dnAgW(0.05))).Children(func() {
-				ui.Icon(c, siAgSparkles).Size(11.375, 11.375).TextColor(dnAgDark(p, fg.Alpha(0.7), dnAgW(0.75)))
-				agText(c, strings.ToUpper(T("settings.agents.kicker", "Agent Crew")), textXs, 500, 13, dnAgDark(p, fg.Alpha(0.7), dnAgW(0.75))).LetterSpacing(0.18 * textXs)
-			})
-			ui.Column(c).Gap(9.75).Children(func() {
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Wrap().Children(func() {
-					agText(c, T("settings.agents.title", "Agents"), 24.375, 600, 29.25, fg).LetterSpacing(-0.025 * 24.375)
-					agPill(c, strings.ToUpper(T("settings.agents.tagline", "Delegate with intent")), 11, 600, dnLH(11), 2.2, 9.75, 3.25,
-						ui.Hex("#ffffff"), dnAgDark(p, ui.RGBA(0, 0, 0, 0.85), dnAgW(0.12)), ui.Transparent)
-				})
-				agText(c, T("settings.agents.description", "Define a specialist roster for Alma. These managed agents sit above raw subagent types, so a subagent can hand work to Designer, Product Manager, Developer, Researcher, or Operator with a clearer brief and execution lane."),
-					textSm, 400, 19.5, dnAgDark(p, fg.Alpha(0.75), dnAgW(0.7))).MaxWidth(546)
-			})
-			ui.Row(c).Gap(9.75).AlignItems(ui.Stretch).Children(func() {
-				stat := func(label string, n int, hint string) {
-					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(13).Radius(swCardRadius).Border(1, dnAgDark(p, agBlack10, dnAgW(0.1))).Background(dnAgDark(p, agWhite55, dnAgW(0.05))).Children(func() {
-						agText(c, strings.ToUpper(label), 11, 400, dnLH(11), dnAgDark(p, fg.Alpha(0.55), dnAgW(0.5))).LetterSpacing(2.2)
-						agText(c, strconv.Itoa(n), 24.375, 600, 29.25, fg).Margin(6.5, 0, 0, 0)
-						agText(c, hint, textXs, 400, 13, dnAgDark(p, fg.Alpha(0.6), dnAgW(0.55))).Margin(3.25, 0, 0, 0)
-					})
-				}
-				stat(T("settings.agents.stats.active", "Active specialists"), enabled, T("settings.agents.stats.activeHint", "Profiles available for routing right now."))
-				stat(T("settings.agents.stats.links", "Delegation links"), links, T("settings.agents.stats.linksHint", "Explicit handoff paths between specialists."))
-				stat(T("settings.agents.stats.custom", "Custom profiles"), custom, T("settings.agents.stats.customHint", "Additional roles beyond the built-in crew."))
-			})
+	sCard(c, p, func() {
+		ui.Column(c).Children(func() {
+			sH3(c, p, T("settings.agents.title", "Agents"), 3.25)
+			sDesc(c, p, T("settings.agents.controlRingDesc", "Turn orchestration on for the whole app, then decide whether spawned subagents may delegate to peers automatically."), 0)
 		})
-		a.agControlRing(c, p, o)
-	})
-}
-
-func (a *App) agControlRing(c *ui.Context, p *theme.Palette, o agSettings) {
-	T := i18n.T
-	fg := p.Foreground
-	rowLook := func(e ui.Element) {
-		e.Radius(swCardRadius).Border(1, dnAgDark(p, agBlack10, dnAgW(0.1))).Background(dnAgDark(p, p.Background.Alpha(0.7), dnAgW(0.05)))
-	}
-	agShadowSm(ui.Column(c).Radius(28).Border(1, dnAgDark(p, agBlack10, dnAgW(0.1))).Background(dnAgDark(p, ui.RGBA(255, 255, 255, 0.65), ui.RGBA(0, 0, 0, 0.2))).BackdropBlur(8).Padding(16.25)).Children(func() {
-		ui.Row(c).Gap(13).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				agText(c, T("settings.agents.controlRing", "Control ring"), textSm, 500, 16.25, fg)
-				agText(c, T("settings.agents.controlRingDesc", "Turn orchestration on for the whole app, then decide whether spawned subagents may delegate to peers automatically."),
-					textXs, 400, 16.25, p.MutedForeground).Margin(3.25, 0, 0, 0)
-			})
-			ui.Icon(c, siChBot).Size(16.25, 16.25).Shrink(0).TextColor(p.MutedForeground)
-		})
-		ui.Column(c).Margin(16.25, 0, 0, 0).Children(func() {
-			if agSwitchRow(c.Key("enabled"), p, T("settings.agents.enabled", "Enable managed agents"),
-				T("settings.agents.enabledDesc", "Expose the managed crew to Alma and Task routing."), o.enabled, false, rowLook) {
-				o.enabled = !o.enabled
-				a.agCommit(o)
-			}
-			if agSwitchRow(c.Key("delegation").Key(""), p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"),
-				T("settings.agents.allowDelegationDesc", "Inject the roster into subagent prompts so they can hand work to other specialists."),
-				o.allowDelegation, !o.enabled, func(e ui.Element) { rowLook(e); e.Margin(13, 0, 0, 0) }) {
-				o.allowDelegation = !o.allowDelegation
-				a.agCommit(o)
-			}
-			fastRow := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(9.75, 13).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-			rowLook(fastRow)
-			fastRow.Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					agText(c, T("settings.agents.subagentFast", "Fast for subagents"), textSm, 500, 16.25, fg)
-					agText(c, T("settings.agents.subagentFastDesc", "On models with a Fast tier. Fast uses plan limits faster."), textXs, 400, 13, p.MutedForeground)
-				})
-				ui.Column(c).Width(150).Shrink(0).Children(func() {
-					if v, ok := a.sw.sSelect(c, p, "ag-subagent-fast", o.fastMode, []selOpt{
-						{"inherit", T("settings.agents.subagentFastInherit", "Follow chat")},
-						{"off", T("settings.agents.subagentFastOff", "Off")},
-						{"on", T("settings.agents.subagentFastOn", "On")},
-					}); ok {
-						o.fastMode = v
+		ui.Column(c).Children(func() {
+			agRow(c.Key("enabled"), p, true, T("settings.agents.enabled", "Enable managed agents"),
+				T("settings.agents.enabledDesc", "Expose the managed crew to Alma and Task routing."), func() {
+					if sSwitch(c, p, T("settings.agents.enabled", "Enable managed agents"), o.enabled) {
+						o.enabled = !o.enabled
 						a.agCommit(o)
 					}
 				})
-			})
-			ui.Column(c).Margin(13, 0, 0, 0).Padding(9.75, 13).Radius(swCardRadius).Border(1, dnAgDark(p, ui.RGBA(0, 0, 0, 0.15), dnAgW(0.15))).BorderStyle(ui.BorderDashed).Children(func() {
-				agText(c, T("settings.agents.flowHint", "Runtime flow: parent assistant picks an agent profile -> Alma maps it to an execution mode -> the specialist prompt is injected -> that specialist may delegate further using agent_id."),
-					textXs, 400, 16.25, dnAgDark(p, fg.Alpha(0.7), dnAgW(0.65)))
-			})
-			cta := T("settings.agents.providersCta", "Tune providers for stronger specialists")
-			b := ui.ButtonBase(c.Key("providers-cta")).Margin(13, 0, 0, 0).Height(swControlH).Padding(0, 11.7).Radius(swCardRadius).
-				Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Label(cta)
-			agOutlineLook(b, p)
-			b.Children(func() {
-				agText(c, cta, textSm, 500, 16.25, fg).MaxLines(1)
-				ui.Icon(c, siAgArrowRight).Size(13, 13).Shrink(0).TextColor(fg)
-			})
-			if b.Clicked() {
-				a.sw.tab = "providers"
+			agRow(c.Key("delegation"), p, false, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"),
+				T("settings.agents.allowDelegationDesc", "Inject the roster into subagent prompts so they can hand work to other specialists."), func() {
+					box := ui.Box(c)
+					if !o.enabled {
+						box.Opacity(0.5)
+					}
+					box.Children(func() {
+						if sSwitch(c, p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"), o.allowDelegation) && o.enabled {
+							o.allowDelegation = !o.allowDelegation
+							a.agCommit(o)
+						}
+					})
+				})
+			agRow(c.Key("fast"), p, false, T("settings.agents.subagentFast", "Fast for subagents"),
+				T("settings.agents.subagentFastDesc", "On models with a Fast tier. Fast uses plan limits faster."), func() {
+					ui.Column(c).Width(150).Children(func() {
+						if v, ok := a.sw.sSelect(c, p, "ag-subagent-fast", o.fastMode, []selOpt{
+							{"inherit", T("settings.agents.subagentFastInherit", "Follow chat")},
+							{"off", T("settings.agents.subagentFastOff", "Off")},
+							{"on", T("settings.agents.subagentFastOn", "On")},
+						}); ok {
+							o.fastMode = v
+							a.agCommit(o)
+						}
+					})
+				})
+		})
+	})
+}
+
+// agRow is a setting's title and hint, its control at the end, under a
+// hairline unless it is the first.
+func agRow(c *ui.Context, p *theme.Palette, first bool, title, desc string, control func()) {
+	row := ui.Row(c).Padding(9.75, 0).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+	if first {
+		row.Padding(0, 0, 9.75, 0)
+	} else {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
+	}
+	row.Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
+			sLabel(c, p, title)
+			if desc != "" {
+				sDesc(c, p, desc, 0)
 			}
 		})
+		ui.Row(c).Shrink(0).Children(control)
 	})
 }
 
@@ -300,32 +189,14 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 			custom++
 		}
 	}
-	agCard(c, p).Padding(16.25, 16.25).Children(func() {
-		// CardHeader className="border-b".
-		ui.Row(c).Padding(0, 13, 24.1, 13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(9.75).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				agText(c, T("settings.agents.rosterTitle", "Crew roster"), 13, 600, 13, p.Foreground)
-				agText(c, T("settings.agents.rosterDesc", "Choose a profile to inspect or edit its brief."), textSm, 400, 16.25, p.MutedForeground)
+	sCard(c, p, func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(9.75).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				sH3(c, p, T("settings.agents.rosterTitle", "Crew roster"), 0)
+				ui.Text(c, strconv.Itoa(len(o.profiles))).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
-			agPill(c, strconv.Itoa(len(o.profiles)), textXs, 600, 13, 0, 8.125, 1.625, p.SecondaryFg, p.Secondary, ui.Transparent)
-		})
-		ui.Column(c).Padding(13).Gap(9.75).Children(func() {
-			ui.Row(c).Gap(6.5).Children(func() {
-				add := agOutlineButton(c.Key("add"), p, siChPlus, T("settings.agents.addCustom", "Custom"), p.Foreground).Grow(1).Basis(0)
-				restore := agOutlineButton(c.Key("restore"), p, siAgRotateCcw, T("settings.agents.restoreBuiltIns", "Restore"), p.Foreground).Grow(1).Basis(0)
-				if add.Clicked() {
-					cand := agNewCustom("custom-agent-" + strconv.Itoa(custom+1))
-					next := o
-					next.profiles = nil
-					for _, pr := range o.profiles {
-						next.profiles = append(next.profiles, pr.clone())
-					}
-					next.profiles = append(next.profiles, cand)
-					st.selected = cand.id
-					a.agCommit(agNormalize(agToJSON(next)))
-				}
-				if restore.Clicked() {
+			ui.Row(c).Gap(6.5).Shrink(0).Children(func() {
+				if sIconButton(c.Key("restore"), p, siAgRotateCcw, T("settings.agents.restoreBuiltIns", "Restore"), 26, 26).Clicked() {
 					next := o
 					next.profiles = nil
 					for _, d := range agDefaults {
@@ -338,52 +209,48 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 					}
 					a.agCommit(next)
 				}
-			})
-			ui.Column(c).Gap(6.5).Children(func() {
-				for _, pr := range o.profiles {
-					pr := pr
-					a.agRosterItem(c.Key(pr.id), p, pr, sel != nil && sel.id == pr.id, func() { st.selected = pr.id })
+				if sIconButton(c.Key("add"), p, siChPlus, T("settings.agents.addCustom", "Custom"), 26, 26).Clicked() {
+					cand := agNewCustom("custom-agent-" + strconv.Itoa(custom+1))
+					next := o
+					next.profiles = nil
+					for _, pr := range o.profiles {
+						next.profiles = append(next.profiles, pr.clone())
+					}
+					next.profiles = append(next.profiles, cand)
+					st.selected = cand.id
+					a.agCommit(agNormalize(agToJSON(next)))
 				}
 			})
+		})
+		ui.Column(c).Gap(1.625).Margin(-6.5, -6.5, -6.5, -6.5).Children(func() {
+			for _, pr := range o.profiles {
+				pr := pr
+				a.agRosterItem(c.Key(pr.id), p, pr, sel != nil && sel.id == pr.id, func() { st.selected = pr.id })
+			}
 		})
 	})
 }
 
+// agRosterItem is one profile of the roster: its color, name and what it
+// owns; the selected one is filled.
 func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, selected bool, pick func()) {
 	T := i18n.T
-	it := ui.ButtonBase(c).Padding(9.75, 13).Radius(swCardRadius).Label(pr.name)
-	border, bg := p.Border, p.Background
+	it := ui.ButtonBase(c).Padding(6.5, 9.75).Gap(9.75).Radius(swCardRadius - 2).AlignItems(ui.Center).Label(pr.name)
 	switch {
 	case selected:
-		border, bg = p.Foreground.Alpha(0.2), p.Muted.Alpha(0.7)
-		it.Shadow(0, 18, 40, -32, ui.RGBA(15, 23, 42, 0.75))
+		it.Background(p.Muted)
 	case it.Hovered():
-		border, bg = p.Foreground.Alpha(0.15), p.Muted.Alpha(0.4)
+		it.Background(p.Muted.Alpha(0.5))
 	}
-	it.Border(1, border).Background(bg).Transition(colorFade(hoverDuration))
+	it.Transition(colorFade(hoverDuration))
 	it.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(9.75, 9.75).Radius(4.875).Shrink(0).Background(ui.Hex(pr.color))
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).Wrap().AlignItems(ui.Center).Children(func() {
-					agText(c, pr.name, textSm, 500, 16.25, p.Foreground)
-					agPill(c, strings.ToUpper(agCategory(pr.category).label), 10, 600, dnLH(10), 1.6, 8.125, 1.625, p.Foreground, ui.Color{}, p.Border)
-					if !pr.enabled {
-						agPill(c, strings.ToUpper(T("settings.agents.disabledPill", "Paused")), 10, 600, dnLH(10), 1.6, 8.125, 1.625, p.SecondaryFg, p.Secondary, ui.Transparent)
-					}
-				})
-			})
-			agText(c, pr.summary, textXs, 400, 16.25, p.MutedForeground).MaxLines(2).Ellipsis("…").Margin(3.25, 0, 0, 19.5).TextAlign(ui.Start)
-			ui.Row(c).Margin(6.5, 0, 0, 19.5).Gap(6.5).Wrap().AlignItems(ui.Center).Children(func() {
-				kind := T("settings.agents.custom", "Custom")
-				if pr.builtIn {
-					kind = T("settings.agents.builtIn", "Built-in")
-				}
-				agText(c, agMode(pr.mode).label, 11, 400, dnLH(11), p.MutedForeground)
-				agText(c, "/", 11, 400, dnLH(11), p.MutedForeground.Alpha(0.5))
-				agText(c, kind, 11, 400, dnLH(11), p.MutedForeground)
-			})
-		})
+		ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Shrink(0).Background(ui.Hex(pr.color))
+		ui.Text(c, pr.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(0)
+		ui.Text(c, pr.summary).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+			Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+		if !pr.enabled {
+			ui.Text(c, T("settings.agents.disabledPill", "Paused")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+		}
 	})
 	if it.Clicked() {
 		pick()
@@ -417,34 +284,25 @@ func agTextArea(c *ui.Context, p *theme.Palette, value *string, minH float32) ui
 
 func (a *App) agDetail(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel agProfile) {
 	T := i18n.T
-	fg := p.Foreground
-	mode := agMode(sel.mode)
 	update := func(fn func(pr *agProfile)) { a.agUpdateProfile(o, sel.id, fn) }
-	agCard(c, p).Padding(16.25, 29.25).Children(func() {
-		// The header: avatar, name and badges, summary; Reset or Delete.
-		ui.Row(c).Padding(16.25, 19.5).Gap(13).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Row(c).Gap(13).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-				ui.Box(c).Size(45.5, 45.5).Radius(swCardRadius).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
-					Background(ui.Hex(sel.color)).Shadow(0, 20, 45, -30, ui.RGBA(15, 23, 42, 0.8)).Children(func() {
-					ui.Icon(c, siChBot).Size(19.5, 19.5).TextColor(ui.Hex("#ffffff"))
+	sCard(c, p, func() {
+		// The header: color, name and mode; Reset or Delete.
+		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Gap(9.75).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				ui.Box(c).Size(26, 26).Radius(swCardRadius - 4).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
+					Background(ui.Hex(sel.color)).Children(func() {
+					ui.Icon(c, siChBot).Size(14.625, 14.625).TextColor(ui.Hex("#ffffff"))
 				})
-				ui.Column(c).Gap(6.5).Shrink(1).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(6.5).Wrap().AlignItems(ui.Center).Children(func() {
-						agText(c, sel.name, 19.5, 600, 26, fg).LetterSpacing(-0.025 * 19.5)
-						agPill(c, strings.ToUpper(sel.id), 10, 600, dnLH(10), 1.8, 8.125, 1.625, fg, ui.Color{}, p.Border)
-						agPill(c, mode.label, textXs, 600, 13, 0, 8.125, 1.625, p.Background, fg, ui.Transparent)
-					})
-					agText(c, sel.summary, textSm, 400, 19.5, p.MutedForeground).MaxWidth(624)
-				})
+				sH3(c, p, sel.name, 0).MaxLines(1).Shrink(1)
+				ui.Text(c, agMode(sel.mode).label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
 			})
 			if sel.builtIn {
-				if agOutlineButton(c.Key("reset"), p, siAgRotateCcw, T("settings.agents.resetBuiltIn", "Reset built-in"), fg).Clicked() {
+				if sButton(c.Key("reset"), p, btnOutlineSm, T("settings.agents.resetBuiltIn", "Reset built-in"), false).Shrink(0).Clicked() {
 					if d, ok := agDefault(sel.id); ok {
 						update(func(pr *agProfile) { *pr = d.clone() })
 					}
 				}
-			} else if agOutlineButton(c.Key("delete"), p, siChTrash2, T("settings.agents.deleteAgent", "Delete agent"), p.Destructive).Clicked() {
+			} else if sButton(c.Key("delete"), p, btnOutlineSm, T("settings.agents.deleteAgent", "Delete agent"), false).Shrink(0).Clicked() {
 				next := o
 				next.profiles = nil
 				for _, pr := range o.profiles {
@@ -460,10 +318,7 @@ func (a *App) agDetail(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 				a.agCommit(n)
 			}
 		})
-		ui.Column(c).Padding(19.5).Gap(19.5).Children(func() {
-			a.agEditor(c, p, st, o, sel, update)
-			a.agSide(c, p, o, sel)
-		})
+		a.agEditor(c, p, st, o, sel, update)
 	})
 }
 
@@ -501,13 +356,13 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		ui.Row(c).Gap(19.5).AlignItems(ui.Start).Children(func() {
 			half(func() {
 				agLabel(c, p, T("settings.agents.status", "Availability"))
-				look := func(e ui.Element) {
-					e.Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.25)).Gap(0)
-				}
-				if agSwitchRow(c.Key("available"), p, T("settings.agents.availableForRouting", "Available for routing"),
-					T("settings.agents.availableForRoutingDesc", "Disabled agents stay in the roster but cannot be delegated to."), sel.enabled, false, look) {
-					update(func(pr *agProfile) { pr.enabled = !pr.enabled })
-				}
+				ui.Row(c).Height(swControlH).Gap(9.75).AlignItems(ui.Center).Children(func() {
+					if sSwitch(c, p, T("settings.agents.availableForRouting", "Available for routing"), sel.enabled) {
+						update(func(pr *agProfile) { pr.enabled = !pr.enabled })
+					}
+					sLabel(c, p, T("settings.agents.availableForRouting", "Available for routing"))
+				})
+				agHint(c, p, T("settings.agents.availableForRoutingDesc", "Disabled agents stay in the roster but cannot be delegated to."))
 			})
 			half(func() {
 				agLabel(c, p, T("settings.agents.preferredModel", "Preferred model"))
@@ -591,77 +446,6 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 			text("prompt", "prompt", sel.prompt, func(d *agDraft) ui.Element { return agTextArea(c.Key("prompt"), p, &d.text, 130) },
 				func(pr *agProfile, v string) { pr.prompt = v })
 			agHint(c, p, T("settings.agents.promptDesc", "This brief is injected when the profile is invoked through Task agent_id routing."))
-		})
-	})
-}
-
-// agSide is the routing preview, the delegation graph and role fit.
-func (a *App) agSide(c *ui.Context, p *theme.Palette, o agSettings, sel agProfile) {
-	T := i18n.T
-	fg := p.Foreground
-	box := func(fn func()) {
-		ui.Column(c).Radius(19.5).Border(1, p.Border).Background(p.Muted.Alpha(0.25)).Padding(16.25).Children(fn)
-	}
-	name := func(id string) string {
-		if t := o.byID(id); t != nil {
-			return t.name
-		}
-		return id
-	}
-	ui.Column(c).Gap(13).Children(func() {
-		box(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siChCircleCheck).Size(13, 13).TextColor(p.MutedForeground)
-				agText(c, T("settings.agents.previewTitle", "Routing preview"), textSm, 500, 16.25, fg)
-			})
-			agText(c, T("settings.agents.previewDesc", "This is the summary other agents will see when deciding whether to hand work to this specialist."),
-				textSm, 400, 19.5, p.MutedForeground).Margin(6.5, 0, 0, 0)
-			agShadowSm(ui.Column(c).Margin(16.25, 0, 0, 0).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).Padding(13)).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Background(ui.Hex(sel.color))
-					agText(c, sel.name, textSm, 500, 16.25, fg)
-				})
-				agText(c, sel.summary, textSm, 400, 19.5, fg.Alpha(0.85)).Margin(9.75, 0, 0, 0)
-				ui.Row(c).Margin(13, 0, 0, 0).Gap(6.5).Wrap().Children(func() {
-					for _, f := range sel.focus {
-						agPill(c.Key(f), f, textXs, 600, 13, 0, 8.125, 1.625, p.SecondaryFg, p.Secondary, ui.Transparent)
-					}
-				})
-			})
-		})
-		box(func() {
-			agText(c, T("settings.agents.delegationGraph", "Delegation graph"), textSm, 500, 16.25, fg)
-			ui.Column(c).Margin(9.75, 0, 0, 0).Gap(6.5).Children(func() {
-				if len(sel.delegatesTo) == 0 {
-					ui.Column(c).Radius(swCardRadius).Border(1, p.Border).BorderStyle(ui.BorderDashed).Background(p.Background).Padding(13, 9.75).Children(func() {
-						agText(c, T("settings.agents.noDelegates", "This specialist currently has no explicit handoff targets."), textSm, 400, 16.25, p.MutedForeground)
-					})
-					return
-				}
-				for _, id := range sel.delegatesTo {
-					ui.Row(c.Key(id)).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).Padding(6.5, 9.75).Gap(9.75).AlignItems(ui.Center).Children(func() {
-						agText(c, sel.name, textSm, 400, 16.25, fg).Grow(1).Basis(0).MinWidth(0).MaxLines(1).Ellipsis("…")
-						ui.Icon(c, siAgArrowRight).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-						agText(c, name(id), textSm, 400, 16.25, fg).Grow(1).Basis(0).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.End)
-					})
-				}
-			})
-		})
-		box(func() {
-			summary := T("settings.agents.noDelegates", "This specialist currently has no explicit handoff targets.")
-			if len(sel.delegatesTo) > 0 {
-				var names []string
-				for _, id := range sel.delegatesTo {
-					names = append(names, name(id))
-				}
-				summary = strings.Join(names, ", ")
-			}
-			agText(c, T("settings.agents.roleFit", "Role fit"), textSm, 500, 16.25, fg)
-			agText(c, summary, textSm, 400, 19.5, p.MutedForeground).Margin(6.5, 0, 0, 0)
-			ui.Column(c).Margin(13, 0, 0, 0).Gap(6.5).Children(func() {
-				agText(c, agCategory(sel.category).desc, textXs, 400, 13, p.MutedForeground)
-				agText(c, agMode(sel.mode).desc, textXs, 400, 13, p.MutedForeground)
-			})
 		})
 	})
 }
