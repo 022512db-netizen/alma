@@ -407,6 +407,16 @@ func (b *Builder) pushed(top *clip, op *scene.Op, encloses bool) clip {
 		shape: scene.ClipShape{Rect: rect, Radii: op.Radii, Transform: transform, Continuous: op.Continuous}, maskSlot: -1}
 	c.moved = top.moved || transform.Set
 	c.masked = c.moved || encloses && (top.masked || c.radii != [4]float32{})
+	if !c.moved && !c.masked {
+		// The shader cuts only the innermost clip, the scissor the others:
+		// a rounded clip around this one would lose its corners (a list
+		// scrolled in a rounded card painting over them). Where this
+		// clip's corner is the outer one's it takes its radius; where it
+		// reaches into a rounded corner otherwise, a mask cuts them all.
+		radii, ok := innerCorners(top, rect, c.radii)
+		c.radii = radii
+		c.masked = !ok || top.masked
+	}
 	if bounds.W > 0 && bounds.H > 0 {
 		c.scissor = Scissor{int32(math.Floor(float64(bounds.X))), int32(math.Floor(float64(bounds.Y))),
 			int32(math.Ceil(float64(bounds.X + bounds.W))), int32(math.Ceil(float64(bounds.Y + bounds.H)))}
@@ -1213,4 +1223,51 @@ func opacity(o float32) float32 {
 		return 1
 	}
 	return o
+}
+
+// innerCorners returns the radii (as scene.Corners gives them) that cut a
+// clip of r with own radii inside top as well as top's corners do, the
+// shader cutting only one: top's radius where r's corner is top's and r's
+// is square. It reports false when no radii can, r reaching into a
+// rounded corner of top some other way.
+func innerCorners(top *clip, r scene.Rect, own [4]float32) ([4]float32, bool) {
+	if top.radii == [4]float32{} {
+		return own, true
+	}
+	const eps = 0.5
+	near := func(a, b float32) bool { return a-b <= eps && b-a <= eps }
+	p := top.rect
+	// Top-left, top-right, bottom-right, bottom-left, as the radii.
+	px := [4]float32{p.X, p.X + p.W, p.X + p.W, p.X}
+	py := [4]float32{p.Y, p.Y, p.Y + p.H, p.Y + p.H}
+	rx := [4]float32{r.X, r.X + r.W, r.X + r.W, r.X}
+	ry := [4]float32{r.Y, r.Y, r.Y + r.H, r.Y + r.H}
+	sx := [4]float32{1, -1, -1, 1} // inward from the corner
+	sy := [4]float32{1, 1, -1, -1}
+	out := own
+	for i, tr := range top.radii {
+		ar := max(tr, -tr)
+		if ar == 0 {
+			continue
+		}
+		// The corner's square, ar on a side, inward from top's corner.
+		sq := scene.Rect{X: min(px[i], px[i]+sx[i]*ar), Y: min(py[i], py[i]+sy[i]*ar), W: ar, H: ar}
+		in := sq.Intersect(r)
+		if in.W <= eps || in.H <= eps {
+			continue // r is clear of the rounding
+		}
+		if !near(rx[i], px[i]) || !near(ry[i], py[i]) || own[i] != 0 {
+			return own, false
+		}
+		out[i] = tr
+	}
+	// Continuous corners and circular ones the shader takes all or none.
+	neg, pos := false, false
+	for _, v := range out {
+		neg, pos = neg || v < 0, pos || v > 0
+	}
+	if neg && pos {
+		return own, false
+	}
+	return out, true
 }
