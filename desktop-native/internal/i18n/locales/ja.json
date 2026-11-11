@@ -2745,7 +2745,8 @@
                 "openaiApiKeyDesc": "OPENAI_API_KEY 環境変数が必要"
             },
             "providerDescriptions": {
-                "openai": "GPT-5.2、o3、GPT-4o などの OpenAI モデル",
+                "magpie": "Magpie のローカルゲートウェイ経由で、Magpie にあるすべてのモデル（サブスクリプション、API キー、ルーティンググループ）を、どの API 形式でも利用",
+                "openai": "OpenAI の GPT モデル",
                 "anthropic": "Anthropic の Claude モデル",
                 "gemini": "Google Gemini AI モデル",
                 "deepseek": "推論能力を持つ DeepSeek AI モデル",

@@ -2858,7 +2858,8 @@
                 "openaiApiKeyDesc": "Requires OPENAI_API_KEY env var"
             },
             "providerDescriptions": {
-                "openai": "OpenAI models including GPT-5.2, o3, and GPT-4o",
+                "magpie": "Every model in your Magpie through its local gateway — subscriptions, API keys and routing groups, in any API format",
+                "openai": "OpenAI's GPT models",
                 "anthropic": "Claude models from Anthropic",
                 "gemini": "Google Gemini AI models",
                 "deepseek": "DeepSeek AI models with reasoning capabilities",

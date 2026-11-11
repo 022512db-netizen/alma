@@ -147,7 +147,7 @@ func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLan
 		ui.Text(c, i18n.T("settings.mobileRelay.firewallHint",
 			"{{name}} is on, so a phone on the same Wi-Fi goes through the relay. Allow TCP {{port}} to connect directly:",
 			"name", fw.Name, "port", fw.Port)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-		ui.Text(c, cmd).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).TextAlign(ui.Start).Selectable()
+		ui.Row(c).Children(func() { provCode(c, p, cmd) }) // copies on click
 	})
 }
 

@@ -179,8 +179,16 @@ type provDef struct {
 	requiresBaseURL, noAPIKey       bool
 }
 
+// magpie's local gateway: every model the user has in magpie under one id
+// each, in any API format; magpie-alma names Alma in magpie's Usage.
+const (
+	magpieGatewayBaseURL = "http://127.0.0.1:3425/v1"
+	magpieGatewayAPIKey  = "magpie-alma"
+)
+
 // provPredefined is PREDEFINED_PROVIDERS, in order.
 var provPredefined = []provDef{
+	{id: "magpie", name: "Magpie", typ: "custom", descKey: "settings.providersUi.providerDescriptions.magpie", baseURL: magpieGatewayBaseURL},
 	{id: "openai", name: "OpenAI", typ: "openai", descKey: "settings.providersUi.providerDescriptions.openai", baseURL: "https://api.openai.com/v1", models: []string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}},
 	{id: "anthropic", name: "Anthropic", typ: "anthropic", descKey: "settings.providersUi.providerDescriptions.anthropic", models: []string{"claude-3-5-sonnet-20241022", "claude-3-7-sonnet-20250219", "claude-3-5-haiku-20241022", "claude-3-7-sonnet-latest"}},
 	{id: "gemini", name: "Google Gemini", typ: "google", descKey: "settings.providersUi.providerDescriptions.gemini", models: []string{"gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro"}},
@@ -278,7 +286,7 @@ func (st *provState) customList() []*api.ProvConfig {
 	var out []*api.ProvConfig
 	for i := range st.list {
 		p := &st.list[i]
-		if p.Type == "custom" || (p.Type != "acp" && p.Type != "plugin" && !claimed[p.ID]) {
+		if p.Type != "acp" && p.Type != "plugin" && !claimed[p.ID] {
 			out = append(out, p)
 		}
 	}

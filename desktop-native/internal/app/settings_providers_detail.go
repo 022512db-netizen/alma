@@ -185,7 +185,13 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 	case "ollama":
 		key = "ollama"
 	}
+	if d.id == "magpie" {
+		key = magpieGatewayAPIKey
+	}
 	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
+	if d.id == "magpie" {
+		body["apiFormat"] = "openai-chat"
+	}
 	if d.baseURL != "" {
 		body["baseURL"] = d.baseURL
 	}
@@ -405,6 +411,9 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 			a.provBaseURLInput(c, p, st, prov, ph)
 			provHintText(c, p, hint)
 		})
+	}
+	if d.id == "magpie" {
+		baseField(provT("settings.providersUi.baseUrl"), magpieGatewayBaseURL, "")
 	}
 	switch d.typ {
 	case "copilot":

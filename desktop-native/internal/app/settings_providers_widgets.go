@@ -188,11 +188,44 @@ func provNote(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col).Margin(3.25, 0, 0, 0)
 }
 
-// provCode is an inline <code> (bg-muted px-1 rounded font-mono).
+// provCodeCopiedAt is when each command was last copied, for the check mark.
+var provCodeCopiedAt = map[string]time.Time{}
+
+// provCode is CopyableCode: an inline command (bg-muted px-1 rounded
+// font-mono) that copies itself on click, its copy mark turning into a
+// check for a moment. A bare one left the user selecting it by hand.
 func provCode(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Box(c).Padding(0, 3.25).Radius(radiusXs).Background(p.Muted).Children(func() {
-		ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
+	kc := c.Key("code:" + s)
+	b := ui.ButtonBase(kc).Padding(0, 3.25).Gap(4.875).Radius(radiusXs).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label(i18n.T("common.copy", "Copy"))
+	if b.Clicked() {
+		c.WriteClipboard(s)
+		provCodeCopiedAt[s] = c.Now()
+	}
+	copied := false
+	if t, ok := provCodeCopiedAt[s]; ok {
+		if left := 1500*time.Millisecond - c.Now().Sub(t); left > 0 {
+			copied = true
+			c.After(left)
+		}
+	}
+	hov := b.Hovered()
+	bg := p.Muted
+	if hov {
+		bg = p.Muted.Alpha(0.7)
+	}
+	b.Background(fadeColor(b, "bg", bg, hoverDuration))
+	icon, fg, op := artFICopy, p.Foreground, float32(0.4)
+	if copied {
+		icon, fg, op = artFICheck, spEmerald600, 1
+	} else if hov {
+		op = 1
+	}
+	b.Children(func() {
+		ui.Text(kc, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
+		ui.Icon(kc, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg).Opacity(op)
 	})
+	return b
 }
 
 // provBadge is Badge (default or secondary): rounded-full border px-2.5

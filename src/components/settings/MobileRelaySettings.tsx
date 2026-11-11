@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { CopyableCode } from '@/components/settings/CopyableCode';
 import useSWR from 'swr';
 import QRCode from 'qrcode';
 import { Card } from '@/components/ui/card';
@@ -933,11 +934,14 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                                         status.lanFirewall
                                     )}
                                 </p>
-                                <code className="block select-all font-mono text-foreground">
-                                    {status.lanFirewall.name === 'ufw'
-                                        ? `sudo ufw allow ${status.lanFirewall.port}/tcp`
-                                        : `sudo firewall-cmd --permanent --add-port=${status.lanFirewall.port}/tcp && sudo firewall-cmd --reload`}
-                                </code>
+                                <CopyableCode
+                                    block
+                                    text={
+                                        status.lanFirewall.name === 'ufw'
+                                            ? `sudo ufw allow ${status.lanFirewall.port}/tcp`
+                                            : `sudo firewall-cmd --permanent --add-port=${status.lanFirewall.port}/tcp && sudo firewall-cmd --reload`
+                                    }
+                                />
                             </div>
                         )}
                         {qrDataUrl && (

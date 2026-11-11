@@ -64,6 +64,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 import { ProviderIconPicker } from '@/components/settings/ProviderIconPicker';
+import { CopyableCode } from '@/components/settings/CopyableCode';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -336,7 +337,22 @@ function summarizeQuotaByFamily(models: Array<{ name: string; percentage: number
     }));
 }
 
+// magpie's local gateway (usemagpie.ai): every model the user has there —
+// subscriptions, keys, local models, routing groups — under one id each, in
+// any API format, so one entry serves them all. `magpie-alma` names Alma in
+// magpie's Usage; on this machine the gateway takes any key.
+const MAGPIE_GATEWAY_BASE_URL = 'http://127.0.0.1:3425/v1';
+const MAGPIE_GATEWAY_API_KEY = 'magpie-alma';
+
 const PREDEFINED_PROVIDERS = [
+    {
+        id: 'magpie',
+        name: 'Magpie',
+        type: 'custom' as const,
+        descriptionKey: 'settings.providersUi.providerDescriptions.magpie',
+        baseURL: MAGPIE_GATEWAY_BASE_URL,
+        models: [],
+    },
     {
         id: 'openai',
         name: 'OpenAI',
@@ -1099,7 +1115,7 @@ export function NewProvidersSettings() {
                 (predefined.type === 'acp' ? undefined : providers.find(p => p.type === predefined.type && (!p.baseURL || p.baseURL === predefined.baseURL)));
             if (match) claimed.add(match.id);
         }
-        return providers.filter(p => p.type === 'custom' || (p.type !== 'acp' && p.type !== 'plugin' && !claimed.has(p.id)));
+        return providers.filter(p => p.type !== 'acp' && p.type !== 'plugin' && !claimed.has(p.id));
     }, [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
     const pluginProvidersList = useMemo(() => providers.filter(p => p.type === 'plugin'), [providers]);
@@ -1911,8 +1927,16 @@ export function NewProvidersSettings() {
                 id: predefinedProvider.id,
                 name: predefinedProvider.name,
                 type: predefinedProvider.type,
-                apiKey: predefinedProvider.type === 'acp' ? 'acp-provider' : predefinedProvider.type === 'ollama' ? 'ollama' : '', // ACP/Ollama providers don't need API keys
+                apiKey:
+                    predefinedProvider.type === 'acp'
+                        ? 'acp-provider'
+                        : predefinedProvider.type === 'ollama'
+                          ? 'ollama'
+                          : predefinedProvider.id === 'magpie'
+                            ? MAGPIE_GATEWAY_API_KEY
+                            : '', // ACP/Ollama/magpie's local gateway don't need API keys
                 baseURL: predefinedProvider.baseURL || undefined,
+                ...(predefinedProvider.id === 'magpie' && { apiFormat: 'openai-chat' as const }),
                 models: [],
                 enabled: true,
                 // ACP-specific fields
@@ -2447,11 +2471,11 @@ export function NewProvidersSettings() {
                                                                     </li>
                                                                     <li>
                                                                         <strong>{i18n.t('settings.providersUi.pullModelLabel')}</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">ollama pull llama3.2</code>
+                                                                        <CopyableCode text="ollama pull llama3.2" />
                                                                     </li>
                                                                     <li>
                                                                         <strong>{i18n.t('settings.providersUi.runLabel')}</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">ollama serve</code>
+                                                                        <CopyableCode text="ollama serve" />
                                                                     </li>
                                                                 </ul>
                                                             </div>
@@ -2771,20 +2795,16 @@ export function NewProvidersSettings() {
                                                                 </p>
                                                                 <ul className="list-disc list-inside space-y-1 ml-1">
                                                                     <li>
-                                                                        <strong>Claude Code:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g acp-extension-claude</code>
+                                                                        <strong>Claude Code:</strong> <CopyableCode text="npm i -g acp-extension-claude" />
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Gemini CLI:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                                        <strong>Gemini CLI:</strong> <CopyableCode text="npm i -g @google/gemini-cli" />
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Antigravity CLI:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g agy-acp</code>
+                                                                        <strong>Antigravity CLI:</strong> <CopyableCode text="npm i -g agy-acp" />
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Codex CLI:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g @zed-industries/codex-acp</code>
+                                                                        <strong>Codex CLI:</strong> <CopyableCode text="npm i -g @zed-industries/codex-acp" />
                                                                     </li>
                                                                 </ul>
                                                             </div>
@@ -2857,6 +2877,17 @@ export function NewProvidersSettings() {
                                                             <p className="text-xs text-muted-foreground mt-1">
                                                                 {i18n.t('settings.providersUi.copilotProxyHint')}
                                                             </p>
+                                                        </div>
+                                                    )}
+
+                                                    {predefinedProvider.id === 'magpie' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder={MAGPIE_GATEWAY_BASE_URL}
+                                                            />
                                                         </div>
                                                     )}
 
@@ -3992,19 +4023,16 @@ export function NewProvidersSettings() {
                                                     </p>
                                                     <ul className="list-disc list-inside space-y-1 ml-1">
                                                         <li>
-                                                            <strong>Claude Code:</strong>{' '}
-                                                            <code className="bg-muted px-1 rounded">npm i -g acp-extension-claude</code>
+                                                            <strong>Claude Code:</strong> <CopyableCode text="npm i -g acp-extension-claude" />
                                                         </li>
                                                         <li>
-                                                            <strong>Gemini CLI:</strong>{' '}
-                                                            <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                            <strong>Gemini CLI:</strong> <CopyableCode text="npm i -g @google/gemini-cli" />
                                                         </li>
                                                         <li>
-                                                            <strong>Antigravity CLI:</strong> <code className="bg-muted px-1 rounded">npm i -g agy-acp</code>
+                                                            <strong>Antigravity CLI:</strong> <CopyableCode text="npm i -g agy-acp" />
                                                         </li>
                                                         <li>
-                                                            <strong>Codex CLI:</strong>{' '}
-                                                            <code className="bg-muted px-1 rounded">npm i -g @zed-industries/codex-acp</code>
+                                                            <strong>Codex CLI:</strong> <CopyableCode text="npm i -g @zed-industries/codex-acp" />
                                                         </li>
                                                     </ul>
                                                 </div>

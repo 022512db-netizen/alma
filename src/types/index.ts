@@ -4,7 +4,7 @@ import type { AgentOrchestrationSettings } from '@/lib/managedAgents';
 export interface AppSettings {
     // General settings
     general: {
-        language: 'zh' | 'en';
+        language: 'zh' | 'en' | 'ja';
         theme: 'light' | 'dark' | 'system';
         autoStart: boolean;
         minimizeToTray: boolean;

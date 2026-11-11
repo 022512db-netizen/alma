@@ -2856,7 +2856,8 @@
                 "openaiApiKeyDesc": "需要 OPENAI_API_KEY 环境变量"
             },
             "providerDescriptions": {
-                "openai": "OpenAI 模型，包括 GPT-5.2、o3 和 GPT-4o",
+                "magpie": "通过 Magpie 本地网关使用你在 Magpie 里的全部模型——订阅、API Key 和路由组，任何 API 格式都行",
+                "openai": "OpenAI 的 GPT 系列模型",
                 "anthropic": "Anthropic 的 Claude 模型",
                 "gemini": "Google Gemini AI 模型",
                 "deepseek": "具备推理能力的 DeepSeek AI 模型",

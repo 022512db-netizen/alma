@@ -29,10 +29,24 @@ export interface ProxyTestResult {
     error?: string;
 }
 
+// The app language a fresh install starts in: the system's, when Alma has it
+// (zh / ja), else English. A hard-coded 'en' default overrode i18next's own
+// detection on first launch, so a Chinese Mac opened in English (X report).
+export function systemDefaultLanguage(languages?: readonly string[]): 'en' | 'zh' | 'ja' {
+    const list = languages ?? (typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : []);
+    for (const raw of list) {
+        const lng = (raw ?? '').toLowerCase();
+        if (lng.startsWith('zh')) return 'zh';
+        if (lng.startsWith('ja')) return 'ja';
+        if (lng.startsWith('en')) return 'en';
+    }
+    return 'en';
+}
+
 // Default settings - defined here to avoid circular dependency
 const defaultSettings: AppSettings = {
     general: {
-        language: 'en',
+        language: systemDefaultLanguage(),
         theme: 'system',
         autoStart: false,
         minimizeToTray: true,
