@@ -124,6 +124,8 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0")
     implementation("org.commonmark:commonmark-ext-task-list-items:0.24.0")
     implementation("org.commonmark:commonmark-ext-autolink:0.24.0")
+    // LaTeX in chat ($…$, $$…$$), drawn as a Drawable (markdown/MarkdownExtras.kt).
+    implementation("ru.noties:jlatexmath-android:0.2.0")
 
     // QR pairing.
     implementation("androidx.camera:camera-camera2:1.4.2")

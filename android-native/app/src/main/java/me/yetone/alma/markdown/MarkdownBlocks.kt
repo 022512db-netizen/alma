@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -105,50 +107,169 @@ import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.ThematicBreak
 
-data class MarkdownBlock(val id: Int, val text: String, val isCode: Boolean)
+sealed interface MdKind {
+    data object Prose : MdKind
+    data object Code : MdKind
+    /** `$$…$$` or `\[…\]`; the text is the LaTeX. */
+    data object Math : MdKind
+    /** `> [!NOTE]`…; the text is the quote's body. */
+    data class Alert(val kind: String) : MdKind
+    /** `<details>`; the text is what it folds. */
+    data class Details(val summary: String) : MdKind
+    /** The footnotes, as a markdown ordered list. */
+    data object Footnotes : MdKind
+}
+
+data class MarkdownBlock(val id: Int, val text: String, val kind: MdKind) {
+    val isCode: Boolean get() = kind == MdKind.Code
+}
 
 object MarkdownSplitter {
+    private val alertHead = Regex("""^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$""", RegexOption.IGNORE_CASE)
+    private val listItem = Regex("""^ {0,3}([-*+]|\d{1,9}[.)])[ \t]""")
+    private val summaryTag = Regex("""<summary[^>]*>(.*?)</summary>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val detailsTag = Regex("""</?details[^>]*>""", RegexOption.IGNORE_CASE)
+    private val anyTag = Regex("""<[^>]+>""")
+
+    private sealed interface Mode {
+        data object Prose : Mode
+        data class Fence(val marker: String) : Mode
+        data class Math(val close: String) : Mode
+        data class Details(val depth: Int) : Mode
+    }
+
     /**
      * Split on blank lines outside fenced code. Fences stay intact even
-     * while the closing ``` has not streamed in yet.
+     * while the closing ``` has not streamed in yet; so do `$$` math and
+     * `<details>`, which may hold blank lines. A list's indented
+     * continuation after a blank line stays with its list.
      */
-    fun split(text: String): List<MarkdownBlock> {
+    fun split(raw: String): List<MarkdownBlock> {
+        val (text, notes) = Footnotes.extract(raw)
+        val definitions = LinkDefinitions.collect(text)
         val blocks = mutableListOf<MarkdownBlock>()
         val current = mutableListOf<String>()
-        var inFence = false
-        var fenceMarker = ""
-        fun flush() {
+        var mode: Mode = Mode.Prose
+
+        fun add(kind: MdKind, body: String) { blocks.add(MarkdownBlock(blocks.size, body, kind)) }
+        /** The block's text with the link definitions it may need. */
+        fun linked(body: String): String =
+            if (definitions.isEmpty() || !body.contains(']')) body else body + "\n\n" + definitions.joinToString("\n")
+        // The last prose block's text before `linked` appended definitions,
+        // so a merged continuation lands above them, inside the list.
+        var lastProse = ""
+        fun flushProse() {
             val joined = current.joinToString("\n").trim { it == '\n' || it == '\r' }
-            if (joined.isNotEmpty()) {
-                blocks.add(MarkdownBlock(blocks.size, joined, joined.startsWith("```") || joined.startsWith("~~~")))
-            }
             current.clear()
+            if (joined.isEmpty()) return
+            val lines = joined.split("\n")
+            if (lines.all { LinkDefinitions.isDefinition(it) }) return
+            alertHead.matchEntire(lines.first())?.let { head ->
+                val inline = head.groupValues[2].trim()
+                val rest = lines.drop(1).map { l ->
+                    val t = l.trimStart(' ')
+                    if (!t.startsWith(">")) l else t.substring(1).let { if (it.startsWith(" ")) it.substring(1) else it }
+                }
+                add(MdKind.Alert(head.groupValues[1].uppercase()), linked(((if (inline.isEmpty()) emptyList() else listOf(inline)) + rest).joinToString("\n")))
+                return
+            }
+            // An indented paragraph after a blank line, under a list, is that
+            // list item's next paragraph (commonmark would read it as an
+            // indented code block if it stood alone).
+            val last = blocks.lastOrNull()
+            if ((lines.first().startsWith("  ") || lines.first().startsWith("\t")) && last != null && last.kind == MdKind.Prose &&
+                last.text.split("\n").any { listItem.containsMatchIn(it) }
+            ) {
+                lastProse += "\n\n" + joined
+                blocks[blocks.size - 1] = MarkdownBlock(last.id, linked(lastProse), MdKind.Prose)
+                return
+            }
+            lastProse = joined
+            add(MdKind.Prose, linked(joined))
         }
+        fun flushCode() {
+            val joined = current.joinToString("\n").trim { it == '\n' || it == '\r' }
+            current.clear()
+            if (joined.isNotEmpty()) add(MdKind.Code, joined)
+        }
+        fun flushMath() {
+            var latex = current.joinToString("\n").trim()
+            current.clear()
+            for ((open, close) in listOf("$$" to "$$", "\\[" to "\\]")) {
+                if (!latex.startsWith(open)) continue
+                latex = latex.substring(open.length)
+                if (latex.endsWith(close)) latex = latex.dropLast(close.length)
+                break
+            }
+            add(MdKind.Math, latex.trim())
+        }
+        fun flushDetails() {
+            var joined = current.joinToString("\n")
+            current.clear()
+            var title = ""
+            summaryTag.find(joined)?.let { m ->
+                title = m.groupValues[1].replace(anyTag, "").trim()
+                joined = joined.removeRange(m.range)
+            }
+            joined = joined.replace(detailsTag, "")
+            add(MdKind.Details(title), linked(joined.trim()))
+        }
+        fun detailsDepth(line: String): Int = detailsTag.findAll(line).sumOf { if (it.value.startsWith("</")) -1 else 1 }.toInt()
+
         for (line in text.split("\n")) {
             val trimmed = line.trimStart(' ')
-            if (!inFence && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
-                flush()
-                inFence = true
-                fenceMarker = trimmed.take(3)
-                current.add(line)
-                continue
-            }
-            if (inFence) {
-                current.add(line)
-                if (trimmed.startsWith(fenceMarker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' } && current.size > 1) {
-                    inFence = false
-                    flush()
+            when (val m = mode) {
+                is Mode.Fence -> {
+                    current.add(line)
+                    if (trimmed.startsWith(m.marker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' } && current.size > 1) {
+                        mode = Mode.Prose
+                        flushCode()
+                    }
+                    continue
                 }
+                is Mode.Math -> {
+                    current.add(line)
+                    if (trimmed.trim().endsWith(m.close)) { mode = Mode.Prose; flushMath() }
+                    continue
+                }
+                is Mode.Details -> {
+                    current.add(line)
+                    val d = m.depth + detailsDepth(line)
+                    if (d <= 0) { mode = Mode.Prose; flushDetails() } else mode = Mode.Details(d)
+                    continue
+                }
+                Mode.Prose -> {}
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                flushProse()
+                mode = Mode.Fence(trimmed.take(3))
+                current.add(line)
                 continue
             }
-            if (line.trim { it == ' ' || it == '\t' }.isEmpty()) {
-                // Blank line ends a block unless we're inside a list/quote continuation.
-                flush()
-            } else {
+            val bare = trimmed.trim { it == ' ' || it == '\t' }
+            if (bare.startsWith("$$") || bare.startsWith("\\[")) {
+                val close = if (bare.startsWith("$$")) "$$" else "\\]"
+                flushProse()
                 current.add(line)
+                if (bare.length >= 4 && bare.substring(2).endsWith(close)) flushMath() else mode = Mode.Math(close)
+                continue
             }
+            if (trimmed.lowercase().startsWith("<details")) {
+                flushProse()
+                current.add(line)
+                val d = detailsDepth(line)
+                if (d <= 0) flushDetails() else mode = Mode.Details(d)
+                continue
+            }
+            if (bare.isEmpty()) flushProse() else current.add(line)
         }
-        flush()
+        when (mode) {
+            Mode.Prose -> flushProse()
+            is Mode.Fence -> flushCode()
+            is Mode.Math -> flushMath()
+            is Mode.Details -> flushDetails()
+        }
+        if (notes.isNotEmpty()) add(MdKind.Footnotes, notes)
         return blocks
     }
 }
@@ -248,12 +369,18 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             androidx.compose.runtime.key(block.id) {
-                if (block.isCode) {
-                    CodeBlockView(block.text, streaming && block.id == blocks.size - 1)
-                } else {
-                    val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
-                    // Per block, not on the stack: one selection host per block keeps long replies cheap.
-                    if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
+                val live = streaming && block.id == blocks.size - 1
+                when (val kind = block.kind) {
+                    MdKind.Code -> CodeBlockView(block.text, live)
+                    MdKind.Math -> MathBlockView(block.text)
+                    is MdKind.Alert -> AlertBlockView(kind.kind, block.text, live)
+                    is MdKind.Details -> DetailsBlockView(kind.summary, block.text, live)
+                    MdKind.Footnotes -> FootnotesView(block.text)
+                    MdKind.Prose -> {
+                        val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
+                        // Per block, not on the stack: one selection host per block keeps long replies cheap.
+                        if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
+                    }
                 }
             }
         }
@@ -356,7 +483,9 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
             headingStyle(node.level).let { MdInlineText(node, it, Modifier.fitLines(it.lineHeight)) }
         }
         is BlockQuote -> {
-            val bar = Theme.Surface.separator
+            // The text colour, faint: the separator grey is the grey of the
+            // personal page and vanished on it.
+            val bar = Theme.Text.primary.copy(alpha = 0.22f)
             Box(
                 Modifier.drawWithContent {
                     drawContent()
@@ -374,12 +503,35 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
         }
         is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```")
         is ThematicBreak -> Hairline(Modifier.padding(vertical = 6.dp))
-        is HtmlBlock -> Text(node.literal.trimEnd('\n'), style = paragraphStyle, color = LocalContentColor.current)
+        is HtmlBlock -> MdHtmlBlock(node, ctx)
         is TableBlock -> MdTable(node)
         is Document -> MdChildren(node, ctx)
         else -> if (node.firstChild != null) MdChildren(node, ctx)
     }
 }
+
+/**
+ * An HTML block (`<p align="center">…`, `<div>…`, a comment): its wrapper
+ * tags and comments dropped and the rest read as markdown, whose inline
+ * tags `inlines` styles. What is still all HTML shows its text.
+ */
+@Composable
+private fun MdHtmlBlock(node: HtmlBlock, ctx: MdCtx) {
+    val inner = remember(node.literal) {
+        node.literal.replace(htmlComment, "").replace(htmlWrapper, "\n").trim()
+    }
+    if (inner.isEmpty()) return
+    val doc = remember(inner) { MarkdownParse.parse(inner) }
+    if (inner != node.literal.trim() && doc.firstChild !is HtmlBlock) {
+        MdChildren(doc, ctx)
+    } else {
+        val plain = remember(inner) { android.text.Html.fromHtml(inner, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim() }
+        if (plain.isNotEmpty()) Text(plain, Modifier.trimLineSpacing(), style = paragraphStyle, color = LocalContentColor.current)
+    }
+}
+
+private val htmlComment = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+private val htmlWrapper = Regex("""</?(p|div|center|section|article|header|footer|figure|figcaption|span|font)(\s[^>]*)?>""", RegexOption.IGNORE_CASE)
 
 @Composable
 private fun MdParagraph(p: Paragraph) {
@@ -389,6 +541,7 @@ private fun MdParagraph(p: Paragraph) {
     var c = p.firstChild
     while (c != null) {
         when {
+            c is Image && MathText.latex(c.destination ?: "") != null -> onlyImages = false
             c is Image -> images.add(c)
             c is SoftLineBreak || c is HardLineBreak -> {}
             c is org.commonmark.node.Text && c.literal.isBlank() -> {}
@@ -403,19 +556,29 @@ private fun MdParagraph(p: Paragraph) {
     MdInlineText(p, paragraphStyle, Modifier.trimLineSpacing())
 }
 
+/** What `inlines` found that needs inline content: favicons and math. */
+private class InlineNeeds {
+    val hosts = mutableSetOf<String>()
+    val math = mutableSetOf<String>()
+}
+
 @Composable
-private fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null) {
+internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null) {
     val accent = Theme.accent
-    val code = Theme.Surface.code
+    val code = Theme.Surface.inlineCode
     // Each web link gets its site's favicon in front (WebLinks), once fetched.
     val version = Favicons.version.intValue
-    val hosts = remember(node, version) { mutableSetOf<String>() }
+    val needs = remember(node, version) { InlineNeeds() }
     val s = remember(node, accent, code, version) {
-        hosts.clear()
-        buildAnnotatedString { inlines(node, accent, code, hosts) }
+        needs.hosts.clear()
+        needs.math.clear()
+        buildAnnotatedString { inlines(node, accent, code, needs) }
     }
-    LoadFavicons(hosts)
-    Text(s, modifier, color = LocalContentColor.current, style = style, textAlign = align, inlineContent = WebLinks.inlineContent(hosts, LocalDensity.current))
+    LoadFavicons(needs.hosts)
+    val density = LocalDensity.current
+    val content = WebLinks.inlineContent(needs.hosts, density) +
+        MathImages.inlineContent(needs.math, density, with(density) { style.fontSize.toPx() })
+    Text(s, modifier, color = LocalContentColor.current, style = style, textAlign = align, inlineContent = content)
 }
 
 /** A link's site, for its favicon: web links only, and not one wrapped
@@ -429,33 +592,91 @@ private fun Link.faviconHost(): String? {
     return WebLinks.host(destination ?: return null)
 }
 
-private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg: Color, hosts: MutableSet<String>? = null) {
+private val htmlTag = Regex("""^<(/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*?)(/?)>$""")
+private val hrefAttr = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+/** The look of an inline HTML tag models write, or null for one with no look
+ *  of its own (<abbr>, <span>…), which keeps its text. */
+private fun htmlTagStyle(name: String, codeBg: Color): SpanStyle? = when (name) {
+    "b", "strong" -> SpanStyle(fontWeight = FontWeight.SemiBold)
+    "i", "em", "cite", "dfn", "var" -> SpanStyle(fontStyle = FontStyle.Italic)
+    "s", "del", "strike" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+    "u", "ins" -> SpanStyle(textDecoration = TextDecoration.Underline)
+    "kbd", "code", "tt", "samp" -> SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking, fontSize = 0.9.em, background = codeBg)
+    "mark" -> SpanStyle(background = Color(0x66FFD54F))
+    "sup" -> SpanStyle(baselineShift = BaselineShift(0.4f), fontSize = 0.75.em)
+    "sub" -> SpanStyle(baselineShift = BaselineShift(-0.2f), fontSize = 0.75.em)
+    "small" -> SpanStyle(fontSize = 0.85.em)
+    "big" -> SpanStyle(fontSize = 1.15.em)
+    else -> null
+}
+
+private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg: Color, needs: InlineNeeds? = null) {
+    // Inline HTML tags this run opened: name and style index, closed by
+    // their end tag or at the run's end.
+    val open = ArrayList<Pair<String, Int>>(0)
+    // Text right after a <br> drops its leading spaces (`a <br> b`).
+    var afterBr = false
     var n = parent.firstChild
     while (n != null) {
+        val wasAfterBr = afterBr
+        afterBr = false
         when (n) {
-            is org.commonmark.node.Text -> append(breakAfterHyphens(n.literal))
-            // The Swift `.markdownTextStyle(\.code)` asks for 0.9em on a muted fill, but only
-            // the monospaced variant lands: iOS draws inline code full size, unfilled
-            // (`libsqlite3` measured 10.15pt per glyph at 17pt, no background).
-            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking)) { append(n.literal) }
-            is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, hosts) }
-            is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, hosts) }
-            is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, hosts) }
+            is org.commonmark.node.Text -> append(breakAfterHyphens(if (wasAfterBr) n.literal.trimStart(' ') else n.literal))
+            // `.code { FontFamilyVariant(.monospaced); FontSize(.em(0.9)); BackgroundColor(inlineCode) }`
+            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking, fontSize = 0.9.em, background = codeBg)) { append(n.literal) }
+            is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, needs) }
+            is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, needs) }
+            is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, needs) }
             is Link -> {
                 n.faviconHost()?.let { host ->
-                    hosts?.add(host)
+                    needs?.hosts?.add(host)
                     with(WebLinks) { appendFavicon(host) }
                 }
-                withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, hosts) }
+                withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, needs) }
             }
-            is Image -> inlines(n, accent, codeBg, hosts)
+            is Image -> {
+                val latex = MathText.latex(n.destination ?: "")
+                if (latex != null && needs != null) {
+                    needs.math.add(latex)
+                    appendInlineContent(MathImages.inlineId(latex), latex)
+                } else if (latex != null) append(latex)
+                else inlines(n, accent, codeBg, needs)
+            }
             is SoftLineBreak -> append(" ")
             is HardLineBreak -> append("\n")
-            is HtmlInline -> append(n.literal)
-            else -> inlines(n, accent, codeBg, hosts)
+            is HtmlInline -> {
+                val lit = n.literal
+                val m = htmlTag.matchEntire(lit)
+                when {
+                    lit.startsWith("<!--") -> afterBr = wasAfterBr
+                    m == null -> append(lit)
+                    else -> {
+                        val closing = m.groupValues[1] == "/"
+                        val name = m.groupValues[2].lowercase()
+                        when {
+                            name == "br" -> { append("\n"); afterBr = true }
+                            closing -> {
+                                val i = open.indexOfLast { it.first == name }
+                                if (i >= 0) {
+                                    pop(open[i].second)
+                                    while (open.size > i) open.removeAt(open.size - 1)
+                                }
+                            }
+                            m.groupValues[4] == "/" -> {}
+                            name == "a" -> hrefAttr.find(m.groupValues[3])?.let { h ->
+                                open.add(name to pushLink(LinkAnnotation.Url(h.groupValues[1], TextLinkStyles(SpanStyle(color = accent)))))
+                            }
+                            else -> htmlTagStyle(name, codeBg)?.let { open.add(name to pushStyle(it)) }
+                        }
+                    }
+                }
+            }
+            else -> inlines(n, accent, codeBg, needs)
         }
         n = n.next
     }
+    if (open.isNotEmpty()) pop(open[0].second)
 }
 
 @Composable

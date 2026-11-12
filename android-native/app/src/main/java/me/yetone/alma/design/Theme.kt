@@ -89,6 +89,12 @@ object Theme {
         val composer: Color @Composable @ReadOnlyComposable get() = Palette.muted
         val code: Color @Composable @ReadOnlyComposable get() = Palette.muted
         val separator: Color @Composable @ReadOnlyComposable get() = Palette.border
+        /**
+         * An inline `code` span: a wash of the text colour, so it shows on
+         * the white thread and on the grey personal page alike.
+         */
+        val inlineCode: Color @Composable @ReadOnlyComposable get() = inlineCodeP.value
+        private val inlineCodeP = dyn(hex(0x1D1D1F, 0.075f), hex(0xFFFFFF, 0.11f))
     }
 
     object Radius {
