@@ -58,7 +58,8 @@ type bpgWidget struct {
 	gone     bool
 	pending  string // a document to load once the view exists
 	q        chan func()
-	pollTill atomic.Int64 // unix ms: drain on a timer until then
+	stop     chan struct{} // closed by destroy: the worker and every queued send let go
+	pollTill atomic.Int64  // unix ms: drain on a timer until then
 	draining atomic.Bool
 
 	html                                 string
@@ -242,10 +243,17 @@ func (w *bpgWidget) eval(code string) {
 }
 
 func (w *bpgWidget) do(fn func()) {
+	q, stop := w.q, w.stop
 	select {
-	case w.q <- fn:
+	case q <- fn:
+	case <-stop:
 	default:
-		go func() { w.q <- fn }() // a full queue keeps the UI thread free
+		go func() { // a full queue keeps the UI thread free
+			select {
+			case q <- fn:
+			case <-stop:
+			}
+		}()
 	}
 }
 
@@ -253,8 +261,8 @@ func (w *bpgWidget) do(fn func()) {
 // in order and drains the outbox.
 func (w *bpgWidget) create() {
 	w.creating = true
-	w.q = make(chan func(), 64)
-	a, win := w.a, w.a.win
+	w.q, w.stop = make(chan func(), 64), make(chan struct{})
+	a, win, q, stop := w.a, w.a.win, w.q, w.stop
 	go func() {
 		v, err := win.NewWebView(mygo.WebViewOptions{
 			Page:        mygo.PageOptions{Untrusted: true, PreloadScript: bpgPrelude},
@@ -302,11 +310,17 @@ func (w *bpgWidget) create() {
 		defer tick.Stop()
 		for {
 			select {
-			case fn, ok := <-w.q:
-				if !ok {
+			case <-stop:
+				return
+			case fn := <-q:
+				select {
+				case <-stop: // destroyed while this waited: the view is going
 					return
+				default:
 				}
-				fn()
+				if fn != nil {
+					fn()
+				}
 			case <-tick.C:
 				if time.Now().UnixMilli() < w.pollTill.Load() {
 					w.drain(v)
@@ -318,15 +332,19 @@ func (w *bpgWidget) create() {
 
 // kick drains the outbox soon, once however often it is asked.
 func (w *bpgWidget) kick() {
-	if w.q == nil || !w.draining.CompareAndSwap(false, true) {
+	q, stop := w.q, w.stop
+	if q == nil || !w.draining.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		w.q <- func() {
+		select {
+		case q <- func() {
 			w.draining.Store(false)
 			if v := w.viewNow(); v != nil {
 				w.drain(v)
 			}
+		}:
+		case <-stop:
 		}
 	}()
 }
@@ -390,15 +408,19 @@ func (w *bpgWidget) drain(v *mygo.WebView) {
 
 // destroy drops the web view and stops the worker. UI thread.
 func (w *bpgWidget) destroy() {
+	if w.gone {
+		return
+	}
 	w.gone = true
 	if w.view != nil {
 		v := w.view
 		w.view = nil
 		go v.Destroy()
 	}
-	if w.q != nil {
-		q := w.q
-		go func() { q <- nil; close(q) }()
+	// Never a nil func on the queue, nor a close of it: the worker called
+	// the nil (a crash, X: Ethon21088), and a send racing the close panics.
+	if w.stop != nil {
+		close(w.stop)
 	}
 }
 
