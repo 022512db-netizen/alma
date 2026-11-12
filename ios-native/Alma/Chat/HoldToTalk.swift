@@ -169,6 +169,11 @@ struct HoldToTalkZone: View {
             }
             .onEnded { value in
                 let held = pressedAt.map { Date().timeIntervalSince($0) } ?? 0
+                // A flick before the hold began is the history's (HistorySwipe), not a tap.
+                if !began, HistorySwipe.direction(translation: value.translation, duration: held) != nil {
+                    reset()
+                    return
+                }
                 let aim = began ? HoldToTalkTargets.aim(at: value.location, translation: value.translation) : .none
                 let outcome = HoldToTalk.outcome(holding: began, heldFor: held, aim: aim)
                 reset()

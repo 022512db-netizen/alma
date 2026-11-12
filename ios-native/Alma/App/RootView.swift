@@ -19,6 +19,8 @@ struct RootView: View {
                 DevMessageSurfaces(screen: screen)
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
                 DevTerminalSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "historyswipe" {
+                DevHistorySwipeSurface()
             } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
                 DevOpenLinkSurface(link: link)
             } else if app.pairing == nil, DevFlags.screenWindows != "" || DevFlags.screenMouse != "" {
@@ -149,6 +151,50 @@ private struct DevTerminalSurface: View {
             TerminalSessionView(session: session, api: api)
         }
         .background(Theme.Surface.background)
+    }
+}
+
+/// Both composers' history swipe, no pairing (ALMA_DEV_SCREEN=historyswipe):
+/// the agent composer's text view, and a field under the hold-to-talk zone
+/// as the Alma composer has it at rest. History comes from
+/// ALMA_DEV_HISTORY (lines, oldest first).
+private struct DevHistorySwipeSurface: View {
+    @State private var agentText = ""
+    @State private var almaText = ""
+    @State private var taps = 0
+    private let history: ComposerHistory = {
+        let d = UserDefaults(suiteName: "dev.historyswipe")!
+        d.removePersistentDomain(forName: "dev.historyswipe")
+        let h = ComposerHistory(key: "h", defaults: d)
+        for line in (ProcessInfo.processInfo.environment["ALMA_DEV_HISTORY"] ?? "").split(separator: "|") { h.add(String(line), box: "") }
+        return h
+    }()
+
+    var body: some View {
+        VStack(spacing: 40) {
+            AgentComposerField(text: $agentText, placeholder: "Agent", onPasteImages: { _ in })
+                .padding(14)
+                .background(Theme.Surface.grouped, in: RoundedRectangle(cornerRadius: 12))
+                .background(HistorySwipe { older in
+                    if let s = history.step(box: "agent", older: older, text: agentText) { agentText = s }
+                })
+                .accessibilityIdentifier("dev.agentField")
+            Text(agentText.isEmpty ? "-" : agentText).accessibilityIdentifier("dev.agentText")
+            ZStack {
+                TextField("Alma", text: $almaText, axis: .vertical)
+                    .padding(14)
+                HoldToTalkZone(onTap: { taps += 1 }, onHoldBegan: {}, onMove: { _ in }, onRelease: { o in if o == .tap { taps += 1 } }, onInterrupted: {})
+            }
+            .background(Theme.Surface.grouped, in: RoundedRectangle(cornerRadius: 12))
+            .background(HistorySwipe { older in
+                if let s = history.step(box: "alma", older: older, text: almaText) { almaText = s }
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("dev.almaField")
+            Text(almaText.isEmpty ? "-" : almaText).accessibilityIdentifier("dev.almaText")
+            Text("taps \(taps)").accessibilityIdentifier("dev.taps")
+        }
+        .padding(24)
     }
 }
 

@@ -1611,6 +1611,8 @@ private struct AgentComposer: View {
                     }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
+                        // A quick swipe up or down brings back what was sent (ComposerHistory).
+                        .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
                         .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                 }
                 if showsMic {
@@ -1948,6 +1950,13 @@ private struct AgentComposer: View {
         }
     }
 
+    /// A swipe on the field: the message sent before (up) or after (down).
+    private func recallHistory(older: Bool) {
+        guard let recalled = ComposerHistory.herdr.step(box: pane.id, older: older, text: text), recalled != text else { return }
+        text = recalled
+        Haptics.selection()
+    }
+
     /// Sent at once: the field clears and the message shows in the chat
     /// before the Mac answers. Only a failure takes it back, into the
     /// field again with the reason.
@@ -1968,6 +1977,7 @@ private struct AgentComposer: View {
             do {
                 try await agents.prompt(pane, message)
                 if let shown { chat?.sent(shown) }
+                ComposerHistory.herdr.add(typed, box: pane.id)
             } catch {
                 if let shown { chat?.unsend(shown) }
                 // Whatever was typed since stays; the message comes back

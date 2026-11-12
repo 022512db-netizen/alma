@@ -274,6 +274,10 @@ struct ComposerView: View {
                     }
                 }
                 .background {
+                    // A quick swipe up or down brings back what was sent (ComposerHistory).
+                    HistorySwipe(enabled: hold == nil && !tapDictating && model.editing == nil, onSwipe: recallHistory)
+                }
+                .background {
                     // Keyboard up: a long press on the field talks too.
                     FocusedFieldHold(enabled: focusedHold,
                                      onBegan: { beginHold(byZone: false) },
@@ -709,6 +713,7 @@ struct ComposerView: View {
         // keyboard committed them back once the message had gone.
         TextComposition.endComposition()
         justSent = (text.trimmingCharacters(in: .whitespacesAndNewlines), Date())
+        ComposerHistory.alma.add(text, box: model.threadId)
         text = ""
         // Typing undo recorded against the sent text must not outlive it
         // (see AgentComposerField): undone or deleted over once the field is
@@ -729,6 +734,16 @@ struct ComposerView: View {
             }
         }
         Task { await model.send(text: t, files: files, replyTo: reply, voice: voice) }
+    }
+
+    /// A swipe on the field: the message sent before (up) or after (down).
+    private func recallHistory(older: Bool) {
+        guard let recalled = ComposerHistory.alma.step(box: model.threadId, older: older, text: text) else { return }
+        guard recalled != text else { return }
+        justSent = nil
+        tokens = []
+        text = recalled
+        Haptics.selection()
     }
 
     // MARK: Voice
