@@ -106,7 +106,7 @@ func hdsPinnedE2E(t *testing.T, dark bool, scheme string) {
 
 	// A pinned chat waiting on you is under Needs you as well.
 	const asking = "Fix the sidebar toggle"
-	// (Needs you's cards have no menu.)
+	// (Its rows there have the same menu.)
 	p.post(func() { a.hdsSetPinned(host, "t1", true) })
 	hdtSettle(p, tt, 800*time.Millisecond)
 	pn, ny = y("Pinned"), y("Needs you")

@@ -873,7 +873,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, now.UnixMilli())
 	}
 	if len(urgent) > 0 {
-		a.hdsNeedsYou(c, p, sel, urgent, activeTab)
+		a.hdsNeedsYou(c, p, sel, urgent, activeTab, now.UnixMilli())
 	}
 	switch {
 	case s.unreadOnly && len(shown) == 0:
@@ -938,14 +938,6 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now)
 		})
 	}
-}
-
-// hdsStatusLabel is the Needs You card's state.
-func hdsStatusLabel(s herdr.AgentStatus) string {
-	if s == herdr.StatusBlocked {
-		return i18n.T("herdr.sidebar.needsInput", "Needs input")
-	}
-	return i18n.T("herdr.sidebar.done", "Done")
 }
 
 // hdsWorkspaceBar is WorkspaceBar: All and each space as chips, wrapped;
@@ -1031,8 +1023,9 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 }
 
 // hdsNeedsYou is the "Needs you" section: the agents asking, then the
-// finished ones unread, as cards; it folds to its header.
-func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []herdr.Conversation, activeTab string) {
+// finished ones unread, as rows like every other section's; it folds to its
+// header.
+func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []herdr.Conversation, activeTab string, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
 	blocked := false
@@ -1053,68 +1046,22 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 		}
 		s.folding = hdsReveal(c, "ny-reveal", !s.folded, func(body ui.Element) {
 			body.Children(func() {
-				ui.Column(c.Key("ny-cards")).Gap(4).Padding(3, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("ny-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 					for _, cv := range urgent {
+						id := cv.Tab.ID
 						space := ""
 						if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
 							space = w.Label
 						}
-						a.hdsNeedsYouCard(c, p, sel, cv, cv.Tab.ID == activeTab, space)
+						muted := sel.State.MutedTabs[id] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+						ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+							a.hdsRow(c, p, sel, cv, space, true, id == activeTab, muted, now)
+						})
 					}
 				})
 			})
 		})
 	})
-}
-
-func (a *App) hdsNeedsYouCard(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, active bool, space string) {
-	task := herdr.LatestTask(cv.Pane, cv.Title)
-	b := ui.ButtonBase(c.Key("card:"+cv.Tab.ID)).FillWidth().Radius(10).Padding(7, 10).Label(cv.Title).Transition(hdsItem())
-	hov := b.Hovered()
-	switch {
-	case active:
-		b.Border(1, p.Foreground.Alpha(0.2)).Background(p.Foreground.Alpha(0.07))
-	case hov:
-		b.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.05))
-	default:
-		b.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.025))
-	}
-	if task != "" && space != "" {
-		szTitleTip(c, p, b, space) // z6: title=, the system tooltip
-	}
-	sc := float32(1)
-	if b.Pressed() {
-		sc = .98
-	}
-	if sc = b.AnimateWith(hdsPressKey{}, sc, 150*time.Millisecond, twEaseOut); sc != 1 {
-		b.TransformOrigin(.5, .5).Scale(sc, sc)
-	}
-	agent := cv.Pane.SessionAgent
-	if agent == "" {
-		agent = cv.Pane.Agent
-	}
-	b.Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
-			ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-				hdsAgentMark(c, p, agent, true, !active)
-				a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(600).LineHeight(18.0 / 13).
-					TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-				ui.Row(c).Shrink(0).Gap(5).AlignItems(ui.Center).Children(func() {
-					hdsStatusDot(c, p, cv.Pane.AgentStatus, "card:"+cv.Tab.ID)
-					ui.Text(c, hdsStatusLabel(cv.Pane.AgentStatus)).FontSize(11).LineHeight(15.0 / 11).TextColor(p.Foreground.Alpha(0.5)).NoWrap()
-				})
-			})
-			line := task
-			if line == "" {
-				line = space
-			}
-			ui.Text(c, line).FillWidth().Margin(1, 0, 0, 0).PaddingStart(18).FontSize(11).LineHeight(15.0 / 11).
-				TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-		})
-	})
-	if b.Clicked() && sel.Host != nil {
-		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
-	}
 }
 
 // hdsSpaceRows is SpaceRows: a space's rows in herdr's order. Dragging one
