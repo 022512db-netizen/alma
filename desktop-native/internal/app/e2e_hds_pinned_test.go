@@ -104,6 +104,24 @@ func hdsPinnedE2E(t *testing.T, dark bool, scheme string) {
 	}
 	shot(t, tt, "hds-pinned-"+scheme)
 
+	// A pinned chat waiting on you is under Needs you as well.
+	const asking = "Fix the sidebar toggle"
+	// (Needs you's cards have no menu.)
+	p.post(func() { a.hdsSetPinned(host, "t1", true) })
+	hdtSettle(p, tt, 800*time.Millisecond)
+	pn, ny = y("Pinned"), y("Needs you")
+	var above, below bool
+	for _, r := range tt.FindAll(asking) {
+		above = above || (pn < r.Y && r.Y < ny)
+		below = below || r.Y > ny
+	}
+	if !above || !below {
+		t.Fatalf("pinned and asking: in Pinned %v, under Needs you %v; %q", above, below, tt.Texts())
+	}
+	shot(t, tt, "hds-pinned-asking-"+scheme)
+	p.post(func() { a.hdsSetPinned(host, "t1", false) })
+	hdtSettle(p, tt, 800*time.Millisecond)
+
 	menu("Unpin")
 	if exact("Pinned") || len(a.hdsPinnedTabs(host)) != 0 {
 		t.Fatalf("after Unpin: %q", tt.Texts())

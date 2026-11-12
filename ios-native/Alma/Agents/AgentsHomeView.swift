@@ -105,9 +105,9 @@ struct AgentsHomeView: View {
         let snapshot = agents?.snapshot ?? .empty
         // Questions first, then finished agents.
         let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
-        // A pinned chat stays in Pinned, whatever its agent is doing.
-        let pins = Set(pinnedIDs)
-        let urgent = (mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }).filter { !pins.contains($0.tabID) }
+        // A pinned chat stays in Pinned, whatever its agent is doing, and
+        // is under Needs You as well while it waits on you.
+        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
         Group {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
@@ -285,9 +285,9 @@ struct AgentsHomeView: View {
             }
         }
         pinnedSection(snapshot)
-        // By workspace, every row is under its workspace with its own
-        // status, so Needs You would list it twice.
-        needsYouSection(snapshot, urgent: byWorkspace ? [] : urgent)
+        // By workspace too, as on the desktop: what waits on you comes
+        // first, whichever workspace or pin it is under.
+        needsYouSection(snapshot, urgent: urgent)
         if byWorkspace {
             workspaceSections(snapshot)
         } else {

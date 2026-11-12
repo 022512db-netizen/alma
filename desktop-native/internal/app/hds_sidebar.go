@@ -836,7 +836,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			urgent = append(urgent, cv)
 		}
 	}
-	// Pinned chats (hds_pinned.go) sit in their own section, out of the others.
+	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
 	var pinned []herdr.Conversation
 	if sel.Host != nil {
 		if st.Live {
@@ -852,7 +852,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			pinned = keep
 		}
-		urgent = hdsWithout(urgent, pinned)
+		// One waiting on you is under Needs you as well.
 	}
 	shown := list
 	if s.unreadOnly {
