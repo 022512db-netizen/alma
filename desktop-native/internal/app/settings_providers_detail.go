@@ -191,6 +191,7 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
 	if d.id == "magpie" {
 		body["apiFormat"] = "openai-chat"
+		body["icon"] = provMagpieIconID
 	}
 	if d.baseURL != "" {
 		body["baseURL"] = d.baseURL

@@ -1936,7 +1936,7 @@ export function NewProvidersSettings() {
                             ? MAGPIE_GATEWAY_API_KEY
                             : '', // ACP/Ollama/magpie's local gateway don't need API keys
                 baseURL: predefinedProvider.baseURL || undefined,
-                ...(predefinedProvider.id === 'magpie' && { apiFormat: 'openai-chat' as const }),
+                ...(predefinedProvider.id === 'magpie' && { apiFormat: 'openai-chat' as const, icon: 'magpie' }),
                 models: [],
                 enabled: true,
                 // ACP-specific fields
@@ -2258,7 +2258,7 @@ export function NewProvidersSettings() {
                                         <div className="flex w-full items-center gap-3">
                                             <ProviderLogo
                                                 providerType={item.providerType}
-                                                icon={item.providerInstance?.icon}
+                                                icon={item.providerInstance?.icon || (item.id === 'magpie' ? 'magpie' : undefined)}
                                                 className="size-5 text-foreground/60"
                                             />
                                             <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">

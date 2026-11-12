@@ -612,6 +612,7 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	if it.inst != nil {
 		icon = it.inst.Icon
 	}
+	icon = provIconFor(it.id, icon)
 	b.Children(func() {
 		provLogo(c, p, it.ptype, icon, 16.25, p.Foreground.Alpha(0.6))
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
@@ -711,6 +712,11 @@ var provTypeBrand = map[string]string{
 // plugin providers get their brand icon (or Blocks / Plug) and the "*".
 func provLogo(c *ui.Context, p *theme.Palette, ptype, icon string, size float32, color ui.Color) {
 	if ptype == "" {
+		return
+	}
+	if ptype == "custom" && icon == provMagpieIconID {
+		// Magpie's own gateway, not a custom provider borrowing a brand: no "*".
+		ui.Icon(c, provMagpieIcon).Size(size, size).Shrink(0).TextColor(color)
 		return
 	}
 	if ptype == "custom" || ptype == "plugin" {

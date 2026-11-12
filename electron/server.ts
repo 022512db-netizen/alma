@@ -9101,7 +9101,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
-                        providerIcon: provider.icon ?? null,
+                        // The Magpie preset saved before it carried an icon still shows Magpie's mark.
+                        providerIcon: provider.icon || (provider.id === 'magpie' ? 'magpie' : null),
                         id: modelId,
                         name: displayName,
                         ...(modelData?.description ? { description: modelData.description } : {}),
