@@ -1,0 +1,197 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AgySessions, agyPaneOf, findAgyTranscript, parseAgyPs, parseLsofPresence, presenceConversation } from './agy-session';
+import { HerdrImageStore, HerdrTranscript, agyTool, agyUserText, type HerdrChatItem } from './transcript';
+
+const dirs: string[] = [];
+
+function tmp(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-agy-'));
+    dirs.push(dir);
+    return dir;
+}
+
+afterEach(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const q = (s: string) => JSON.stringify(s);
+
+function step(i: number, type: string, more: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+        step_index: i,
+        source: type === 'USER_INPUT' ? 'USER_EXPLICIT' : 'MODEL',
+        type,
+        status: 'DONE',
+        created_at: '2026-11-12T01:00:00Z',
+        ...more,
+    });
+}
+
+const USER = step(0, 'USER_INPUT', {
+    content:
+        '<USER_REQUEST>\nlist the files\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-12T10:00:00+09:00.\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection`.\n</USER_SETTINGS_CHANGE>',
+});
+const PLAN = step(1, 'PLANNER_RESPONSE', {
+    thinking: 'Look at the folder first.\n\n',
+    content: 'Listing the folder.',
+    tool_calls: [
+        {
+            name: 'run_command',
+            args: {
+                CommandLine: q('ls -la'),
+                Cwd: q('/w'),
+                IsDaemon: 'false',
+                WaitMsBeforeAsync: '5000',
+                toolAction: q('Listing files'),
+                toolSummary: q('List the folder'),
+            },
+        },
+        { name: 'view_file', args: { AbsolutePath: q('/w/a.txt'), StartLine: '1', EndLine: '100', toolAction: q('Viewing a.txt') } },
+    ],
+});
+const R1 = step(2, 'GENERIC', {
+    content: 'Created At: 2026-11-12T10:00:01+09:00\nCompleted At: 2026-11-12T10:00:02+09:00\n\nThe command exited with code 0.\nOutput:\na.txt\n',
+});
+const R2 = step(3, 'GENERIC', { status: 'ERROR', content: 'file not found' });
+const SYS = step(4, 'SYSTEM_MESSAGE', { source: 'SYSTEM', content: 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.' });
+const ERR = step(5, 'ERROR_MESSAGE', { source: 'SYSTEM', error: 'API error (attempt 1): request failed' });
+const CKPT = step(6, 'CHECKPOINT', { source: 'SYSTEM', content: '# Resuming from a compaction\n\n...' });
+const DONE = step(7, 'PLANNER_RESPONSE', { content: 'There is one file, a.txt.' });
+
+function write(dir: string, ...lines: string[]): HerdrTranscript {
+    const file = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(file, lines.map(l => l + '\n').join(''));
+    return new HerdrTranscript(file, new HerdrImageStore(path.join(dir, 'img')), false, 'agy');
+}
+
+describe('agy transcripts', () => {
+    it('reads the user, the model, its tools and their results', () => {
+        const t = write(tmp(), USER, PLAN, R1, R2, SYS, ERR, CKPT, DONE);
+        const items = t.readBefore(-1, 100).items;
+        expect(items.map(i => [i.kind, i.text ?? i.tool?.name])).toEqual([
+            ['user', 'list the files'],
+            ['thinking', 'Look at the folder first.'],
+            ['assistant', 'Listing the folder.'],
+            ['tool', 'Bash'],
+            ['tool', 'Read'],
+            ['notice', 'API error (attempt 1): request failed'],
+            ['notice', 'Context compacted'],
+            ['assistant', 'There is one file, a.txt.'],
+        ]);
+        const bash = items[3].tool!;
+        expect(bash.input).toMatchObject({ command: 'ls -la', description: 'List the folder', cwd: '/w' });
+        expect(bash.summary).toBe('Listing files');
+        expect(bash.result).toBe('The command exited with code 0.\nOutput:\na.txt');
+        expect(bash.done).toBe(true);
+        expect(bash.is_error).toBeUndefined();
+        const read = items[4].tool!;
+        expect(read.input).toMatchObject({ file_path: '/w/a.txt', offset: 1, limit: 100 });
+        expect(read.is_error).toBe(true);
+        expect(read.done).toBe(true);
+        expect(new Set(items.map(i => i.id)).size).toBe(items.length);
+    });
+
+    it('attaches a result that arrives in a later read to its call', () => {
+        const dir = tmp();
+        const t = write(dir, USER, PLAN);
+        const tools = new Map<string, HerdrChatItem>();
+        const first = t.readFrom(0, tools);
+        expect(first.items.filter(i => i.kind === 'tool').every(i => !i.tool!.done)).toBe(true);
+        fs.appendFileSync(t.path, R1 + '\n');
+        const second = t.readFrom(first.offset, tools);
+        expect(second.items).toHaveLength(1);
+        expect(second.items[0].tool).toMatchObject({ name: 'Bash', done: true });
+        expect(second.items[0].id).toBe(first.items.find(i => i.tool?.name === 'Bash')!.id);
+        fs.appendFileSync(t.path, R2 + '\n' + DONE + '\n');
+        const third = t.readFrom(second.offset, tools);
+        expect(third.items.map(i => i.tool?.name ?? i.kind)).toEqual(['Read', 'assistant']);
+        expect(third.items[0].tool!.done).toBe(true);
+    });
+
+    it('gives a call left waiting by the next response no later result', () => {
+        const t = write(tmp(), USER, PLAN, DONE, R1);
+        const items = t.readBefore(-1, 100).items;
+        expect(items.filter(i => i.tool).every(i => !i.tool!.done)).toBe(true);
+    });
+
+    it('takes the user text out of what agy wraps it in', () => {
+        expect(agyUserText('<USER_REQUEST>\nhi there\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nx\n</ADDITIONAL_METADATA>')).toBe('hi there');
+        // Cut short in the middle, the closing tag gone.
+        expect(agyUserText('<USER_REQUEST>\nlong text\n<truncated 300 bytes>')).toBe('long text\n<truncated 300 bytes>');
+        expect(agyUserText('plain')).toBe('plain');
+    });
+
+    it('maps agy tools onto Claude Code tools', () => {
+        expect(agyTool('write_to_file', { TargetFile: q('/w/b'), CodeContent: q('x'), Overwrite: 'true' })).toEqual({
+            name: 'Write',
+            input: { file_path: '/w/b', content: 'x' },
+        });
+        expect(agyTool('replace_file_content', { TargetFile: q('/w/b'), TargetContent: q('a'), ReplacementContent: q('b') }).input).toEqual({
+            file_path: '/w/b',
+            old_string: 'a',
+            new_string: 'b',
+        });
+        expect(agyTool('search_web', { query: q('herdr') })).toEqual({ name: 'WebSearch', input: { query: 'herdr' } });
+        expect(agyTool('manage_task', { Action: q('status'), toolAction: q('Checking') })).toEqual({ name: 'manage_task', input: { Action: 'status' } });
+        // A value agy cut short is no JSON: a string without its quotes.
+        expect(agyTool('run_command', { CommandLine: '"echo hello\n<truncated 9 bytes>' }).input.command).toBe('echo hello\n<truncated 9 bytes>');
+    });
+});
+
+describe('agy sessions', () => {
+    const id = '7b4b53b1-0bb4-4391-b86e-680cea68e587';
+
+    it('reads the conversation from a presence lock', () => {
+        expect(presenceConversation(`/Users/u/.gemini/antigravity-cli/presence/${id}.lock`)).toBe(id);
+        expect(presenceConversation('/Users/u/.gemini/antigravity-cli/presence')).toBeNull();
+        expect(presenceConversation('/Users/u/.gemini/antigravity-cli/presence/nope.lock')).toBeNull();
+    });
+
+    it('names the pane from the environment', () => {
+        expect(agyPaneOf('agy TERM=xterm HERDR_PANE_ID=w1-p2 HOME=/u')).toBe('w1-p2');
+        expect(agyPaneOf('agy HC_TERMINAL_ID=t42 HOME=/u')).toBe('hc:t42');
+        expect(agyPaneOf('agy HOME=/u')).toBeNull();
+        expect(parseAgyPs(' 31679 agy HERDR_PANE_ID=p1\n 400 agy HOME=/u\n')).toEqual(new Map([['31679', 'p1']]));
+    });
+
+    it('takes the lock written last when a process holds several', () => {
+        const other = '11111111-2222-3333-4444-555555555555';
+        const lsof = `p31679\nf3\nn/dev/null\nn/u/.gemini/antigravity-cli/presence/${id}.lock\nn/u/.gemini/antigravity-cli/presence/${other}.lock\np500\nn/x\n`;
+        const at = (f: string) => (f.includes(other) ? 2 : 1);
+        expect(parseLsofPresence(lsof, at)).toEqual(new Map([['31679', other]]));
+    });
+
+    it('finds the transcript once agy has written one', () => {
+        const home = tmp();
+        expect(findAgyTranscript(id, home)).toBeNull();
+        const dir = path.join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'transcript.jsonl'), '');
+        expect(findAgyTranscript(id, home)).toBe(path.join(dir, 'transcript.jsonl'));
+        expect(findAgyTranscript('../etc', home)).toBeNull();
+    });
+
+    it('looks while agy panes exist and says when a pane moves', async () => {
+        let answer = new Map([['p1', id]]);
+        let changes = 0;
+        const s = new AgySessions(
+            () => changes++,
+            async () => answer,
+            5
+        );
+        s.panes(true);
+        await new Promise(r => setTimeout(r, 2));
+        expect(s.get('p1')).toBe(id);
+        expect(changes).toBe(1);
+        answer = new Map([['p1', 'other']]);
+        await new Promise(r => setTimeout(r, 30));
+        expect(s.get('p1')).toBe('other');
+        expect(changes).toBe(2);
+        s.panes(false);
+        expect(s.get('p1')).toBeUndefined();
+        expect(changes).toBe(3);
+    });
+});

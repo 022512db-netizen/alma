@@ -100,27 +100,28 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
     /// Whether the pane can be shown as a chat rather than a screen.
     var hasChat: Bool {
-        ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
+        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
     /// Whether the pane opens as a chat: one with a session, or a new one
     /// whose agent keeps chats. Codex names its session only with the
     /// first message, so its new tab starts with an empty chat to write in.
     var opensInChat: Bool {
-        hasChat || agent == "claude" || agent == "codex" || agent == "pi"
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "agy"
     }
 
-    /// Whether a message is a slash command the chat can't follow: pi and
-    /// Codex keep their commands out of the session, and most open a picker
-    /// on the terminal. A message that starts with a path isn't one.
+    /// Whether a message is a slash command the chat can't follow: pi,
+    /// Codex and agy keep their commands out of the session, and most open a
+    /// picker on the terminal. A message that starts with a path isn't one.
     func commandShowsOnScreen(_ message: String) -> Bool {
-        guard agent == "pi" || agent == "codex" else { return false }
+        guard agent == "pi" || agent == "codex" || agent == "agy" else { return false }
         let m = message.drop { $0.isWhitespace }
         return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
     }
 
-    /// Whether the Mac can quit the agent and open its session again.
-    var canRestart: Bool { hasChat && agent != nil }
+    /// Whether the Mac can quit the agent and open its session again (agy
+    /// has no resume the Mac can run).
+    var canRestart: Bool { hasChat && agent != nil && agent != "agy" }
 
     /// The agent's name in a sentence ("Restart Claude").
     var agentName: String {
@@ -128,6 +129,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "claude": "Claude"
         case "codex": "Codex"
         case "pi": "pi"
+        case "agy": "Antigravity"
         case let other?: other.capitalized
         case nil: "the agent"
         }

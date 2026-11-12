@@ -91,8 +91,8 @@ export class HerdrTranscript {
         private readonly images: HerdrImageStore | null,
         /** A subagent's own file, where every line is a sidechain line. */
         private readonly sidechain = false,
-        /** Whose session file this is: Claude Code's, pi's or Codex's. */
-        readonly format: 'claude' | 'pi' | 'codex' = 'claude'
+        /** Whose session file this is: Claude Code's, pi's, Codex's or Antigravity's (agy). */
+        readonly format: 'claude' | 'pi' | 'codex' | 'agy' = 'claude'
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -234,6 +234,7 @@ export class HerdrTranscript {
     parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
         if (this.format === 'pi') return this.parsePi(buf, tools);
         if (this.format === 'codex') return this.parseCodex(buf, tools);
+        if (this.format === 'agy') return parseAgy(buf, tools);
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -1247,6 +1248,181 @@ interface PiMessage {
     exitCode?: number;
     cancelled?: boolean;
     display?: boolean;
+}
+
+interface AgyStep {
+    step_index?: number;
+    source?: string;
+    type?: string;
+    status?: string;
+    created_at?: string;
+    content?: string;
+    thinking?: string;
+    error?: string;
+    tool_calls?: { name?: string; args?: Record<string, unknown> }[];
+}
+
+/**
+ * Antigravity's (agy's) transcript: one step per line,
+ * `brain/<id>/.system_generated/logs/transcript.jsonl`. The user's turns
+ * are USER_INPUT steps, the model's PLANNER_RESPONSE steps (thinking,
+ * text, tool calls), and each call's result is the GENERIC step that
+ * follows, in order: calls carry no ID, so a result goes to the oldest
+ * call of the latest response still waiting for one (a response's results
+ * come right after it, so a call left waiting when the next response came
+ * gets none). SYSTEM_MESSAGE steps (background-task
+ * notices meant for the model) and CHECKPOINT steps (the compaction
+ * summary) are not shown as talk.
+ */
+export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+    const out: HerdrChatItem[] = [];
+    const local = new Map<string, HerdrChatItem>();
+    // The calls of the last response an earlier read saw, still waiting.
+    let waiting: HerdrChatItem[] = [];
+    if (tools) {
+        const step = (t: HerdrChatItem) => Number(/^agy:(\d+):/.exec(t.tool?.id ?? '')?.[1] ?? -1);
+        const open = [...tools.values()].filter(t => t.tool && !t.tool.done && step(t) >= 0);
+        const last = Math.max(-1, ...open.map(step));
+        waiting = open.filter(t => step(t) === last);
+    }
+    let pos = 0;
+    while (pos < buf.length) {
+        let nl = buf.indexOf(NEWLINE, pos);
+        if (nl < 0) nl = buf.length;
+        const line = buf.subarray(pos, nl);
+        pos = nl + 1;
+        let e: AgyStep;
+        try {
+            e = JSON.parse(line.toString('utf8'));
+        } catch {
+            continue;
+        }
+        if (!e || typeof e !== 'object' || typeof e.step_index !== 'number') continue;
+        const id = `agy:${e.step_index}`;
+        const time = e.created_at || undefined;
+        switch (e.type) {
+            case 'USER_INPUT': {
+                const text = agyUserText(e.content ?? '');
+                if (text) out.push({ id, kind: 'user', time, text });
+                break;
+            }
+            case 'PLANNER_RESPONSE': {
+                waiting = [];
+                const thinking = (e.thinking ?? '').trim();
+                if (thinking) out.push({ id: `${id}:thinking`, kind: 'thinking', time, text: truncate(thinking, 8000) });
+                const text = (e.content ?? '').trim();
+                if (text) out.push({ id, kind: 'assistant', time, text });
+                (Array.isArray(e.tool_calls) ? e.tool_calls : []).forEach((c, i) => {
+                    if (!c || typeof c !== 'object') return;
+                    const { name, input } = agyTool(c.name ?? '', c.args ?? {});
+                    const callId = `${id}:${i}`;
+                    const item: HerdrChatItem = {
+                        id: callId,
+                        kind: 'tool',
+                        time,
+                        tool: { id: callId, name, summary: agySummary(c.args) || toolSummary(name, input) || undefined, input: trimInput(input), done: false },
+                    };
+                    waiting.push(item);
+                    local.set(callId, item);
+                    out.push(item);
+                });
+                break;
+            }
+            case 'GENERIC': {
+                const item = waiting.shift();
+                if (!item?.tool) break;
+                // A call from an earlier read goes out again with its result.
+                if (!local.has(item.id)) out.push(item);
+                item.tool.result = truncate(agyResult(e.content ?? e.error ?? ''), 6000) || undefined;
+                item.tool.is_error = e.status === 'ERROR' || undefined;
+                item.tool.done = true;
+                break;
+            }
+            case 'ERROR_MESSAGE':
+                if (e.error) out.push({ id, kind: 'notice', time, text: truncate(e.error, 2000) });
+                break;
+            case 'CHECKPOINT':
+                out.push({ id, kind: 'notice', time, text: 'Context compacted' });
+                break;
+        }
+    }
+    if (tools) for (const [k, v] of local) tools.set(k, v);
+    return out;
+}
+
+/** What the user typed, out of the `<USER_REQUEST>` agy wraps it in, without the metadata it adds after. */
+export function agyUserText(raw: string): string {
+    const m = /<USER_REQUEST>\r?\n?([\s\S]*?)\r?\n?<\/USER_REQUEST>/.exec(raw);
+    if (m) return m[1].trim();
+    let t = raw.replace(/^\s*<USER_REQUEST>\r?\n?/, '');
+    t = t.replace(/<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?(<\/\1>|$)/g, '');
+    t = t.replace(/<\/USER_REQUEST>/g, '');
+    return t.trim();
+}
+
+/** A tool result without the "Created At: … / Completed At: …" lines agy puts first. */
+function agyResult(raw: string): string {
+    return raw.replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+\n?/, '').trim();
+}
+
+/** agy writes each argument as JSON text: `"\"ls\""`, `"false"`, `"100"`. */
+function agyArg(v: unknown): unknown {
+    if (typeof v !== 'string') return v;
+    try {
+        return JSON.parse(v);
+    } catch {
+        // Cut short (`truncated_fields`): a string still, without its quotes.
+        return v.startsWith('"') ? v.slice(1).replace(/"$/, '') : v;
+    }
+}
+
+/** The one line agy says the call is for (`toolAction`), the name the chat shows. */
+function agySummary(args: Record<string, unknown> | undefined): string {
+    const a = args ? agyArg(args.toolAction) : '';
+    return typeof a === 'string' ? truncate(a.trim(), 160) : '';
+}
+
+/** An agy tool call as the Claude Code tool it matches, so the phone draws it the same way. */
+export function agyTool(name: string, rawArgs: Record<string, unknown>): { name: string; input: Record<string, unknown> } {
+    const a: Record<string, unknown> = {};
+    if (rawArgs && typeof rawArgs === 'object') {
+        for (const [k, v] of Object.entries(rawArgs)) if (k !== 'toolAction' && k !== 'toolSummary') a[k] = agyArg(v);
+    }
+    const summary = rawArgs && typeof rawArgs === 'object' ? agyArg(rawArgs.toolSummary) : undefined;
+    switch (name) {
+        case 'run_command':
+            return { name: 'Bash', input: { command: a.CommandLine ?? a.command, description: summary, cwd: a.Cwd } };
+        case 'view_file':
+        case 'read_file':
+            return {
+                name: 'Read',
+                input: {
+                    file_path: a.AbsolutePath ?? a.TargetFile ?? a.path,
+                    offset: a.StartLine,
+                    limit: typeof a.StartLine === 'number' && typeof a.EndLine === 'number' ? a.EndLine - a.StartLine + 1 : undefined,
+                },
+            };
+        case 'write_to_file':
+            return { name: 'Write', input: { file_path: a.TargetFile, content: a.CodeContent } };
+        case 'replace_file_content':
+        case 'edit_file':
+            return { name: 'Edit', input: { file_path: a.TargetFile, old_string: a.TargetContent ?? '', new_string: a.ReplacementContent ?? '' } };
+        case 'multi_replace_file_content': {
+            const chunks = Array.isArray(a.ReplacementChunks) ? (a.ReplacementChunks as Record<string, unknown>[]) : [];
+            const edits = chunks.map(c => ({ old_string: c?.TargetContent ?? '', new_string: c?.ReplacementContent ?? '' }));
+            return { name: 'MultiEdit', input: { file_path: a.TargetFile, edits } };
+        }
+        case 'search_web':
+            return { name: 'WebSearch', input: { query: a.query ?? a.Query } };
+        case 'read_url_content':
+            return { name: 'WebFetch', input: { url: a.Url ?? a.url } };
+        case 'grep_search':
+            return { name: 'Grep', input: { pattern: a.Query ?? a.query, path: a.SearchPath ?? a.SearchDirectory } };
+        case 'find_by_name':
+            return { name: 'Glob', input: { pattern: a.Pattern, path: a.SearchDirectory } };
+        default:
+            return { name: name || 'tool', input: a };
+    }
 }
 
 /** A pi tool call as the Claude Code tool it matches, so the phone draws it the same way. */

@@ -26,6 +26,7 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder, piSessionReport } from './pi-session';
+import { AgySessions, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
@@ -325,6 +326,8 @@ class HerdrService {
     private claudeDirsCache: { at: number; dirs: string[] } | null = null;
     private piSessions = new PiSessionFinder();
     private namedPi = new Map<string, string>();
+    /** Each agy pane's conversation, from the lock file its process holds (agy-session.ts). */
+    private readonly agy = new AgySessions(() => this.hub.redecorate());
     private phoneSeenFile: string;
     private phoneSeen: boolean;
     private readonly turnTitles: TurnTitles | null;
@@ -371,8 +374,14 @@ class HerdrService {
         this.hub.setPaneExtras((id, pane) => {
             const title = this.paneTurns.get(id);
             const asks = this.asksPerson(pane as unknown as PaneSession & { agent_status?: string | null });
-            if (!title && !asks) return undefined;
-            return { ...(title ? { turn_title: title } : {}), ...(asks ? { agent_status: 'blocked' } : {}) };
+            // agy reports no session to herdr: Alma names it from its process.
+            const agy = pane.agent === 'agy' && !(pane as unknown as PaneSession).agent_session?.value ? this.agy.get(id) : undefined;
+            if (!title && !asks && !agy) return undefined;
+            return {
+                ...(title ? { turn_title: title } : {}),
+                ...(asks ? { agent_status: 'blocked' } : {}),
+                ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
+            };
         });
         this.hub.join(message => {
             if (message.type === 'status') this.statusChanged(message.change);
@@ -382,6 +391,7 @@ class HerdrService {
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
                 this.namePiSessions(message.snapshot);
+                this.agy.panes(((message.snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).some(p => p.agent === 'agy'));
             }
         });
         this.hub.start();
@@ -861,6 +871,11 @@ class HerdrService {
             return { transcript: new HerdrTranscript(file, this.images, false, 'pi'), sessionId: s.value };
         }
         if (s.kind !== 'id') return { error: 'no_agent_session' };
+        if (s.agent === 'agy') {
+            const file = findAgyTranscript(s.value);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'agy'), sessionId: s.value };
+        }
         if (s.agent === 'codex') {
             const file = findCodexTranscript(s.value);
             if (!file) return { error: 'transcript_not_found' };

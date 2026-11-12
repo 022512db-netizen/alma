@@ -32,16 +32,16 @@ type ChatPane struct {
 
 // HasChat is paneHasChat.
 func (p ChatPane) HasChat() bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
 // OpensAsChat is paneOpensAsChat.
 func (p ChatPane) OpensAsChat() bool {
-	return p.HasChat() || (p.SessionID == "" && (p.Agent == "claude" || p.Agent == "codex" || p.Agent == "pi"))
+	return p.HasChat() || (p.SessionID == "" && AgentHasChat(p.Agent))
 }
 
-// CanRestart is paneCanRestart.
-func (p ChatPane) CanRestart() bool { return p.HasChat() && p.Agent != "" }
+// CanRestart is paneCanRestart. agy has no resume Alma can run.
+func (p ChatPane) CanRestart() bool { return p.HasChat() && p.Agent != "" && p.Agent != "agy" }
 
 func chatCapitalize(s string) string {
 	if s == "" {
@@ -137,7 +137,7 @@ var (
 
 // CommandShowsOnScreen is commandShowsOnScreen.
 func (p ChatPane) CommandShowsOnScreen(message string) bool {
-	return (p.Agent == "pi" || p.Agent == "codex") && reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
+	return (p.Agent == "pi" || p.Agent == "codex" || p.Agent == "agy") && reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
 }
 
 // ClaudeLocalCommand is claudeLocalCommand; "" when it isn't one.
