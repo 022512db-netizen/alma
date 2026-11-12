@@ -31,6 +31,8 @@ var (
 	hdsCodexPNG []byte
 	//go:embed hds_assets/codex-mask.png
 	hdsCodexMaskPNG []byte
+	//go:embed hds_assets/agy.png
+	hdsAgyPNG []byte
 )
 
 var (
@@ -38,6 +40,7 @@ var (
 	hdsAlmaBM      *ui.Bitmap
 	hdsHerdrBM     *ui.Bitmap
 	hdsCodexBM     *ui.Bitmap
+	hdsAgyBM       *ui.Bitmap
 	hdsCodexMask   image.Image
 	hdsTintMu      sync.Mutex
 	hdsTinted      = map[ui.Color]*ui.Bitmap{}
@@ -48,6 +51,7 @@ func hdsBitmaps() {
 		hdsAlmaBM, _ = ui.DecodeBitmap(hdsAlmaPNG)
 		hdsHerdrBM, _ = ui.DecodeBitmap(hdsHerdrPNG)
 		hdsCodexBM, _ = ui.DecodeBitmap(hdsCodexPNG)
+		hdsAgyBM, _ = ui.DecodeBitmap(hdsAgyPNG)
 		hdsCodexMask, _ = png.Decode(bytes.NewReader(hdsCodexMaskPNG))
 	})
 }
@@ -88,8 +92,10 @@ var (
 		`M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z`,
 		`M517.36 400H634.72V634.72H517.36Z`,
 	}
-	hdsPiSVG      = hdsPi([]string{"#F09082", "#4D9ABF", "#F1BE58"})
-	hdsPiMutedSVG = hdsPi([]string{"currentColor", "currentColor", "currentColor"})
+	// Antigravity's arch (lobehub); in colour it's the bitmap hdsAgyBM.
+	hdsAgyMutedSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/></svg>`))
+	hdsPiSVG       = hdsPi([]string{"#F09082", "#4D9ABF", "#F1BE58"})
+	hdsPiMutedSVG  = hdsPi([]string{"currentColor", "currentColor", "currentColor"})
 )
 
 func hdsPi(fills []string) *ui.SVG {
@@ -148,6 +154,15 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 				ui.Icon(c, ic).Size(box-2*unit, box-2*unit).TextColor(grey)
 			} else {
 				ui.Image(c, ic).Size(box-2*unit, box-2*unit).Fit(ui.Contain)
+			}
+		case "agy":
+			if muted {
+				ui.Icon(c, hdsAgyMutedSVG).Size(box-unit, box-unit).TextColor(grey)
+			} else {
+				hdsBitmaps()
+				if hdsAgyBM != nil {
+					ui.Image(c, hdsAgyBM).Size(box-unit, box-unit).Fit(ui.Contain)
+				}
 			}
 		}
 	})

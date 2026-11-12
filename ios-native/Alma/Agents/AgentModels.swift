@@ -617,6 +617,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case claude
     case codex
     case pi
+    /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
+    case agy
 
     var id: String { rawValue }
 
@@ -625,6 +627,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .pi: "pi"
+        case .agy: "Antigravity"
         }
     }
 
@@ -634,6 +637,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .claude: "AgentClaude"
         case .codex: "AgentCodex"
         case .pi: "AgentPi"
+        case .agy: "AgentAgy"
         }
     }
 

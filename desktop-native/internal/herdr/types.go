@@ -201,12 +201,13 @@ func PaneOpensAsChat(p Pane) bool {
 	if p.SessionID != "" {
 		return false
 	}
-	for _, k := range AgentKinds {
-		if string(k.Kind) == p.Agent {
-			return true
-		}
-	}
-	return false
+	return AgentHasChat(p.Agent)
+}
+
+// AgentHasChat is whether Alma reads this agent's transcript into a chat;
+// the others (Antigravity's agy) are shown as their terminal.
+func AgentHasChat(agent string) bool {
+	return agent == "claude" || agent == "codex" || agent == "pi"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen it.
@@ -234,6 +235,8 @@ func PaneAgentName(p Pane) string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "agy":
+		return "Antigravity"
 	case "":
 		return "the agent"
 	}
@@ -528,7 +531,7 @@ type AgentKindInfo struct {
 }
 
 // AgentKinds is the agents a new tab can start, in menu order.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}}
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"agy", "Antigravity"}}
 
 // RestartErrorMessage words a restart-agent error.
 func RestartErrorMessage(code, detail, name string) string {

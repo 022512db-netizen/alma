@@ -65,6 +65,8 @@ func (p ChatPane) AgentName() string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "agy":
+		return "Antigravity"
 	case "":
 		return "the agent"
 	}

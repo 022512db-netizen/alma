@@ -242,6 +242,8 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 			who = "Claude Code"
 		case "codex":
 			who = "Codex"
+		case "agy":
+			who = "Antigravity"
 		}
 		title = i18n.T("chat.herdrChat.onIt", "{{agent}} is on it", "agent", who)
 	}
