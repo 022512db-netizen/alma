@@ -683,9 +683,10 @@ struct ThreadsView: View {
                 // side: all of them go to the side. The computer goes
                 // without its road badge here (the title shows the road):
                 // an overlaid label keeps a button out of the rail, up top.
+                // No device button: the title up top is the switcher, and
+                // a "desktopcomputer" over a "display" read as one icon twice.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                    deviceMenu
                     Button {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
