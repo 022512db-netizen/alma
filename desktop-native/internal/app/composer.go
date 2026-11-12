@@ -90,7 +90,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			return true
 		}
 		// Key-aware: a split pane (chatview_split.go) sends to its own thread.
-		return a.cmpSubmit(key, s)
+		if !a.cmpSubmit(key, s) {
+			return false
+		}
+		cmpHistory.Add(key, s) // Up brings it back (composer_history.go)
+		return true
 	}
 	submitKey, _ := a.settingAt("keybindings.sendMessage").(string)
 	if submitKey == "" {
@@ -120,6 +124,14 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					return false
 				}
 				if a.spTextKey(k) { // toggleWhisper over the editor's paste (speech.go)
+					return true
+				}
+				st, en := k.Selection()
+				if s, ok := cmpHistory.Step(key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
+					k.SetText(s)
+					a.draft[key] = s
+					a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(s), key
+					a.update(func() {})
 					return true
 				}
 				if a.cmpSlashKey(key, k, submit) {

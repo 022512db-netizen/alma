@@ -272,6 +272,12 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if !d.canSend() {
 		return
 	}
+	typed, box := d.text, ps.key
+	sent := onSent
+	onSent = func(msg string) {
+		hdcHistory.Add(box, typed) // Up brings it back (composer_history.go)
+		sent(msg)
+	}
 	var parts []string
 	for _, x := range d.atts {
 		if x.path == "" {
@@ -428,6 +434,12 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
 						return false
+					}
+					st, en := k.Selection()
+					if s, ok := hdcHistory.Step(ps.key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
+						k.SetText(s)
+						d.text, d.caret = s, utf8.RuneCountInString(s)
+						return true
 					}
 					if commandsOpen {
 						n := len(matches)
