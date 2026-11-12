@@ -70,6 +70,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -189,6 +191,9 @@ fun ComposerView(model: ThreadModel) {
     val focusManager = LocalFocusManager.current
 
     var text by remember { mutableStateOf("") }
+    // What the field shows, with its caret; text set from outside (history,
+    // a restored draft) puts the caret at its end.
+    var field by remember { mutableStateOf(TextFieldValue("")) }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
     var showCamera by remember { mutableStateOf(false) }
@@ -461,6 +466,7 @@ fun ComposerView(model: ThreadModel) {
         // Sending an edit leaves the unsent draft where it was.
         if (wasEditing) restoreDraft()
         Haptics.impact(Haptics.Impact.Light)
+        ComposerHistory.alma.add(model.threadId, justSent?.first.orEmpty()) // a swipe up brings it back (as typed, @labels and all)
         val reply = model.takeReply()
         // Said out loud (letting go, or an Edit of what was said): her
         // answer is read out when the turn ends. Typed: only her speaker reads.
@@ -960,7 +966,13 @@ fun ComposerView(model: ThreadModel) {
                         onMove = ::aimHold,
                         onRelease = ::endHold,
                         onInterrupted = ::interruptHold,
-                    ),
+                    )
+                    .historySwipe { up ->
+                        if (hold != null || model.editing != null) return@historySwipe
+                        val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
+                        Haptics.selection()
+                        text = s
+                    },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (text.isEmpty() && hold == null) {
@@ -973,8 +985,10 @@ fun ComposerView(model: ThreadModel) {
                     HoldToTalkStrip(dictation, holdStartedAt, holdAim.cancels, Modifier.fillMaxWidth())
                 }
                 BasicTextField(
-                    value = text,
-                    onValueChange = { new ->
+                    value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length)),
+                    onValueChange = { v ->
+                        field = v
+                        val new = v.text
                         val sent = justSent
                         if (sent != null && android.os.SystemClock.uptimeMillis() - sent.second < 1500 &&
                             new.isNotEmpty() && new.trim() == sent.first

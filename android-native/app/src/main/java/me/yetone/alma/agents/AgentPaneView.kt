@@ -85,6 +85,8 @@ import me.yetone.alma.chat.shimmer
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.chat.ComposerHistory
+import me.yetone.alma.chat.historySwipe
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.abs
@@ -1575,6 +1577,8 @@ private fun AgentComposer(
             try {
                 agents.prompt(pane, message)
                 if (shown != null) chat?.sent(shown, sendScope)
+                // A swipe up on the field brings it back (as typed).
+                ComposerHistory.agents.add("${agents.pairingId.orEmpty()}/${pane.id}", typed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1790,6 +1794,13 @@ private fun AgentComposer(
                 placeholder = placeholder,
                 modifier = Modifier.weight(1f)
                     .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
+                    .historySwipe { up ->
+                        if (attachments.isNotEmpty()) return@historySwipe
+                        val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
+                            ?: return@historySwipe
+                        Haptics.selection()
+                        text = s
+                    }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
