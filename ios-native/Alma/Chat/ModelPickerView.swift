@@ -23,7 +23,7 @@ struct ModelPickerView: View {
         let favorites = app.settings.favoriteModels.compactMap { byId[$0] }
         let dict = Dictionary(grouping: filtered, by: \.providerName)
         let providers = dict.keys.sorted().map { (key: "provider:\($0)", title: $0, models: dict[$0]!) }
-        return favorites.isEmpty ? providers : [(key: "favorites", title: "Favorites", models: favorites)] + providers
+        return favorites.isEmpty ? providers : [(key: "favorites", title: String(localized: "Favorites"), models: favorites)] + providers
     }
 
     private var currentId: String? { threadModel ?? app.selectedModel }

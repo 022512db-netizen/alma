@@ -295,13 +295,13 @@ struct SlashMenu: View {
                         PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: "Fold older turns into a summary", action: onCompact)
                     }
                     if !matchedPrompts.isEmpty {
-                        PickerSectionHeader(title: "Prompts")
+                        PickerSectionHeader(title: String(localized: "Prompts"))
                         ForEach(matchedPrompts) { p in
                             PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { onPrompt(p) }
                         }
                     }
                     if !matchedSkills.isEmpty {
-                        PickerSectionHeader(title: "Skills")
+                        PickerSectionHeader(title: String(localized: "Skills"))
                         ForEach(matchedSkills) { s in
                             PickerRow(symbol: "wand.and.rays", title: s.name, subtitle: s.description.isEmpty ? nil : s.description, selected: selectedSkillIds.contains(s.id)) { onSkill(s) }
                         }

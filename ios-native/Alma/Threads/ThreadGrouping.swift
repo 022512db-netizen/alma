@@ -13,7 +13,7 @@ enum ThreadGrouping {
         let workspace: Workspace?
         var threads: [ChatThread]
 
-        var title: String { workspace?.displayName ?? "No project" }
+        var title: String { workspace?.displayName ?? String(localized: "No project") }
         var isProject: Bool { workspace != nil }
     }
 

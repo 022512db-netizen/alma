@@ -109,7 +109,7 @@ struct AllAgentsView: View {
             ForEach(Self.groups, id: \.0) { status, title in
                 let members = agents.filter { $0.agentStatus == status }
                 if !members.isEmpty {
-                    Section(title) {
+                    Section(LocalizedStringKey(title)) {
                         ForEach(members) { pane in
                             NavigationLink(value: AgentRoute.pane(pane.id)) { AgentRow(snapshot: snapshot, pane: pane) }
                         }

@@ -370,7 +370,7 @@ struct AgentsHomeView: View {
                 // A lone workspace is already the title; its chats still get
                 // a label on a phone to part them from the list above.
                 if current(snapshot) == nil || sidebarSelection == nil {
-                    Text(current(snapshot) == nil ? ws.label : "Chats")
+                    Text(current(snapshot) == nil ? ws.label : String(localized: "Chats"))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.Text.secondary)
                         .textCase(nil)

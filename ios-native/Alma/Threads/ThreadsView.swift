@@ -642,7 +642,7 @@ struct ThreadsView: View {
         // switches to another one (or pairs one more).
         // Beside the Duo's rail the buttons go down the side and leave the
         // top strip to the title, or the top of the screen stands blank.
-        .routeTitle(app.switcherTitle ?? (personalHomeShown ? "Chats" : "Alma"), menuShown: true, inHeading: split) {
+        .routeTitle(app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Alma"), menuShown: true, inHeading: split) {
             MacSwitcherItems { addingMac = true }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -831,7 +831,7 @@ struct ThreadsView: View {
             // an empty screen.
             if !pinned.isEmpty {
                 Section {
-                    GroupHeader(title: "Pinned", symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
+                    GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
                         .pullProbe(!personalOnTop) { pulled(to: $0) }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
