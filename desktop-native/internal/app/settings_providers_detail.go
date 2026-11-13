@@ -178,15 +178,35 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 	if a.client == nil {
 		return
 	}
-	key := ""
-	switch d.typ {
-	case "acp":
-		key = "acp-provider"
-	case "ollama":
-		key = "ollama"
-	}
-	if d.id == "magpie" {
-		key = magpieGatewayAPIKey
+	body := provPredefBody(d, "")
+	client := a.client
+	go func() {
+		_, err := client.ProvCreate(a.ctx, body)
+		a.update(func() {
+			if err != nil {
+				a.showError(err.Error())
+			}
+			a.provLoad(st)
+			a.provModelsChanged()
+		})
+	}()
+}
+
+// provPredefBody is the POST /api/providers body for a predefined
+// provider, with apiKey when given (otherwise the placeholder the type
+// needs, or none).
+func provPredefBody(d *provDef, apiKey string) map[string]any {
+	key := apiKey
+	if key == "" {
+		switch d.typ {
+		case "acp":
+			key = "acp-provider"
+		case "ollama":
+			key = "ollama"
+		}
+		if d.id == "magpie" {
+			key = magpieGatewayAPIKey
+		}
 	}
 	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
 	if d.id == "magpie" {
@@ -206,17 +226,7 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 		}
 		body["acpArgs"] = args
 	}
-	client := a.client
-	go func() {
-		_, err := client.ProvCreate(a.ctx, body)
-		a.update(func() {
-			if err != nil {
-				a.showError(err.Error())
-			}
-			a.provLoad(st)
-			a.provModelsChanged()
-		})
-	}()
+	return body
 }
 
 // provAutoFillACP is the effect that fills a built-in ACP provider's

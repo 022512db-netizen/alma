@@ -2886,6 +2886,15 @@
     },
     "main": {
         "configureProvider": "Please configure at least one AI provider to start chatting",
+        "quickSetup": {
+            "title": "Connect a model to start chatting",
+            "use": "Use",
+            "keyPlaceholder": "Paste an API key",
+            "connect": "Connect",
+            "moreProviders": "More providers",
+            "failed": "Couldn't connect: {{error}}",
+            "noModels": "No models were found for this provider."
+        },
         "heroTitle": "Where shall we begin?",
         "heroSubtitle": "An idea, a half-thought, a paste — Alma takes it from there.",
         "inputPlaceholder": "Type something. Anything.",
@@ -3233,6 +3242,7 @@
         "strudelDocs": "Full documentation at: https://strudel.cc/learn"
     },
     "onboarding": {
+        "skip": "Skip",
         "audioCheck": {
             "title": "Ready to Experience?",
             "description": "This experience includes ambient music and visuals. Are you in an environment where you can play sound, or do you have headphones on?",

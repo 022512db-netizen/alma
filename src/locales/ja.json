@@ -2773,6 +2773,15 @@
     },
     "main": {
         "configureProvider": "チャットを開始するには、少なくとも1つのAIプロバイダーを設定してください",
+        "quickSetup": {
+            "title": "モデルを接続してチャットを始めましょう",
+            "use": "使う",
+            "keyPlaceholder": "API キーを貼り付け",
+            "connect": "接続",
+            "moreProviders": "その他のプロバイダー",
+            "failed": "接続できませんでした: {{error}}",
+            "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。"
+        },
         "heroTitle": "今日は何から始めますか？",
         "heroSubtitle": "思いつき、書きかけ、貼り付け — あとはAlmaにお任せください。",
         "inputPlaceholder": "何か入力してみてください…",
@@ -3120,6 +3129,7 @@
         "strudelDocs": "完全なドキュメントは https://strudel.cc/learn をご覧ください"
     },
     "onboarding": {
+        "skip": "スキップ",
         "audioCheck": {
             "title": "体験を始める準備はできましたか？",
             "description": "この体験にはアンビエントミュージックとビジュアルが含まれています。音を再生できる環境にいますか？またはヘッドフォンを装着していますか？",

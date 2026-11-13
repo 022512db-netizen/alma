@@ -37,6 +37,7 @@ type cvState struct {
 	provChecked bool
 	provModels  int
 	provNone    bool
+	qs          frQsState // fr_quicksetup.go
 
 	date cvDate
 }

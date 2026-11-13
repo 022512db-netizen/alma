@@ -2884,6 +2884,15 @@
     },
     "main": {
         "configureProvider": "请至少配置一个 AI 提供商以开始聊天",
+        "quickSetup": {
+            "title": "连接一个模型，就能开始聊天",
+            "use": "使用",
+            "keyPlaceholder": "粘贴 API Key",
+            "connect": "连接",
+            "moreProviders": "更多提供商",
+            "failed": "连接失败：{{error}}",
+            "noModels": "这个提供商没有可用的模型。"
+        },
         "heroTitle": "今天聊点什么？",
         "heroSubtitle": "一个想法、半句话、一段粘贴——剩下交给 Alma。",
         "inputPlaceholder": "随便说点什么…",
@@ -3231,6 +3240,7 @@
         "strudelDocs": "完整文档请访问：https://strudel.cc/learn"
     },
     "onboarding": {
+        "skip": "跳过",
         "audioCheck": {
             "title": "准备好开始体验了吗？",
             "description": "这段体验包含背景音乐和视觉效果。您是否在一个可以外放声音的环境中，或者已经戴好耳机了？",

@@ -23,19 +23,23 @@ import (
 // replay: the cinematic intro, an audio check, then a slowed looping video
 // under "Alma", the subtitle and Start Now fading in over many seconds.
 
+// The intro is short: Electron's took ~25s before Start Now even began to
+// appear (title at 10s, a 15s button fade) and could only be hurried by
+// pressing Space, which nobody knew. Now Start Now is there in ~5s, and
+// Esc or Skip leaves at any point.
 const (
-	cvOnbTitleDelay    = 10 * time.Second
-	cvOnbTitleFade     = 5 * time.Second
-	cvOnbSubtitleAfter = 3 * time.Second
-	cvOnbSubtitleFade  = 5 * time.Second
-	cvOnbButtonFade    = 15 * time.Second
-	cvOnbButtonAfter   = 2 * time.Second
-	cvOnbExit          = 2500 * time.Millisecond
-	cvOnbAudioFade     = 3 * time.Second
+	cvOnbTitleDelay    = 1500 * time.Millisecond
+	cvOnbTitleFade     = 2 * time.Second
+	cvOnbSubtitleAfter = 500 * time.Millisecond
+	cvOnbSubtitleFade  = 1500 * time.Millisecond
+	cvOnbButtonFade    = time.Second
+	cvOnbButtonAfter   = 0
+	cvOnbExit          = 900 * time.Millisecond
+	cvOnbAudioFade     = 900 * time.Millisecond
 	cvOnbMuteDelay     = time.Second
 	cvOnbMuteFade      = 1500 * time.Millisecond
-	cvOnbRootFade      = 2000 * time.Millisecond // transition-opacity duration-[2000ms]
-	cvMainFade         = 700 * time.Millisecond  // the main wrapper's duration-700
+	cvOnbRootFade      = 800 * time.Millisecond // leaving is quick: no 2s wait after Start Now
+	cvMainFade         = 700 * time.Millisecond // the main wrapper's duration-700
 )
 
 const (
@@ -173,8 +177,9 @@ func (a *App) cvOnbChoose(c *ui.Context, withSound bool) {
 	}
 }
 
-// cvOnbStart is handleStart: the overlay fades over 2s while the main
-// window comes back, the music fades, and after 2.5s onboarding is done.
+// cvOnbStart is handleStart (and Skip/Esc): the overlay fades over 0.8s
+// while the main window comes back, the music fades, and after 0.9s
+// onboarding is done.
 func (a *App) cvOnbStart(c *ui.Context) {
 	st := a.cvApp()
 	o := &st.onb
@@ -397,7 +402,7 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 			a.cvOnbComplete()
 			return
 		}
-		// fadeOutAudio: the volume down to 0 over 3s, linearly.
+		// fadeOutAudio: the volume down to 0 over the exit, linearly.
 		if o.music != nil && !o.muted {
 			k := float64(now.Sub(o.exitAt)) / float64(cvOnbAudioFade)
 			o.music.SetVolume(0.8 * max(0, 1-k))
@@ -420,6 +425,10 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 		if v := root.AnimateWith(cvOnbRootKey{}, target, cvOnbRootFade, twDefault); v < 1 {
 			root.Opacity(v)
 		}
+		// Esc skips the whole intro, from the audio check on.
+		if !o.exiting && root.OverlayShortcut(0, ui.KeyEscape) {
+			a.cvOnbStart(c)
+		}
 		// The window's Space: the next stage, at once.
 		if !o.exiting && root.OverlayShortcut(0, ui.KeySpace) {
 			switch {
@@ -441,10 +450,33 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 			})
 			if o.check == 0 {
 				a.cvOnbAudioCheck(c)
-				return
+			} else {
+				a.cvOnbMain(c, o)
 			}
-			a.cvOnbMain(c, o)
+			if !o.exiting {
+				a.cvOnbSkip(c)
+			}
 		})
+	})
+}
+
+type cvOnbSkipKey struct{}
+
+// cvOnbSkip is the Skip link, bottom right from the first frame: the intro
+// is never a gate.
+func (a *App) cvOnbSkip(c *ui.Context) {
+	label := i18n.T("onboarding.skip", "Skip")
+	b := ui.ButtonBase(c.Key("cv-onb-skip")).Absolute().Right(19.5).Bottom(19.5).Padding(4.875, 13).Radius(999).Label(label)
+	fg := ui.RGBA(255, 255, 255, 0.55)
+	if b.Hovered() {
+		fg = ui.RGBA(255, 255, 255, 0.9)
+	}
+	fg = fadeColor(b, cvOnbSkipKey{}, fg, hoverDuration)
+	if b.Clicked() {
+		a.cvOnbStart(c)
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 	})
 }
 
