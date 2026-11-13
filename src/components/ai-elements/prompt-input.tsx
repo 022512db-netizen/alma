@@ -1632,6 +1632,10 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                         'composer-action !h-9 rounded-md border-none shadow-none transition-colors',
                         '!text-xs font-medium !text-foreground/80 hover:!bg-muted/50 hover:!text-foreground',
                         'justify-between !gap-1.5',
+                        // Last in the composer's tool row: when the row runs out
+                        // of room the model name truncates instead of the chip
+                        // (and its chevron) being clipped off the end.
+                        'min-w-0 shrink',
                         className
                     )}
                 >

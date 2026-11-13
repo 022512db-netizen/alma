@@ -228,7 +228,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                             <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
                                 {currentWorkspace.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
                                 {!isDefaultWorkspace && (
-                                    <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
+                                    <span data-toolbar-label="workspace" className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">
+                                        {workspaceDisplayName(currentWorkspace)}
+                                    </span>
                                 )}
                                 {currentHostDisconnected && <span className="size-1.5 flex-shrink-0 rounded-full bg-amber-500" />}
                             </Action>
@@ -293,7 +295,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         >
                             {currentWorkspace?.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
                             {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
-                                <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
+                                <span data-toolbar-label="workspace" className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">
+                                    {workspaceDisplayName(currentWorkspace)}
+                                </span>
                             )}
                             {currentHostDisconnected && <span className="size-1.5 flex-shrink-0 rounded-full bg-amber-500" />}
                         </Action>

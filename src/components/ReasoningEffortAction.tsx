@@ -94,7 +94,11 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({
                         className={cn('composer-action', isActive || fastOn ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
                         <Lightbulb className="size-4" />
-                        {isActive && <span className="text-[11px] font-medium leading-none">{EFFORT_SHORT_LABEL[value]}</span>}
+                        {isActive && (
+                            <span data-toolbar-label="effort" className="text-[11px] font-medium leading-none">
+                                {EFFORT_SHORT_LABEL[value]}
+                            </span>
+                        )}
                         {fastOn && <Zap className="size-3 fill-current" aria-label={t('reasoning.fast')} />}
                     </Action>
                 </div>

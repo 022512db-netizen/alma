@@ -876,7 +876,10 @@ export function Main() {
     };
 
     return (
-        <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto" {...referenceDropZoneProps}>
+        // Safe centering: if the hero is ever wider or taller than the page,
+        // it starts at the page's left/top edge and scrolls instead of being
+        // cut off on both sides (user report by email).
+        <div ref={pageContainerRef} className="flex h-full items-center-safe justify-center-safe overflow-y-auto" {...referenceDropZoneProps}>
             {/* User-message preview that slides up while the composer slides
                 down. position:fixed so its bottom anchors to where the chat
                 composer lands (bottomPad + composerHeight + gap), independent
@@ -900,7 +903,7 @@ export function Main() {
                     {renderPreviewText(submittedPreview.text)}
                 </motion.div>
             )}
-            <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-8 py-12">
+            <div className="mx-auto flex w-full min-w-0 max-w-2xl flex-col items-center px-8 py-12">
                 <div className={cn('flex w-full flex-col items-center transition-opacity duration-200 ease-out', willLeave && 'pointer-events-none opacity-0')}>
                     <img
                         src={almaLogo}
@@ -927,7 +930,10 @@ export function Main() {
                         width: composerWidth,
                         ['--hero-delay' as string]: heroDelays.instant,
                     }}
-                    className="hero-fade max-w-none will-change-transform"
+                    // Never wider than the hero column while it sits there, so a
+                    // narrower window always narrows the composer; only the
+                    // submit glide to the chat slot may grow past it.
+                    className={cn('hero-fade will-change-transform', willLeave ? 'max-w-none' : 'max-w-full')}
                 >
                     <ReferenceOpenListener />
                     <Composer
@@ -1024,11 +1030,13 @@ export function Main() {
                                             type="button"
                                             onClick={() => handlePillClick(s)}
                                             disabled={isSubmitting}
-                                            className="hero-pop suggestion-chip inline-flex max-w-full items-center justify-center truncate whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                                            className="hero-pop suggestion-chip inline-flex max-w-full items-center justify-center overflow-hidden whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
                                             style={{ ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms` }}
                                             title={s}
                                         >
-                                            {s}
+                                            {/* The text truncates in its own box: as a bare flex
+                                                child it overflowed the centered pill on both sides. */}
+                                            <span className="min-w-0 truncate">{s}</span>
                                         </button>
                                     ))}
                                 </div>

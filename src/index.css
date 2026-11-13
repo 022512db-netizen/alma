@@ -989,6 +989,22 @@
         gap: 0.3125rem;
     }
 
+    /* A narrow composer drops the chips' text labels before it runs out of
+       room: the model name goes first (@xl/toolbar in the combobox), then the
+       workspace name, then the effort level — the icons stay, and so does
+       every control. Outside a composer toolbar the query never matches, so
+       the same actions elsewhere keep their labels. */
+    @container toolbar (width < 32rem) {
+        [data-toolbar-label='workspace'] {
+            display: none;
+        }
+    }
+    @container toolbar (width < 26rem) {
+        [data-toolbar-label='effort'] {
+            display: none;
+        }
+    }
+
     /* Same icon-* exemption as the block above: fixed-geometry icon sizes
        own their padding (p-0), this shape-based guess must not re-add it. */
     [data-slot='button']:not([data-button-size^='icon-']):has(> svg:only-child) {
