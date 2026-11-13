@@ -506,8 +506,8 @@ import {
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
-import { keepServerOwnedRemoteLaunch, languageFromSettingsJson, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
-import { buildCommitMessageInstructions } from './commitMessagePrompt';
+import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
+import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson } from './commitMessagePrompt';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
@@ -31252,7 +31252,7 @@ Never:
 
             const result = await generateText({
                 model: aiModel,
-                instructions: buildCommitMessageInstructions(languageFromSettingsJson(databaseService.getSettings()?.settingsData)),
+                instructions: buildCommitMessageInstructions(commitMessageLanguageFromSettingsJson(databaseService.getSettings()?.settingsData)),
                 messages: [
                     {
                         role: 'user',

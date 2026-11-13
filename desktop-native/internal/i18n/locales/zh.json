@@ -2876,6 +2876,10 @@
                 "ollama": "用 Ollama 在本地运行开源大模型",
                 "cloudflareAiGateway": "通过 Cloudflare AI Gateway 代理 AI 服务商，获得缓存、限流与分析"
             }
+        },
+        "git": {
+            "title": "Git",
+            "commitMessageLanguage": "提交信息语言"
         }
     },
     "main": {

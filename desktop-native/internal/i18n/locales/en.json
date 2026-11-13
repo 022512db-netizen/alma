@@ -2878,6 +2878,10 @@
                 "ollama": "Run open-source LLMs locally with Ollama",
                 "cloudflareAiGateway": "Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics"
             }
+        },
+        "git": {
+            "title": "Git",
+            "commitMessageLanguage": "Commit message language"
         }
     },
     "main": {

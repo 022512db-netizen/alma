@@ -2765,6 +2765,10 @@
                 "ollama": "Ollama でオープンソース LLM をローカル実行",
                 "cloudflareAiGateway": "Cloudflare AI Gateway 経由でプロキシし、キャッシュ・レート制限・分析を利用"
             }
+        },
+        "git": {
+            "title": "Git",
+            "commitMessageLanguage": "コミットメッセージの言語"
         }
     },
     "main": {

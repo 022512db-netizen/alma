@@ -1,25 +1,36 @@
 /**
  * The instructions for "generate commit message" (Changes panel ✨ button).
- * The description is written in the app's language (Settings → General →
- * Language); the Conventional Commits type/scope stay English keywords.
+ * The description's language is its own setting (Settings → Git → Commit
+ * message language, `git.commitMessageLanguage`), not the app's language:
+ * many people run a Chinese UI and keep English history, or the other way
+ * round. Conventional Commits type/scope stay English keywords.
  */
-const LANGUAGE_NAMES: Record<string, string> = {
-    zh: 'Simplified Chinese',
-    'zh-cn': 'Simplified Chinese',
-    'zh-tw': 'Traditional Chinese',
-    'zh-hk': 'Traditional Chinese',
-    ja: 'Japanese',
+export const COMMIT_MESSAGE_LANGUAGES: Record<string, string> = {
     en: 'English',
+    zh: 'Simplified Chinese',
+    'zh-TW': 'Traditional Chinese',
+    ja: 'Japanese',
+    ko: 'Korean',
 };
 
-/** The language a commit message is written in, from general.language; English when unset or unknown. */
-export function commitMessageLanguageName(language: string | null | undefined): string {
-    if (!language) return 'English';
-    const code = language.toLowerCase();
-    return LANGUAGE_NAMES[code] ?? LANGUAGE_NAMES[code.split('-')[0]] ?? 'English';
+/** The language commit messages are written in; English when unset or unknown. */
+export function commitMessageLanguageName(language: unknown): string {
+    if (typeof language !== 'string' || !language) return 'English';
+    return COMMIT_MESSAGE_LANGUAGES[language] ?? 'English';
 }
 
-export function buildCommitMessageInstructions(language: string | null | undefined): string {
+/** git.commitMessageLanguage from a stored settings JSON string. */
+export function commitMessageLanguageFromSettingsJson(json: string | null | undefined): string | undefined {
+    if (!json) return undefined;
+    try {
+        const v = (JSON.parse(json) as { git?: { commitMessageLanguage?: unknown } } | null)?.git?.commitMessageLanguage;
+        return typeof v === 'string' && v ? v : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+export function buildCommitMessageInstructions(language: unknown): string {
     const name = commitMessageLanguageName(language);
     const languageRule =
         name === 'English'
