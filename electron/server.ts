@@ -148,6 +148,7 @@ import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
+import { bareAddress, inboundEmailText } from './channels/email-quote';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
@@ -34293,12 +34294,17 @@ ${result.logs}
         if (!s.routing.email || !agent.mainThreadId()) return;
         const item = databaseService.getInboxItemById(data.id);
         if (!item) return;
+        // The agent must know which address is the user's: a reply quotes the
+        // user's own earlier words (their price, their promise) below the new part.
+        const self = databaseService.getEmailAccountById(item.accountId)?.email?.trim() || undefined;
+        const fromSelf = !!self && bareAddress(item.fromAddr) === bareAddress(self);
         agent
             .inbound({
                 source: 'email',
-                from: item.fromAddr ?? undefined,
+                from: fromSelf ? `the user themselves (${item.fromAddr})` : (item.fromAddr ?? undefined),
+                self,
                 subject: item.subject ?? undefined,
-                text: (item.bodyText || item.snippet || '').slice(0, 20000),
+                text: inboundEmailText(item.bodyText || item.snippet || '', self),
             })
             .catch(err => console.warn('[Personal] email routing failed:', err instanceof Error ? err.message : err));
     }

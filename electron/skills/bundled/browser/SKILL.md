@@ -211,6 +211,22 @@ alma iab cdp Emulation.setEmulatedMedia '{"media":"screen","features":[{"name":"
 
 The In-App Browser drives real pages, so follow the same confirmation rules as any browser action: confirm before submitting forms with external side effects, purchases, deletions, sending messages, or transmitting sensitive data. Local dev pages and read-only navigation do not need confirmation.
 
+### Reading the user's mail (Gmail) — who wrote what
+
+A mailbox holds the user's own messages next to everyone else's, and the page text doesn't say which is which. The inbox row ("Chloe, 我 19") and its snippet come from the conversation's *latest* message, which is often the user's own reply; a message body also quotes the user's earlier words below the new part. Read that way, the user's own price or promise turns into "they offered…", and a conversation waiting on the other side looks like it waits on the user.
+
+So never report a conversation from the inbox list or a bare body dump. Open it, then read it message by message with the bundled script (path relative to this skill's directory):
+
+```bash
+alma iab eval "$(cat scripts/gmail-thread.js)"                # sidebar browser
+alma browser eval <tabId> "$(cat scripts/gmail-thread.js)"    # the user's Chrome
+```
+
+It lists each message with its sender and date, marks the user's own ones `[ME (the user)]` (the account address is in the tab title), and cuts the quoted history. Then:
+- "Who sent it" is only ever the other side. What the user wrote is "you replied / you quoted … at <time>".
+- If the latest message is the user's, the ball is in the other side's court: nothing to do, unless the user promised something they haven't done yet.
+- Other webmail works the same way: find each message's sender element and the account address before saying who said what.
+
 ## PinchTab (Fallback Engine)
 
 Use only when the In-App Browser can't do the job (see the table at the top).

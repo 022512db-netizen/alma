@@ -4169,8 +4169,11 @@ Environment:
             const m = await api('GET', `/api/email/inbox/${id}`);
             if (wantsJson) return prettyPrint(m);
             console.log(`Subject: ${m.subject || '(no subject)'}`);
+            // Which address is the user's: a reply quotes their own earlier words below the new part.
+            const account = (await api('GET', '/api/email/accounts').catch(() => [])).find?.(a => a.id === m.accountId);
             console.log(`From:    ${m.fromAddr || '?'}`);
             console.log(`To:      ${(m.toAddrs || []).join(', ')}`);
+            if (account?.email) console.log(`User:    ${account.email} (the user's own address — text from it, quoted or not, is the user's words, not the sender's)`);
             if (m.ccAddrs?.length) console.log(`Cc:      ${m.ccAddrs.join(', ')}`);
             console.log(`Date:    ${m.date || '?'}`);
             console.log(`Status:  ${m.status}${m.sentAt ? ` (sent ${m.sentAt})` : ''}`);

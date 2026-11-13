@@ -1141,7 +1141,7 @@ export class PersonalAgent {
                 this.state.routes[key] = workThread;
                 run.threadId = workThread;
                 const body = [
-                    `[Incoming ${msg.source}${msg.from ? ` from ${msg.from}` : ''}${msg.subject ? ` — ${msg.subject}` : ''}]`,
+                    `[Incoming ${msg.source}${msg.from ? ` from ${msg.from}` : ''}${msg.self ? ` to the user (${msg.self})` : ''}${msg.subject ? ` — ${msg.subject}` : ''}]`,
                     msg.url ? `Link: ${msg.url}` : '',
                     '',
                     clip(text, 12000),
