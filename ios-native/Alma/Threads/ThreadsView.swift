@@ -275,7 +275,7 @@ struct ThreadsView: View {
     @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
     @State private var dragListWidth: CGFloat?
     private var listWidth: CGFloat {
-        let chosen = dragListWidth ?? (draggedListWidth > 0 ? draggedListWidth : defaultListWidth)
+        let chosen: CGFloat = dragListWidth ?? (draggedListWidth > 0 ? CGFloat(draggedListWidth) : defaultListWidth)
         return min(max(chosen, 260), maxListWidth)
     }
     /// Whether the list is showing. Held here: left to itself, the split

@@ -954,7 +954,7 @@ final class Rescorer: @unchecked Sendable {
     func finish(within limit: Duration) async -> String? {
         let tail: [Float] = lock.withLock {
             closed = true
-            tail = Double(pending.count) / Double(Self.rate)
+            self.tail = Double(pending.count) / Double(Self.rate)
             return pending
         }
         return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in

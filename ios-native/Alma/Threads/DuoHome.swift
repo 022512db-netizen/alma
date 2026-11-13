@@ -148,8 +148,12 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        primary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
-        secondary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
+        // Only from the screen: under a full-screen page this controller is
+        // off it, and may read the compact width an iPhone has by default.
+        if view.window != nil {
+            primary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
+            secondary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
+        }
         (folded ? foldHost?.controller : split)?.view.frame = view.bounds
         layoutColumns()
     }

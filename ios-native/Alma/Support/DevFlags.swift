@@ -53,6 +53,9 @@ enum DevFlags {
     /// waiting, "empty" answers with no windows, "window" shows a window
     /// already targeted, "closed" has that window close. Without a pairing
     /// the Computer page opens on its own.
+    /// The stand-in Computer page presented through `pageSheet`, as the
+    /// chats list presents it, rather than as the root view.
+    static let screenPaged = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PAGED"] != nil
     static let screenWindows: String = {
         let v = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_WINDOWS"] ?? ""
         return v == "1" ? "picker" : v
@@ -112,6 +115,7 @@ enum DevFlags {
     static let screenFakeFrame = false
     static let screenLocked = false
     static let screenWindows = ""
+    static let screenPaged = false
     static let screenMouse = ""
     static let screenPIP = false
     static let browserPIP = false

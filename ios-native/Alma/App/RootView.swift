@@ -121,13 +121,35 @@ private struct DevOpenLinkSurface: View {
 private struct DevComputerSurface: View {
     @AppEnvironment private var app
     @State private var live: ScreenLiveModel?
+    @State private var paged: ScreenLiveModel?
+    @State private var narrowed = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
-            if let live { ComputerSheet(live: live) {} }
+            if let live, !DevFlags.screenPaged { ComputerSheet(live: live) {} }
         }
-        .onAppear { if live == nil { live = ScreenLiveModel(app: app) } }
+        // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
+        .pageSheet(item: $paged) { (m: ScreenLiveModel) in
+            ComputerSheet(live: m) {}
+        }
+        // ALMA_DEV_SCREEN_PAGED=narrow: the list under the page goes compact
+        // for a moment while the picker is up, as an iPhone Duo's column does
+        // once the full-screen page has taken it off the screen.
+        .environment(\.horizontalSizeClass, narrowed ? .compact : sizeClass)
+        .onAppear {
+            if live == nil { live = ScreenLiveModel(app: app) }
+            if DevFlags.screenPaged { paged = live }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PAGED"] == "narrow" {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(2500))
+                    narrowed = true
+                    try? await Task.sleep(for: .milliseconds(150))
+                    narrowed = false
+                }
+            }
+        }
     }
 }
 
