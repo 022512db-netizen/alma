@@ -506,7 +506,8 @@ import {
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
-import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
+import { keepServerOwnedRemoteLaunch, languageFromSettingsJson, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
+import { buildCommitMessageInstructions } from './commitMessagePrompt';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
@@ -31251,19 +31252,7 @@ Never:
 
             const result = await generateText({
                 model: aiModel,
-                instructions: `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
-
-Format: <type>(<optional scope>): <description>
-
-Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-
-Rules:
-- Use imperative mood ("add" not "added")
-- Keep the first line under 72 characters
-- Be specific but concise
-- Do NOT include quotes around the message
-- Do NOT include any explanation, just output the commit message directly
-- If changes span multiple areas, focus on the most significant change`,
+                instructions: buildCommitMessageInstructions(languageFromSettingsJson(databaseService.getSettings()?.settingsData)),
                 messages: [
                     {
                         role: 'user',
