@@ -267,6 +267,12 @@ func (w *bpgWidget) create() {
 		v, err := win.NewWebView(mygo.WebViewOptions{
 			Page:        mygo.PageOptions{Untrusted: true, PreloadScript: bpgPrelude},
 			Transparent: true,
+			// The widget is as tall as its document (widget-resize), so
+			// its page never scrolls: the wheel over it scrolls the
+			// conversation, as over any other block. Without this the
+			// page took every notch on Windows and the chat stopped
+			// scrolling under the pointer.
+			ScrollToContainer: true,
 		})
 		if err != nil {
 			return

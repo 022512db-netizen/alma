@@ -56,7 +56,9 @@ func main() {
 			CornerRadius:         app.VbWindowCornerRadius(), // Layout.tsx rounded-[26px] on macOS
 			Content:              ui.View(a.View),
 		}
-		a.Gd1ClientOnly(launchSettings()) // gd1_launch.go: no backend, no ports, no local database writes
+		a.Gd1ClientOnly(launchSettings())  // gd1_launch.go: no backend, no ports, no local database writes
+		a.Gd1LaunchTheme(launchSettings()) // gd1_launch_theme.go: open in Alma's theme, not the system's
+		opts.BackgroundColor = a.WindowBackground()
 		opensLocal := a.Gd1OpensLocal()
 		first := opts
 		first.Hidden = !opensLocal // a remembered host opens instead (or asks first)
@@ -64,6 +66,7 @@ func main() {
 		a.C3SetMainWindowFactory(func() *mygo.Window { // tray Show Alma recreates a destroyed window
 			o := opts
 			o.Content = ui.View(a.View)
+			o.BackgroundColor = a.WindowBackground()
 			return mygo.NewWindow(o)
 		})
 		a.Attach(win)
