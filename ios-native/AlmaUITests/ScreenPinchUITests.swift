@@ -8,7 +8,10 @@ final class ScreenPinchUITests: XCTestCase {
 
     private func launch(_ env: [String: String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = env
+        // Each test ends by killing the app; that is not a launch that failed.
+        app.launchEnvironment = env.merging(["ALMA_DEV_NO_SAFE_MODE": "1"]) { a, _ in a }
+        // The checks read English labels, whatever the simulator speaks.
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         return app
     }
@@ -77,7 +80,7 @@ final class ScreenPinchUITests: XCTestCase {
     /// The way people get there: the picker, a window, then the pinch.
     private func chooseWindow(_ env: [String: String]) -> XCUIApplication {
         let app = launch(env.merging(["ALMA_DEV_SCREEN_WINDOWS": "picker"]) { a, _ in a })
-        let card = app.buttons["Safari, Apple Developer Documentation"]
+        let card = app.buttons["Safari, Apple Developer Documentation"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "no window list")
         card.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the picker stayed up")
@@ -113,4 +116,66 @@ final class ScreenPinchUITests: XCTestCase {
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         XCTAssertGreaterThan(stage.frame.width * stage.frame.height, before.width * before.height * 1.2)
     }
+
+    // MARK: The keyboard
+
+    /// Mean per-channel difference (0…255) between two shots over a rect.
+    private func difference(_ a: XCUIScreenshot, _ b: XCUIScreenshot, in r: CGRect) -> Double {
+        func pixels(_ shot: XCUIScreenshot) -> [UInt8] {
+            let img = shot.image
+            guard let cg = img.cgImage else { return [] }
+            let k = CGFloat(cg.width) / img.size.width
+            let px = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
+            guard let crop = cg.cropping(to: px) else { return [] }
+            var data = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+            guard let ctx = CGContext(data: &data, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+            return data
+        }
+        let x = pixels(a), y = pixels(b)
+        guard !x.isEmpty, x.count == y.count else { return 255 }
+        var sum = 0
+        for i in stride(from: 0, to: x.count, by: 4) {
+            sum += abs(Int(x[i]) - Int(y[i])) + abs(Int(x[i + 1]) - Int(y[i + 1])) + abs(Int(x[i + 2]) - Int(y[i + 2]))
+        }
+        return Double(sum) / Double(x.count / 4 * 3)
+    }
+
+    /// The keyboard coming up only covers the bottom of the picture: the
+    /// part still in sight is the same picture at the same place, its zoom
+    /// kept (the 1× fit shrank to the shorter room and moved, before).
+    private func keyboardKeepsPicture(pinch: Bool) {
+        let app = launch(["ALMA_DEV_SCREEN_MOUSE": "touch"])
+        let stage = app.otherElements["screen.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 20), "no stage")
+        sleep(3)
+        if pinch {
+            stage.pinch(withScale: 2.5, velocity: 2)
+            XCTAssertTrue(app.buttons["screen.zoomReset"].waitForExistence(timeout: 3), "the pinch did not zoom")
+            sleep(1)
+        }
+        let show = app.buttons["Show Keyboard"]
+        let hide = app.buttons["Hide Keyboard"]
+        if hide.exists { hide.tap(); sleep(1) }
+        XCTAssertTrue(show.waitForExistence(timeout: 5), "no keyboard button: \(app.buttons.allElementsBoundByIndex.map { $0.label })")
+        let box = stage.frame
+        let before = XCUIScreen.main.screenshot()
+        add(XCTAttachment(screenshot: before))
+        show.tap()
+        // No software keyboard means the simulator's hardware keyboard is
+        // connected: nothing would take the room's bottom.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the software keyboard never came up")
+        sleep(1)
+        let after = XCUIScreen.main.screenshot()
+        add(XCTAttachment(screenshot: after))
+        if pinch { XCTAssertTrue(app.buttons["screen.zoomReset"].exists, "the keyboard undid the zoom") }
+        // The top of the box, well clear of the keyboard and its bar.
+        let top = CGRect(x: box.minX + 4, y: box.minY + 4, width: box.width - 8, height: min(box.height * 0.25, 80))
+        let d = difference(before, after, in: top)
+        XCTAssertLessThan(d, 4, "the picture moved or changed size when the keyboard came up (mean difference \(d))")
+    }
+
+    func testKeyboardKeepsZoom() { keyboardKeepsPicture(pinch: true) }
+    func testKeyboardKeepsFit() { keyboardKeepsPicture(pinch: false) }
 }

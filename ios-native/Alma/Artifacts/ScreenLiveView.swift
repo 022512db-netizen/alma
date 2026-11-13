@@ -817,6 +817,9 @@ struct ScreenStage: View {
     @Binding var zoom: PageZoom
     var interactive = true
     @Environment(\.displayScale) private var displayScale
+    /// The room as it was before the keyboard came up: only its width, or
+    /// a taller room, replaces it.
+    @State private var steady: CGSize = .zero
 
     private var aspect: CGFloat {
         let size = live.displaySize
@@ -832,15 +835,22 @@ struct ScreenStage: View {
             // the box it shows through grows with it, up to the room, so a
             // phone held upright stops looking at a strip of a magnified
             // desktop and sees as much of it as the screen can hold.
+            //
+            // The keyboard coming up takes the bottom of the room, nothing
+            // else: the picture keeps its size, its zoom and its place on
+            // the screen, laid out in the room as it was, and the keyboard
+            // covers what was under it. Dragging brings that part up.
+            // Laying it out in the shorter room shrank the 1× picture and
+            // moved it, a zoom along with it.
             GeometryReader { room in
-                let fit = Self.fit(aspect, in: room.size)
-                let viewport = CGSize(width: min(room.size.width, fit.width * zoom.scale),
-                                      height: min(room.size.height, fit.height * zoom.scale))
+                let g = Self.layout(aspect, room: room.size, steady: steady, scale: zoom.scale)
+                let fit = g.fit
+                let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
                     layers
                         .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
-                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, longPress: true,
+                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
                                      pointer: live.mouseMode ? { live.cursor } : nil) { event in
                         switch event {
                         case .tap(let p):
@@ -880,11 +890,20 @@ struct ScreenStage: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
-                .frame(width: room.size.width, height: room.size.height)
-                // The room changed shape (the phone turned): a zoom
-                // measured in the old one no longer lines up.
-                .onChange(of: room.size) { _, _ in
-                    if zoom.scale != 1 { zoom = PageZoom() }
+                .frame(width: g.room.width, height: g.room.height)
+                .frame(width: room.size.width, height: room.size.height, alignment: .top)
+                .clipped()
+                .onChange(of: room.size, initial: true) { _, size in
+                    let turned = steady != .zero && size.width != steady.width
+                    if steady.width != size.width || size.height > steady.height { steady = size }
+                    // The room changed shape (the phone turned): a zoom
+                    // measured in the old one no longer lines up.
+                    if turned, zoom.scale != 1 { zoom = PageZoom(); return }
+                    // The keyboard went down: what it covered must be
+                    // picture again, not black.
+                    let now = Self.layout(aspect, room: size, steady: steady, scale: zoom.scale)
+                    let floor = now.viewport.height - now.covered - now.fit.height * zoom.scale
+                    if zoom.offset.height < floor { zoom.offset.height = min(0, floor) }
                 }
                 // How big the picture is shown: the Mac sends no more.
                 .task(id: CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale)) {
@@ -901,6 +920,24 @@ struct ScreenStage: View {
                 .background(Color.black)
                 .transaction { $0.animation = nil }
         }
+    }
+
+    struct Layout {
+        /// The room the picture is laid out in: the steady one while the
+        /// keyboard has taken the bottom of the real one.
+        var room: CGSize
+        var fit: CGSize
+        var viewport: CGSize
+        /// How much of the box's bottom the keyboard hides.
+        var covered: CGFloat
+    }
+
+    static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat) -> Layout {
+        let laid = steady.width == room.width && steady.height > room.height ? steady : room
+        let fit = fit(aspect, in: laid)
+        let viewport = CGSize(width: min(laid.width, fit.width * scale), height: min(laid.height, fit.height * scale))
+        let top = (laid.height - viewport.height) / 2
+        return Layout(room: laid, fit: fit, viewport: viewport, covered: max(0, top + viewport.height - room.height))
     }
 
     /// The picture at 1×: as wide as the room allows, or as tall.

@@ -113,6 +113,9 @@ struct PageTouchSurface: UIViewRepresentable {
     /// past the 1× box (the Mac screen fills the room as it is zoomed);
     /// nil keeps it the size of the page at 1×.
     var viewport: CGSize? = nil
+    /// How much of the box's bottom is out of sight (under the keyboard):
+    /// the view may slide that much further up, to bring it into sight.
+    var covered: CGFloat = 0
     /// Report a held finger as `.longPress` (off for the browser, whose
     /// pages have no right-click to speak of).
     var longPress = false
@@ -155,6 +158,7 @@ struct PageTouchSurface: UIViewRepresentable {
         let c = context.coordinator
         c.size = size
         c.viewport = viewport ?? size
+        c.covered = covered
         c.pageSize = pageSize
         c.zoom = _zoom
         c.onEvent = onEvent
@@ -165,6 +169,7 @@ struct PageTouchSurface: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var size: CGSize = .zero
         var viewport: CGSize = .zero
+        var covered: CGFloat = 0
         var pageSize: CGSize = .zero
         var zoom: Binding<PageZoom> = .constant(PageZoom())
         var onEvent: (Event) -> Void = { _ in }
@@ -228,7 +233,7 @@ struct PageTouchSurface: UIViewRepresentable {
         /// inside the box, and its far edge never leaves it.
         private func clamp(_ offset: CGSize, scale: CGFloat) -> CGSize {
             CGSize(width: min(0, max(viewport.width - size.width * scale, offset.width)),
-                   height: min(0, max(viewport.height - size.height * scale, offset.height)))
+                   height: min(0, max(viewport.height - covered - size.height * scale, offset.height)))
         }
 
         /// Slide the zoomed view by `d`; whatever it cannot take (the view
@@ -510,10 +515,11 @@ struct PageTouchSurface: UIViewRepresentable {
             var z = zoom.wrappedValue
             guard z.scale > 1, pageScale > 0 else { return }
             let box = CGPoint(x: p.x / pageScale * z.scale + z.offset.width, y: p.y / pageScale * z.scale + z.offset.height)
-            let mx = min(48, viewport.width / 5), my = min(48, viewport.height / 5)
+            let seen = max(viewport.height - covered, 1)
+            let mx = min(48, viewport.width / 5), my = min(48, seen / 5)
             var o = z.offset
             if box.x < mx { o.width += mx - box.x } else if box.x > viewport.width - mx { o.width -= box.x - (viewport.width - mx) }
-            if box.y < my { o.height += my - box.y } else if box.y > viewport.height - my { o.height -= box.y - (viewport.height - my) }
+            if box.y < my { o.height += my - box.y } else if box.y > seen - my { o.height -= box.y - (seen - my) }
             o = clamp(o, scale: z.scale)
             guard o != z.offset else { return }
             z.offset = o
