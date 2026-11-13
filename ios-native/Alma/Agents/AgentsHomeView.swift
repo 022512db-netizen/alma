@@ -85,6 +85,7 @@ struct AgentsHomeView: View {
     /// pinned (tab ids, one per line).
     @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
     @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
+    @State private var folds = SectionFolds()
     /// The tab open beside an iPad's sidebar stays in the section it was
     /// opened from until another is opened: it never moves under you.
     @State private var pin: (tab: String, working: Bool)?
@@ -305,11 +306,12 @@ struct AgentsHomeView: View {
             if !needsYouFolded {
                 ForEach(rows, id: \.tab.id) { row in
                     tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
+                        .foldingRow(folds, "needsYou")
                 }
             }
         } header: {
             if !rows.isEmpty {
-                foldHeader("Needs You", count: rows.count, folded: $needsYouFolded)
+                foldHeader("Needs You", key: "needsYou", count: rows.count, folded: $needsYouFolded)
             }
         }
         .listSectionSeparator(.hidden)
@@ -341,11 +343,11 @@ struct AgentsHomeView: View {
         let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot)
         Section {
             if !pinnedFolded {
-                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
+                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned") }
             }
         } header: {
             if !tabs.isEmpty {
-                foldHeader("Pinned", count: tabs.count, folded: $pinnedFolded)
+                foldHeader("Pinned", key: "pinned", count: tabs.count, folded: $pinnedFolded)
             }
         }
         .listSectionSeparator(.hidden)
@@ -404,6 +406,7 @@ struct AgentsHomeView: View {
                 ForEach(split.working) { tab in
                     tabRow(tab, snapshot: snapshot)
                         .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
+                        .foldingRow(folds, "working")
                 }
             }
             if starting != nil {
@@ -414,46 +417,26 @@ struct AgentsHomeView: View {
             }
         } header: {
             if !split.working.isEmpty || starting != nil {
-                foldHeader("Working", count: split.working.count, folded: $workingFolded)
+                foldHeader("Working", key: "working", count: split.working.count, folded: $workingFolded)
             }
         }
         .listSectionSeparator(.hidden)
         Section {
             if !settledFolded {
-                ForEach(split.settled) { tab in tabRow(tab, snapshot: snapshot) }
+                ForEach(split.settled) { tab in tabRow(tab, snapshot: snapshot).foldingRow(folds, "settled") }
             }
         } header: {
             if !split.settled.isEmpty {
-                foldHeader("Settled", count: split.settled.count, folded: $settledFolded)
+                foldHeader("Settled", key: "settled", count: split.settled.count, folded: $settledFolded)
             }
         }
         .listSectionSeparator(.hidden)
     }
 
-    private func foldHeader(_ title: LocalizedStringKey, count: Int, folded: Binding<Bool>) -> some View {
-        Button {
-            withAnimation(Motion.snappy) { folded.wrappedValue.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Text(title)
-                if folded.wrappedValue {
-                    Text(count, format: .number)
-                        .fontWeight(.regular)
-                        .monospacedDigit()
-                        .transition(.opacity.combined(with: .scale(0.8)))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
-            }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Theme.Text.secondary)
-            .contentShape(Rectangle())
+    private func foldHeader(_ title: LocalizedStringKey, key: String, count: Int, folded: Binding<Bool>) -> some View {
+        FoldHeader(title: title, count: count, folded: folds.looksFolded(key, folded.wrappedValue)) {
+            folds.toggle(key, folded: folded)
         }
-        .buttonStyle(.plain)
-        .textCase(nil)
-        .accessibilityValue(folded.wrappedValue ? "Collapsed" : "Expanded")
     }
 
     private func move(_ tabs: [HerdrTab], from: IndexSet, to offset: Int) {
