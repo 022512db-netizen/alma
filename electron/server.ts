@@ -311,6 +311,7 @@ import {
     getForcedResponsesReasoningOptions,
     getGoogleThinkingConfig,
     getOpenAICompatibleOptionsKey,
+    shouldSendOpenAIPromptCacheKey,
 } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
@@ -22521,14 +22522,14 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 if (isOpenAIProvider) {
                     const openaiReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
 
-                    // promptCacheKey is a custom extension field that causes strict compatible APIs
-                    // (like Volcengine Doubao) to fail with "unknown field prompt_cache_key".
-                    // We should only send it to the official OpenAI API or known supported ones.
-                    const isCompatibleAPI =
-                        isCustomOpenAIProvider ||
-                        provider?.type === 'volcengine' ||
-                        (provider?.type === 'openai' && provider?.baseURL && !provider.baseURL.includes('api.openai.com'));
-                    const shouldSendPromptCacheKey = !isCompatibleAPI;
+                    // Responses transports send the thread id as prompt_cache_key behind
+                    // any base URL (relays route on it too); Chat-format compatible APIs
+                    // like Volcengine Doubao reject it as an unknown field.
+                    const shouldSendPromptCacheKey = shouldSendOpenAIPromptCacheKey({
+                        providerType: provider?.type ?? null,
+                        pluginSdkType: pluginSdkType ?? null,
+                        customApiFormat: customProviderFormat,
+                    });
 
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),

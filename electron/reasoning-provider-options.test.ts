@@ -8,6 +8,7 @@ import {
     getOpenAICompatibleOptionsKey,
     wrapFetchWithGoogleThinkingLevelFallback,
     mergeProviderOptions,
+    shouldSendOpenAIPromptCacheKey,
     type ReasoningProviderContext,
 } from './reasoning-provider-options';
 
@@ -265,5 +266,27 @@ describe('wrapFetchWithGoogleThinkingLevelFallback', () => {
         });
         expect(res2.status).toBe(400);
         expect(calls).toBe(2);
+    });
+});
+
+describe('shouldSendOpenAIPromptCacheKey', () => {
+    const ctx = (providerType: string | null, customApiFormat: string | null = null, pluginSdkType: string | null = null) => ({
+        providerType,
+        customApiFormat,
+        pluginSdkType,
+    });
+
+    it('sends the key on every Responses transport, relays included', () => {
+        // An OpenAI provider pointed at a relay base URL is still Responses:
+        // without the key the relay spreads a thread over upstream accounts.
+        expect(shouldSendOpenAIPromptCacheKey(ctx('openai'))).toBe(true);
+        expect(shouldSendOpenAIPromptCacheKey(ctx('custom', 'openai-responses'))).toBe(true);
+        expect(shouldSendOpenAIPromptCacheKey(ctx(null, null, 'openai'))).toBe(true);
+    });
+
+    it('keeps it off Chat-format compatible APIs that reject unknown fields', () => {
+        expect(shouldSendOpenAIPromptCacheKey(ctx('custom', 'openai-chat'))).toBe(false);
+        expect(shouldSendOpenAIPromptCacheKey(ctx('volcengine'))).toBe(false);
+        expect(shouldSendOpenAIPromptCacheKey(ctx(null, null, 'openai-compatible'))).toBe(false);
     });
 });

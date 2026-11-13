@@ -213,6 +213,25 @@ export function getForcedResponsesReasoningOptions(modelId: string): JSONObject 
     return sdkKnowsReasoning ? {} : { forceReasoning: true, systemMessageMode: 'system' };
 }
 
+/**
+ * Whether the `openai` options may carry `promptCacheKey` (sent as
+ * `prompt_cache_key`). OpenAI only reuses a cached prefix on the machine the
+ * request lands on; the key keeps a thread's turns together, and relays that
+ * pool several upstream accounts use it to stick a session to one account.
+ * Codex always sends its conversation id here.
+ *
+ * Every Responses transport takes the field, behind any base URL: the
+ * `openai` provider type (always Responses) and custom `openai-responses`
+ * providers. Only Chat Completions-format compatible APIs are left out —
+ * strict ones (Volcengine Doubao) reject it as an unknown field.
+ */
+export function shouldSendOpenAIPromptCacheKey(ctx: { providerType: string | null; pluginSdkType: string | null; customApiFormat: string | null }): boolean {
+    if (ctx.providerType === 'openai' || ctx.providerType === 'copilot') return true;
+    if (ctx.providerType === 'custom') return ctx.customApiFormat === 'openai-responses';
+    if (ctx.providerType === 'volcengine') return false;
+    return ctx.pluginSdkType === 'openai';
+}
+
 export type ReasoningProviderContext = {
     providerId: string;
     modelId: string;
