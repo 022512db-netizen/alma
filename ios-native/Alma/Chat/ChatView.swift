@@ -1055,7 +1055,7 @@ struct ChatView: View {
     /// Upload the marked-up image and send the edit instruction as a message,
     /// closing whatever presented the annotator once the upload is in.
     private func sendImageEdit(_ result: ImageAnnotation.Result, close: @MainActor () -> Void) async throws {
-        guard let api = app.api else { throw APIError(status: 0, message: "Not connected to the computer.") }
+        guard let api = app.api else { throw APIError(status: 0, message: String(localized: "Not connected to the computer.")) }
         let uploaded = try await api.uploadImage(result.data, mediaType: result.mediaType)
         let text = ImageEditInstruction.build(marks: result.marks, note: result.note, sourcePath: uploaded.filePath)
         Haptics.notify(.success)

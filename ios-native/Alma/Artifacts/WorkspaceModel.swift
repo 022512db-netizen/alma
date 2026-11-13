@@ -169,7 +169,7 @@ final class WorkspaceModel {
         guard let id = workspaceId else { filesLoaded = true; return }
         // No link to the Mac yet: say so, rather than show the project as empty.
         guard let api = self.api else {
-            if files.isEmpty { filesError = "Not connected to your computer." }
+            if files.isEmpty { filesError = String(localized: "Not connected to your computer.") }
             filesLoaded = true
             return
         }
@@ -254,12 +254,12 @@ extension WorkspaceModel: FileSource {
     var hasNoFolder: Bool { workspaceMissing || workspaceId == nil }
 
     func fileContent(_ path: String) async throws -> FileContent {
-        guard let api, let workspaceId else { throw APIError(status: 0, message: "No workspace.") }
+        guard let api, let workspaceId else { throw APIError(status: 0, message: String(localized: "No workspace.")) }
         return try await api.fileContent(workspaceId: workspaceId, path: path)
     }
 
     func fileBytes(_ path: String) async throws -> Data {
-        guard let api, let workspaceId else { throw APIError(status: 0, message: "No workspace.") }
+        guard let api, let workspaceId else { throw APIError(status: 0, message: String(localized: "No workspace.")) }
         return try await api.fileBytes(workspaceId: workspaceId, path: path)
     }
 

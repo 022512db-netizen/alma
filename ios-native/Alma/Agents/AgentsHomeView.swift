@@ -152,7 +152,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark") {
+        .routeTitle(current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark") {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -186,8 +186,8 @@ struct AgentsHomeView: View {
                             withAnimation(Motion.snappy) { editMode = .active }
                         }
                         .disabled(snapshot.tabs.count < 2)
-                        sortMenu("Sort Chats", selection: $chatSort)
-                        if workspaceID == nil { sortMenu("Sort Spaces", selection: $spaceSort) }
+                        sortMenu(String(localized: "Sort Chats"), selection: $chatSort)
+                        if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
@@ -263,7 +263,7 @@ struct AgentsHomeView: View {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
                     if heading {
-                        RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, mark: "HerdrMark") {
+                        RouteHeading(title: current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, mark: "HerdrMark") {
                             spaceMenu(snapshot)
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
@@ -856,7 +856,7 @@ private struct TabRow: View {
             parts.append(title)
         }
         if let cwd = pane?.shortCwd { parts.append(cwd) }
-        if count > 1 { parts.append("\(count) panes") }
+        if count > 1 { parts.append(String(localized: "\(count) panes")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -875,7 +875,7 @@ private struct WorkspaceBar<Menu: View>: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip("All", id: "", waiting: false)
+                    chip(String(localized: "All"), id: "", waiting: false)
                     ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
                         chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
                             .contextMenu { menu(ws) }
@@ -1063,7 +1063,7 @@ struct AgentTabView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
-        .navigationTitle(tab?.displayName ?? "Tab")
+        .navigationTitle(tab?.displayName ?? String(localized: "Tab"))
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if tab == nil, app.agents?.connected == true {
@@ -1109,7 +1109,7 @@ private struct NewWorkspaceSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name, prompt: Text(defaultName.isEmpty ? "Name" : defaultName))
+                    TextField("Name", text: $name, prompt: Text(defaultName.isEmpty ? String(localized: "Name") : defaultName))
                         .focused($nameFocused)
                         .submitLabel(.done)
                     TextField("Folder", text: $folder, prompt: Text("~/projects/app"))

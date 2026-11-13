@@ -125,15 +125,15 @@ private struct AgentStepsGroup: View {
     }
 
     private static func phrase(_ kind: Kind, _ n: Int) -> String {
-        let s = n == 1 ? "" : "s"
+        let one = n == 1
         return switch kind {
-        case .command: "ran \(n) command\(s)"
-        case .edit: "edited \(n) file\(s)"
-        case .read: "read \(n) file\(s)"
-        case .search: n == 1 ? "searched once" : "searched \(n) times"
-        case .web: "looked up \(n) page\(s)"
-        case .agent: "ran \(n) subagent\(s)"
-        case .other: "\(n) other step\(s)"
+        case .command: one ? String(localized: "ran 1 command") : String(localized: "ran \(n) commands")
+        case .edit: one ? String(localized: "edited 1 file") : String(localized: "edited \(n) files")
+        case .read: one ? String(localized: "read 1 file") : String(localized: "read \(n) files")
+        case .search: one ? String(localized: "searched once") : String(localized: "searched \(n) times")
+        case .web: one ? String(localized: "looked up 1 page") : String(localized: "looked up \(n) pages")
+        case .agent: one ? String(localized: "ran 1 subagent") : String(localized: "ran \(n) subagents")
+        case .other: one ? String(localized: "1 other step") : String(localized: "\(n) other steps")
         }
     }
 
@@ -148,7 +148,7 @@ private struct AgentStepsGroup: View {
             }
             counts[kind, default: 0] += 1
         }
-        let line = Kind.allCases.compactMap { k in counts[k].map { phrase(k, $0) } }.joined(separator: ", ")
+        let line = Kind.allCases.compactMap { k in counts[k].map { phrase(k, $0) } }.joined(separator: String(localized: ", "))
         return line.prefix(1).uppercased() + line.dropFirst()
     }
 }
@@ -534,7 +534,7 @@ struct SlashCommand: Equatable {
     }
 
     var symbol: String { name == "/loop" ? "infinity" : "command" }
-    var kind: String? { name == "/loop" ? "Recurring" : nil }
+    var kind: String? { name == "/loop" ? String(localized: "Recurring") : nil }
 }
 
 /// How many times each slash command had run, by item id. A command that
@@ -655,7 +655,7 @@ private struct CommandRerunLine: View {
                     Text(command.name)
                         .font(.system(.caption, design: .monospaced).weight(.semibold))
                         .foregroundStyle(Theme.Text.primary.opacity(0.75))
-                    Text(time.map { "run \(run) · \($0.formatted(date: .omitted, time: .shortened))" } ?? "run \(run)")
+                    Text(time.map { String(localized: "run \(run) · \($0.formatted(date: .omitted, time: .shortened))") } ?? String(localized: "run \(run)"))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .rotationEffect(.degrees(open ? 180 : 0))
@@ -717,7 +717,7 @@ private struct TeammateView: View {
                     Image(systemName: "bubble.left")
                         .font(.caption)
                         .foregroundStyle(Theme.Text.secondary)
-                    Text(verbatim: "Message from @\(item.from ?? "?")")
+                    Text(String(localized: "Message from @\(item.from ?? "?")"))
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                         .layoutPriority(1)

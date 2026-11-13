@@ -15,7 +15,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var displayTitle: String { Self.displayTitle(title) }
     static func displayTitle(_ title: String) -> String {
         let t = title.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty || t == untitled ? "New chat" : t
+        return t.isEmpty || t == untitled ? String(localized: "New chat") : t
     }
     var model: String?
     /// The chat's own thinking level, as the Mac composer last set it.

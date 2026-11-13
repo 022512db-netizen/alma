@@ -1,0 +1,8 @@
+/* The agents Live Activity (AgentsLiveActivity.swift). The widget extension
+   doesn't see the app's strings, so it carries its own. */
+"Agents" = "Agent";
+"Needs your input" = "需要你的输入";
+"Working" = "工作中";
+"All done" = "全部完成";
+"%lld waiting" = "%lld 个在等你";
+"%lld working" = "%lld 个工作中";

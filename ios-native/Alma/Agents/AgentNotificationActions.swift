@@ -17,11 +17,11 @@ enum AgentNotificationAction: String, CaseIterable {
     /// Allow and Reply act on the Mac, so they want the phone unlocked;
     /// Deny only stops something.
     static var categories: Set<UNNotificationCategory> {
-        let allow = UNNotificationAction(identifier: Self.allow.rawValue, title: "Allow", options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: Self.deny.rawValue, title: "Deny", options: [.destructive])
+        let allow = UNNotificationAction(identifier: Self.allow.rawValue, title: String(localized: "Allow"), options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: Self.deny.rawValue, title: String(localized: "Deny"), options: [.destructive])
         let reply = UNTextInputNotificationAction(
-            identifier: Self.reply.rawValue, title: "Reply", options: [.authenticationRequired],
-            textInputButtonTitle: "Send", textInputPlaceholder: "Message"
+            identifier: Self.reply.rawValue, title: String(localized: "Reply"), options: [.authenticationRequired],
+            textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Message")
         )
         return [
             UNNotificationCategory(identifier: blockedCategory, actions: [allow, deny], intentIdentifiers: []),
@@ -68,18 +68,18 @@ extension AppModel {
         Log.app.info("notification action \(action.rawValue) → pane \(paneID)")
         // Another paired Mac's agent: not switched to from the background.
         if let mac = info.mac, let key = pairing?.pushKey, key != mac {
-            return Self.couldNotAnswer(info, "It's on another device. Open Alma to answer.")
+            return Self.couldNotAnswer(info, String(localized: "It's on another device. Open Alma to answer."))
         }
         resume()
-        guard let agents else { return Self.couldNotAnswer(info, "Alma isn't paired with this device.") }
+        guard let agents else { return Self.couldNotAnswer(info, String(localized: "Alma isn't paired with this device.")) }
         // The tunnel may have died while the phone slept: one more go.
         for attempt in 0..<2 {
             do {
                 switch action {
                 case .allow, .deny:
-                    guard let screen = info.screen else { return Self.couldNotAnswer(info, "Open Alma to answer.") }
+                    guard let screen = info.screen else { return Self.couldNotAnswer(info, String(localized: "Open Alma to answer.")) }
                     if try await !agents.answer(paneID: paneID, allow: action == .allow, screen: screen) {
-                        return Self.couldNotAnswer(info, "The question changed. Open Alma to see it.")
+                        return Self.couldNotAnswer(info, String(localized: "The question changed. Open Alma to see it."))
                     }
                 case .reply:
                     guard let words = text?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return }
@@ -95,7 +95,7 @@ extension AppModel {
 
     private static func couldNotAnswer(_ info: PushInfo, _ why: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Couldn't answer the agent"
+        content.title = String(localized: "Couldn't answer the agent")
         content.body = why
         content.threadIdentifier = info.threadId
         var alma: [String: String] = ["threadId": info.threadId, "kind": "agent"]

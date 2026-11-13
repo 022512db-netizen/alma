@@ -316,7 +316,7 @@ struct DetailsBlockView: View {
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: open)
-                    Text(summary.isEmpty ? "Details" : summary)
+                    Text(summary.isEmpty ? String(localized: "Details") : summary)
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(Theme.Text.primary)
                         .multilineTextAlignment(.leading)

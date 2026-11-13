@@ -241,7 +241,7 @@ struct ComposerView: View {
                         .accessibilityIdentifier("composerField")
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
-                                Text(model.editing != nil ? "Edit message" : holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                                Text(model.editing != nil ? String(localized: "Edit message") : holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
                                     .font(.message)
                                     .foregroundStyle(Color(uiColor: .placeholderText))
                                     .lineLimit(1)
@@ -517,7 +517,7 @@ struct ComposerView: View {
             return (jpeg, "data:image/jpeg;base64," + jpeg.base64EncodedString())
         }.value
         guard let (jpeg, dataURL) = encoded, let preview = UIImage(data: jpeg) else {
-            attachError = "The photo couldn't be read."
+            attachError = String(localized: "The photo couldn't be read.")
             return
         }
         Log.view.debug("attached photo \(Int(preview.size.width * preview.scale))×\(Int(preview.size.height * preview.scale)) \(jpeg.count) bytes")
@@ -538,7 +538,7 @@ struct ComposerView: View {
                 add(data: try Data(contentsOf: video.url), filename: video.name)
                 return
             }
-            attachError = "This video is too long to send. Try a shorter clip."
+            attachError = String(localized: "This video is too long to send. Try a shorter clip.")
         } catch {
             attachError = error.localizedDescription
         }
@@ -548,7 +548,7 @@ struct ComposerView: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            attachError = "\(url.lastPathComponent) couldn't be read."
+            attachError = String(localized: "\(url.lastPathComponent) couldn't be read.")
             return
         }
         add(data: data, filename: url.lastPathComponent)
@@ -556,7 +556,7 @@ struct ComposerView: View {
 
     private func add(data: Data, filename: String) {
         guard data.count <= Self.maxFileBytes else {
-            attachError = "\(filename) is larger than 20 MB."
+            attachError = String(localized: "\(filename) is larger than 20 MB.")
             return
         }
         let type = UTType(filenameExtension: (filename as NSString).pathExtension)
@@ -607,7 +607,7 @@ struct ComposerView: View {
         // on the pasteboard as text would otherwise attach that text.
         let files = Self.fileTypes(UIPasteboard.general.itemProviders)
         for (provider, type) in files { load(provider, as: type) }
-        if files.isEmpty { attachError = "The copied file couldn't be read." }
+        if files.isEmpty { attachError = String(localized: "The copied file couldn't be read.") }
     }
 
     /// Photos dragged in from Photos/Safari/Files (or another app in split
@@ -618,14 +618,14 @@ struct ComposerView: View {
         for provider in providers.prefix(8) {
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 guard hasVision else {
-                    attachError = "This model can't read images."
+                    attachError = String(localized: "This model can't read images.")
                     continue
                 }
                 accepted = true
                 _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
                     Task { @MainActor in
                         guard let data else {
-                            attachError = "The photo couldn't be read."
+                            attachError = String(localized: "The photo couldn't be read.")
                             return
                         }
                         await addImage { AttachmentImage.jpeg(from: data) }
@@ -651,7 +651,7 @@ struct ComposerView: View {
                 ?? url?.lastPathComponent ?? "file"
             Task { @MainActor in
                 guard let data else {
-                    attachError = "\(filename) couldn't be read."
+                    attachError = String(localized: "\(filename) couldn't be read.")
                     return
                 }
                 add(data: data, filename: filename)
@@ -1128,7 +1128,7 @@ private struct ReplyStrip: View {
             Image(systemName: "arrowshape.turn.up.left").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(reply.role == .user ? "Replying to yourself" : "Replying to Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                Text(reply.excerpt.isEmpty ? "Attachment" : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             Button(action: cancel) {

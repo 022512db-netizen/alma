@@ -31,7 +31,7 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         case .balanced: "1080p · 30 fps"
         case .smooth: "1080p · 60 fps"
         case .hd: "1440p · 60 fps"
-        case .native: "Full · 60 fps"
+        case .native: String(localized: "Full · 60 fps")
         }
     }
 

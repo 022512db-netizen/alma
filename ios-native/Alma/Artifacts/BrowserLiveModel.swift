@@ -415,7 +415,7 @@ struct BrowserTabInfo: Identifiable, Equatable {
     /// What the chip says: the page title, else its host, else "New Tab".
     var label: String {
         if !title.isEmpty { return title }
-        guard !url.isEmpty else { return "New Tab" }
+        guard !url.isEmpty else { return String(localized: "New Tab") }
         guard let u = URL(string: url), let h = u.host else { return url }
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }

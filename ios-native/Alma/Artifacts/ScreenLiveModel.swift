@@ -34,7 +34,7 @@ struct ScreenDisplayChoice: Identifiable, Equatable {
         height = Int(json["height"]?.double ?? 0)
         primary = json["primary"]?.bool ?? false
         let name = json["name"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
-        self.name = name.isEmpty ? "Display" : name
+        self.name = name.isEmpty ? String(localized: "Display") : name
     }
 }
 
@@ -78,7 +78,7 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
         self.id = id
         pid = json["pid"]?.int ?? 0
         let app = json["app"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
-        self.app = app.isEmpty ? "Window" : app
+        self.app = app.isEmpty ? String(localized: "Window") : app
         bundleId = json["bundleId"]?.string
         title = json["title"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
         width = json["width"]?.int ?? 0
@@ -351,9 +351,9 @@ final class ScreenLiveModel: Identifiable {
     /// frame rate, quantizer and whether the link went through a relay.
     func pictureStatus(detail: Bool) -> String {
         let size = displaySize
-        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
+        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : String(localized: "Display")
         guard rtcActive else { return dims }
-        guard let link else { return "\(dims) · Live" }
+        guard let link else { return String(localized: "\(dims) · Live") }
         return detail ? link.detail : "\(dims) · \(link.brief)"
     }
 
@@ -481,7 +481,7 @@ final class ScreenLiveModel: Identifiable {
         guard let id = windowTarget else { return nil }
         if let w = currentWindow, w.id == id { return (w.app, w.title) }
         if let c = windowChoices.first(where: { $0.id == id }) { return (c.app, c.title) }
-        return ("Window", "")
+        return (String(localized: "Window"), "")
     }
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
@@ -997,10 +997,10 @@ final class ScreenLiveModel: Identifiable {
             // A remembered password that no longer works (changed on the
             // Mac) is dropped rather than tried again on every visit.
             if autoAttempt { forgetPassword() }
-            unlockState = .failed("That password didn't unlock the computer.")
+            unlockState = .failed(String(localized: "That password didn't unlock the computer."))
             Haptics.notify(.error)
         default:
-            unlockState = .failed(json["error"]?.string ?? "Couldn't unlock the computer.")
+            unlockState = .failed(json["error"]?.string ?? String(localized: "Couldn't unlock the computer."))
             Haptics.notify(.error)
         }
     }

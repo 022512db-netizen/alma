@@ -80,7 +80,7 @@ struct RootView: View {
             Button("Cancel", role: .cancel) { app.pendingPairingLink = nil }
         } message: {
             if let l = app.pendingPairingLink {
-                Text("\(l.host)\n\(l.e2e ? "End-to-end encrypted." : "Not end-to-end encrypted.")")
+                Text(verbatim: "\(l.host)\n\(l.e2e ? String(localized: "End-to-end encrypted.") : String(localized: "Not end-to-end encrypted."))")
             }
         }
     }

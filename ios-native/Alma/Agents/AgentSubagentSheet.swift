@@ -59,7 +59,7 @@ final class AgentSubagentModel {
                 return
             }
             guard let page = HerdrChatPage(json?["page"]) else {
-                if items.isEmpty { phase = r.status == 404 ? .outdated : .failed("The computer answered with HTTP \(r.status).") }
+                if items.isEmpty { phase = r.status == 404 ? .outdated : .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
                 return
             }
             if page.items != items { items = page.items }
@@ -90,7 +90,7 @@ struct AgentSubagentSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(model.agentType ?? tool.string("subagent_type") ?? "Subagent")
+                .navigationTitle(model.agentType ?? tool.string("subagent_type") ?? String(localized: "Subagent"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -314,7 +314,7 @@ private struct SubagentRow: View {
                 SubagentFace(side: 34, phase: Double(index) * 0.9)
                     .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tool.string("description") ?? tool.summary ?? "Subagent")
+                    Text(tool.string("description") ?? tool.summary ?? String(localized: "Subagent"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)

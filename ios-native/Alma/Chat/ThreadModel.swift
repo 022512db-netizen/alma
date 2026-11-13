@@ -204,7 +204,7 @@ final class ThreadModel {
             } else if r.code == "nothing_to_compact" {
                 setCompaction(.nothing)
             } else {
-                setCompaction(.failed(r.error ?? "Couldn't compact"))
+                setCompaction(.failed(r.error ?? String(localized: "Couldn't compact")))
             }
         } catch {
             // The request can outlive the tunnel's timeout while the Mac is
@@ -358,7 +358,7 @@ final class ThreadModel {
         }
         guard await ensureCreated() else {
             Log.chat.error("send: thread creation failed after \(Date().timeIntervalSince(t0).secs): \(self.lastError ?? "")")
-            fail(lastError ?? "Couldn't create the chat")
+            fail(lastError ?? String(localized: "Couldn't create the chat"))
             return
         }
         Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0).secs)")
@@ -368,7 +368,7 @@ final class ThreadModel {
             sent = try await uploadInlineImages(files)
         } catch {
             Log.chat.error("send: image upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
-            fail("Couldn't send the photo to your computer: \(error.localizedDescription)")
+            fail(String(localized: "Couldn't send the photo to your computer: \(error.localizedDescription)"))
             return
         }
         // The recording goes up the same way; the message then names the clip.
@@ -384,7 +384,7 @@ final class ThreadModel {
                 }
             } catch {
                 Log.chat.error("send: voice upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
-                fail("Couldn't send the voice message to your computer: \(error.localizedDescription)")
+                fail(String(localized: "Couldn't send the voice message to your computer: \(error.localizedDescription)"))
                 return
             }
         }
@@ -430,7 +430,7 @@ final class ThreadModel {
     private func uploadVoice(_ v: VoiceNote) async throws -> VoiceNote {
         guard let api = self.api else { throw RelayError.notConnected }
         guard let file = v.localFile, let data = try? Data(contentsOf: file), !data.isEmpty else {
-            throw APIError(status: 0, message: "The recording is gone")
+            throw APIError(status: 0, message: String(localized: "The recording is gone"))
         }
         let t0 = Date()
         var attempt = 0
@@ -545,7 +545,7 @@ final class ThreadModel {
             let voice = e.voice?.relocated()
             ledger.merge(ChatMessage(optimisticId: e.id, threadId: threadId, text: e.text, files: [], voice: voice), into: &messages)
             pendingSend = PendingSend(optimisticId: e.id, text: e.text, files: [], attempt: Self.maxAutoResends, voice: voice)
-            lastError = "Your message didn't reach your computer."
+            lastError = String(localized: "Your message didn't reach your computer.")
         }
     }
 
@@ -567,7 +567,7 @@ final class ThreadModel {
                 Log.chat.error("send \(id) never reached the Mac after \(p.attempt) resends; waiting for Retry")
                 pendingSend = p
                 isGenerating = false
-                lastError = "Your message didn't reach your computer."
+                lastError = String(localized: "Your message didn't reach your computer.")
                 continue
             }
             Log.chat.error("send \(id) never reached the Mac; resending")

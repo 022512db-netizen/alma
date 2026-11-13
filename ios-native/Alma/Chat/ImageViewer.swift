@@ -242,11 +242,11 @@ struct ImageLightboxView: View {
         Task {
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
-                saveError = "Allow Alma to add photos in Settings to save images."
+                saveError = String(localized: "Allow Alma to add photos in Settings to save images.")
                 return
             }
             guard let data = image.pngData() else {
-                saveError = "This image couldn't be encoded."
+                saveError = String(localized: "This image couldn't be encoded.")
                 return
             }
             do {

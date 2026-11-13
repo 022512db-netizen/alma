@@ -21,7 +21,7 @@ struct Routine: Identifiable, Equatable, Sendable {
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
-        name = j["name"]?.string ?? "Routine"
+        name = j["name"]?.string ?? String(localized: "Routine")
         kind = Kind(rawValue: j["scheduleType"]?.string ?? "") ?? .cron
         schedule = j["schedule"]?.string ?? ""
         enabled = j["enabled"]?.bool ?? false

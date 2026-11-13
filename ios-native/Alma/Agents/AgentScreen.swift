@@ -589,9 +589,9 @@ enum TerminalWidthMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .reflow: "Wrap to Phone"
-        case .original: "Original Width"
-        case .fit: "Shrink to Fit"
+        case .reflow: String(localized: "Wrap to Phone")
+        case .original: String(localized: "Original Width")
+        case .fit: String(localized: "Shrink to Fit")
         }
     }
 
@@ -1136,7 +1136,7 @@ struct AgentKeyStrip: View {
                             .floatingChrome(Capsule())
                     }
                     .buttonStyle(.pressable)
-                    .accessibilityLabel(key.label == "`" ? "Backtick" : key.label)
+                    .accessibilityLabel(key.label == "`" ? String(localized: "Backtick") : key.label)
                 }
             }
             .padding(.horizontal, Theme.Spacing.gutter)

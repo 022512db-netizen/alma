@@ -230,12 +230,12 @@ enum RoutineLook {
 
 /// Cron and interval schedules, said the way a person would.
 enum RoutineSchedule {
-    private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let weekdays = [String(localized: "Sun"), String(localized: "Mon"), String(localized: "Tue"), String(localized: "Wed"), String(localized: "Thu"), String(localized: "Fri"), String(localized: "Sat")]
 
     static func describe(_ r: Routine) -> String {
         switch r.kind {
         case .every:
-            return "Every " + interval(r.schedule)
+            return every(r.schedule)
         case .at:
             guard let d = PersonalDates.parse(r.schedule) else { return r.schedule }
             return d.formatted(.dateTime.month(.abbreviated).day().hour().minute())
@@ -247,11 +247,11 @@ enum RoutineSchedule {
     /// "Daily 07:30 · Ran 2 hours ago", or "… · Paused".
     static func line(_ r: Routine) -> String {
         let when = describe(r)
-        if !r.enabled { return when + " · Paused" }
+        if !r.enabled { return String(localized: "\(when) · Paused") }
         if let last = r.lastRunAt {
             return when + " · " + last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
         }
-        return when + " · Not run yet"
+        return String(localized: "\(when) · Not run yet")
     }
 
     /// Enabled-first lists are then ordered by time of day.
@@ -262,14 +262,14 @@ enum RoutineSchedule {
         return String(format: "%d%02d%02d", f[4] == "*" && f[2] == "*" ? 0 : 1, h, m)
     }
 
-    private static func interval(_ s: String) -> String {
-        let n = s.dropLast()
+    private static func every(_ s: String) -> String {
+        let n = String(s.dropLast())
         switch s.last {
-        case "m": return n == "1" ? "minute" : "\(n) min"
-        case "h": return n == "1" ? "hour" : "\(n) hours"
-        case "d": return n == "1" ? "day" : "\(n) days"
-        case "s": return "\(n) s"
-        default: return s
+        case "m": return n == "1" ? String(localized: "Every minute") : String(localized: "Every \(n) min")
+        case "h": return n == "1" ? String(localized: "Every hour") : String(localized: "Every \(n) hours")
+        case "d": return n == "1" ? String(localized: "Every day") : String(localized: "Every \(n) days")
+        case "s": return String(localized: "Every \(n) s")
+        default: return String(localized: "Every \(s)")
         }
     }
 
@@ -279,21 +279,21 @@ enum RoutineSchedule {
         if c.minutes.count == 1, c.hours.count == 1 {
             time = String(format: "%02d:%02d", c.hours[0], c.minutes[0])
         } else if c.minutes.count == 1, c.hours.count == 24 {
-            time = c.minutes[0] == 0 ? "hourly" : String(format: "hourly at :%02d", c.minutes[0])
+            time = c.minutes[0] == 0 ? String(localized: "hourly") : String(format: String(localized: "hourly at :%02d"), c.minutes[0])
         } else if c.minutes.count == 1, c.hours.count <= 4 {
             time = c.hours.map { String(format: "%02d:%02d", $0, c.minutes[0]) }.joined(separator: ", ")
         } else if let step = CronExpr.step(c.minutes, mod: 60) ?? (c.minutes.count == 1 ? 60 : nil),
                   let hourStep = CronExpr.step(c.hours, mod: 24) ?? (c.hours.count == 1 ? 1 : nil),
                   step == 60 ? true : hourStep == 1 {
             // A steady beat: every N minutes (or N hours), maybe inside a window.
-            let every = step == 60 ? (hourStep == 1 ? "hourly" : "every \(hourStep) hours")
-                : step == 1 ? "every minute" : "every \(step) min"
+            let every = step == 60 ? (hourStep == 1 ? String(localized: "hourly") : String(localized: "every \(hourStep) hours"))
+                : step == 1 ? String(localized: "every minute") : String(localized: "every \(step) min")
             // A window that is really the whole day is no window.
             if c.hours.count == 24 || (step == 60 && c.hours.first! < hourStep && c.hours.last! >= 24 - hourStep) { time = every }
             else {
                 let from = String(format: "%02d:%02d", c.hours.first!, c.minutes.first!)
                 let to = String(format: "%02d:%02d", c.hours.last!, c.minutes.last!)
-                time = every + " from \(from) to \(to)"
+                time = String(localized: "\(every) from \(from) to \(to)")
             }
         } else {
             return nil
@@ -302,32 +302,30 @@ enum RoutineSchedule {
         if c.monthsRestricted { return nil }
         if c.domRestricted {
             guard !c.dowRestricted, c.days.count == 1 else { return nil }
-            days = "Monthly on the \(ordinal(c.days[0]))"
+            days = String(localized: "Monthly on the \(ordinal(c.days[0]))")
         } else if !c.dowRestricted {
             days = nil
         } else if c.weekdays == [1, 2, 3, 4, 5] {
-            days = "Weekdays"
+            days = String(localized: "Weekdays")
         } else if c.weekdays == [0, 6] {
-            days = "Weekends"
+            days = String(localized: "Weekends")
         } else {
             days = c.weekdays.map { weekdays[$0] }.joined(separator: ", ")
         }
         guard let days else {
             // "Daily 07:30", "Every 10 min from 09:00 to 19:50"
-            return c.minutes.count == 1 && c.hours.count <= 4 ? "Daily " + time : time.prefix(1).uppercased() + time.dropFirst()
+            return c.minutes.count == 1 && c.hours.count <= 4 ? String(localized: "Daily \(time)") : time.prefix(1).uppercased() + time.dropFirst()
         }
         return days + (c.minutes.count == 1 && c.hours.count <= 4 ? " " : ", ") + time
     }
 
     private static func ordinal(_ n: Int) -> String {
-        let suffix: String
         switch (n % 10, n % 100) {
-        case (1, let t) where t != 11: suffix = "st"
-        case (2, let t) where t != 12: suffix = "nd"
-        case (3, let t) where t != 13: suffix = "rd"
-        default: suffix = "th"
+        case (1, let t) where t != 11: return String(localized: "\(n)st")
+        case (2, let t) where t != 12: return String(localized: "\(n)nd")
+        case (3, let t) where t != 13: return String(localized: "\(n)rd")
+        default: return String(localized: "\(n)th")
         }
-        return "\(n)\(suffix)"
     }
 }
 
@@ -382,7 +380,7 @@ struct RoutineDetailView: View {
                                         .font(.system(size: 13).monospacedDigit())
                                         .foregroundStyle(Theme.Personal.muted)
                                         .frame(width: 92, alignment: .leading)
-                                    Text(run.error ?? run.result ?? (run.completedAt == nil ? "Running…" : "Done"))
+                                    Text(run.error ?? run.result ?? (run.completedAt == nil ? String(localized: "Running…") : String(localized: "Done")))
                                         .font(.system(size: 15))
                                         .foregroundStyle(run.error == nil ? Theme.Personal.ink : Theme.Text.destructive)
                                         .lineLimit(2)

@@ -97,7 +97,7 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
         kind = j["kind"]?.string ?? "routine"
-        title = j["title"]?.string ?? "Background run"
+        title = j["title"]?.string ?? String(localized: "Background run")
         status = Status(rawValue: j["status"]?.string ?? "") ?? .done
         threadId = j["threadId"]?.string
         startedAt = j["startedAt"]?.string.flatMap(PersonalDates.parse)

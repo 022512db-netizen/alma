@@ -23,7 +23,7 @@ final class MemoriesModel {
             self.sleep = await sleep
             error = nil
         } catch {
-            if !loaded { self.error = (error as? APIError)?.status == 503 ? "Memory is off on the Mac." : error.localizedDescription }
+            if !loaded { self.error = (error as? APIError)?.status == 503 ? String(localized: "Memory is off on the Mac.") : error.localizedDescription }
         }
         loaded = true
     }
@@ -127,23 +127,23 @@ struct MemoryView: View {
     @ViewBuilder
     private var headline: some View {
         if let error = model.error {
-            TwoTone(lead: "Nothing to show.", rest: error)
+            TwoTone(lead: String(localized: "Nothing to show."), rest: error)
         } else if model.loaded && model.total == 0 {
-            TwoTone(lead: "Nothing remembered yet.", rest: "Tell Alma what matters to you and it keeps it here.")
+            TwoTone(lead: String(localized: "Nothing remembered yet."), rest: String(localized: "Tell Alma what matters to you and it keeps it here."))
         } else if model.loaded {
-            TwoTone(lead: model.total == 1 ? "Remembers 1 thing." : "Remembers \(model.total.formatted()) things.", rest: tidyLine)
+            TwoTone(lead: model.total == 1 ? String(localized: "Remembers 1 thing.") : String(localized: "Remembers \(model.total.formatted()) things."), rest: tidyLine)
         } else {
-            TwoTone(lead: "About You", rest: "")
+            TwoTone(lead: String(localized: "About You"), rest: "")
         }
     }
 
     private var tidyLine: String {
         let today = model.newToday
-        let added = today == 0 ? "nothing new today" : today == 1 ? "1 new today" : "\(today) new today"
-        if let next = model.sleep?.nextRun {
-            return "Tidied nightly at \(next.formatted(date: .omitted, time: .shortened)), \(added)."
+        guard let next = model.sleep?.nextRun else {
+            return today == 0 ? String(localized: "Nothing new today.") : today == 1 ? String(localized: "1 new today.") : String(localized: "\(today) new today.")
         }
-        return added.prefix(1).uppercased() + added.dropFirst() + "."
+        let added = today == 0 ? String(localized: "nothing new today") : today == 1 ? String(localized: "1 new today") : String(localized: "\(today) new today")
+        return String(localized: "Tidied nightly at \(next.formatted(date: .omitted, time: .shortened)), \(added).")
     }
 }
 
@@ -258,21 +258,21 @@ enum MemoryLook {
     static func of(_ m: Memory) -> Look {
         let n = (m.tags.joined(separator: " ") + " " + m.content.prefix(120)).lowercased()
         func has(_ words: String...) -> Bool { words.contains { n.contains($0) } }
-        if has("travel", "flight", "trip", "hotel", "出行", "航班", "机票", "酒店") { return Look(symbol: "airplane", tint: Theme.Personal.navy, topic: "Travel") }
-        if has("email", "mail", "邮件") { return Look(symbol: "envelope.fill", tint: Theme.Personal.blue, topic: "People") }
+        if has("travel", "flight", "trip", "hotel", "出行", "航班", "机票", "酒店") { return Look(symbol: "airplane", tint: Theme.Personal.navy, topic: String(localized: "Travel")) }
+        if has("email", "mail", "邮件") { return Look(symbol: "envelope.fill", tint: Theme.Personal.blue, topic: String(localized: "People")) }
         if has("person", "people", "colleague", "friend", "family", "mom", "wife", "husband", "同事", "朋友", "妈妈", "家人") {
-            return Look(symbol: "person.fill", tint: Theme.Personal.blue, topic: "People")
+            return Look(symbol: "person.fill", tint: Theme.Personal.blue, topic: String(localized: "People"))
         }
-        if has("schedule", "calendar", "meeting", "birthday", "日历", "会议", "生日") { return Look(symbol: "calendar", tint: Theme.Personal.red, topic: "Calendar") }
-        if has("code", "git", "build", "release", "testflight", "deploy", "代码", "发布") { return Look(symbol: "chevron.left.forwardslash.chevron.right", tint: Theme.Personal.graphite, topic: "Work") }
-        if has("food", "eat", "diet", "coffee", "吃", "咖啡") { return Look(symbol: "fork.knife", tint: Theme.Personal.amber, topic: "Food") }
-        if has("prefer", "like", "always", "never", "喜欢", "不要", "总是") { return Look(symbol: "heart.fill", tint: Theme.Personal.coral, topic: "Preferences") }
+        if has("schedule", "calendar", "meeting", "birthday", "日历", "会议", "生日") { return Look(symbol: "calendar", tint: Theme.Personal.red, topic: String(localized: "Calendar")) }
+        if has("code", "git", "build", "release", "testflight", "deploy", "代码", "发布") { return Look(symbol: "chevron.left.forwardslash.chevron.right", tint: Theme.Personal.graphite, topic: String(localized: "Work")) }
+        if has("food", "eat", "diet", "coffee", "吃", "咖啡") { return Look(symbol: "fork.knife", tint: Theme.Personal.amber, topic: String(localized: "Food")) }
+        if has("prefer", "like", "always", "never", "喜欢", "不要", "总是") { return Look(symbol: "heart.fill", tint: Theme.Personal.coral, topic: String(localized: "Preferences")) }
         return Look(symbol: "sparkle", tint: Theme.Personal.teal, topic: m.tags.first?.capitalized)
     }
 
     /// "Travel · Nov 2"
     static func header(_ m: Memory, topic: String?) -> String {
-        let when = m.createdAt.map { Calendar.current.isDateInToday($0) ? "Today" : $0.formatted(.dateTime.month(.abbreviated).day()) }
+        let when = m.createdAt.map { Calendar.current.isDateInToday($0) ? String(localized: "Today") : $0.formatted(.dateTime.month(.abbreviated).day()) }
         return [topic, when].compactMap { $0 }.joined(separator: " · ")
     }
 

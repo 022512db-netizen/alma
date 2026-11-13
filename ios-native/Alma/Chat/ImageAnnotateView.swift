@@ -26,10 +26,10 @@ enum ImageAnnotation {
         }
         var label: String {
             switch self {
-            case .rect: "Box"
-            case .ellipse: "Circle"
-            case .arrow: "Arrow"
-            case .brush: "Draw"
+            case .rect: String(localized: "Box")
+            case .ellipse: String(localized: "Circle")
+            case .arrow: String(localized: "Arrow")
+            case .brush: String(localized: "Draw")
             }
         }
     }
@@ -529,7 +529,7 @@ struct ImageAnnotateView: View {
                     .foregroundStyle(c.isLight ? Color(white: 0.07) : .white)
                     .frame(width: 20, height: 20)
                     .background(c, in: Circle())
-                Text(r.label.isEmpty ? "Add a note" : r.label)
+                Text(r.label.isEmpty ? String(localized: "Add a note") : r.label)
                     .font(.footnote)
                     .foregroundStyle(r.label.isEmpty ? .white.opacity(0.45) : .white)
                     .lineLimit(1)
@@ -783,7 +783,7 @@ struct ImageAnnotateView: View {
             let flat = await Task.detached(priority: .userInitiated) { ImageAnnotation.flatten(image, regions: regions) }.value
             guard let flat else {
                 applying = false
-                failure = "The image couldn't be rendered."
+                failure = String(localized: "The image couldn't be rendered.")
                 return
             }
             do {

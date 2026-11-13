@@ -32,7 +32,7 @@ struct SubagentCall {
 
     var description: String {
         let d = input["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return d.isEmpty ? "Subagent" : d
+        return d.isEmpty ? String(localized: "Subagent") : d
     }
     var prompt: String? { input["prompt"]?.string }
     var agentType: String? { input["subagent_type"]?.string ?? input["agent_id"]?.string }
@@ -179,7 +179,7 @@ struct SubagentDetailView: View {
             }
             .padding(Theme.Spacing.gutter)
         }
-        .navigationTitle(call.agentType ?? "Subagent")
+        .navigationTitle(call.agentType ?? String(localized: "Subagent"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: runToken) {
             guard let api = app.api, let id = part.toolCallId else { return }
@@ -378,7 +378,7 @@ private struct SubagentRow: View {
             .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(call.description).font(.body).lineLimit(2)
-                if let sub = [call.agentType, call.interrupted ? "Interrupted" : nil].compactMap({ $0 }).first {
+                if let sub = [call.agentType, call.interrupted ? String(localized: "Interrupted") : nil].compactMap({ $0 }).first {
                     Text(sub).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
                 }
             }

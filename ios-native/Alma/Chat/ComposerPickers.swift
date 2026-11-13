@@ -291,8 +291,8 @@ struct SlashMenu: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if showCompact {
-                        PickerSectionHeader(title: "Commands")
-                        PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: "Fold older turns into a summary", action: onCompact)
+                        PickerSectionHeader(title: String(localized: "Commands"))
+                        PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: String(localized: "Fold older turns into a summary"), action: onCompact)
                     }
                     if !matchedPrompts.isEmpty {
                         PickerSectionHeader(title: String(localized: "Prompts"))
@@ -312,7 +312,7 @@ struct SlashMenu: View {
                                 .font(.caption).foregroundStyle(Theme.Text.secondary)
                                 .frame(maxWidth: .infinity).padding(.vertical, 18)
                         } else {
-                            PickerEmpty(text: "No matches for /\(query)")
+                            PickerEmpty(text: String(localized: "No matches for /\(query)"))
                         }
                     }
                 }
@@ -408,7 +408,7 @@ struct ReferencePanel: View {
                                     .font(.caption).foregroundStyle(Theme.Text.secondary)
                                     .frame(maxWidth: .infinity).padding(.vertical, 18)
                             } else {
-                                PickerEmpty(text: query.isEmpty ? "Type to search, or pick a kind" : "Nothing matches “\(query)”")
+                                PickerEmpty(text: query.isEmpty ? String(localized: "Type to search, or pick a kind") : String(localized: "Nothing matches “\(query)”"))
                             }
                         }
                     }
@@ -434,9 +434,9 @@ struct CompactionStrip: View {
     }
     private var text: String {
         switch state {
-        case .running: "Compacting the conversation…"
-        case .done(let saved): saved > 0 ? "Compacted, about \(saved.formatted()) tokens saved" : "Compacted"
-        case .nothing: "Nothing to compact yet"
+        case .running: String(localized: "Compacting the conversation…")
+        case .done(let saved): saved > 0 ? String(localized: "Compacted, about \(saved.formatted()) tokens saved") : String(localized: "Compacted")
+        case .nothing: String(localized: "Nothing to compact yet")
         case .failed(let why): why
         }
     }

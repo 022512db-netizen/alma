@@ -27,10 +27,10 @@ enum AgentStatus: String, Sendable, Comparable {
 
     var label: String {
         switch self {
-        case .blocked: "Needs input"
-        case .working: "Working"
-        case .done: "Done"
-        case .idle: "Idle"
+        case .blocked: String(localized: "Needs input")
+        case .working: String(localized: "Working")
+        case .done: String(localized: "Done")
+        case .idle: String(localized: "Idle")
         case .unknown: "—"
         }
     }
@@ -65,7 +65,7 @@ struct HerdrTab: Identifiable, Hashable, Sendable {
         agentStatus = AgentStatus(j["agent_status"])
     }
 
-    var displayName: String { label.isEmpty ? "Tab \(number)" : label }
+    var displayName: String { label.isEmpty ? String(localized: "Tab \(number)") : label }
 }
 
 struct HerdrPane: Identifiable, Hashable, Sendable {
@@ -131,7 +131,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "pi": "pi"
         case "agy": "Antigravity"
         case let other?: other.capitalized
-        case nil: "the agent"
+        case nil: String(localized: "the agent")
         }
     }
 
@@ -342,7 +342,7 @@ struct HerdrAgentSettings: Equatable, Sendable {
 
     /// The aliases Claude Code's `/model` takes, and the levels `/effort` takes.
     static let models: [(alias: String, name: String)] = [("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
-    static let efforts: [(level: String, name: String)] = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("auto", "Auto")]
+    static let efforts: [(level: String, name: String)] = [("low", String(localized: "Low")), ("medium", String(localized: "Medium")), ("high", String(localized: "High")), ("xhigh", String(localized: "Extra high")), ("max", String(localized: "Max")), ("auto", String(localized: "Auto"))]
 
     /// The model in use: the transcript's, or before any reply what the session starts on.
     var current: String? { model ?? defaultModel }
@@ -661,9 +661,9 @@ enum AgentSort: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .herdr: "As on Computer"
-        case .status: "Needs You First"
-        case .name: "Name"
+        case .herdr: String(localized: "As on Computer")
+        case .status: String(localized: "Needs You First")
+        case .name: String(localized: "Name")
         }
     }
 
@@ -731,12 +731,12 @@ struct AgentRestart: Equatable {
 
     static func message(code: String?, detail: String?, name: String) -> String {
         switch code {
-        case "quit_timeout": "\(name) wouldn't quit, even when it was killed."
-        case "start_failed": "\(name) quit but didn't open again" + (detail.map { ": \($0)" } ?? ".")
-        case "no_agent_session": "\(name) has no session to open again yet."
-        case "unsupported_agent": "\(name) can't be restarted from the phone."
-        case "pane_not_found": "This pane is no longer open."
-        default: detail ?? "The restart didn't work."
+        case "quit_timeout": String(localized: "\(name) wouldn't quit, even when it was killed.")
+        case "start_failed": detail.map { String(localized: "\(name) quit but didn't open again: \($0)") } ?? String(localized: "\(name) quit but didn't open again.")
+        case "no_agent_session": String(localized: "\(name) has no session to open again yet.")
+        case "unsupported_agent": String(localized: "\(name) can't be restarted from the phone.")
+        case "pane_not_found": String(localized: "This pane is no longer open.")
+        default: detail ?? String(localized: "The restart didn't work.")
         }
     }
 }

@@ -53,7 +53,7 @@ struct ASRModel: Sendable, Hashable, Identifiable {
         files: [File(name: "tokens.txt", size: 315_894), File(name: "model.int8.onnx", size: 239_233_841)])
 
     static let paraformer = ASRModel(
-        id: "paraformer", title: "Streaming Paraformer",
+        id: "paraformer", title: String(localized: "Streaming Paraformer"),
         repo: "csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
         folder: "Paraformer/streaming-bilingual-zh-en-int8",
         files: [File(name: "tokens.txt", size: 75_756), File(name: "decoder.int8.onnx", size: 71_664_561),
@@ -67,7 +67,7 @@ struct ASRModel: Sendable, Hashable, Identifiable {
                 File(name: "encoder.int8.onnx", size: 1_293_430_814)])
 
     static let punctuation = ASRModel(
-        id: "punctuation", title: "CT-Transformer Punctuation",
+        id: "punctuation", title: String(localized: "CT-Transformer Punctuation"),
         repo: "csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12",
         folder: "Punctuation/ct-transformer-zh-en-2024-04-12",
         files: [File(name: "model.onnx", size: 294_372_519)])
@@ -233,7 +233,7 @@ enum LocalRecognizers {
         }
         guard let made = make() else {
             throw NSError(domain: "Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey:
-                "The \(model.title) model couldn't be loaded. Download it again in Settings → Voice Input."])
+                String(localized: "The \(model.title) model couldn't be loaded. Download it again in Settings → Voice Input.")])
         }
         cache[model.id] = made
         if memoryWatch == nil {
@@ -676,7 +676,7 @@ final class StreamingPipe: DictationPipe, @unchecked Sendable {
                     let recognizer = try StreamingASR.shared()
                     self.punctuator = try Punctuator.shared()
                     guard let stream = SherpaOnnxCreateOnlineStream(recognizer.handle) else {
-                        throw NSError(domain: "Dictation", code: 4, userInfo: [NSLocalizedDescriptionKey: "Speech recognition couldn't start."])
+                        throw NSError(domain: "Dictation", code: 4, userInfo: [NSLocalizedDescriptionKey: String(localized: "Speech recognition couldn't start.")])
                     }
                     self.recognizer = recognizer
                     self.stream = stream

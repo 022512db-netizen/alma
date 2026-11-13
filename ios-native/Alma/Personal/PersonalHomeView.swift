@@ -284,7 +284,7 @@ struct PersonalHomeView: View {
                                 .personalGlass(Circle())
                                 .contentShape(Circle())
                         }
-                        .accessibilityLabel(app.switcherTitle ?? "Devices")
+                        .accessibilityLabel(app.switcherTitle ?? String(localized: "Devices"))
                     }
                 } else if let columnButton, !rail {
                     // On the rail the bar's own back button does this.

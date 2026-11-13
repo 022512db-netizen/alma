@@ -23,7 +23,7 @@ enum MessageText {
         let kind: Kind
         let content: String
 
-        var label: String { kind == .reminder ? "System note" : "Picked element" }
+        var label: String { kind == .reminder ? String(localized: "System note") : String(localized: "Picked element") }
         var symbol: String { kind == .reminder ? "info.circle" : "scope" }
         /// The collapsed one-liner: what was asked of a picked element,
         /// otherwise the first line.

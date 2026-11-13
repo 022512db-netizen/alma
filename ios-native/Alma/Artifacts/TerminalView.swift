@@ -261,14 +261,14 @@ enum TerminalKey: CaseIterable {
 
     var accessibilityName: String {
         switch self {
-        case .escape: "Escape"
-        case .backtick: "Backtick"
+        case .escape: String(localized: "Escape")
+        case .backtick: String(localized: "Backtick")
         case .tab: "Tab"
-        case .interrupt: "Control C"
-        case .left: "Left arrow"
-        case .up: "Up arrow"
-        case .down: "Down arrow"
-        case .right: "Right arrow"
+        case .interrupt: String(localized: "Control C")
+        case .left: String(localized: "Left arrow")
+        case .up: String(localized: "Up arrow")
+        case .down: String(localized: "Down arrow")
+        case .right: String(localized: "Right arrow")
         }
     }
 
@@ -587,7 +587,7 @@ private struct TerminalHost: UIViewRepresentable {
                     self.socket = nil
                     if Task.isCancelled || self.ended { return }
                     attempt += 1
-                    state.note = "Reconnecting…"
+                    state.note = String(localized: "Reconnecting…")
                     try? await Task.sleep(for: .seconds(min(8, Double(attempt))))
                 }
             }
@@ -644,13 +644,13 @@ private struct TerminalHost: UIViewRepresentable {
             case "terminal_exit":
                 ended = true
                 let code = json["exitCode"]?.int
-                state.note = code.map { "Session ended (exit \($0))" } ?? "Session ended"
+                state.note = code.map { String(localized: "Session ended (exit \($0))") } ?? String(localized: "Session ended")
             case "terminal_killed":
                 ended = true
-                state.note = "Session ended"
+                state.note = String(localized: "Session ended")
             case "error":
                 ended = true
-                state.note = json["error"]?.string ?? "Terminal unavailable"
+                state.note = json["error"]?.string ?? String(localized: "Terminal unavailable")
             default:
                 break
             }

@@ -104,8 +104,8 @@ final class PersonalSessionChipTests: XCTestCase {
             // Nothing known yet and no way to ask: still says why.
             XCTAssertEqual(state(runOnly, run: nil, loaded: false, status), .offline, "\(status)")
         }
-        XCTAssertEqual(PersonalSessionChipState.offlineHint(.connecting), "Connecting to your Mac…")
-        XCTAssertEqual(PersonalSessionChipState.offlineHint(.offline("x")), "Your Mac is offline")
+        XCTAssertEqual(PersonalSessionChipState.offlineHint(.connecting), String(localized: "Connecting to your Mac…"))
+        XCTAssertEqual(PersonalSessionChipState.offlineHint(.offline("x")), String(localized: "Your Mac is offline"))
     }
 
     func testARunThatIsGoneOrHasNoThreadIsGreyedOut() {

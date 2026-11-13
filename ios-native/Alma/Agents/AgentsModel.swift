@@ -277,7 +277,7 @@ final class AgentsModel {
         let r = try await backend.post("/api/herdr/rpc", json: ["method": .string(method), "params": .object(params)])
         let json = r.json
         if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error") }
-        guard r.isOK else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
+        guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         return json?["result"] ?? .null
     }
 
@@ -351,7 +351,7 @@ final class AgentsModel {
             do {
                 let r = try await backend.post(path, json: .object([:]))
                 if r.status == 404, herdrSetup?.phase == phase {
-                    herdrSetup = HerdrSetup(phase: before.phase, error: "Update Alma on your computer to do this from here.")
+                    herdrSetup = HerdrSetup(phase: before.phase, error: String(localized: "Update Alma on your computer to do this from here."))
                 }
             } catch let e as URLError where e.code == .timedOut {
                 // Still under way on the computer.
@@ -381,11 +381,11 @@ final class AgentsModel {
             do {
                 let r = try await backend.post("/api/herdr/restart-agent", json: .object(body))
                 if r.status == 404 {
-                    failRestart(id, "Update Alma on your computer to restart \(name) from here.")
+                    failRestart(id, String(localized: "Update Alma on your computer to restart \(name) from here."))
                 } else if let e = r.json?["error"] {
                     failRestart(id, AgentRestart.message(code: e["code"]?.string, detail: e["message"]?.string, name: name))
                 } else if !r.isOK {
-                    failRestart(id, "The computer answered with HTTP \(r.status).")
+                    failRestart(id, String(localized: "The computer answered with HTTP \(r.status)."))
                 } else {
                     finishRestart(id)
                 }
@@ -396,7 +396,7 @@ final class AgentsModel {
                 followRestarts()
                 try? await Task.sleep(for: .seconds(90))
                 if restarts[id]?.running == true {
-                    failRestart(id, "Lost touch with the computer while \(name) restarted. Check the screen.")
+                    failRestart(id, String(localized: "Lost touch with the computer while \(name) restarted. Check the screen."))
                 }
             }
         }
@@ -535,14 +535,14 @@ final class AgentsModel {
 
     func setMuted(_ workspace: HerdrWorkspace, _ on: Bool) async throws {
         let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(workspace.id), "muted": .bool(on)])
-        guard r.isOK, takeMutes(r.json) else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
+        guard r.isOK, takeMutes(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         // Its agents' notifications already on the lock screen go too.
         if on { AgentNotifications.remove(panes: Set(snapshot.panes.filter { $0.workspaceID == workspace.id }.map(\.id))) }
     }
 
     func setMuted(_ tab: HerdrTab, _ on: Bool) async throws {
         let r = try await backend.put("/api/herdr/mutes", json: ["tab": .string(tab.id), "muted": .bool(on)])
-        guard r.isOK, takeMutes(r.json), mutedTabs != nil else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
+        guard r.isOK, takeMutes(r.json), mutedTabs != nil else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         if on { AgentNotifications.remove(panes: Set(snapshot.panes(in: tab).map(\.id))) }
     }
 
@@ -590,7 +590,7 @@ final class AgentsModel {
         let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": name == nil ? mimeType : "application/octet-stream"], body: data)
         guard r.isOK, let path = r.json?["path"]?.string else {
             // An older Alma on the Mac takes images only.
-            if r.status == 415, name != nil { throw AgentError(message: "Update Alma on your computer to send files.") }
+            if r.status == 415, name != nil { throw AgentError(message: String(localized: "Update Alma on your computer to send files.")) }
             throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
         }
         return path
@@ -615,18 +615,18 @@ final class AgentsModel {
             ] + (done ? [URLQueryItem(name: "done", value: "1")] : [])
             let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": "application/octet-stream"], body: data.subdata(in: offset..<end))
             guard r.isOK else {
-                if r.status == 415 { throw AgentError(message: "Update Alma on your computer to send files.") }
+                if r.status == 415 { throw AgentError(message: String(localized: "Update Alma on your computer to send files.")) }
                 throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
             }
             if done {
-                guard let path = r.json?["path"]?.string else { throw AgentError(message: "Upload failed.") }
+                guard let path = r.json?["path"]?.string else { throw AgentError(message: String(localized: "Upload failed.")) }
                 return path
             }
             // An older Alma saves each part as a file of its own.
             guard r.json?["received"] != nil else { throw AgentError(message: "Update Alma on your computer to send videos.") }
             offset = end
         }
-        throw AgentError(message: "Upload failed.")
+        throw AgentError(message: String(localized: "Upload failed."))
     }
 
     /// The first string found under `key` anywhere in a value.
@@ -780,7 +780,7 @@ final class AgentChatModel {
                 return
             }
             guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
-                if items.isEmpty { phase = .failed("The computer answered with HTTP \(r.status).") }
+                if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
                 return
             }
             // Another session than the one shown, though no stream said so

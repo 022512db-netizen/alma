@@ -24,7 +24,7 @@ struct SimulatorPickerSheet: View {
                 if let devices, !devices.isEmpty {
                     List {
                         ForEach(groups(devices), id: \.0) { family, items in
-                            Section(family) {
+                            Section(family == "Other" ? String(localized: "Other") : family) {
                                 ForEach(items) { row($0) }
                             }
                         }
@@ -242,7 +242,7 @@ struct SimulatorFullView: View {
         VStack(spacing: 14) {
             if live.state == "gone" || live.state == "error" {
                 Image(systemName: "iphone.slash").font(.largeTitle)
-                Text(live.state == "gone" ? "The simulator shut down" : (live.lastError ?? "Something went wrong"))
+                Text(live.state == "gone" ? String(localized: "The simulator shut down") : (live.lastError ?? String(localized: "Something went wrong")))
                     .multilineTextAlignment(.center)
                 HStack(spacing: 12) {
                     Button("Close") { onClose() }

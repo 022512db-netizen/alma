@@ -107,7 +107,7 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
                 } catch {
                     let quiet = self.stopped || self.isFinishing
                     self.resumeSettled(nil)
-                    if !quiet { onError("Lost the connection to Doubao.") }
+                    if !quiet { onError(String(localized: "Lost the connection to Doubao.")) }
                     return
                 }
             }
@@ -264,10 +264,10 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
 
     private static func describe(code: Int, message: String) -> String {
         switch code {
-        case 45000001: "Doubao didn't accept the request: \(message)"
-        case 45000002: "Doubao heard no speech."
-        case 45000081: "Doubao timed out waiting for audio."
-        default: message.isEmpty ? "Doubao error \(code)." : "Doubao: \(message)"
+        case 45000001: String(localized: "Doubao didn't accept the request: \(message)")
+        case 45000002: String(localized: "Doubao heard no speech.")
+        case 45000081: String(localized: "Doubao timed out waiting for audio.")
+        default: message.isEmpty ? String(localized: "Doubao error \(code).") : String(localized: "Doubao: \(message)")
         }
     }
 
@@ -278,9 +278,9 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
     private static func connectError(_ error: Error, socket: URLSessionWebSocketTask) -> Error {
         if (error as NSError).domain == "Dictation" { return error }
         switch (socket.response as? HTTPURLResponse)?.statusCode {
-        case 401?, 403?: return Self.error("Doubao didn't accept these keys. Check them in Settings → Voice Input.")
-        case let code?: return Self.error("Doubao refused the connection (\(code)).")
-        case nil: return Self.error("Couldn't reach Doubao: \(error.localizedDescription)")
+        case 401?, 403?: return Self.error(String(localized: "Doubao didn't accept these keys. Check them in Settings → Voice Input."))
+        case let code?: return Self.error(String(localized: "Doubao refused the connection (\(code))."))
+        case nil: return Self.error(String(localized: "Couldn't reach Doubao: \(error.localizedDescription)"))
         }
     }
 }

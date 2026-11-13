@@ -152,10 +152,10 @@ enum RelayError: Error, LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidPairing: return "The pairing link is invalid."
-        case .notConnected: return "Not connected to your computer."
-        case .timeout: return "Encrypted relay connection timed out."
-        case .pairingReplaced: return "This computer's pairing code was changed. Pair again."
+        case .invalidPairing: return String(localized: "The pairing link is invalid.")
+        case .notConnected: return String(localized: "Not connected to your computer.")
+        case .timeout: return String(localized: "Encrypted relay connection timed out.")
+        case .pairingReplaced: return String(localized: "This computer's pairing code was changed. Pair again.")
         case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .upstream(let m): return m
         }
     }

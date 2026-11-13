@@ -55,9 +55,9 @@ struct ReferenceKindInfo: Identifiable, Sendable, Hashable {
 
     var scopeLabel: String {
         switch scope {
-        case "thread": "this chat"
-        case "project": "project"
-        default: "everywhere"
+        case "thread": String(localized: "this chat")
+        case "project": String(localized: "project")
+        default: String(localized: "everywhere")
         }
     }
 

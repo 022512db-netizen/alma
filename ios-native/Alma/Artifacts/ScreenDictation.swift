@@ -81,11 +81,11 @@ final class Dictation {
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
                 let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
                 guard raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began else { return }
-                MainActor.assumeIsolated { self?.lost("Stopped: a call or another app took the microphone.") }
+                MainActor.assumeIsolated { self?.lost(String(localized: "Stopped: a call or another app took the microphone.")) }
             },
             center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
                 if #available(iOS 26, *) { Task { await AnalyzerCache.shared.reset() } }
-                MainActor.assumeIsolated { self?.lost("The phone's audio restarted. Try again.") }
+                MainActor.assumeIsolated { self?.lost(String(localized: "The phone's audio restarted. Try again.")) }
             },
         ]
     }
@@ -122,8 +122,8 @@ final class Dictation {
         guard allowed else {
             accessDenied = true
             state = .failed(engine.usesApple
-                ? "Allow Alma to use the microphone and speech recognition in Settings."
-                : "Allow Alma to use the microphone in Settings.")
+                ? String(localized: "Allow Alma to use the microphone and speech recognition in Settings.")
+                : String(localized: "Allow Alma to use the microphone in Settings."))
             return
         }
         let pipe: any DictationPipe
@@ -132,7 +132,7 @@ final class Dictation {
         } else if engine.usesApple {
             guard let live = await Self.applePipe() else {
                 guard mine == attempt else { return }
-                state = .failed("Speech recognition isn't available right now.")
+                state = .failed(String(localized: "Speech recognition isn't available right now."))
                 return
             }
             guard mine == attempt else { return }
@@ -145,7 +145,7 @@ final class Dictation {
                 if engine == .alma, !ASRModel.senseVoice.isInstalled { ASRDownloads.shared.start(.senseVoice, quietly: true) }
             }
         } else if let missing = engine.models.first(where: { !$0.isInstalled }) {
-            state = .failed("Download the \(missing.title) model in Settings → Voice Input.")
+            state = .failed(String(localized: "Download the \(missing.title) model in Settings → Voice Input."))
             return
         } else if engine == .senseVoice {
             pipe = OfflinePipe.senseVoice()
@@ -155,12 +155,12 @@ final class Dictation {
             pipe = OfflinePipe.fireRed()
         } else if engine == .doubao {
             guard let keys = DoubaoKeys.load() else {
-                state = .failed("Add your Doubao keys in Settings → Voice Input.")
+                state = .failed(String(localized: "Add your Doubao keys in Settings → Voice Input."))
                 return
             }
             pipe = DoubaoPipe(keys: keys)
         } else {
-            state = .failed("Speech recognition isn't available right now.")
+            state = .failed(String(localized: "Speech recognition isn't available right now."))
             return
         }
         self.pipe = pipe
@@ -297,7 +297,7 @@ final class Dictation {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: timeout)
             guard let self, self.attempt == mine, !self.ready, self.isActive, self.level == 0 else { return }
-            self.lost("Dictation didn't start. Try again.")
+            self.lost(String(localized: "Dictation didn't start. Try again."))
         }
     }
 
@@ -548,7 +548,7 @@ actor AnalyzerCache {
             format = known
         } else {
             guard let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-                throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "Speech recognition can't take this audio."])
+                throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: String(localized: "Speech recognition can't take this audio.")])
             }
             formats[locale.identifier] = best
             format = best
@@ -618,13 +618,13 @@ private func startRecordingSession() throws {
         } catch {
             ScreenAudioOut.shared.dictationEnded()
             throw NSError(domain: "Dictation", code: 5, userInfo: [NSLocalizedDescriptionKey:
-                "The microphone is busy with a call or another app."])
+                String(localized: "The microphone is busy with a call or another app.")])
         }
     }
     guard session.isInputAvailable else {
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         ScreenAudioOut.shared.dictationEnded()
-        throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
+        throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "No microphone input.")])
     }
 }
 
@@ -686,7 +686,7 @@ final class MicTap: @unchecked Sendable {
             let onLost = self.onLost
             lock.unlock()
             stop()
-            onLost?("The microphone stopped. Try again.")
+            onLost?(String(localized: "The microphone stopped. Try again."))
         }
     }
 
@@ -699,7 +699,7 @@ final class MicTap: @unchecked Sendable {
         mic.removeTap(onBus: 0)
         guard let format, let onLevel, let onBuffer, micFormat.sampleRate > 0, micFormat.channelCount > 0,
               let converter = AVAudioConverter(from: micFormat, to: format) else {
-            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
+            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "No microphone input.")])
         }
         mic.installTap(onBus: 0, bufferSize: 1024, format: micFormat) { [weak self] buffer, _ in
             guard let self, self.running else { return }
@@ -930,7 +930,7 @@ private final class AudioPipe: DictationPipe, AudioSharing, @unchecked Sendable 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
+            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "No microphone input.")])
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self, !self.stopped else { return }
@@ -1026,7 +1026,7 @@ struct DictationPill: View {
                 case .starting:
                     Text("Starting…").foregroundStyle(fgDim)
                 case .finishing:
-                    Text(dictation.transcript.isEmpty ? "Finishing…" : dictation.transcript)
+                    Text(dictation.transcript.isEmpty ? String(localized: "Finishing…") : dictation.transcript)
                         .foregroundStyle(fgDim)
                         .truncationMode(.head)
                 case .failed(let message):

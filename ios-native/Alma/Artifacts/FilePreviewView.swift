@@ -159,7 +159,7 @@ struct FilePreviewView: View {
         do {
             if isImage {
                 let data = try await ws.fileBytes(path)
-                guard let img = UIImage(data: data) else { throw APIError(status: 0, message: "Not a readable image.") }
+                guard let img = UIImage(data: data) else { throw APIError(status: 0, message: String(localized: "Not a readable image.")) }
                 image = img
             } else if isDocument {
                 let data = try await ws.fileBytes(path)

@@ -191,7 +191,7 @@ extension AgentsActivityAttributes.ContentState.Agent {
     var headline: String {
         if !title.isEmpty { return title }
         let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
-        return who.isEmpty ? "Agents" : who
+        return who.isEmpty ? String(localized: "Agents") : who
     }
 
     /// The line beside a one-line row: the mark already says how it stands.
@@ -201,9 +201,9 @@ extension AgentsActivityAttributes.ContentState.Agent {
 
     var detail: String {
         let what = switch status {
-        case "blocked": "Needs your input"
-        case "working": "Working"
-        default: "All done"
+        case "blocked": String(localized: "Needs your input")
+        case "working": String(localized: "Working")
+        default: String(localized: "All done")
         }
         let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
         return title.isEmpty || who.isEmpty ? what : "\(what) · \(who)"
@@ -222,14 +222,14 @@ extension AgentsActivityAttributes.ContentState {
 
     var headline: String {
         let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
-        return who.isEmpty ? "Agents" : who
+        return who.isEmpty ? String(localized: "Agents") : who
     }
 
     var detail: String {
         let what = switch status {
-        case "blocked": "Needs your input"
-        case "working": "Working"
-        default: "All done"
+        case "blocked": String(localized: "Needs your input")
+        case "working": String(localized: "Working")
+        default: String(localized: "All done")
         }
         return title.isEmpty || !active ? what : "\(what) — \(title)"
     }

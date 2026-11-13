@@ -78,31 +78,33 @@ struct ActivityPhase: Identifiable {
     /// Present progressive while live, past tense in history.
     func label(live: Bool, seconds: Double?) -> (verb: String, rest: String) {
         let n = parts.count
-        func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
         switch kind {
         case .thinking:
-            if live { return ("Thinking", "") }
-            if let s = seconds, s > 0 { return ("Thought", "for \(ReasoningRow.format(s))") }
-            return ("Thought", "")
+            if live { return (String(localized: "Thinking"), "") }
+            if let s = seconds, s > 0 { return (String(localized: "Thought"), String(localized: "for \(ReasoningRow.format(s))")) }
+            return (String(localized: "Thought"), "")
         case .exploring:
             let reads = parts.filter { $0.toolName == "Read" }.count
-            return (live ? "Exploring" : "Explored", reads == n ? plural(n, "file", "files") : plural(n, "place", "places"))
+            let rest = reads == n
+                ? (n == 1 ? String(localized: "1 file") : String(localized: "\(n) files"))
+                : (n == 1 ? String(localized: "1 place") : String(localized: "\(n) places"))
+            return (live ? String(localized: "Exploring") : String(localized: "Explored"), rest)
         case .making:
             let creates = parts.filter { $0.toolName == "Write" }.count
             let edits = n - creates
             var pieces: [String] = []
-            if creates > 0 { pieces.append(plural(creates, "create", "creates")) }
-            if edits > 0 { pieces.append(plural(edits, "edit", "edits")) }
-            return (live ? "Making" : "Made", pieces.joined(separator: ", "))
+            if creates > 0 { pieces.append(creates == 1 ? String(localized: "1 create") : String(localized: "\(creates) creates")) }
+            if edits > 0 { pieces.append(edits == 1 ? String(localized: "1 edit") : String(localized: "\(edits) edits")) }
+            return (live ? String(localized: "Making") : String(localized: "Made"), pieces.joined(separator: String(localized: ", ")))
         case .running:
-            return (live ? "Running" : "Ran", plural(n, "command", "commands"))
+            return (live ? String(localized: "Running") : String(localized: "Ran"), n == 1 ? String(localized: "1 command") : String(localized: "\(n) commands"))
         case .generic:
             let names = Set(parts.compactMap(\.toolName))
             if names.count == 1, let name = names.first {
                 let nm = name.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)
-                return (live ? "Using" : "Used", n == 1 ? nm : "\(nm) ×\(n)")
+                return (live ? String(localized: "Using") : String(localized: "Used"), n == 1 ? nm : "\(nm) ×\(n)")
             }
-            return (live ? "Working" : "Worked", plural(n, "step", "steps"))
+            return (live ? String(localized: "Working") : String(localized: "Worked"), n == 1 ? String(localized: "1 step") : String(localized: "\(n) steps"))
         }
     }
 }
@@ -186,7 +188,7 @@ struct ActivitySegment: View {
                     labelText(l.verb, l.rest)
                 } else {
                     let n = ActivityPhase.units(phases)
-                    labelText(n == 1 ? "1 tool used" : "\(n) tools used", "")
+                    labelText(n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used"), "")
                 }
                 if !live {
                     Image(systemName: "chevron.down")

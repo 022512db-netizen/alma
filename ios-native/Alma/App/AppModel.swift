@@ -838,7 +838,7 @@ final class AppModel {
             guard let self, self.backend === b, self.status == .online, let socket = self.socket else { return }
             if await socket.isConnected { return }
             Log.app.info("link still down after the hold (\(why))")
-            self.status = .offline("Reconnecting…")
+            self.status = .offline(String(localized: "Reconnecting…"))
         }
     }
 
@@ -873,7 +873,7 @@ final class AppModel {
                 } else if let r = resumedAt, ContinuousClock.now - r < Self.resumeDropWindow {
                     holdBanner("just back in the foreground", for: Self.expectedDropHold)
                 } else {
-                    status = .offline("Reconnecting…")
+                    status = .offline(String(localized: "Reconnecting…"))
                 }
             }
         case "generating_snapshot":

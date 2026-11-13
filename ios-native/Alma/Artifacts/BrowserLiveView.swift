@@ -124,7 +124,7 @@ struct BrowserLiveView: View {
             .overlay {
                 // The host, centred, while the field isn't being edited.
                 if !editingAddress {
-                    Text(live.url.isEmpty ? "Search or enter address" : live.host)
+                    Text(live.url.isEmpty ? String(localized: "Search or enter address") : live.host)
                         .font(.subheadline)
                         .foregroundStyle(live.url.isEmpty ? Theme.Text.tertiary : Theme.Text.primary)
                         .lineLimit(1)

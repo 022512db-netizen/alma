@@ -47,12 +47,12 @@ enum DictationEngine: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .alma: "On this device. Words appear as you speak; SenseVoice re-reads them when you finish."
-        case .apple: "On this device, in your phone's language. Nothing to set up."
-        case .streaming: "On this device. Chinese and English, typed as you speak; punctuated at each pause."
-        case .senseVoice: "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
-        case .fireRed: "On this device. The most accurate for Mandarin; a large download, and slower."
-        case .doubao: "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
+        case .alma: String(localized: "On this device. Words appear as you speak; SenseVoice re-reads them when you finish.")
+        case .apple: String(localized: "On this device, in your phone's language. Nothing to set up.")
+        case .streaming: String(localized: "On this device. Chinese and English, typed as you speak; punctuated at each pause.")
+        case .senseVoice: String(localized: "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely.")
+        case .fireRed: String(localized: "On this device. The most accurate for Mandarin; a large download, and slower.")
+        case .doubao: String(localized: "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys.")
         }
     }
 
@@ -185,7 +185,7 @@ struct VoiceInputSettings: View {
             }
             Button("Cancel", role: .cancel) { downloads.cancel(m) }
         case .ready:
-            LabeledContent("Status", value: "Ready")
+            LabeledContent("Status", value: String(localized: "Ready"))
             Button("Remove Model", role: .destructive) { removing = m }
         case .failed(let message):
             Text(message)

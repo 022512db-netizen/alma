@@ -6,7 +6,7 @@ import UIKit
 
 enum ThreadsLayout: String, CaseIterable {
     case recents, projects
-    var label: String { self == .recents ? "Recents" : "Projects" }
+    var label: String { self == .recents ? String(localized: "Recents") : String(localized: "Projects") }
 }
 
 struct ThreadsView: View {
@@ -576,7 +576,7 @@ struct ThreadsView: View {
         } label: {
             Image(systemName: "desktopcomputer")
         }
-        .accessibilityLabel(app.switcherTitle ?? "Devices")
+        .accessibilityLabel(app.switcherTitle ?? String(localized: "Devices"))
     }
 
     private var desktopButton: some View {
@@ -658,7 +658,7 @@ struct ThreadsView: View {
                         Menu {
                             MacSwitcherItems { addingMac = true }
                         } label: {
-                            Label(app.switcherTitle ?? "Devices", systemImage: "desktopcomputer")
+                            Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
                         }
                         Button {
                             Haptics.selection()

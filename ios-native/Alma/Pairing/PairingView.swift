@@ -85,7 +85,7 @@ struct PairingView: View {
 
     private func apply(_ raw: String) {
         guard let link = PairingLink.parse(raw) else {
-            error = "That isn't an Alma pairing link."
+            error = String(localized: "That isn't an Alma pairing link.")
             Haptics.notify(.error)
             return
         }

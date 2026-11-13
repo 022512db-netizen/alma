@@ -61,7 +61,7 @@ struct TerminalSessionInfo: Identifiable, Equatable, Sendable {
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
-        name = j["name"]?.string ?? "Terminal"
+        name = j["name"]?.string ?? String(localized: "Terminal")
         createdAt = j["createdAt"]?.string ?? ""
         cols = max(2, j["cols"]?.int ?? 80)
         rows = max(1, j["rows"]?.int ?? 24)

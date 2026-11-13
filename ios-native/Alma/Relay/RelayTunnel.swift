@@ -220,11 +220,11 @@ actor RelayTunnel {
     static func dialFailureReason(status: Int?, error: Error) -> String {
         switch status {
         case 502?, 503?:
-            return "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
+            return String(localized: "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again.")
         case let code?:
-            return "The relay refused the connection (HTTP \(code))."
+            return String(localized: "The relay refused the connection (HTTP \(code)).")
         case nil:
-            return "Couldn't reach the relay: \(error.localizedDescription)"
+            return String(localized: "Couldn't reach the relay: \(error.localizedDescription)")
         }
     }
 
@@ -597,7 +597,7 @@ actor RelayTunnel {
                     try await Self.handshake(url: url, code: code, route: route, timeout: timeout, overCellular: overCellular)
                 }
             } catch is HedgedDial.Timeout {
-                throw DialError.failed(route == .relay ? "Encrypted relay connection timed out" : "Direct connection timed out")
+                throw DialError.failed(route == .relay ? String(localized: "Encrypted relay connection timed out") : String(localized: "Direct connection timed out"))
             }
         }
         dialing = attempt
@@ -624,7 +624,7 @@ actor RelayTunnel {
             session.invalidateAndCancel()
         }
         defer { watchdog.cancel() }
-        let closed = route == .relay ? "Relay tunnel closed" : "Direct connection closed"
+        let closed = route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         do {
             return try await withTaskCancellationHandler {
                 task.resume()
@@ -709,7 +709,7 @@ actor RelayTunnel {
             task.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
             if timedOut.value {
-                throw DialError.failed(route == .relay ? "Encrypted relay connection timed out" : "Direct connection timed out")
+                throw DialError.failed(route == .relay ? String(localized: "Encrypted relay connection timed out") : String(localized: "Direct connection timed out"))
             }
             throw error
         }
@@ -736,7 +736,7 @@ actor RelayTunnel {
         lastProgress = .now
         installedAt = .now
         let task = link.task
-        let closed = link.route == .relay ? "Relay tunnel closed" : "Direct connection closed"
+        let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         receiveLoop = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -994,7 +994,7 @@ actor RelayTunnel {
         // The edge answered; make sure the Mac still does too.
         if !uploading, !(await reachesMac(timeout: .seconds(6))) {
             guard epoch == myEpoch else { return }
-            fail("The computer stopped answering through the relay")
+            fail(String(localized: "The computer stopped answering through the relay"))
             return
         }
         Log.relay.info("tunnel alive after resume")
@@ -1037,7 +1037,7 @@ actor RelayTunnel {
         Log.relay.info("request \(id) silent for \(Self.stallProbeAfter); probing the Mac")
         if await reachesMac(timeout: Self.probeTimeout) { return }
         guard epoch == myEpoch else { return }
-        fail("The computer stopped answering through the relay")
+        fail(String(localized: "The computer stopped answering through the relay"))
     }
 
     /// True when any frame arrives from the Mac within `timeout` of sending
@@ -1264,7 +1264,7 @@ actor RelayTunnel {
     private func timeOutHead(_ id: String) {
         guard let call = httpCalls[id], call.head != nil else { return }
         Log.relay.error("request \(id) timed out waiting for the Mac")
-        failCall(id, RelayError.upstream("The computer did not respond in time"))
+        failCall(id, RelayError.upstream(String(localized: "The computer did not respond in time")))
     }
 
     private func failCall(_ id: String, _ error: Error) {
@@ -1306,7 +1306,7 @@ actor RelayTunnel {
                 await Self.sleepAwake(for: Self.headTimeout)
                 guard let self, await self.pendingOpens[id] != nil else { return }
                 Log.relay.error("socket \(id) open timed out")
-                await self.failOpen(id, RelayError.upstream("The computer did not open the socket in time"))
+                await self.failOpen(id, RelayError.upstream(String(localized: "The computer did not open the socket in time")))
             }
         }
         return socket

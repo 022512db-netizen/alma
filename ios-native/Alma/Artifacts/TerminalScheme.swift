@@ -98,7 +98,7 @@ struct TerminalScheme: Identifiable, Equatable, Sendable {
     /// Settings row value.
     static func title(of choice: Choice) -> String {
         switch choice {
-        case .mac: "Same as Computer"
+        case .mac: String(localized: "Same as Computer")
         case .alma: "Alma"
         case .scheme(let id): base46(named: id)?.title ?? "Alma"
         }

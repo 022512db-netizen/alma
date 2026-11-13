@@ -223,10 +223,10 @@ struct ScreenFullView: View {
     }
 
     private var statusText: String {
-        if !live.connected { return live.lastError ?? "Connecting…" }
-        guard live.bound else { return live.lastError ?? "No display" }
+        if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
+        guard live.bound else { return live.lastError ?? String(localized: "No display") }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
-        if live.clipboardNotice { return "Copied from the computer" }
+        if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
     }
 

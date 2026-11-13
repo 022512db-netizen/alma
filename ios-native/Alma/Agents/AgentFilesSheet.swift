@@ -42,7 +42,7 @@ final class AgentFilesModel: FileSource, Identifiable {
     private func checked(_ r: HTTPResponse) throws -> HTTPResponse {
         if r.isOK { return r }
         if r.status == 404, (r.json?["error"]?.string ?? "Route not found") == "Route not found" {
-            throw APIError(status: 404, message: "Update Alma on your computer to browse an agent's files.")
+            throw APIError(status: 404, message: String(localized: "Update Alma on your computer to browse an agent's files."))
         }
         throw APIError(status: r.status, message: r.json?["error"]?.string ?? "HTTP \(r.status)")
     }

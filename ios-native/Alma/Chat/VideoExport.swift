@@ -49,7 +49,7 @@ enum VideoExport {
     /// `preset` caps the frame size; a smaller original keeps its own.
     static func mp4(from item: PhotosPickerItem, preset: String = AVAssetExportPreset1280x720) async throws -> ExportedVideo {
         guard let movie = try await item.loadTransferable(type: PickedMovie.self) else {
-            throw VideoExportError(errorDescription: "Couldn't read the video.")
+            throw VideoExportError(errorDescription: String(localized: "Couldn't read the video."))
         }
         let source = movie.url
         let dir = source.deletingLastPathComponent()
@@ -58,7 +58,7 @@ enum VideoExport {
         let asset = AVURLAsset(url: source)
         do {
             guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
-                throw VideoExportError(errorDescription: "This video can't be converted.")
+                throw VideoExportError(errorDescription: String(localized: "This video can't be converted."))
             }
             session.shouldOptimizeForNetworkUse = true
             if #available(iOS 18, *) {

@@ -167,7 +167,7 @@ struct AgentPaneView: View {
             }
             #endif
             .sheet(item: $files) { files in
-                AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? "Files")
+                AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Files"))
             }
             .alert("Couldn't open the link on the computer", isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -529,7 +529,7 @@ private struct AgentChatView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .transition(.floatUp)
                 }
-                AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
+                AgentComposer(agents: agents, pane: pane, chat: model, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
                               focusRequest: composerFocus, restoredPrompt: restoredPrompt) { message in
                     if pane.commandShowsOnScreen(message) { showScreen() }
@@ -905,7 +905,7 @@ private struct WorkingBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AlmaBusy()
-            Text(activity ?? "Working…")
+            Text(activity ?? String(localized: "Working…"))
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
@@ -956,9 +956,9 @@ private struct RestartBar: View {
 
     private var title: String {
         switch restart.phase {
-        case .quitting: "Quitting \(restart.agentName)…"
-        case .reopening: "Reopening the session…"
-        default: "\(restart.agentName) is back"
+        case .quitting: String(localized: "Quitting \(restart.agentName)…")
+        case .reopening: String(localized: "Reopening the session…")
+        default: String(localized: "\(restart.agentName) is back")
         }
     }
 
@@ -1032,11 +1032,11 @@ private struct RestartBar: View {
                 .accessibilityLabel("Dismiss")
             }
             HStack(spacing: 8) {
-                chip("Retry", systemImage: "arrow.clockwise") {
+                chip(String(localized: "Retry"), systemImage: "arrow.clockwise") {
                     Haptics.impact(.medium)
                     retry()
                 }
-                chip("Show Screen", systemImage: "terminal") {
+                chip(String(localized: "Show Screen"), systemImage: "terminal") {
                     Haptics.selection()
                     showScreen()
                 }
@@ -1173,7 +1173,7 @@ private struct AgentPromptBanner: View {
                             .foregroundStyle(Theme.Text.secondary)
                             .lineLimit(1)
                     }
-                    Text(prompt?.question ?? "Waiting for you")
+                    Text(prompt?.question ?? String(localized: "Waiting for you"))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(3)
                         .contentTransition(.interpolate)
@@ -1214,7 +1214,7 @@ private struct AgentPromptBanner: View {
                                     .contentTransition(.symbolEffect(.replace))
                             }
                             if editing == option.number {
-                                TextField(option.label.hasPrefix("Type something") ? "Type something" : option.label, text: $draft)
+                                TextField(option.label.hasPrefix("Type something") ? String(localized: "Type something") : option.label, text: $draft)
                                     .focused($draftFocused)
                                     .submitLabel(prompt.submit == nil ? .send : .done)
                                     .onSubmit { type(draft, at: index, in: prompt) }
@@ -1485,7 +1485,7 @@ private struct AgentComposer: View {
     private let mac = MacScope.current
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
-    var placeholder = "Message"
+    var placeholder = String(localized: "Message")
     var suggestion: String? = nil
     var focusRequest = 0
     var restoredPrompt: RestoredPrompt? = nil
@@ -1773,11 +1773,11 @@ private struct AgentComposer: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            error = "Couldn't read \(url.lastPathComponent)."
+            error = String(localized: "Couldn't read \(url.lastPathComponent).")
             return
         }
         guard data.count <= 30_000_000 else {
-            error = "\(url.lastPathComponent) is over 30 MB."
+            error = String(localized: "\(url.lastPathComponent) is over 30 MB.")
             return
         }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
@@ -1794,7 +1794,7 @@ private struct AgentComposer: View {
             let video = try await VideoExport.mp4(from: item)
             defer { video.discard() }
             guard video.bytes <= 200_000_000 else {
-                throw VideoExportError(errorDescription: "\(video.name) is over 200 MB.")
+                throw VideoExportError(errorDescription: String(localized: "\(video.name) is over 200 MB."))
             }
             guard let i = attachments.firstIndex(where: { $0.id == attachment.id }) else { return }
             attachments[i].thumbnail = video.thumbnail
@@ -1823,7 +1823,7 @@ private struct AgentComposer: View {
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)
-                Text(a.name ?? "File")
+                Text(a.name ?? String(localized: "File"))
                     .font(.caption2)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(2)

@@ -82,8 +82,8 @@ private struct SpaceRow: View {
     }
 
     private func summary(tabs: Int, agents: Int, folder: String?) -> String {
-        var parts = [tabs == 1 ? "1 tab" : "\(tabs) tabs"]
-        if agents > 0 { parts.append(agents == 1 ? "1 agent" : "\(agents) agents") }
+        var parts = [tabs == 1 ? String(localized: "1 tab") : String(localized: "\(tabs) tabs")]
+        if agents > 0 { parts.append(agents == 1 ? String(localized: "1 agent") : String(localized: "\(agents) agents")) }
         if let folder { parts.append(folder) }
         return parts.joined(separator: " · ")
     }

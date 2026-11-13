@@ -91,9 +91,9 @@ private struct CompactionRow: View {
 
     private var detail: String {
         var bits: [String] = []
-        if let n = meta.compactedMessageCount, n > 0 { bits.append(n == 1 ? "1 message" : "\(n) messages") }
+        if let n = meta.compactedMessageCount, n > 0 { bits.append(n == 1 ? String(localized: "1 message") : String(localized: "\(n) messages")) }
         if let o = meta.originalTokens, let c = meta.compactedTokens, o > c {
-            bits.append("\(Self.tokens(o - c)) saved")
+            bits.append(String(localized: "\(Self.tokens(o - c)) saved"))
         }
         return bits.joined(separator: " · ")
     }
@@ -384,7 +384,7 @@ private struct ImageEditCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            RequestCardHeader(symbol: "paintbrush.pointed", title: edit.isDiagram ? "Edit diagram" : "Edit image")
+            RequestCardHeader(symbol: "paintbrush.pointed", title: edit.isDiagram ? String(localized: "Edit diagram") : String(localized: "Edit image"))
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(edit.regions) { r in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
@@ -395,7 +395,7 @@ private struct ImageEditCard: View {
                             .frame(width: 20, height: 20)
                             .background(c, in: Circle())
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                        Text(r.label.isEmpty ? "Edit this area" : r.label)
+                        Text(r.label.isEmpty ? String(localized: "Edit this area") : r.label)
                             .font(.subheadline)
                             .foregroundStyle(Theme.Text.primary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -424,7 +424,7 @@ private struct PickedElementsCard: View {
     var body: some View {
         let multi = elements.count > 1
         VStack(alignment: .leading, spacing: 10) {
-            RequestCardHeader(symbol: "square.dashed", title: multi ? "\(elements.count) element edits" : "Element edit")
+            RequestCardHeader(symbol: "square.dashed", title: multi ? String(localized: "\(elements.count) element edits") : String(localized: "Element edit"))
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(elements) { el in
                     HStack(alignment: .top, spacing: 9) {
@@ -553,7 +553,7 @@ private struct FileChip: View {
     static func kindLabel(name: String, mediaType: String) -> String {
         let ext = (name as NSString).pathExtension.uppercased()
         if !ext.isEmpty { return ext }
-        return mediaType.split(separator: "/").last.map(String.init)?.uppercased() ?? "File"
+        return mediaType.split(separator: "/").last.map(String.init)?.uppercased() ?? String(localized: "File")
     }
 }
 
@@ -1005,7 +1005,7 @@ private struct ReplyQuote: View {
                 Capsule().fill(Theme.accent).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(reply.role == .user ? "You" : "Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                    Text(reply.excerpt.isEmpty ? "Attachment" : reply.excerpt)
+                    Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -1021,7 +1021,7 @@ private struct ReplyQuote: View {
         }
         .buttonStyle(.plain)
         .disabled(!listed)
-        .accessibilityLabel("Reply to \(reply.role == .user ? "your message" : "Alma"): \(reply.excerpt)")
+        .accessibilityLabel("Reply to \(reply.role == .user ? String(localized: "your message") : "Alma"): \(reply.excerpt)")
         .accessibilityHint(listed ? "Shows the original message" : "")
     }
 }
@@ -1270,9 +1270,9 @@ struct ReasoningRow: View {
     @State private var expanded = DevFlags.expandAll
 
     private var label: String {
-        if streaming { return "Thinking…" }
-        if let d = duration, d > 0 { return "Thought for \(Self.format(d))" }
-        return "Thought"
+        if streaming { return String(localized: "Thinking…") }
+        if let d = duration, d > 0 { return String(localized: "Thought for \(Self.format(d))") }
+        return String(localized: "Thought")
     }
 
     /// Mirrors the desktop `joinReasoningParts`: summary parts are whole
@@ -1301,7 +1301,7 @@ struct ReasoningRow: View {
     }
 
     static func format(_ seconds: Double) -> String {
-        seconds < 60 ? "\(Int(seconds.rounded()))s" : "\(Int(seconds / 60))m \(Int(seconds.truncatingRemainder(dividingBy: 60)))s"
+        seconds < 60 ? String(localized: "\(Int(seconds.rounded()))s") : String(localized: "\(Int(seconds / 60))m \(Int(seconds.truncatingRemainder(dividingBy: 60)))s")
     }
 
     var body: some View {
@@ -1426,17 +1426,17 @@ struct ToolRowLabel: Equatable {
         }
         switch name {
         case "Read":
-            return ToolRowLabel(verb: "Read", object: path("file_path", "path"), mono: true)
+            return ToolRowLabel(verb: String(localized: "Read"), object: path("file_path", "path"), mono: true)
         case "Glob":
-            return ToolRowLabel(verb: "Globbed", object: str("pattern") ?? "", mono: true)
+            return ToolRowLabel(verb: String(localized: "Globbed"), object: str("pattern") ?? "", mono: true)
         case "Grep":
-            return ToolRowLabel(verb: "Searched", object: str("pattern") ?? "", mono: true)
+            return ToolRowLabel(verb: String(localized: "Searched"), object: str("pattern") ?? "", mono: true)
         case "WebSearch":
-            return ToolRowLabel(verb: "Searched web", object: str("query") ?? "")
+            return ToolRowLabel(verb: String(localized: "Searched web"), object: str("query") ?? "")
         case "WebFetch":
-            return ToolRowLabel(verb: "Fetched", object: str("url") ?? "", mono: true)
+            return ToolRowLabel(verb: String(localized: "Fetched"), object: str("url") ?? "", mono: true)
         case "Edit":
-            return ToolRowLabel(verb: "Edited", object: path("file_path", "path"), mono: true,
+            return ToolRowLabel(verb: String(localized: "Edited"), object: path("file_path", "path"), mono: true,
                                 plus: lines(str("new_string")), minus: lines(str("old_string")))
         case "MultiEdit":
             var plus = 0, minus = 0
@@ -1444,30 +1444,30 @@ struct ToolRowLabel: Equatable {
                 plus += lines(e["new_string"]?.string) ?? 0
                 minus += lines(e["old_string"]?.string) ?? 0
             }
-            return ToolRowLabel(verb: "Edited", object: path("file_path", "path"), mono: true,
+            return ToolRowLabel(verb: String(localized: "Edited"), object: path("file_path", "path"), mono: true,
                                 plus: plus > 0 ? plus : nil, minus: minus > 0 ? minus : nil)
         case "Write":
-            return ToolRowLabel(verb: "Wrote", object: path("file_path", "path"), mono: true, plus: lines(str("content")))
+            return ToolRowLabel(verb: String(localized: "Wrote"), object: path("file_path", "path"), mono: true, plus: lines(str("content")))
         case "NotebookEdit":
-            return ToolRowLabel(verb: "Edited", object: path("file_path", "notebook_path"), mono: true)
+            return ToolRowLabel(verb: String(localized: "Edited"), object: path("file_path", "notebook_path"), mono: true)
         case "Bash":
-            if let d = str("description") { return ToolRowLabel(verb: "Ran", object: d) }
-            return ToolRowLabel(verb: "Ran", object: String((str("command") ?? "").prefix(80)), mono: true)
+            if let d = str("description") { return ToolRowLabel(verb: String(localized: "Ran"), object: d) }
+            return ToolRowLabel(verb: String(localized: "Ran"), object: String((str("command") ?? "").prefix(80)), mono: true)
         case "run_script":
-            return ToolRowLabel(verb: "Ran", object: str("description") ?? "code script")
+            return ToolRowLabel(verb: String(localized: "Ran"), object: str("description") ?? String(localized: "code script"))
         case "BashOutput":
-            return ToolRowLabel(verb: "Checked", object: "shell output")
+            return ToolRowLabel(verb: String(localized: "Checked"), object: String(localized: "shell output"))
         case "TaskOutput":
             let id = str("task_id") ?? str("taskId") ?? ""
-            return ToolRowLabel(verb: "Checked", object: id.isEmpty ? "task" : "task \(id.prefix(9))", mono: !id.isEmpty)
+            return ToolRowLabel(verb: String(localized: "Checked"), object: id.isEmpty ? String(localized: "task") : String(localized: "task \(String(id.prefix(9)))"), mono: !id.isEmpty)
         case "KillShell":
-            return ToolRowLabel(verb: "Killed", object: "shell")
+            return ToolRowLabel(verb: String(localized: "Killed"), object: "shell")
         case "Skill":
-            return ToolRowLabel(verb: "Used skill", object: str("skill") ?? str("name") ?? "")
+            return ToolRowLabel(verb: String(localized: "Used skill"), object: str("skill") ?? str("name") ?? "")
         case "TodoWrite":
-            return ToolRowLabel(verb: "Updated", object: "todos")
+            return ToolRowLabel(verb: String(localized: "Updated"), object: String(localized: "todos"))
         case "Task", "Agent":
-            return ToolRowLabel(verb: "Delegated", object: str("description") ?? str("prompt") ?? "")
+            return ToolRowLabel(verb: String(localized: "Delegated"), object: str("description") ?? str("prompt") ?? "")
         default:
             // Unknown tools read as their name, plus the first short string
             // argument as the object — the desktop's generic fallback.
@@ -1632,7 +1632,7 @@ struct ToolDetailSheet: View {
                     if let p = primaryInput {
                         codeSection(p.key.replacingOccurrences(of: "_", with: " ").capitalized, p.value)
                     } else if !input.isNull, input.object == nil {
-                        codeSection("Input", input.string ?? input.prettyText)
+                        codeSection(String(localized: "Input"), input.string ?? input.prettyText)
                     }
                     let extras = secondaryInputs
                     if !extras.isEmpty {
@@ -1646,13 +1646,13 @@ struct ToolDetailSheet: View {
                         }
                     }
                     if let sh = shell {
-                        if !sh.stdout.isEmpty { codeSection("Output", sh.stdout) }
-                        if !sh.stderr.isEmpty { codeSection("Errors", sh.stderr, tint: Theme.Text.destructive) }
+                        if !sh.stdout.isEmpty { codeSection(String(localized: "Output"), sh.stdout) }
+                        if !sh.stderr.isEmpty { codeSection(String(localized: "Errors"), sh.stderr, tint: Theme.Text.destructive) }
                         if sh.stdout.isEmpty, sh.stderr.isEmpty, part.state == "output-available" {
                             Text("No output").font(.callout).foregroundStyle(.tertiary)
                         }
                     } else {
-                        codeSection("Output", outputText)
+                        codeSection(String(localized: "Output"), outputText)
                     }
                 }
                 .padding(Theme.Spacing.gutter)

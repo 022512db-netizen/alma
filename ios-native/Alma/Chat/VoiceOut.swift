@@ -190,7 +190,7 @@ struct MacVoice: VoiceSource {
         // The raw body: the reply is a WAV, not JSON.
         let r = try await backend.request("POST", "/api/tts/generate", headers: ["content-type": "application/json"], body: body)
         guard r.isOK, !r.body.isEmpty, r.headers["content-type"]?.hasPrefix("audio/") ?? true else {
-            throw APIError(status: r.status, message: r.json?["error"]?.string ?? "No voice from the Mac (HTTP \(r.status))")
+            throw APIError(status: r.status, message: r.json?["error"]?.string ?? String(localized: "No voice from the Mac (HTTP \(r.status))"))
         }
         return r.body
     }

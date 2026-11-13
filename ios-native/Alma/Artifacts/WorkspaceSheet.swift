@@ -26,11 +26,11 @@ struct WorkspaceSheet: View {
         case files, changes, browser, terminal, screen
         var label: String {
             switch self {
-            case .files: "Files"
-            case .changes: "Changes"
-            case .browser: "Browser"
-            case .terminal: "Terminal"
-            case .screen: "Screen"
+            case .files: String(localized: "Files")
+            case .changes: String(localized: "Changes")
+            case .browser: String(localized: "Browser")
+            case .terminal: String(localized: "Terminal")
+            case .screen: String(localized: "Screen")
             }
         }
     }
@@ -58,7 +58,7 @@ struct WorkspaceSheet: View {
                 .padding(.bottom, 8)
                 .background(Theme.Surface.background)
             }
-            .navigationTitle(ws.workspace?.displayName ?? "Workspace")
+            .navigationTitle(ws.workspace?.displayName ?? String(localized: "Workspace"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
