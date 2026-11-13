@@ -1212,6 +1212,27 @@ function isRetroThemeActiveMode(): boolean {
     return RETRO_BORDERLESS_THEMES.includes((dark ? themeConfig.darkTheme : themeConfig.lightTheme) ?? '');
 }
 
+/**
+ * Before any window paints, hand the saved light/dark choice to nativeTheme.
+ * The renderer does the same once its settings fetch resolves
+ * (alma-notification:set-theme), but until then `prefers-color-scheme` — and
+ * with it the renderer's fallback appearance when it has no cached one, plus
+ * native scrollbars, menus and the macOS glass material — would follow the
+ * OS, so a dark-theme user on a light OS started out light.
+ */
+function applySavedNativeTheme(): void {
+    const { mode } = readThemeConfig();
+    if (mode !== 'dark' && mode !== 'light' && mode !== 'system') return;
+    if (nativeTheme.themeSource !== mode) nativeTheme.themeSource = mode;
+}
+
+/** Window background for the frames before the page paints (Windows/Linux; macOS is transparent). */
+function launchBackgroundColor(): string {
+    const { mode } = readThemeConfig();
+    const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
+    return dark ? '#1a1a2e' : '#ffffff';
+}
+
 /** The named theme is the ACTIVE mode's theme (exact match, not the family). */
 function isThemeActiveMode(name: string): boolean {
     const { themeConfig, mode } = readThemeConfig();
@@ -1346,6 +1367,7 @@ async function createWindow(options: { hidden?: boolean } = {}) {
 
     const isMac = process.platform === 'darwin';
 
+    applySavedNativeTheme();
     mainWinSquareCorners = isRetroThemeActiveMode();
     // A theme swap builds the replacement window hidden and shows it only once
     // it has painted, so the old window is never visibly gone.
@@ -1359,7 +1381,7 @@ async function createWindow(options: { hidden?: boolean } = {}) {
         minHeight: 600,
         title: 'Alma',
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
-        backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
+        backgroundColor: isMac ? undefined : launchBackgroundColor(), // Solid background for Windows/Linux (enables native shadow)
         // Defer first paint on Windows/Linux to avoid the white frame between
         // window creation and first React paint. macOS keeps the original
         // path: vibrancy/Liquid Glass already covers the gap, and

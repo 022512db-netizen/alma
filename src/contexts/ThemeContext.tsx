@@ -86,21 +86,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const theme = settings?.general?.theme ?? 'system';
     const settingsLoaded = !!settings;
 
-    // Determine effective theme based on system preference when theme is 'system'
-    const getEffectiveTheme = (currentTheme: Theme): 'light' | 'dark' => {
-        if (currentTheme === 'system') {
-            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        }
-        return currentTheme;
-    };
-
-    // Use state for effectiveTheme so it can be updated when system preference changes
-    const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() => getEffectiveTheme(theme));
-
-    // Update effectiveTheme when theme setting changes
+    // The OS appearance, tracked live so a 'system' theme follows it.
+    const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
     useEffect(() => {
-        setEffectiveTheme(getEffectiveTheme(theme));
-    }, [theme]);
+        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        const handleChange = () => setSystemDark(mediaQuery.matches);
+        handleChange();
+        mediaQuery.addEventListener('change', handleChange);
+        return () => mediaQuery.removeEventListener('change', handleChange);
+    }, []);
+
+    // The mode the FOUC bootstrap in index.html replayed from the appearance
+    // cache, read once at mount. It stands in for the saved theme until the
+    // settings fetch resolves.
+    const [bootstrapMode] = useState<'light' | 'dark' | null>(() => {
+        const classes = document.documentElement.classList;
+        if (classes.contains('dark')) return 'dark';
+        if (classes.contains('light')) return 'light';
+        return null;
+    });
+
+    // Derived in render, never through state + effect: the effect version
+    // lagged one commit behind the settings, so the commit that delivered
+    // `theme: 'dark'` still carried the OS's 'light' and applied the light
+    // class + light palette for a moment — on Windows with the OS in light
+    // mode, a white window for as long as the main layout took to mount
+    // (user report by email).
+    const effectiveTheme: 'light' | 'dark' = !settingsLoaded && bootstrapMode ? bootstrapMode : theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
 
     const setTheme = async (newTheme: Theme) => {
         if (!settings) return;
@@ -158,20 +170,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         root.setAttribute('data-ui-density', density);
     }, [settings?.ui]);
 
-    // Listen for system theme changes when theme is set to 'system'
-    useEffect(() => {
-        if (theme !== 'system') return;
-
-        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-        const handleChange = () => {
-            // Update effectiveTheme state, which will trigger the DOM effect and other dependent effects
-            setEffectiveTheme(getEffectiveTheme(theme));
-        };
-
-        mediaQuery.addEventListener('change', handleChange);
-        return () => mediaQuery.removeEventListener('change', handleChange);
-    }, [theme]);
-
     // Apply base46 theme when effectiveTheme or themeConfig changes
     // Also depend on customThemes to re-apply when custom themes are loaded
     useEffect(() => {
@@ -212,6 +210,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // the latest and forwards to the panel on connect / on every change.
     useEffect(() => {
         if (typeof window === 'undefined' || !window.almaNotifications) return;
+        // Pre-fetch `theme` is only the 'system' fallback; main turns this
+        // snapshot into nativeTheme.themeSource, so sending it would briefly
+        // hand the native appearance back to the OS (light glass / light
+        // prefers-color-scheme for a dark-theme user on a light OS).
+        if (!settingsLoaded) return;
         // Defer one frame so any base46 / plugin / font effects above have
         // finished writing to documentElement before we snapshot.
         const handle = requestAnimationFrame(() => {
@@ -229,6 +232,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         });
         return () => cancelAnimationFrame(handle);
     }, [
+        settingsLoaded,
         effectiveTheme,
         theme,
         settings?.themeConfig?.darkTheme,
