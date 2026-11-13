@@ -875,7 +875,12 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             query = query.where(eq(memories.threadId, options.threadId)) as any;
         }
 
-        let ordered = query.orderBy(desc(memories.updatedAt));
+        // Newest first by when it was learned. updatedAt is bumped every
+        // time a search recalls a memory (see searchMemories), so ordering
+        // by it put the often-recalled old ones on top and pushed what was
+        // just learned out of the page the phone and Settings load — the
+        // list looked like it had stopped updating.
+        let ordered = query.orderBy(desc(memories.createdAt), desc(memories.id));
 
         if (options?.offset) {
             ordered = ordered.offset(options.offset) as any;

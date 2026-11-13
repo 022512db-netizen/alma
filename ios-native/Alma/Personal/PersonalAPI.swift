@@ -129,7 +129,7 @@ extension AlmaAPI {
         return (r.json?.array ?? []).compactMap(RoutineRun.init)
     }
 
-    /// The newest memories (by last update) and how many there are in all.
+    /// The newest memories (by when they were learned) and how many there are in all.
     func memories(limit: Int, offset: Int = 0) async throws -> (items: [Memory], total: Int) {
         let r = try check(await backend.get("/api/memories" + Self.query([("limit", String(limit)), ("offset", String(offset))])))
         let items = (r.json?["items"]?.array ?? []).compactMap(Memory.init)
