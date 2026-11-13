@@ -74,6 +74,13 @@ final class AppModel {
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+    /// `generatingIds` is the Mac's word only from the connect-time
+    /// snapshot until the socket drops: a turn that ends while it is down
+    /// stays in the set until the next snapshot.
+    @ObservationIgnored private(set) var generatingIdsCurrent = false
+    /// When each thread was last seen generating (live or in a snapshot),
+    /// so a "reply finished" notification older than that is ignored.
+    @ObservationIgnored private var generatingSeenAt: [String: Date] = [:]
     /// The personal agent's background runs, for the session chips on screen.
     let personalRuns = PersonalRunStore()
     private(set) var threadsLoaded = false
@@ -266,6 +273,8 @@ final class AppModel {
         threadsLoaded = false
         models = []
         generatingIds = []
+        generatingIdsCurrent = false
+        generatingSeenAt = [:]
         personalRuns.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
@@ -383,8 +392,11 @@ final class AppModel {
             }
             await bootstrap()
             // The pages on the stack were built on the old link: any that
-            // never loaded, or whose fetch failed, is loaded again now.
-            for m in openThreadModels() where m.needsLoad { m.load() }
+            // never loaded, or whose fetch failed, is loaded again now; so is
+            // one still showing a turn, which may have ended while the app
+            // was away (a tunnel that survived the resume redials nothing,
+            // so no sync_connected would resync it).
+            for m in openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
         }
     }
 
@@ -785,13 +797,36 @@ final class AppModel {
 
     /// A tapped notification: the list shows this conversation next,
     /// switching first when it came from another paired Mac.
-    func open(threadId: String, mac: String? = nil, push: Bool = false) {
+    /// `replyFinishedAt`: the tap was on a "reply finished" notification
+    /// delivered then.
+    func open(threadId: String, mac: String? = nil, push: Bool = false, replyFinishedAt: Date? = nil) {
         if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
             switchTo(other.id)
         }
+        if let replyFinishedAt { replyFinished(threadId: threadId, mac: mac, at: replyFinishedAt) }
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+    }
+
+    /// The Mac pushed "reply finished" for this thread. The socket that
+    /// should have said so first may be down, or dead and not yet noticed
+    /// (the push comes through APNs, not the tunnel): the list and an open
+    /// page stop showing the turn as running, unless it was seen running
+    /// after the push, and an open page fetches the reply. Before this the
+    /// page opened from the notification sat on "Thinking…" with a stop
+    /// button until the link came back, or for good if it never did
+    /// (X: NobodyOrc).
+    func replyFinished(threadId: String, mac: String?, at: Date) {
+        guard mac == nil || pairing?.pushKey == mac else { return }
+        if (generatingSeenAt[threadId] ?? .distantPast) < at {
+            generatingIds.remove(threadId)
+            if let i = threads.firstIndex(where: { $0.id == threadId }) { threads[i].isGenerating = false }
+        }
+        guard let m = threadModels[threadId] else { return }
+        m.replyFinished(at: at)
+        m.resync()
+        releaseSettled()
     }
 
     // MARK: Questions
@@ -863,6 +898,7 @@ final class AppModel {
             personalRuns.changed(api: api)
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
+            generatingIdsCurrent = false
             linkDownAt = linkDownAt ?? .now
             if status == .online {
                 if let relay = backend as? RelayBackend, relay.tunnel.isSwitchingRoute {
@@ -878,12 +914,14 @@ final class AppModel {
             }
         case "generating_snapshot":
             generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
+            generatingIdsCurrent = true
+            for id in generatingIds { generatingSeenAt[id] = Date() }
             for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
             for m in openThreadModels() { m.applyGeneratingSnapshot(e.data) }
         case "thread_generating":
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
-            if on { generatingIds.insert(id) } else { generatingIds.remove(id) }
+            if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else { generatingIds.remove(id) }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
         case "thread_created", "thread_updated":
             if let t = ChatThread(e.data) {

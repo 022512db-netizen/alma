@@ -109,7 +109,15 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
         let info = PushInfo(notification.request.content.userInfo)
+        let delivered = notification.date
         DispatchQueue.main.async {
+            // Arriving while the app is open: the socket may have missed the
+            // turn's end (a tunnel dead and not yet noticed).
+            if let info, info.kind == "reply" {
+                MainActor.assumeIsolated {
+                    AppDelegate.app?.replyFinished(threadId: info.threadId, mac: info.mac, at: delivered)
+                }
+            }
             // The reader is looking at that very conversation (or agent
             // pane): the reply is already on screen, a banner over it would
             // be noise.
@@ -134,6 +142,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         let action = AgentNotificationAction(rawValue: response.actionIdentifier)
         let text = (response as? UNTextInputNotificationResponse)?.userText
         let info = PushInfo(response.notification.request.content.userInfo)
+        let delivered = response.notification.date
         DispatchQueue.main.async {
             if let action, let info {
                 MainActor.assumeIsolated {
@@ -151,7 +160,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
-                    AppDelegate.app?.open(threadId: info.threadId, mac: info.mac)
+                    AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
                 }
             }
             completionHandler()

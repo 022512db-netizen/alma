@@ -31,7 +31,20 @@ final class ThreadModel {
     /// its place between opens.
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = []
-    private(set) var isGenerating = false
+    private(set) var isGenerating = false {
+        didSet {
+            guard isGenerating != oldValue else { return }
+            generatingChangedAt = Date()
+            if isGenerating { generatingSince = generatingChangedAt }
+        }
+    }
+    /// When the flag last changed: a fetch requested before that is older
+    /// news than what the page already knows.
+    private var generatingChangedAt: Date?
+    /// When this page last saw a turn start (a send, a live
+    /// `thread_generating`, a snapshot): evidence newer than a "reply
+    /// finished" notification outranks it.
+    private var generatingSince: Date?
     private(set) var loaded = false
     private(set) var loadError: String?
     private(set) var lastError: String?
@@ -243,7 +256,24 @@ final class ThreadModel {
 
     /// The server's connect-time `generating_snapshot`, which lists the
     /// threads still compacting.
+    /// It also lists the threads generating right now: the one-shot
+    /// `thread_generating:false` of a turn that ended while the link was
+    /// down is gone for good, and without this the page kept its stop
+    /// button and "Thinking…" after the reconnect (X: NobodyOrc).
     func applyGeneratingSnapshot(_ data: JSONValue) {
+        if let ids = data["ids"]?.array {
+            let on = ids.contains { $0.string == threadId }
+            if on {
+                isGenerating = true
+            } else if isGenerating {
+                if ownSendInFlight {
+                    Log.chat.info("snapshot says \(self.threadId) idle; keeping generating for a send in flight")
+                } else {
+                    Log.chat.info("snapshot says \(self.threadId) idle; ending the turn missed while the link was down")
+                    endTurnFromSync()
+                }
+            }
+        }
         guard let compacting = CompactionHeal.snapshotSaysCompacting(data, threadId: threadId) else { return }
         if compacting {
             if compaction != .running { setCompaction(.running) }
@@ -251,6 +281,32 @@ final class ThreadModel {
             Log.chat.info("compaction \(self.threadId): snapshot says idle; clearing")
             setCompaction(nil)
         }
+    }
+
+    /// A send this page made that the Mac has not echoed yet: its turn may
+    /// not have begun on the Mac, so "idle" from the Mac is not news.
+    private var ownSendInFlight: Bool { sendsInFlight > 0 || !unacked.isEmpty }
+    private var sendsInFlight = 0
+
+    /// The Mac's state says the turn is over, though its end never reached
+    /// this page: settle the streaming rows as `thread_generating:false`
+    /// does. A sync, not a turn transition (postmortem 012): no
+    /// `turnEndTick`, which is for the live end of a turn.
+    private func endTurnFromSync() {
+        isGenerating = false
+        for id in accumulators.keys { finalizeStreaming(id) }
+        scheduleCacheSave()
+    }
+
+    /// A "reply finished" notification for this thread arrived at `at`.
+    /// The link that should have said so may be down or not yet redialled
+    /// (the page then sat on "Thinking…" under "Connection lost"): unless
+    /// this page saw a turn start after it, the turn is over. The reply
+    /// itself comes with the fetch.
+    func replyFinished(at: Date) {
+        guard isGenerating, !ownSendInFlight, (generatingSince ?? .distantPast) < at else { return }
+        Log.chat.info("reply-finished notification for \(self.threadId); ending the turn")
+        endTurnFromSync()
     }
 
     func load() {
@@ -277,7 +333,9 @@ final class ThreadModel {
                 return
             }
             thread = t
-            isGenerating = t.isGenerating || app.generatingIds.contains(threadId)
+            // The live set only counts while the socket that keeps it is up:
+            // a turn that ended while it was down is still in it.
+            let serverSays = t.isGenerating || (app.generatingIdsCurrent && app.generatingIds.contains(threadId))
             // A cached page is reconciled like a loaded one: a cached row
             // has no live write, so the snapshot replaces or drops it, while
             // anything sent or streamed since the page opened survives.
@@ -286,6 +344,13 @@ final class ThreadModel {
             activePath = t.activePath
             for m in merged where accumulators[m.id] != nil {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
+            }
+            if let changed = generatingChangedAt, changed > requestedAt {
+                // A live event (or a send) moved the flag while this was in flight.
+            } else if serverSays {
+                isGenerating = true
+            } else if isGenerating && !ownSendInFlight {
+                endTurnFromSync()
             }
             healCompaction()
             Log.chat.info("fetch \(self.threadId) ok: snapshot=\(snapshot.count) merged=\(merged.count) wasLoaded=\(self.loaded) title=\(t.title) \(Date().timeIntervalSince(requestedAt).secs)")
@@ -323,6 +388,8 @@ final class ThreadModel {
     /// the phone until uploaded here, or the Mac's clip on a resend).
     func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) async {
         let t0 = Date()
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1 }
         let replacing = editing?.id
         // An edit is text: the old recording no longer says what it says.
         var voice = replacing == nil ? voice : nil
