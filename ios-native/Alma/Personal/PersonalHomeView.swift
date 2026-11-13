@@ -314,8 +314,6 @@ struct PersonalHomeView: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 4)
-        // In place of a navigation bar: notes over the window go under it.
-        .topChromeHeader()
     }
 }
 

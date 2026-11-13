@@ -273,17 +273,15 @@ private struct DevMessageSurfaces: View {
 /// A small note while the link to the Mac is down. Every page keeps what
 /// it last showed underneath; this only says it may be out of date and
 /// that the phone is already working on it. A tap retries now.
+///
+/// It belongs to the app, not to a page: the same spot on every page,
+/// centred in the safe area, floating over the content (which scrolls on
+/// under it) below the tallest page header. Following each page's header
+/// put it at a different height on every page, and centring it on Personal
+/// home's header sent it sideways under Alma.
 private struct ReconnectingNote: View {
     @AppEnvironment private var app
     @State private var shown = false
-    /// How far below the top safe area the note sits: clear of the page's
-    /// navigation bar, measured rather than assumed, since its height
-    /// differs by display (an iPhone Duo's has no status bar above it).
-    @State private var top: CGFloat = 58
-    /// Sideways shift that centres the note under the bar's title rather
-    /// than the window's safe area (they differ beside a vertical status
-    /// bar, as on an iPhone Duo's outer display).
-    @State private var shift: CGFloat = 0
     /// When the current drop began. Blips of "up" shorter than the grace
     /// below don't end it: a socket that opens and closes again each
     /// redial would otherwise restart the wait forever.
@@ -291,6 +289,10 @@ private struct ReconnectingNote: View {
 
     /// Down: the app's own link, or the agents' socket after it was up.
     private var down: Bool {
+        #if DEBUG
+        // The note for a simulator run: ALMA_DEV_RECONNECT_NOTE=1.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_RECONNECT_NOTE"] != nil { return true }
+        #endif
         guard app.pairing != nil else { return false }
         switch app.status {
         case .offline, .connecting: return true
@@ -317,20 +319,25 @@ private struct ReconnectingNote: View {
                 .padding(.leading, 12)
                 .padding(.trailing, 14)
                 .padding(.vertical, 8)
+                // Text passing under it stays out of the words.
+                .background(Theme.Surface.background.opacity(0.72), in: Capsule())
                 .floatingChrome(Capsule(), interactive: false)
-                // Under the navigation bar, clear of its title and buttons.
-                .padding(.top, top)
-                .offset(x: shift)
+                // Lifted off the messages that pass under it.
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .contentShape(Capsule())
                 .onTapGesture { app.resume() }
-                .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
+                .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .top)))
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Retries now")
+                // Clear of anything in the corners (an iPhone Duo's
+                // vertical status bar, a page's corner buttons).
+                .padding(.horizontal, TopChrome.noteSideMargin)
+                .padding(.top, TopChrome.noteTop)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: shown)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in measureTop() }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: shown)
         // A tunnel moving between the relay and the LAN is back within a
         // second or two: only a drop that lasts gets a note.
         .task(id: down) {
@@ -339,10 +346,7 @@ private struct ReconnectingNote: View {
                 downSince = since
                 let wait = 2 - Date().timeIntervalSince(since)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                if !Task.isCancelled {
-                    measureTop()
-                    shown = true
-                }
+                if !Task.isCancelled { shown = true }
             } else {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard !Task.isCancelled else { return }
@@ -353,137 +357,15 @@ private struct ReconnectingNote: View {
     }
 }
 
-extension ReconnectingNote {
-    private func measureTop() {
-        let p = TopChrome.placement()
-        top = p.gap + 4
-        shift = p.shift
-    }
-}
-
-/// The page chrome at the top of the window, read from UIKit: SwiftUI
-/// does not say where a navigation bar ends to a view outside its stack.
-@MainActor
+/// Where app-wide notes sit at the top of the window, the same on every
+/// page.
 enum TopChrome {
-    /// Where a note under the page's top chrome goes: how far below the
-    /// window's top safe area, and how far sideways from its middle.
-    struct Placement: Equatable {
-        var gap: CGFloat
-        var shift: CGFloat
-    }
-
-    /// Headers a page draws itself in place of a navigation bar (Personal
-    /// home's search, Alma and the Chat | Routines switch), in window
-    /// coordinates, while on screen. See `topChromeHeader()`.
-    static var headers: [UUID: CGRect] = [:]
-
-    static func placement() -> Placement {
-        guard let window = keyWindow else { return Placement(gap: 0, shift: 0) }
-        let bar = navigationBar(in: window)
-        return placement(header: header(in: window), bar: bar?.frame, title: bar?.title,
-                         window: window.bounds, insets: window.safeAreaInsets)
-    }
-
-    /// The rule, apart from UIKit. A page's own header wins: the note goes
-    /// under it, centred on it, since such a page hides its navigation bar
-    /// (UIKit may still hold one, offset by bar buttons or left from another
-    /// page, which put the note over Alma and off to the side). Else under
-    /// the bar, centred under its title where there is one: beside a
-    /// vertical status bar (an iPhone Duo's outer display) the title is not
-    /// at the middle of the safe area. With neither, just under the safe
-    /// area, centred. Never far from the middle: the note is wide and must
-    /// stay on screen.
-    static func placement(header: CGRect?, bar: CGRect?, title: CGRect?, window: CGRect, insets: UIEdgeInsets) -> Placement {
-        let middle = insets.left + (window.width - insets.left - insets.right) / 2
-        let limit = window.width / 8
-        func clamp(_ x: CGFloat) -> CGFloat { min(limit, max(-limit, (x - middle).rounded())) }
-        if let header {
-            return Placement(gap: max(0, header.maxY - insets.top), shift: clamp(header.midX))
-        }
-        if let bar {
-            return Placement(gap: max(0, bar.maxY - insets.top), shift: title.map { clamp($0.midX) } ?? 0)
-        }
-        return Placement(gap: 0, shift: 0)
-    }
-
-    private static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-    }
-
-    /// The lowest registered header that is on screen at the top.
-    private static func header(in window: UIWindow) -> CGRect? {
-        headers.values
-            .filter { $0.width > 0 && $0.height > 0 && $0.intersects(window.bounds) && $0.minY < window.bounds.height / 3 }
-            .max { $0.maxY < $1.maxY }
-    }
-
-    /// Shown, and every view above it too: a bar under a hidden container
-    /// keeps its own isHidden false.
-    private static func showing(_ v: UIView, in window: UIWindow) -> Bool {
-        guard v.window === window else { return false }
-        var view: UIView? = v
-        while let u = view {
-            if u.isHidden || u.alpha <= 0.01 { return false }
-            view = u.superview
-        }
-        return true
-    }
-
-    /// The page's navigation bar (the widest; of equals, the lowest) and
-    /// its title, if any; nil with none showing.
-    private static func navigationBar(in window: UIWindow) -> (frame: CGRect, title: CGRect?)? {
-        guard let root = window.rootViewController?.view else { return nil }
-        var found: CGRect?
-        var title: CGRect?
-        func walk(_ v: UIView) {
-            if let bar = v as? UINavigationBar {
-                let f = bar.convert(bar.bounds, to: window)
-                // A bar laid along the side (an iPhone Duo's vertical bars)
-                // says nothing about the top; one its controller hides, or
-                // one off screen (a page sliding away), nothing at all.
-                let hiddenByOwner = (bar.delegate as? UINavigationController)?.isNavigationBarHidden == true
-                if showing(bar, in: window), !hiddenByOwner, f.height >= 20, f.width > f.height,
-                   f.minY < window.bounds.height / 3,
-                   f.minX >= window.bounds.minX - 1, f.maxX <= window.bounds.maxX + 1 {
-                    // The widest bar: the page's own, not a split view's
-                    // list column beside it.
-                    if f.width > (found?.width ?? 0) + 1 || (abs(f.width - (found?.width ?? 0)) <= 1 && f.maxY > found?.maxY ?? 0) {
-                        found = f
-                        title = titleFrame(in: bar, window: window)
-                    }
-                }
-                return
-            }
-            v.subviews.forEach(walk)
-        }
-        walk(root)
-        return found.map { ($0, title) }
-    }
-
-    /// The title's frame, or nil when none is found. Only a label near the
-    /// bar's middle counts, and never one inside a bar button: a SwiftUI
-    /// title is not a UILabel, and the first label in the bar was then a
-    /// button's, which sent the note off the left edge.
-    private static func titleFrame(in bar: UINavigationBar, window: UIWindow) -> CGRect? {
-        let barFrame = bar.convert(bar.bounds, to: window)
-        var best: CGRect?
-        func walk(_ v: UIView) {
-            guard !v.isHidden, v.alpha > 0.01 else { return }
-            if v is UIControl, !String(describing: type(of: v)).contains("TitleControl") { return }
-            if v.bounds.width > 0,
-               v is UILabel || String(describing: type(of: v)).contains("TitleControl") {
-                let f = v.convert(v.bounds, to: window)
-                if abs(f.midX - barFrame.midX) < barFrame.width / 6,
-                   abs(f.midX - barFrame.midX) < abs((best?.midX ?? .infinity) - barFrame.midX) {
-                    best = f
-                }
-                return
-            }
-            v.subviews.forEach(walk)
-        }
-        walk(bar)
-        return best
-    }
+    /// Below the window's top safe area: past the tallest page header
+    /// (Personal home's Alma and its Chat | Routines switch, 122pt) and an
+    /// inline navigation bar alike, with room to breathe.
+    static let noteTop: CGFloat = 130
+    /// Kept from either side of the safe area.
+    static let noteSideMargin: CGFloat = 16
 }
 
 /// A short note when the link to the Mac leaves the relay for the local
@@ -537,37 +419,5 @@ private struct LocalRouteNote: View {
                 if shown == at { shown = nil }
             }
         }
-    }
-}
-
-
-extension View {
-    /// Marks the header a page draws itself in place of a navigation bar,
-    /// so notes over the window (the reconnecting note) go under it rather
-    /// than over it.
-    func topChromeHeader() -> some View { modifier(TopChromeHeader()) }
-}
-
-private struct TopChromeHeader: ViewModifier {
-    @State private var id = UUID()
-    @State private var frame: CGRect = .zero
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
-                frame = f
-                if visible { TopChrome.headers[id] = f }
-            }
-            // A page pushed over keeps this view alive: it leaves the
-            // registry while hidden and comes back with its last frame.
-            .onAppear {
-                visible = true
-                if frame != .zero { TopChrome.headers[id] = frame }
-            }
-            .onDisappear {
-                visible = false
-                TopChrome.headers[id] = nil
-            }
     }
 }

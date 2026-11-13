@@ -54,6 +54,16 @@ final class LaunchGuard {
         // the app has no background launch modes, and prewarming stops
         // before `main`, so an init here is the reader opening the app.
         d.set((entering ? 0 : unfinished) + 1, forKey: Self.unfinishedKey)
+        #if DEBUG
+        // Screenshot runs relaunch the app every few seconds, which reads
+        // as launches that never settled: ALMA_DEV_NO_SAFE_MODE=1.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_NO_SAFE_MODE"] != nil {
+            safeMode = false
+            alertPending = false
+            d.removeObject(forKey: Self.safeBuildKey)
+            d.set(0, forKey: Self.unfinishedKey)
+        }
+        #endif
         Log.app.info("launch guard: \(unfinished) unsettled before, safe mode \(safe ?(entering ? "entered" : "kept") : "off")")
     }
 
