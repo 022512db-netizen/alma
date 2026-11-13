@@ -75,7 +75,9 @@ extension ChatMessage {
         func matches(_ s: String, _ p: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
         // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
         let tail = #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#
-        return matches(t, bare) || matches(t, tail)
+        // Nothing but the bracket, with a stray token the model let slip inside it ("(no output京)").
+        let stray = #"^[\s"'`*_“”「」『』]*[(（]\s*"# + noOutputWords + #"[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$"#
+        return matches(t, bare) || matches(t, tail) || matches(t, stray)
     }
 
     private static let noOutputWords = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"

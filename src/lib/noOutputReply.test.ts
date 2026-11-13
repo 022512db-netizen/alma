@@ -17,6 +17,11 @@ describe('isNoOutputSentinel', () => {
         '巡检完了，没什么新的。\n\n（无输出）',
         "I'll check the Slack tabs first.\n(no output)",
         '磁盘已满，只剩 197MB，我先清理空间，再让它继续干活。 (no output)',
+        // A stray token the model let slip inside the bracket (X: Tomyu_2034).
+        '(no output京)',
+        '(no output dying)',
+        '(no output Discussion)',
+        '（无输出了）',
     ])('is silence: %s', text => expect(isNoOutputSentinel(text)).toBe(true));
     it.each([
         '',
@@ -25,6 +30,8 @@ describe('isNoOutputSentinel', () => {
         '无需重复操作，三分钟已到。',
         'The build ran with no output errors.',
         '（无输出）之后我又查了一遍，发现 3 条新消息。',
+        'The linter is clean (no output from eslint)',
+        '(no output) — but the deploy log says the build failed twice, see above for details',
     ])('is a real reply: %s', text => expect(isNoOutputSentinel(text)).toBe(false));
 });
 

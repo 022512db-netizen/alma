@@ -15,6 +15,7 @@ func TestN4NoOutputSentinel(t *testing.T) {
 		"巡检完了，没什么新的。\n\n（无输出）",
 		"I'll check the Slack tabs first.\n(no output)",
 		"磁盘已满，只剩 197MB，我先清理空间，再让它继续干活。 (no output)",
+		"(no output京)", "(no output dying)", "(no output Discussion)", "（无输出了）",
 	} {
 		if !n4IsNoOutputSentinel(s) {
 			t.Errorf("not silence: %q", s)
@@ -23,6 +24,7 @@ func TestN4NoOutputSentinel(t *testing.T) {
 	for _, s := range []string{
 		"", "   ", "这个命令无输出，所以我换了一种方式查。", "无需重复操作，三分钟已到。",
 		"The build ran with no output errors.", "（无输出）之后我又查了一遍，发现 3 条新消息。",
+		"The linter is clean (no output from eslint)",
 	} {
 		if n4IsNoOutputSentinel(s) {
 			t.Errorf("silence: %q", s)

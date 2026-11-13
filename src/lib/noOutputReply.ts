@@ -15,11 +15,16 @@ const NO_OUTPUT_BARE = new RegExp(`^[\\s"'\`*_“”「」『』]*${NO_OUTPUT_WO
 // Ending in the bracketed sentinel is the model's verdict of silence, even
 // after a stray line of narration ("我先清理空间，再让它继续干活。 (no output)").
 const NO_OUTPUT_TAIL = new RegExp(`[(（]\\s*${NO_OUTPUT_WORDS}\\s*[)）][\\s"'\`*_“”「」『』。.]*$`, 'iu');
+// A reply that is nothing but the bracketed sentinel with a stray token the
+// model let slip inside it ("(no output京)", "(no output dying)"): still
+// silence. Only when the bracket is the whole reply, so a real reply ending
+// in "(no output from the linter)" is never taken for one.
+const NO_OUTPUT_BRACKET_STRAY = new RegExp(`^[\\s"'\`*_“”「」『』]*[(（]\\s*${NO_OUTPUT_WORDS}[^()（）\\n]{0,16}[)）][\\s"'\`*_“”「」『』。.]*$`, 'iu');
 
 export function isNoOutputSentinel(text: string): boolean {
     const t = text.trim();
     if (!t) return false;
-    return NO_OUTPUT_BARE.test(t) || NO_OUTPUT_TAIL.test(t);
+    return NO_OUTPUT_BARE.test(t) || NO_OUTPUT_TAIL.test(t) || NO_OUTPUT_BRACKET_STRAY.test(t);
 }
 
 /**

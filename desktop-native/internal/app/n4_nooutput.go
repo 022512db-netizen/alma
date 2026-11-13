@@ -20,6 +20,9 @@ var (
 	// Ending in the bracketed sentinel is the model's verdict of silence,
 	// even after a stray line of narration.
 	n4NoOutputTail = regexp.MustCompile(`(?i)[(（]\s*` + n4NoOutputWords + `\s*[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
+	// Nothing but the bracket, with a stray token the model let slip
+	// inside it ("(no output京)").
+	n4NoOutputStray = regexp.MustCompile(`(?i)^[\s"'` + "`" + `*_“”「」『』]*[(（]\s*` + n4NoOutputWords + `[^()（）\n]{0,16}[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
 )
 
 // n4IsNoOutputSentinel is isNoOutputSentinel.
@@ -28,7 +31,7 @@ func n4IsNoOutputSentinel(text string) bool {
 	if t == "" {
 		return false
 	}
-	return n4NoOutputBare.MatchString(t) || n4NoOutputTail.MatchString(t)
+	return n4NoOutputBare.MatchString(t) || n4NoOutputTail.MatchString(t) || n4NoOutputStray.MatchString(t)
 }
 
 // n4IsNoOutputNotice is isNoOutputNotice: an assistant message the personal

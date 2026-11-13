@@ -313,11 +313,13 @@ data class ChatMessage(
         private val noOutputBare = Regex("""^[\s"'`*_“”「」『』]*""" + NO_OUTPUT_WORDS + """[\s"'`*_“”「」『』。.]*$""", RegexOption.IGNORE_CASE)
         // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
         private val noOutputTail = Regex("""[(（]\s*""" + NO_OUTPUT_WORDS + """\s*[)）][\s"'`*_“”「」『』。.]*$""", RegexOption.IGNORE_CASE)
+        // Nothing but the bracket, with a stray token the model let slip inside it ("(no output京)").
+        private val noOutputStray = Regex("""^[\s"'`*_“”「」『』]*[(（]\s*""" + NO_OUTPUT_WORDS + """[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$""", RegexOption.IGNORE_CASE)
 
         fun isNoOutputSentinel(raw: String): Boolean {
             val t = raw.trim()
             if (t.isEmpty()) return false
-            return noOutputBare.containsMatchIn(t) || noOutputTail.containsMatchIn(t)
+            return noOutputBare.containsMatchIn(t) || noOutputTail.containsMatchIn(t) || noOutputStray.containsMatchIn(t)
         }
 
         fun from(json: JsonValue?): ChatMessage? {

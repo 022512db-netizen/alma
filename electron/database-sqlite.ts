@@ -2244,7 +2244,9 @@ export class DatabaseService {
     /** Splice out the "（无输出）" bubbles background runs used to post (see noOutputCleanup). */
     private migrateRemoveNoOutputNotices(): void {
         if (!this.sqlite) return;
-        const MIGRATION_NAME = 'remove_no_output_notices_v1';
+        // v2: the sentinel also matches a bracket with a stray token in it
+        // ("(no output京)"), so run the cleanup once more.
+        const MIGRATION_NAME = 'remove_no_output_notices_v2';
         if (this.hasMigrationRun(MIGRATION_NAME)) return;
         try {
             const { removed, threads } = removeNoOutputNotices(this.sqlite, id => {
