@@ -49,8 +49,9 @@ type bpWs struct {
 	tabs     []*bpTab
 	active   string
 	agent    string
-	seeded   bool   // pins merged in
-	followed string // the dev-server URL last followed
+	seeded   bool       // pins merged in
+	followed string     // the dev-server URL last followed
+	closed   []bpClosed // ⌘⇧T reopens the newest (ux16_reopen.go)
 }
 
 // bpPin is one persisted pinned tab.
@@ -300,6 +301,7 @@ func (a *App) bpClose(w *bpWs, id string) {
 		return
 	}
 	t := w.tabs[i]
+	w.remember(t)
 	a.bpDropView(t)
 	w.tabs = append(w.tabs[:i], w.tabs[i+1:]...)
 	if w.agent == id {
@@ -329,6 +331,7 @@ func (a *App) bpCloseEnvTabs(envID string) {
 				a.bpClose(w, t.id)
 			}
 		}
+		w.forgetEnv(envID)
 	}
 	a.w2ForgetEnv(envID) // w2_env.go: pins in every workspace, and the env's stored data
 }

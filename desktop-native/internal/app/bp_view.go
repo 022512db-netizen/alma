@@ -48,6 +48,9 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 		})
 	})
 	a.bpTabMenu(c, p, s, w)
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyT) {
+		a.bpReopen(w) // ux16_reopen.go
+	}
 	a.bpEnvDialogs(c, p)
 	a.bpInspectTick(w, t)
 	a.bzBrowserOverlays(c, p, w, t) // bz_browser.go: guest menu, selection strip
