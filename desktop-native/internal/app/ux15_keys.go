@@ -21,7 +21,9 @@ import (
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
 //     queued message (thread.editQueuedMessage), and ⌘⇧↩ steers the first
-//     into the running reply (thread.steerQueuedMessage).
+//     into the running reply (thread.steerQueuedMessage); ⌘↩ sends the
+//     box's message into the running reply, where Enter queues it
+//     (composer.sendAlternate).
 func (a *App) ux15Shortcuts(c *ui.Context) {
 	if a.palKey(c, "commandPalette") {
 		if a.pal.open {
@@ -125,4 +127,18 @@ func (a *App) ux15PaletteToggle(root ui.Element) bool {
 	}
 	mods, key, ok := kbSParse(v)
 	return ok && root.OverlayShortcut(mods, key)
+}
+
+// ux15SteerKey reports whether k is ⌘↩ in the composer of a thread whose
+// reply is running, and ⌘↩ isn't the send key itself.
+func (a *App) ux15SteerKey(key string, k ui.TextKey, submitKey string) bool {
+	return key != "" && a.generating[key] && k.Key == ui.KeyEnter && k.Mods == ui.Cmd &&
+		kbSFormat(k.Mods, k.Key) != submitKey
+}
+
+// ux15SteerSubmit submits text as a steer rather than to the queue.
+func (a *App) ux15SteerSubmit(submit func(string) bool, text string) bool {
+	a.cmp.steerOnce = true
+	defer func() { a.cmp.steerOnce = false }()
+	return submit(text)
 }

@@ -155,3 +155,30 @@ func TestUx15StepEffort(t *testing.T) {
 		t.Fatal("stepped while a reply streams")
 	}
 }
+
+// ⌘↩ while a reply runs sends the box into it, unless ⌘↩ is the send key.
+func TestUx15SteerKey(t *testing.T) {
+	a, _ := liveApp()
+	a.cmpInit()
+	k := ui.TextKey{Key: ui.KeyEnter, Mods: ui.Cmd}
+	if a.ux15SteerKey("t1", k, "Enter") {
+		t.Fatal("steered with no reply running")
+	}
+	a.generating["t1"] = true
+	if !a.ux15SteerKey("t1", k, "Enter") {
+		t.Fatal("⌘↩ did not steer")
+	}
+	if a.ux15SteerKey("t1", k, kbSFormat(ui.Cmd, ui.KeyEnter)) {
+		t.Fatal("steered when ⌘↩ is the send key")
+	}
+	if a.ux15SteerKey("t1", ui.TextKey{Key: ui.KeyEnter}, "Enter") || a.ux15SteerKey("", k, "Enter") {
+		t.Fatal("steered on plain Enter or with no thread")
+	}
+	var during bool
+	if !a.ux15SteerSubmit(func(string) bool { during = a.cmp.steerOnce; return true }, "x") || !during {
+		t.Fatal("submit did not see the steer")
+	}
+	if a.cmp.steerOnce {
+		t.Fatal("steerOnce stayed set")
+	}
+}

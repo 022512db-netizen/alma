@@ -72,6 +72,7 @@ type cmpState struct {
 
 	compacting map[string]bool
 	submitting bool
+	steerOnce  bool // ⌘↩ while the model answers: this submit steers (ux15_keys.go)
 
 	// popovers
 	modelOpen bool
@@ -724,7 +725,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 	text = a.asInject(text, atts) // hidden <appshot> blocks (as_composer.go)
 	a.n3aReplyTake(key)           // n3a_state.go: the pending reply rides this turn
 	// c2: QuickChat steers the running turn
-	if key != "" && a.generating[key] && a.qwQuickChat() {
+	if key != "" && a.generating[key] && (a.qwQuickChat() || a.cmp.steerOnce) {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
