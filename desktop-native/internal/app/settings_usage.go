@@ -61,6 +61,9 @@ const (
 	usSGridGap    = 13    // gap-4
 )
 
+// usSPeriods are the period menu's values, in its order.
+var usSPeriods = []string{"day", "week", "month", "year", "all"}
+
 func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 	st := pageState[usSState](&a.sw, "usage")
 	if !st.started {
@@ -68,6 +71,14 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 		st.period = "month"
 		a.usSFetchMigration(st)
 		a.usSFetchStats(st, st.period, false)
+	}
+	// ⌘⇧1–5 pick the period, in the menu's order (T3Code's
+	// usage.period.day … quarter).
+	for i, v := range usSPeriods {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.Key1+ui.Key(i)) && v != st.period {
+			st.period = v
+			a.usSFetchStats(st, v, false)
+		}
 	}
 	T := i18n.T
 	data, err := st.stats[st.period], st.errs[st.period]
