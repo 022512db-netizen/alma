@@ -241,9 +241,12 @@ func (a *App) srcRefCardPopover(c *ui.Context, p *theme.Palette) {
 						a.pjInsertToken(label, uri)
 						rc.open = false
 					}
-					if a.srcCardAction(c, p, "copy", i18n.T("references.chip.copy", "Copy")) {
-						c.WriteClipboard("@[" + pjEscapeLabel(label) + "](" + uri + ")")
-						a.showSuccess(i18n.T("references.chip.copied", "Reference copied"), "")
+					cp := i18n.T("references.chip.copy", "Copy")
+					if a.ux21Copied(c, "ref:"+uri) {
+						cp = i18n.T("common.copied", "Copied")
+					}
+					if a.srcCardAction(c, p, "copy", cp) {
+						a.ux21Copy(c, "ref:"+uri, "@["+pjEscapeLabel(label)+"]("+uri+")")
 					}
 				})
 			})

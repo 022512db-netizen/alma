@@ -231,7 +231,7 @@ func TestE2EW1Artifacts(t *testing.T) {
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.wait(t, "renamed", func() bool { return !st.renaming && st.resolved != nil && st.resolved.Title == "Launch notes v2" })
 			e.idle(300 * time.Millisecond)
-			if !tt.HasText("Snippet name updated") {
+			if tt.HasText("Snippet name updated") { // the title says it (ux21)
 				t.Fatalf("rename toast: %q", tt.Texts())
 			}
 			shot(t, tt, name("m3-renamed"))

@@ -349,11 +349,6 @@ func (a *App) pjResolveProposal(accept bool) {
 				a.showError(pjErr(err))
 				return
 			}
-			if accept {
-				a.showSuccess(i18n.T("projectCard.proposalAccepted", "Proposal applied"), "")
-			} else {
-				a.showSuccess(i18n.T("projectCard.proposalDismissed", "Proposal dismissed"), "")
-			}
 			a.pjCardLoad(accept && !st.dirty)
 		})
 	}()

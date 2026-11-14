@@ -165,7 +165,6 @@ func (a *App) w1SnipRename(s *artState) {
 			st.setTabs(s, next)
 			a.w1RefRevalidate(uri)
 			st.renaming = false
-			a.showSuccess(i18n.T("references.renameSnippet.saved", "Snippet name updated"), "")
 		})
 	}()
 }

@@ -852,7 +852,6 @@ func (a *App) tcDeleteTheme(st *tcPageState) {
 				a.showError(err.Error())
 				return
 			}
-			a.showSuccess(i18n.T("settings.themeEditor.deleteSuccess", "Custom theme deleted successfully"), "")
 			a.tcLoadCustoms(true)
 		})
 	}()

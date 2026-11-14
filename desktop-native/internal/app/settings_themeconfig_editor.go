@@ -288,7 +288,6 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 						if e.displayName == "" {
 							e.displayName = pr.name
 						}
-						a.showSuccess(T("settings.themeEditor.presetApplied", "Applied {{name}} preset", "name", pr.name), "")
 					}
 				}
 			})
@@ -347,7 +346,6 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				e.base30, e.base16 = tcCopyMap(src.Base30), tcCopyMap(src.Base16)
 				e.typ = src.Type
 				e.basedOn = v
-				a.showSuccess(T("settings.themeEditor.cloneSuccess", "Cloned colors from {{name}}", "name", v), "")
 			}
 		}
 	})
@@ -387,7 +385,6 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 						if b30, b16, typ, ok := tcParseLua(e.importText); ok {
 							e.base30, e.base16, e.typ = b30, b16, typ
 							e.importText = ""
-							a.showSuccess(T("settings.themeEditor.importSuccess", "Theme imported successfully"), "")
 						} else {
 							a.showError(T("settings.themeEditor.importFailed", "Failed to import theme. Please check the format."))
 						}
@@ -398,9 +395,12 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				tcLabel(c, p, T("settings.themeEditor.exportJSON", "Export as JSON"))
 				tcXs(c, p, T("settings.themeEditor.exportDescription", "Copy the theme configuration as JSON to your clipboard.")).Margin(0, 0, 6.5, 0)
 				ui.Row(c).Children(func() {
-					if tcButton(c.Key("tc-export-btn"), p, tcBtnOutlineSm, siTcCopy, T("settings.themeEditor.copyJSON", "Copy to Clipboard"), false).Clicked() {
-						c.WriteClipboard(e.exportJSON())
-						a.showSuccess(T("settings.themeEditor.exportSuccess", "Theme copied to clipboard"), "")
+					icon, label := siTcCopy, T("settings.themeEditor.copyJSON", "Copy to Clipboard")
+					if a.ux21Copied(c, "tc-export") {
+						icon, label = artGICheck, T("common.copied", "Copied")
+					}
+					if tcButton(c.Key("tc-export-btn"), p, tcBtnOutlineSm, icon, label, false).Clicked() {
+						a.ux21Copy(c, "tc-export", e.exportJSON())
 					}
 				})
 			})
@@ -519,12 +519,7 @@ func (a *App) tcSaveTheme(st *tcPageState) {
 				a.showError(msg)
 				return
 			}
-			if editing != nil {
-				a.showSuccess(T("settings.themeEditor.updateSuccess", "Custom theme updated successfully"), "")
-			} else {
-				a.showSuccess(T("settings.themeEditor.createSuccess", "Custom theme created successfully"), "")
-			}
-			st.edOpen = false
+			st.edOpen = false // the dialog closing, the card in the list, say it (ux21)
 			a.tcLoadCustoms(true)
 		})
 	}()
