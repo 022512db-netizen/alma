@@ -17,6 +17,7 @@ import (
 // Electron's `!collapsed &&` unmounts titles and footer at once.
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
+	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
 	defer a.sbSnow(c, p, op)
 	if a.hdsOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.hdsSidebar(c, p, op)
@@ -155,8 +156,14 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	active := a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	var x sbExtra
+	jump := 0
 	if !collapsed {
 		x = a.sbExtraOf(id)
+		if renaming || !ux3Held(c) {
+			a.ux3Row(id)
+		} else {
+			jump = a.ux3Row(id)
+		}
 	}
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
 	row := ui.ButtonBase(c.Key(id)).Radius(radiusXl).PaddingStart(denPS).PaddingEnd(4.8).Gap(denGap).AlignItems(ui.Center).Label(title).Margin(0, 0, float32(math.Round(float64(denH+3.25)))-denH, 0)
@@ -217,7 +224,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		}
 		show := hovered || menuOpen || a.armedDelete == id // ThreadDeleteButton: group-hover only, renaming or not
 		split := !a.generating[id] && a.sbInSplit(id)
-		end := show && !split || a.generating[id] || a.unread[id] && !(split && hovered)
+		end := jump > 0 || show && !split || a.generating[id] || a.unread[id] && !(split && hovered)
 		if x.any() {
 			col := ui.Column(c).Grow(1).MinWidth(0)
 			if !end {
@@ -232,6 +239,8 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			titleLine()
 		}
 		switch {
+		case jump > 0:
+			ux3Badge(c, p, jump)
 		case show && !split:
 			delClicked = a.deleteButton(c, p, id)
 		case a.generating[id]:

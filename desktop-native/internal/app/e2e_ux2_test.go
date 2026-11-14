@@ -105,3 +105,44 @@ func TestE2EUx2(t *testing.T) {
 	tt2.Frame()
 	shot(t, tt2, "ux2-draft-restored")
 }
+
+// TestE2EUx3: holding ⌘ numbers the sidebar's threads; ⌘2 opens the second.
+func TestE2EUx3(t *testing.T) {
+	base := os.Getenv("ALMA_E2E_URL")
+	if base == "" {
+		t.Skip("ALMA_E2E_URL not set")
+	}
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	tt := ui.NewTester(a.View, 1280, 820)
+	tt.SetScale(2)
+	a.Connect(base)
+	defer a.Close()
+	p.until(t, "connect", 20*time.Second, tt, func() bool { return a.connected && a.threadsReady })
+	for _, title := range []string{"Refactor the parser", "Fix flaky upload test", "Release notes draft"} {
+		if _, err := a.client.CreateThread(a.ctx, map[string]any{"title": title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.until(t, "rows", 10*time.Second, tt, func() bool { return len(a.ux3.order) >= 3 })
+	tt.HoldModifiers(ui.Cmd)
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		for i := 0; i < 30; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+		name := "light"
+		if dark {
+			name = "dark"
+		}
+		shot(t, tt, "ux3-held-"+name)
+	}
+	want := a.ux3.order[1]
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+	if a.current != want {
+		t.Fatalf("⌘2 opened %q, want %q", a.current, want)
+	}
+}
