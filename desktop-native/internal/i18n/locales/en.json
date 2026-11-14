@@ -2214,6 +2214,8 @@
             "lastRun": "Last run {{time}}",
             "neverRun": "Not run yet",
             "openThread": "Open conversation",
+            "history": "Recent runs",
+            "running": "Running…",
             "runNow": "Run now",
             "started": "Started",
             "empty": "No scheduled tasks",

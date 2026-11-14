@@ -69,3 +69,20 @@ func (j CronJob) ScheduleText() string {
 	}
 	return fmt.Sprint(j.Schedule)
 }
+
+// CronRunRecord is one run of a job (CronJobRunRecord).
+type CronRunRecord struct {
+	ID          string  `json:"id"`
+	JobID       string  `json:"jobId"`
+	StartedAt   string  `json:"startedAt"`
+	CompletedAt *string `json:"completedAt"`
+	Result      *string `json:"result"`
+	Error       *string `json:"error"`
+}
+
+// CronHistory is GET /api/cron/jobs/:id/runs, newest first.
+func (c *Client) CronHistory(ctx context.Context, id string, limit int) ([]CronRunRecord, error) {
+	var r []CronRunRecord
+	err := c.do(ctx, "GET", fmt.Sprintf("/api/cron/jobs/%s/runs?limit=%d", url.PathEscape(id), limit), nil, &r)
+	return r, err
+}

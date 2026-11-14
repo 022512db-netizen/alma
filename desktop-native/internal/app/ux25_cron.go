@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ type cronState struct {
 	jobs          []api.CronJob
 	err           string
 	running       map[string]bool
+	open          map[string]bool                // jobs whose recent runs show
+	runs          map[string][]api.CronRunRecord // by job, once fetched
 	del           g4Dlg
 	delID         string
 }
@@ -41,6 +44,11 @@ func (a *App) cronLoad(st *cronState) {
 				return
 			}
 			st.jobs = jobs
+			for id := range st.open {
+				if st.open[id] {
+					a.cronLoadRuns(st, id)
+				}
+			}
 		})
 	}()
 }
@@ -143,7 +151,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	st := pageState[cronState](s, "cron")
 	T := g4T
 	if st.running == nil {
-		st.running = map[string]bool{}
+		st.running, st.open, st.runs = map[string]bool{}, map[string]bool{}, map[string][]api.CronRunRecord{}
 	}
 	if !st.asked && a.client != nil {
 		st.asked = true
@@ -199,6 +207,16 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 					if g4Btn(c.Key("cron-run-"+j.ID), p, o).Clicked() {
 						a.cronRun(st, j.ID)
 					}
+					hb := g4B{v: g4Outline, sm: true, icon: sbIClock, iconOnly: true, tip: T("settings.cron.history", "Recent runs")}
+					if st.open[j.ID] {
+						hb.v = g4Secondary
+					}
+					if j.RunCount > 0 && g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
+						st.open[j.ID] = !st.open[j.ID]
+						if st.open[j.ID] {
+							a.cronLoadRuns(st, j.ID)
+						}
+					}
 					if tid := cronThread(j); tid != "" {
 						if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
 							tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
@@ -214,6 +232,9 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 						a.cronToggle(st, i)
 					}
 				})
+				if st.open[j.ID] {
+					cronRunsView(c, p, st.runs[j.ID], now)
+				}
 			})
 		}
 	})
@@ -231,4 +252,76 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+// cronRunsLimit is how many runs a card shows.
+const cronRunsLimit = 5
+
+func (a *App) cronLoadRuns(st *cronState, id string) {
+	client, ctx := a.client, a.ctx
+	go func() {
+		runs, err := client.CronHistory(ctx, id, cronRunsLimit)
+		a.update(func() {
+			if err == nil {
+				st.runs[id] = runs
+			}
+		})
+	}()
+}
+
+// cronRunsView lists a job's recent runs under its card: when, how long,
+// and the first line of what it said, red when it failed.
+func cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now time.Time) {
+	ui.Column(c).Gap(4.875).Margin(9.75, 0, 0, 0).Padding(9.75, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		if runs == nil {
+			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
+			g4Spin(ic, ic)
+			return
+		}
+		for _, r := range runs {
+			ui.Row(c.Key("run-" + r.ID)).Gap(8.125).AlignItems(ui.Center).Children(func() {
+				dot, text := ui.Hex("#22c55e"), ""
+				switch {
+				case r.Error != nil && *r.Error != "":
+					dot, text = p.Destructive, *r.Error
+				case r.CompletedAt == nil:
+					dot = p.MutedForeground
+					text = g4T("settings.cron.running", "Running…")
+				case r.Result != nil:
+					text = *r.Result
+				}
+				if i := strings.IndexByte(strings.TrimSpace(text), '\n'); i >= 0 {
+					text = strings.TrimSpace(text)[:i]
+				}
+				ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(dot).Shrink(0)
+				when := ""
+				if t := sbParseTime(r.StartedAt); !t.IsZero() {
+					when = sbFormatDistance(t, now)
+					if r.CompletedAt != nil {
+						if e := sbParseTime(*r.CompletedAt); !e.IsZero() && e.After(t) {
+							when += " · " + cronDur(e.Sub(t))
+						}
+					}
+				}
+				g4Xs(c, when, p.MutedForeground).Shrink(0).NoWrap()
+				fg := p.MutedForeground
+				if dot == p.Destructive {
+					fg = p.Destructive
+				}
+				g4Xs(c, strings.TrimSpace(text), fg).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			})
+		}
+	})
+}
+
+// cronDur is a run's length: "8s", "2m 5s", "1h 3m".
+func cronDur(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
 }

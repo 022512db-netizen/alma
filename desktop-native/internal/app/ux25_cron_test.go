@@ -22,9 +22,14 @@ func TestUx25CronPage(t *testing.T) {
 		mu.Lock()
 		hits = append(hits, r.Method+" "+r.URL.Path)
 		mu.Unlock()
+		if r.URL.Path == "/api/cron/jobs/j1/runs" {
+			w.Write([]byte(`[{"id":"r2","jobId":"j1","startedAt":"2026-11-14T09:00:00Z","completedAt":"2026-11-14T09:02:05Z","result":null,"error":"model timed out"},
+{"id":"r1","jobId":"j1","startedAt":"2026-11-14T08:00:00Z","completedAt":"2026-11-14T08:00:08Z","result":"Three new mails.\nmore","error":null}]`))
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/api/cron/jobs" {
 			w.Write([]byte(`[
-{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","payload":{"threadId":"t9"},"enabled":true,"lastRunAt":null,"lastRunResult":null,"runCount":0},
+{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","payload":{"threadId":"t9"},"enabled":true,"lastRunAt":null,"lastRunResult":null,"runCount":2},
 {"id":"j2","name":"Old style","scheduleType":"every","schedule":{"every":"1h"},"enabled":false,"lastRunAt":"2026-11-14T08:00:00.000Z","lastRunResult":"Done.\nmore","runCount":3}]`))
 			return
 		}
@@ -59,6 +64,15 @@ func TestUx25CronPage(t *testing.T) {
 	r := rs[len(rs)-1]
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames()
+	if err := tt.Click("Recent runs"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	for _, s := range []string{"model timed out", "Three new mails.", "2m 5s"} {
+		if !strings.Contains(strings.Join(tt.Texts(), "|"), s) {
+			t.Fatalf("no run %q: %q", s, tt.Texts())
+		}
+	}
 	if err := tt.Click("Open conversation"); err != nil {
 		t.Fatal(err)
 	}
