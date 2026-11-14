@@ -3204,6 +3204,8 @@
     },
     "sidebar": {
         "snooze": {
+            "backFailed": "暂缓期间出错了",
+            "backAsk": "需要你处理，已提前结束暂缓",
             "menu": "暂缓",
             "in1h": "1 小时后",
             "in3h": "3 小时后",

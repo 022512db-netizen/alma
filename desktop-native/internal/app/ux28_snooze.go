@@ -247,6 +247,47 @@ func (a *App) ux28Wake(ids []string) {
 	}
 }
 
+// ux28OnEvent wakes a snoozed thread early, as T3Code's hand-raise does,
+// when it stops on something only the user can answer: a question, an
+// approval, or a failed turn.
+func (a *App) ux28OnEvent(ev api.Event) {
+	if len(a.sb.sz.ids) == 0 {
+		return
+	}
+	id := ev.ThreadID()
+	snoozed := false
+	for _, s := range a.sb.sz.ids {
+		if s == id {
+			snoozed = true
+			break
+		}
+	}
+	if !snoozed {
+		return
+	}
+	switch {
+	case ev.Type == "generation_error":
+		a.ux28RaiseHand(id, i18n.T("sidebar.snooze.backFailed", "Failed while snoozed"))
+	case sbWaitingCounts != nil:
+		if ap, q := sbWaitingCounts(a, id); ap+q > 0 {
+			a.ux28RaiseHand(id, i18n.T("sidebar.snooze.backAsk", "Needs you — woken from snooze"))
+		}
+	}
+}
+
+// ux28RaiseHand brings snoozed id back now, saying why.
+func (a *App) ux28RaiseHand(id, why string) {
+	t := a.threadByID(id)
+	if t == nil || !ux28Snoozed(t, time.Now()) {
+		return
+	}
+	title := sbTitle(t)
+	a.ux28Unsnooze(id, true)
+	it := a.pushToast(toastPlain, why, title)
+	it.action = i18n.T("sidebar.snooze.open", "Open")
+	it.onAction = func() { a.navigate(id) }
+}
+
 // ux28List is the snoozed threads, soonest wake first, as the sidebar's
 // last scan found them.
 func (a *App) ux28List() []*api.Thread {

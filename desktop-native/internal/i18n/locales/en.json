@@ -3206,6 +3206,8 @@
     },
     "sidebar": {
         "snooze": {
+            "backFailed": "Failed while snoozed",
+            "backAsk": "Needs you — woken from snooze",
             "menu": "Snooze",
             "in1h": "In 1 hour",
             "in3h": "In 3 hours",

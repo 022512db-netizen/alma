@@ -146,3 +146,35 @@ func TestUx28SnoozeUI(t *testing.T) {
 		t.Fatal("not woken")
 	}
 }
+
+// A snoozed thread that fails, or stops on a question, wakes now.
+func TestUx28RaiseHand(t *testing.T) {
+	a, _ := liveApp()
+	a.goneThreads = map[string]bool{}
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	meta := json.RawMessage(`{"snoozedUntil":"` + future + `"}`)
+	a.threads = append(a.threads,
+		api.Thread{ID: "f", Metadata: meta},
+		api.Thread{ID: "q", Metadata: meta},
+		api.Thread{ID: "z", Metadata: meta})
+	prev := sbWaitingCounts
+	defer func() { sbWaitingCounts = prev }()
+	sbWaitingCounts = func(a *App, id string) (int, int) {
+		if id == "q" {
+			return 0, 1
+		}
+		return 0, 0
+	}
+	a.ux28Scan(time.Now())
+	ev := func(typ, id string) api.Event {
+		return api.Event{Type: typ, Data: json.RawMessage(`{"threadId":"` + id + `"}`)}
+	}
+	a.ux28OnEvent(ev("generation_error", "f"))
+	a.ux28OnEvent(ev("message_updated", "q"))
+	a.ux28OnEvent(ev("message_updated", "z"))
+	for id, want := range map[string]bool{"f": false, "q": false, "z": true} {
+		if got := ux28Snoozed(a.threadByID(id), time.Now()); got != want {
+			t.Errorf("%s snoozed %v, want %v", id, got, want)
+		}
+	}
+}

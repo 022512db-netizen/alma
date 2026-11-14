@@ -14,6 +14,7 @@ import (
 func (a *App) handleEvent(ev api.Event) {
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
+	defer a.ux28OnEvent(ev) // ux28_snooze.go: a snoozed thread that asks or fails wakes now
 	a.cvOnEvent(ev)
 	a.cvCrewOnEvent(ev)
 	a.pjOnEvent(ev)
@@ -429,6 +430,9 @@ func (a *App) modelUsable(key string) bool {
 }
 
 func (a *App) sendTo(threadID, text string) {
+	if t := a.threadByID(threadID); t != nil && !ux28Until(t).IsZero() {
+		a.ux28Unsnooze(threadID, false) // a message to it means it is for now
+	}
 	ts := a.state(threadID)
 	suffix := strconv.FormatInt(nowMs(), 10)
 	oid := ledger.OptimisticID(suffix)
