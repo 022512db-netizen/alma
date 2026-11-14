@@ -3205,6 +3205,12 @@
         }
     },
     "sidebar": {
+        "card": {
+            "approval": "Waiting for your approval",
+            "question": "Waiting for your answer",
+            "working": "Working",
+            "failed": "The last turn failed"
+        },
         "snooze": {
             "backFailed": "Failed while snoozed",
             "backAsk": "Needs you — woken from snooze",

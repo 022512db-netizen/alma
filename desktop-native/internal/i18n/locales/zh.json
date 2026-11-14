@@ -3203,6 +3203,12 @@
         }
     },
     "sidebar": {
+        "card": {
+            "approval": "等待你批准",
+            "question": "等待你回答",
+            "working": "正在工作",
+            "failed": "上一轮出错了"
+        },
         "snooze": {
             "backFailed": "暂缓期间出错了",
             "backAsk": "需要你处理，已提前结束暂缓",

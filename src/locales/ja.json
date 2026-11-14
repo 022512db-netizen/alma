@@ -3088,6 +3088,12 @@
         }
     },
     "sidebar": {
+        "card": {
+            "approval": "承認待ち",
+            "question": "回答待ち",
+            "working": "作業中",
+            "failed": "前回のターンが失敗しました"
+        },
         "snooze": {
             "backFailed": "スヌーズ中にエラーが発生しました",
             "backAsk": "対応が必要なため、スヌーズを解除しました",

@@ -1,0 +1,109 @@
+package app
+
+// T3Code's ThreadHoverCard: a sidebar row, rested on, shows its thread at a
+// glance beside it — the whole title, its project and model, and what it
+// is waiting on — so a cut-off title or a dot is read without opening it.
+// It replaces the plain full-title tip (ux9TitleTip). The row's own buttons
+// keep their tips: the innermost anchor's shows.
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ux29Line is one row of the card: an icon and a text, in a tone.
+type ux29Line struct {
+	icon *ui.SVG
+	text string
+	tone int // 0 muted, 1 warning, 2 error
+}
+
+// ux29Lines is what the card says about t under its title.
+func (a *App) ux29Lines(t *api.Thread, now time.Time) []ux29Line {
+	var out []ux29Line
+	if t.WorkspaceID != nil && *t.WorkspaceID != "" {
+		out = append(out, ux29Line{icon: luFolder, text: a.sbWsDisplayName(t.WorkspaceID)})
+	}
+	if m := a.ux29ModelName(t.Model); m != "" {
+		out = append(out, ux29Line{icon: sbISparkles, text: m})
+	}
+	ap, q := sbWaitingCounts(a, t.ID)
+	switch {
+	case ap > 0:
+		out = append(out, ux29Line{icon: luCircleAlert, text: i18n.T("sidebar.card.approval", "Waiting for your approval"), tone: 1})
+	case q > 0:
+		out = append(out, ux29Line{icon: luCircleAlert, text: i18n.T("sidebar.card.question", "Waiting for your answer"), tone: 1})
+	case t.IsGenerating:
+		out = append(out, ux29Line{icon: sbILoader, text: i18n.T("sidebar.card.working", "Working")})
+	case a.ux26Failed(t.ID):
+		out = append(out, ux29Line{icon: luCircleAlert, text: i18n.T("sidebar.card.failed", "The last turn failed"), tone: 2})
+	}
+	if at := ux28Until(t); at.After(now) {
+		out = append(out, ux29Line{icon: sbIClock, text: i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(at, now))})
+	}
+	return out
+}
+
+// ux29ModelName is the model's label as the picker shows it, or the id
+// without its provider when the model is not listed.
+func (a *App) ux29ModelName(key string) string {
+	if key == "" {
+		return ""
+	}
+	for i := range a.cmp.models {
+		if m := &a.cmp.models[i]; m.Key() == key {
+			return cmpModelLabel(m)
+		}
+	}
+	for _, m := range a.models {
+		if m.Key() == key {
+			return m.DisplayName()
+		}
+	}
+	if i := strings.IndexByte(key, ':'); i >= 0 {
+		return key[i+1:]
+	}
+	return key
+}
+
+// ux29Card hangs t's card on row, to its right.
+func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.Thread, title string) {
+	lines := a.ux29Lines(t, time.Now())
+	ui.TooltipBase(c, row, func(tip ui.Element) {
+		tip.AttachTo(row, ui.AnchorTopStart, ui.AnchorTopEnd).MarginStart(8)
+		tip.MaxWidth(320).Padding(8, 10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+			Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.12))
+		tip.Children(func() {
+			ui.Column(c).Gap(6).Children(func() {
+				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.PopoverForeground).MaxLines(3).Ellipsis("…")
+				if len(lines) == 0 {
+					return
+				}
+				ui.Column(c).Gap(5).PaddingStart(2).Children(func() {
+					for _, l := range lines {
+						fg := p.MutedForeground
+						switch l.tone {
+						case 1:
+							fg = cvIndAmber(p)
+						case 2:
+							fg = p.Destructive
+						}
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, l.icon).Size(12, 12).Shrink(0).TextColor(fg)
+							tx := fg
+							if l.tone == 0 {
+								tx = p.PopoverForeground.Alpha(0.75)
+							}
+							ui.Text(c, l.text).FontSize(textXs).LineHeight(lhXs).TextColor(tx).MaxLines(1).Ellipsis("…")
+						})
+					}
+				})
+			})
+		})
+	})
+}
