@@ -1761,6 +1761,22 @@
                 "label": "プロジェクトなしで新規チャット",
                 "description": "既定のプロジェクトを使わずに新しいチャットを始めます"
             },
+            "toggleArtifacts": {
+                "label": "ワークスペースパネルの切り替え",
+                "description": "ターミナル・変更・プレビューのパネルを開閉します"
+            },
+            "toggleTerminal": {
+                "label": "ターミナルの切り替え",
+                "description": "パネルをターミナルで開く、または閉じます"
+            },
+            "toggleDiff": {
+                "label": "変更の切り替え",
+                "description": "パネルを変更で開く、または閉じます"
+            },
+            "togglePreview": {
+                "label": "プレビューの切り替え",
+                "description": "パネルをプレビューで開く、または閉じます"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",

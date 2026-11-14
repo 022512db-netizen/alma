@@ -1866,6 +1866,22 @@
                 "label": "New Chat Without Project",
                 "description": "Start a new chat with no project, whatever the default is"
             },
+            "toggleArtifacts": {
+                "label": "Toggle Workspace Panel",
+                "description": "Open or close the panel with the terminal, changes and preview"
+            },
+            "toggleTerminal": {
+                "label": "Toggle Terminal",
+                "description": "Open the panel on Terminal, or close it"
+            },
+            "toggleDiff": {
+                "label": "Toggle Changes",
+                "description": "Open the panel on Changes, or close it"
+            },
+            "togglePreview": {
+                "label": "Toggle Preview",
+                "description": "Open the panel on Preview, or close it"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"

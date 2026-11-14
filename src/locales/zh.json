@@ -1864,6 +1864,22 @@
                 "label": "新建无项目对话",
                 "description": "新建一个不带项目的对话，不使用默认项目"
             },
+            "toggleArtifacts": {
+                "label": "切换工作区面板",
+                "description": "打开或关闭含终端、变更和预览的面板"
+            },
+            "toggleTerminal": {
+                "label": "切换终端",
+                "description": "在终端页打开面板，或关闭它"
+            },
+            "toggleDiff": {
+                "label": "切换变更",
+                "description": "在变更页打开面板，或关闭它"
+            },
+            "togglePreview": {
+                "label": "切换预览",
+                "description": "在预览页打开面板，或关闭它"
+            },
             "quickChat": {
                 "label": "快捷对话",
                 "description": "打开快捷对话悬浮窗"

@@ -22,6 +22,9 @@ import (
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
 //   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
+//   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
+//     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
+//     preview.toggle, rightPanel.toggle);
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
@@ -72,6 +75,18 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "newChatWithoutProject") {
 		a.ux17NewChatNoProject()
+	}
+	if !a.pal.open && a.palKey(c, "toggleArtifacts") {
+		a.ux17DockToggle() // ux17_dock.go
+	}
+	if !a.pal.open && a.palKey(c, "toggleTerminal") {
+		a.ux17DockTab(artTabTerminal)
+	}
+	if !a.pal.open && a.palKey(c, "toggleDiff") {
+		a.ux17DockTab(artTabDiff)
+	}
+	if !a.pal.open && a.palKey(c, "togglePreview") {
+		a.ux17DockTab(artTabPreview)
 	}
 	if !a.pal.open && a.palKey(c, "openUsage") {
 		a.openSettingsTab("usage", "")
