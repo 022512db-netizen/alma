@@ -338,6 +338,52 @@ func TestE2EC1ArtFiles(t *testing.T) {
 	}
 	shot(t, tt, "c1-art-select-all")
 
+	// Word-wrapped too, its rows a virtualised list.
+	s.files.wrap = true
+	e.idle(300 * time.Millisecond)
+	if r, ok = tt.Find("export const v3 = 9;"); !ok {
+		t.Fatal("wrapped: no line 3")
+	}
+	tt.ClickAt(r.X+20, r.Y+r.H/2)
+	e.idle(100 * time.Millisecond)
+	tt.Key(ui.Cmd, ui.KeyA)
+	e.idle(50 * time.Millisecond)
+	tt.Key(ui.Cmd, ui.KeyC)
+	e.idle(50 * time.Millisecond)
+	if got := tt.Clipboard(); got != strings.TrimSuffix(long, "\n") && got != long {
+		t.Fatalf("wrapped: Cmd+A copied %d bytes (%q…), want the whole file (%d)", len(got), got[:min(len(got), 60)], len(long))
+	}
+	// A selection from line 3 to a line scrolled to copies the lines
+	// between, which scrolled out of the list meanwhile.
+	for _, wrap := range []bool{true, false} {
+		s.files.wrap = wrap
+		s.files.wrapList.ScrollTo(0, ui.Start)
+		s.files.codeScroll.Y = 0
+		e.idle(300 * time.Millisecond)
+		if r, ok = tt.Find("export const v3 = 9;"); !ok {
+			t.Fatalf("wrap %v: no line 3", wrap)
+		}
+		tt.ClickAt(r.X, r.Y+r.H/2)
+		e.idle(100 * time.Millisecond)
+		for i := 0; i < 40 && !tt.HasText("export const v300 = 900;"); i++ {
+			tt.Scroll(r.X+40, r.Y+40, 0, 200)
+			e.idle(30 * time.Millisecond)
+		}
+		r2, ok := tt.Find("export const v300 = 900;")
+		if !ok {
+			t.Fatalf("wrap %v: did not reach line 300", wrap)
+		}
+		tt.ClickAtWith(ui.Shift, r2.X+r2.W, r2.Y+r2.H/2)
+		e.idle(100 * time.Millisecond)
+		tt.Key(ui.Cmd, ui.KeyC)
+		e.idle(50 * time.Millisecond)
+		got := tt.Clipboard()
+		if n := strings.Count(got, "\n") + 1; n != 298 || !strings.HasPrefix(got, "export const v3 ") || !strings.HasSuffix(got, "v300 = 900;") {
+			t.Fatalf("wrap %v: copied %d lines (%q…%q)", wrap, n, got[:min(len(got), 40)], got[max(0, len(got)-40):])
+		}
+	}
+	s.files.wrap = false
+
 	// Ctrl/Cmd+wheel and a pinch zoom an image.
 	a.artSelectFile(s, "logo.png")
 	e.wait(t, "logo", func() bool {
