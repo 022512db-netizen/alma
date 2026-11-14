@@ -1,10 +1,12 @@
 package app
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -252,15 +254,22 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 								ui.Text(c, it.desc).FontSize(toastFontSize).LineHeight(toastDescLH / toastFontSize).TextColor(descFg)
 							}
 						})
-						if it.action != "" {
+						action, copyErr := it.action, it.action == "" && it.kind == toastError
+						if copyErr { // T3Code's error toasts: the message, ready to paste into a report
+							action = i18n.T("common.copyError", "Copy error")
+						}
+						if action != "" {
 							// [data-button]: h-24 px-8 12px/500, radius 4, the
 							// --normal-text background with --normal-bg text.
 							ab := ui.ButtonBase(c).Height(24).Padding(0, 8).Radius(4).Background(fg).Shrink(0).
-								Justify(ui.Center).AlignItems(ui.Center).Label(it.action)
+								Justify(ui.Center).AlignItems(ui.Center).Label(action)
 							ab.Children(func() {
-								ui.Text(c, it.action).FontSize(12).FontWeight(500).TextColor(bg).MaxLines(1)
+								ui.Text(c, action).FontSize(12).FontWeight(500).TextColor(bg).MaxLines(1)
 							})
 							if ab.Clicked() && !removed {
+								if copyErr {
+									c.WriteClipboard(strings.TrimSpace(it.title + "\n" + it.desc))
+								}
 								if it.onAction != nil {
 									it.onAction()
 								}

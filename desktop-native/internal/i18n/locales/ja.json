@@ -2882,6 +2882,7 @@
         "stop": "停止",
         "copy": "コピー",
         "copied": "コピーしました",
+        "copyError": "エラーをコピー",
         "learnMore": "詳細を見る",
         "optional": "任意",
         "quote": "引用",

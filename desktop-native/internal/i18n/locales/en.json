@@ -2995,6 +2995,7 @@
         "stop": "Stop",
         "copy": "Copy",
         "copied": "Copied",
+        "copyError": "Copy error",
         "learnMore": "Learn more",
         "optional": "optional",
         "quote": "Quote",
