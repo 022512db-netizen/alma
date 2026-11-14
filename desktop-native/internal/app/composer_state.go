@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -218,11 +219,30 @@ func (a *App) cmpWritePrefs() {
 		return
 	}
 	pr := cmpPrefs{LastReasoningEffort: a.cmp.lastEffort, LastFastMode: a.cmp.lastFast}
+	w := &cmpPrefsW
+	w.Lock()
+	w.seq++
+	n := w.seq
+	w.Unlock()
+	w.wg.Add(1)
 	go func() {
+		defer w.wg.Done()
+		w.Lock()
+		defer w.Unlock()
+		if n != w.seq { // a later choice is on its way: an older one never lands last
+			return
+		}
 		b, _ := json.Marshal(pr)
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, b, 0o644)
 	}()
+}
+
+// cmpPrefsW orders the prefs writes; tests wait on wg.
+var cmpPrefsW struct {
+	sync.Mutex
+	seq int
+	wg  sync.WaitGroup
 }
 
 // ---- models ----

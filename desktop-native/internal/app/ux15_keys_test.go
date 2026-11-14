@@ -159,6 +159,7 @@ func TestUx15EditQueued(t *testing.T) {
 func TestUx15StepEffort(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	t.Setenv("ALMA_DATA_DIR", t.TempDir()) // the composer's prefs
+	t.Cleanup(cmpPrefsW.wg.Wait) // the prefs land before the folder goes
 	a, _ := liveApp()
 	a.cmpInit()
 	a.cmp.models = []api.CmpModel{{ProviderID: "p", ID: "m", Capabilities: api.CmpCaps{Reasoning: true, ReasoningLevels: []string{"low", "high"}}}}
