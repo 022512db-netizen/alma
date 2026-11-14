@@ -121,6 +121,7 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 		if eb.Clicked() {
 			a.cmp.editID, a.cmp.editText = m.id, m.content
 		}
+		a.ux25QueueThumbs(c, p, key, m) // ux25_queuepics.go
 		if generating {
 			sb := ui.ButtonBase(c).Shrink(0).Gap(3.25).Padding(1.625, 4.875).Radius(radiusXs).AlignItems(ui.Center).
 				Label(i18n.T("chat.steer", "Steer")).Tooltip(i18n.T("chat.queuedMessages.steerHint", "Steer — inject this message into the running response now"))

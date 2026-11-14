@@ -360,6 +360,13 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 			a.cmpRemoveAtt(key, at.id)
 		}
 	})
+	view := ux25AttViewable(at) // ux25_queuepics.go
+	if view {
+		chip.Cursor(ui.CursorPointer)
+	}
+	if chip.Clicked() && view {
+		a.ux25AttOpen(c, key, at)
+	}
 	if chip.Clicked() && preview {
 		// The artifact sidebar's file preview belongs to the side panel; open
 		// the file with the system until that panel lands here.
