@@ -423,12 +423,7 @@ func (a *App) cmpWsReconnect(hostID string) {
 func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSel, cur *api.CmpWorkspace, hasWs bool, hostID string, hostDown bool) {
 	w := a.cmpWs()
 	q := strings.ToLower(strings.TrimSpace(w.q))
-	var shown []api.CmpWorkspace
-	for _, ws := range a.ux26WsOrdered(w.list) { // ux26_wsorder.go
-		if q == "" || strings.Contains(strings.ToLower(ws.Name), q) || strings.Contains(strings.ToLower(ws.Path), q) {
-			shown = append(shown, ws)
-		}
-	}
+	shown := ux26WsFilter(a.ux26WsOrdered(w.list), q) // ux26_wsorder.go, ux26_rank.go
 	choose := func(id *string) {
 		var v any
 		if id != nil {
