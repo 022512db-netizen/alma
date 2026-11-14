@@ -217,6 +217,8 @@ type engine struct {
 	regs      []shortcutReg
 	nextRegs  []shortcutReg
 	delivered []shortcutReg
+	// stray is text typed where nothing took it (StrayText).
+	stray string
 
 	// trans are the transitions of the elements given one, by ID
 	// (transition.go): exitsBuilt tells that the last frame built elements
@@ -948,6 +950,7 @@ func (rt *engine) endPass() {
 	rt.unrouted = append(rt.unrouted, rt.delivered...)
 	rt.delivered = rt.delivered[:0]
 	rt.downs = rt.downs[:0]
+	rt.stray = ""
 	// The next pass may not ask again, as when the view cleared what asked.
 	for _, e := range rt.c.reveal {
 		if !slices.Contains(rt.revealIDs, e.id) {

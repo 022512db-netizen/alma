@@ -1055,11 +1055,13 @@ func (rt *engine) editEvent(ev editEvent) {
 	s := rt.states[rt.focused]
 	if s == nil || s.editor == nil {
 		rt.commandKey(ev, nil)
+		rt.strayText(ev)
 		return
 	}
 	// Selectable text takes the menus' commands, as Copy, not text.
 	if s.flags&flagEditable == 0 && (s.flags&flagSelectable == 0 || ev.kind != editCommand) {
 		rt.commandKey(ev, nil)
+		rt.strayText(ev)
 		return
 	}
 	if s.editor.readOnly && rt.commandKey(ev, s.editor) {

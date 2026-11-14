@@ -517,6 +517,19 @@ func (_handle *Context) Size() (float32, float32) {
 	return _ctx.Size()
 }
 
+// StrayText returns the text typed since the last frame where nothing
+// took it: no field had the keyboard focus, or the focus was in text
+// that only selects. A view can send it on to the field it belongs in,
+// as a chat sends typing in its messages to its composer; once read, the
+// frame's text is gone. It is empty behind a dialog.
+func (_handle *Context) StrayText() string {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return ""
+	}
+	return _ctx.StrayText()
+}
+
 // TextFocused reports whether the keyboard focus is in an editable text
 // field. A view's shortcuts without Cmd, Ctrl or Alt stand down there, as
 // a web page's keydown handler skips INPUT, TEXTAREA and contentEditable

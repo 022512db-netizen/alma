@@ -1026,7 +1026,10 @@ func initSurfaceCallbacks() {
 			}
 			s.lastKey = gdkEventCopy(event)
 		}
-		if s.rawInput() {
+		// Without a text input the key's character still comes as text,
+		// as WM_CHAR's does on Windows, for a view that sends it on
+		// (StrayText).
+		if s.rawInput() || !s.textInput {
 			if kind == platform.KeyPressed {
 				defer s.typed(event)
 			}

@@ -45,6 +45,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if !a.qwQuickChat() {
 		a.cmpStashBar(c, p, key, &text) // composer_stash.go: Cmd+S puts a message aside
 	}
+	a.ux13Redirect(c, key, &text, noModel) // ux13_typefocus.go: typing in the messages goes here
 
 	a.cvGoalLoop(c, p, home) // chatview_indicators.go
 	if !home {

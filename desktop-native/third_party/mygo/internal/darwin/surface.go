@@ -1049,6 +1049,13 @@ func registerSurfaceClass() {
 				if t := typedChars(stringOf(send(ev, "characters"))); t != "" {
 					s.insertText(t, nsRange{Location: nsNotFound})
 				}
+			} else if !s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0 {
+				// No text input has the focus: the key's characters still
+				// come as text, as WM_CHAR's do on Windows, for a view
+				// that sends them on (StrayText).
+				if t := typedChars(stringOf(send(ev, "characters"))); t != "" {
+					s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: t})
+				}
 			}
 		}),
 		method("keyUp:", func(self id, _ objc.SEL, ev id) {
