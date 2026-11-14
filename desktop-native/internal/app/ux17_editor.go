@@ -189,7 +189,8 @@ func edIsLocal(path string) bool {
 }
 
 // ux17EditorCrumb is the code icon beside the title's workspace, when an
-// editor is here to open it in (the name itself reveals the folder).
+// editor is here to open it in (the name itself reveals the folder);
+// right-click lists the others.
 func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 	id, name := a.edFavorite()
 	if id == edFiles || path == "" || !edIsLocal(path) {
@@ -208,6 +209,18 @@ func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	// Right-click picks another editor, which becomes the one ⌘O opens
+	// (T3Code's Open in menu).
+	b.ContextMenu(func(m *ui.Menu) {
+		for _, o := range edOptions() {
+			if m.Item(o.label).Radio(o.value == id).Chosen() {
+				artPrefSet(edPref, o.value)
+				if err := edOpen(o.value, path); err != nil {
+					a.showError(err.Error())
+				}
+			}
+		}
+	})
 	b.Children(func() {
 		ui.Icon(c, luCode).Size(11, 11).TextColor(fg).Margin(1, 0, 0, 0)
 	})

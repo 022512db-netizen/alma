@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,19 @@ func TestUx17OpenEditor(t *testing.T) {
 	if len(ran) != 2 || !strings.Contains(ran[1], dir) {
 		t.Fatalf("the icon ran %q", ran)
 	}
-	artPrefSet(edPref, "zed")
+	// Right-click picks another editor and makes it the favorite.
+	_ = tt.RightClick(tip)
+	tt.Frame()
+	if got := tt.Menu(); !slices.Equal(got, []string{"VS Code", "Zed", edFilesName()}) {
+		t.Fatalf("Open in menu: %q", got)
+	}
+	if err := tt.ChooseMenuItem("Zed"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if len(ran) != 3 || !strings.Contains(ran[2], dir) {
+		t.Fatalf("the menu ran %q", ran)
+	}
 	if id, _ := a.edFavorite(); id != "zed" {
 		t.Fatalf("chosen = %q", id)
 	}
