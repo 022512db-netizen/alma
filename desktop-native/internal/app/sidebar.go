@@ -269,11 +269,12 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		x, y, _ := row.PointerPosition()
 		a.sbOpenMenu(id, b.X+x, b.Y+y)
 	}
-	a.ux20RowMenuKey(row, id) // ux20_menukeys.go
-	if row.Clicked() && a.current != id {
+	a.ux20RowMenuKey(row, id)                        // ux20_menukeys.go
+	slid := a.ux21Shifted(c, row, &a.threadList, id) // ux21_shift.go
+	if row.Clicked() && a.current != id && !slid {
 		a.ux21OpenRow(id)
 	}
-	if row.DoubleClicked() {
+	if row.DoubleClicked() && !slid {
 		a.renaming, a.renameText = id, title
 	}
 }

@@ -318,6 +318,7 @@ func (a *App) sbProjSources() []int {
 // dialog), where taking the thread out would shift the rows still to be
 // built under their keys, so it starts at the top of the next frame.
 func (a *App) sbDeleteRow(id string) {
+	a.ux21OwnMove() // the rows under it close up (ux21_shift.go)
 	a.sb.mo.delQ = append(a.sb.mo.delQ, id)
 	a.update(func() {}) // wake the next frame
 }

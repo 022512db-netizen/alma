@@ -14,6 +14,7 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
+	shift  ux21Shift // ux21_shift.go: clicks on rows that just slid in
 	inited bool
 
 	// width is settings.ui.sidebarWidth (200–500); resizing drags it.

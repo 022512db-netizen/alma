@@ -720,6 +720,7 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 // cmpSubmit is handleSubmit for both composers: /compact, the queue while
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
+	a.ux21OwnMove() // the thread goes to the top of the sidebar (ux21_shift.go)
 	if a.client == nil || a.socket == nil {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return false

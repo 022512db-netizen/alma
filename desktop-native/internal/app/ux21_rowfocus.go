@@ -4,6 +4,7 @@ package app
 // composer, as T3Code does (#29179): the row the click landed on kept the
 // focus, so the first keys typed went nowhere.
 func (a *App) ux21OpenRow(id string) {
+	a.ux21OwnMove() // opening it can move rows (ux21_shift.go)
 	a.navigate(id)
 	if a.current == id {
 		a.cmp.refFocus = &id // taken by the composer's next frame (composer.go)

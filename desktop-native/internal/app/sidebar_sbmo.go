@@ -219,6 +219,7 @@ func (a *App) sbmoSimpleH(id string) float32 {
 // sbmoBatchDelete is the batch confirm's Delete: every selected row lifts
 // in smoke, 30ms after the one above it (up to 8 apart).
 func (a *App) sbmoBatchDelete() {
+	a.ux21OwnMove() // ux21_shift.go
 	mo := &a.sb.mo
 	var ids []string
 	for id, on := range a.selected {

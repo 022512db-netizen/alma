@@ -692,7 +692,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		}
 	})
-	if row.Clicked() && !active {
+	if row.Clicked() && !active && !a.ux21Shifted(c, row, nil, id) {
 		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
@@ -1098,10 +1098,11 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		x, y, _ := row.PointerPosition()
 		a.sbOpenMenu(id, b.X+x, b.Y+y)
 	}
-	if row.Clicked() && !active {
+	slid := a.ux21Shifted(c, row, &a.sb.projList, id) // ux21_shift.go
+	if row.Clicked() && !active && !slid {
 		a.ux21OpenRow(id)
 	}
-	if row.DoubleClicked() {
+	if row.DoubleClicked() && !slid {
 		a.renaming, a.renameText = id, title
 	}
 }

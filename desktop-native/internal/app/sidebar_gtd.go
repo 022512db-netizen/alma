@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -571,7 +572,8 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				a.sb.menu.inst = it.key
 			}
 		}
-		if row.Clicked() {
+		slid := a.ux21Shifted(c, row, &a.sb.gtdList, fmt.Sprint(it.key)) // ux21_shift.go
+		if row.Clicked() && !slid {
 			if sel {
 				s := &a.sb
 				if c.Modifiers()&ui.Shift != 0 && s.lastSel >= 0 {
@@ -589,7 +591,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				a.ux21OpenRow(id)
 			}
 		}
-		if !sel && row.DoubleClicked() {
+		if !sel && !slid && row.DoubleClicked() {
 			a.renaming, a.renameText = id, title
 		}
 	})
