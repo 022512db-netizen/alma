@@ -122,6 +122,7 @@ func TestUx18SearchDialog(t *testing.T) {
 	if got := len(a.ps.res.matches); got != 3 || a.ps.res.files != 2 {
 		t.Fatalf("%d matches in %d files", got, a.ps.res.files)
 	}
+	tt.Frame() // the results may have come after the loop's last frame
 	if _, ok := tt.Find("3 results in 2 files"); !ok {
 		t.Fatalf("no summary: %q", tt.Texts())
 	}
