@@ -57,9 +57,11 @@ func TestE2EUx9Tour(t *testing.T) {
 	p.until(t, "connect", 20*time.Second, tt, func() bool {
 		return a.connected && a.threadsReady && len(a.models) > 0 && a.defaultModel != "" && len(a.threads) >= 3
 	})
+	// The tester's clock, not the wall's: a headless frame can take 200ms,
+	// and fades (the reply's words, 600ms) must finish as they would.
 	settle := func(d time.Duration) {
-		end := time.Now().Add(d)
-		for time.Now().Before(end) {
+		end := tt.Now().Add(d)
+		for tt.Now().Before(end) {
 			select {
 			case fn := <-p.ch:
 				fn()
@@ -103,7 +105,15 @@ func TestE2EUx9Tour(t *testing.T) {
 		return false
 	})
 	settle(1500 * time.Millisecond)
+	shown := time.Now()
+	p.until(t, "reply rendered whole", 15*time.Second, tt, func() bool {
+		tt.Advance(16 * time.Millisecond)
+		return tt.HasText("alpha") && tt.HasText("beta")
+	})
+	t.Logf("reply rendered whole %v after settling", time.Since(shown))
 	shot(t, tt, "ux9-3-thread-light")
+	settle(4 * time.Second)
+	shot(t, tt, "ux9-3b-thread-light-later")
 	// No tool-model reminder over a conversation.
 	if tt.HasText("Tool model not configured") {
 		t.Error("the tool-model reminder covers the thread")
