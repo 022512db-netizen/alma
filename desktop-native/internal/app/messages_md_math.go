@@ -180,6 +180,14 @@ func mathTokens(s string) []string {
 				i++
 			}
 			t = append(t, " ")
+		case c == '%' && !strings.Contains(s[i:], "\n"):
+			// A comment that runs to the end of the formula is, as a model
+			// writes it, a percent sign it forgot to escape ($50%$, or
+			// $p = 5% \times n$): taken for a comment it ate the rest of
+			// the formula, which then could not be read at all (T3Code
+			// #29511). Only a % with a line after it comments.
+			t = append(t, `\%`)
+			i++
 		case c == '%': // a comment, to the end of its line
 			for i < len(s) && s[i] != '\n' {
 				i++
