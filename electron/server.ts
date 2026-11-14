@@ -5,7 +5,7 @@ import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { isStreamTerminationError } from './stream-termination';
-import { CompletionRecovery } from './completionRecovery';
+import { CompletionRecovery, usesAttemptCompletion } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
 import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
@@ -25559,8 +25559,7 @@ Never:
         // This tool provides a structured way for the model to signal task completion.
         // Reference: avante.nvim implementation of attempt_completion tool
         // Note: Only inject for Gemini text models (not image output models)
-        const isGeminiModelForWS = modelId.toLowerCase().includes('gemini');
-        const isGeminiTextModel = isGeminiModelForWS && !modelSupportsImageOutput;
+        const isGeminiTextModel = usesAttemptCompletion(modelId, provider?.type, modelSupportsImageOutput);
         if (isGeminiTextModel) {
             if (!selectedTools) {
                 selectedTools = {};

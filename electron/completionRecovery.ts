@@ -39,3 +39,16 @@ export class CompletionRecovery {
         return this.retries;
     }
 }
+
+/**
+ * Whether a turn gets the auto-injected AttemptCompletion tool and the
+ * "Gemini stopped mid-task" recovery: Gemini text models only, and never
+ * through an ACP agent (Antigravity CLI running Gemini). An ACP agent runs its
+ * own tools in its own session and never sees AttemptCompletion, so the
+ * recovery fired after every agent turn that used a tool and replayed the
+ * agent's result-less tool calls into the prompt, which the AI SDK refuses
+ * ("Tool results are missing for tool calls …").
+ */
+export function usesAttemptCompletion(modelId: string, providerType: string | undefined, imageOutput: boolean): boolean {
+    return modelId.toLowerCase().includes('gemini') && !imageOutput && providerType !== 'acp';
+}

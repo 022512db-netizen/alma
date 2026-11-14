@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompletionRecovery, type CompletionStop } from './completionRecovery';
+import { CompletionRecovery, type CompletionStop, usesAttemptCompletion } from './completionRecovery';
 
 const unfinished: CompletionStop = {
     aborted: false,
@@ -32,5 +32,20 @@ describe('completion recovery production policy', () => {
     });
     it.each(['stop', 'tool-calls', 'unknown', 'length'])('recovers a tool-only stop %s', finishReason => {
         expect(new CompletionRecovery().shouldRetry({ ...unfinished, finishReason })).toBe(true);
+    });
+});
+
+describe('usesAttemptCompletion', () => {
+    it('is on for a Gemini text model', () => {
+        expect(usesAttemptCompletion('gemini-3.8-flash', 'google', false)).toBe(true);
+    });
+    it('is off for a Gemini image model', () => {
+        expect(usesAttemptCompletion('gemini-3-pro-image', 'google', true)).toBe(false);
+    });
+    it('is off for Gemini through an ACP agent (Antigravity CLI)', () => {
+        expect(usesAttemptCompletion('Gemini 3.8 Flash', 'acp', false)).toBe(false);
+    });
+    it('is off for other models', () => {
+        expect(usesAttemptCompletion('claude-sonnet-5-5', 'anthropic', false)).toBe(false);
     });
 });
