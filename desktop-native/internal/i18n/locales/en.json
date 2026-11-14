@@ -209,6 +209,8 @@
         "workspaceNotHere": "This workspace isn't on this computer",
         "openInEditorName": "Open in {{name}}",
         "threadReferenceCopied": "Thread reference copied",
+        "windowTitleWorking": "Working",
+        "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
         "unsettled": "Moved back to {{status}}",
         "serverDidNotStart": "The Alma server didn't start",

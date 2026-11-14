@@ -74,6 +74,7 @@ type App struct {
 	threads      []api.Thread
 	threadsReady bool
 	generating   map[string]bool
+	titleShown   string                   // the window's title as last set (ux22_title.go)
 	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
 	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)

@@ -209,6 +209,8 @@
         "workspaceNotHere": "このワークスペースはこのコンピューターにありません",
         "openInEditorName": "{{name}} で開く",
         "threadReferenceCopied": "スレッド参照をコピーしました",
+        "windowTitleWorking": "作業中",
+        "windowTitleNeedsInput": "入力待ち",
         "settled": "完了にしました",
         "unsettled": "{{status}} に戻しました",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",

@@ -209,6 +209,8 @@
         "workspaceNotHere": "这个工作区不在这台电脑上",
         "openInEditorName": "用 {{name}} 打开",
         "threadReferenceCopied": "已复制对话引用",
+        "windowTitleWorking": "进行中",
+        "windowTitleNeedsInput": "等待你回复",
         "settled": "已标记为完成",
         "unsettled": "已移回{{status}}",
         "serverDidNotStart": "Alma 服务没能启动",
