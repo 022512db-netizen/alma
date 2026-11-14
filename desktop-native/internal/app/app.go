@@ -174,9 +174,10 @@ type App struct {
 	msgPend   *msgPendState
 	copiedAt  map[string]time.Time
 
-	toolModel          string
-	toolModelKnown     bool
-	toolModelDismissed bool
+	toolModel              string
+	toolModelKnown         bool
+	toolModelDismissed     bool
+	toolModelDismissLoaded bool
 
 	qw qwState // secondary windows A: Quick Chat, Share (qw_*.go)
 

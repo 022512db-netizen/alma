@@ -31,3 +31,10 @@ func ux9TitleTip(c *ui.Context, row, text ui.Element, title string) {
 		row.Tooltip(title)
 	}
 }
+
+// The tool-model reminder: its saved dismissal, and its place under the
+// thread header.
+const (
+	ux9ReminderKey = "alma.toolModelReminder.dismissed"
+	ux9ReminderTop = 52
+)

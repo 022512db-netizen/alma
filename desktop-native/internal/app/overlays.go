@@ -320,10 +320,21 @@ func (a *App) toolRail(c *ui.Context, p *theme.Palette) {
 
 // ---- toasts ----
 
-// toastCards shows the ToolModelReminder card (chat pages, tool model
-// unset, not dismissed) and the transient toast.
+// toastCards shows the ToolModelReminder card (home, tool model unset,
+// not dismissed) and the transient toast.
 func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
-	if a.current != "" && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
+	if !a.toolModelDismissLoaded {
+		// A dismissal holds across launches: the card is a hint, not a
+		// chore to clear every morning.
+		a.toolModelDismissLoaded = true
+		var d bool
+		if artPrefGet(ux9ReminderKey, &d) && d {
+			a.toolModelDismissed = true
+		}
+	}
+	// On the home screen only, once a model is connected: there its top
+	// right is empty, where in a thread it would cover the newest message.
+	if a.cvRoute() == "" && !a.cv.provNone && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
 		a.toolModelReminder(c, p)
 	} else {
 		a.reminderIn = false
@@ -333,15 +344,16 @@ func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
 
 func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 	card := ui.Row(c.Key("tool-model-reminder"))
-	// animate-in fade-in slide-in-from-bottom-2 duration-300, as it mounts.
+	// Fades in from just above, ease-out: it sits top-right under the
+	// header, where it never covers the composer's send button.
 	if !a.reminderIn {
 		a.reminderIn = true
 		card.Jump(presenceKey{}, 0)
 	}
-	if v := card.AnimateWith(presenceKey{}, 1, 300*time.Millisecond, cssEase); v < 1 {
-		card.Opacity(v).Translate(0, slide*(1-v))
+	if v := card.AnimateWith(presenceKey{}, 1, 250*time.Millisecond, ui.CubicBezier(.23, 1, .32, 1)); v < 1 {
+		card.Opacity(v).Translate(0, -slide*(1-v))
 	}
-	card.Absolute().Right(13).Bottom(12.9).Width(312).Padding(13).Gap(9.75).AlignItems(ui.Start).
+	card.Absolute().Right(13).Top(ux9ReminderTop).Width(312).Padding(13).Gap(9.75).AlignItems(ui.Start).
 		Radius(radiusXl).Background(p.Card.Alpha(0.95)).Border(1, p.Primary.Alpha(0.2)). // border-primary/20, no shadow
 		BackdropBlur(12).
 		Children(func() {
@@ -376,6 +388,7 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 			})
 			if (ghostIcon{w: 19.5, h: 26, radius: radiusXl, icon: 13, fg: p.MutedForeground}).build(c, p, luX, "Dismiss").Clicked() {
 				a.toolModelDismissed = true
+				artPrefSet(ux9ReminderKey, true)
 			}
 		})
 }
