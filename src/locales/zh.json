@@ -239,6 +239,7 @@
         "noHistory": "暂无聊天记录",
         "startChatting": "开始对话",
         "messages": "条消息",
+        "messageOne": "条消息",
         "selectModel": "选择模型",
         "noModelsAvailable": "无可用模型",
         "generationError": "生成错误",

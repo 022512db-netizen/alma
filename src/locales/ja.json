@@ -239,6 +239,7 @@
         "noHistory": "チャット履歴がありません",
         "startChatting": "会話を開始",
         "messages": "件のメッセージ",
+        "messageOne": "件のメッセージ",
         "selectModel": "モデルを選択",
         "noModelsAvailable": "利用可能なモデルがありません",
         "generationError": "生成エラー",

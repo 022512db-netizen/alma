@@ -216,7 +216,11 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
 			})
 		}
-		ui.Text(c, fmt.Sprintf("%d %s", n, i18n.T("chat.messages", "messages"))).FontSize(textXs).LineHeight(lhXs).
+		unit := i18n.T("chat.messages", "messages")
+		if n == 1 {
+			unit = i18n.T("chat.messageOne", "message")
+		}
+		ui.Text(c, fmt.Sprintf("%d %s", n, unit)).FontSize(textXs).LineHeight(lhXs).
 			TextColor(p.MutedForeground).Shrink(0)
 		if ws == nil {
 			return

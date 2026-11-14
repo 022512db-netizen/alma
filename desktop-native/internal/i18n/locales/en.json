@@ -240,6 +240,7 @@
         "noHistory": "No chat history",
         "startChatting": "Start chatting",
         "messages": "messages",
+        "messageOne": "message",
         "selectModel": "Select Model",
         "noModelsAvailable": "No models available",
         "generationError": "Generation error",
