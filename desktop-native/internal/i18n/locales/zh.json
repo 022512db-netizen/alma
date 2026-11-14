@@ -1880,6 +1880,10 @@
                 "label": "切换预览",
                 "description": "在预览页打开面板，或关闭它"
             },
+            "filePicker": {
+                "label": "查找文件",
+                "description": "在工作区面板中打开文件页并聚焦过滤框；回车打开第一个匹配"
+            },
             "quickChat": {
                 "label": "快捷对话",
                 "description": "打开快捷对话悬浮窗"

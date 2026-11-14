@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // ⌘J / ⌘D / ⌘⇧J open the dock on their tab and close it from there;
@@ -41,5 +43,53 @@ func TestUx17DockKeys(t *testing.T) {
 	frames()
 	if s.open {
 		t.Fatal("⌘J opened the dock on a new chat")
+	}
+}
+
+// ⌘P opens Files with the filter up and focused; again closes it. Enter
+// in the filter picks the shallowest file named like the query.
+func TestUx17FilePicker(t *testing.T) {
+	a, _ := liveApp()
+	tt := ui.NewTester(a.View, 1300, 800)
+	frames := func() {
+		for i := 0; i < 3; i++ {
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	s := a.artS()
+	s.wsID, s.threadID = "w1", a.current // a bound workspace
+	tt.Key(ui.Cmd, ui.KeyP)
+	for i := 0; i < 3; i++ { // the dock still sliding in
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	frames()
+	if !s.open || s.tab != artTabFiles || !s.files.filterOpen {
+		t.Fatalf("⌘P: open %v tab %q filter %v", s.open, s.tab, s.files.filterOpen)
+	}
+	tt.Type("app")
+	frames()
+	if s.files.query != "app" {
+		t.Fatalf("the filter has %q: not focused", s.files.query)
+	}
+	tt.Key(ui.Cmd, ui.KeyP)
+	frames()
+	if s.open || s.files.filterOpen || s.files.query != "" {
+		t.Fatal("⌘P again did not close it")
+	}
+
+	tree := []*api.ArtFileNode{
+		{Name: "src", Path: "src", Type: "directory", Children: []*api.ArtFileNode{
+			{Name: "deep", Path: "src/deep", Type: "directory", Children: []*api.ArtFileNode{{Name: "app_test.go", Path: "src/deep/app_test.go", Type: "file"}}},
+			{Name: "app.go", Path: "src/app.go", Type: "file"},
+		}},
+		{Name: "README.md", Path: "README.md", Type: "file"},
+	}
+	for q, want := range map[string]string{"app": "src/app.go", "src/app": "src/app.go", "zzz": "README.md", "": "README.md"} {
+		if got := ux17FirstFile(tree, q); got != want {
+			t.Errorf("ux17FirstFile(%q) = %q, want %q", q, got, want)
+		}
 	}
 }

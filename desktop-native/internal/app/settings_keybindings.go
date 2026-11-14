@@ -39,6 +39,7 @@ var kbSConfigs = []kbSConfig{
 	{"toggleTerminal", "toggleTerminal", "Toggle Terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},
 	{"toggleDiff", "toggleDiff", "Toggle Changes", "Open the panel on Changes, or close it", "Cmd+D", "Ctrl+D"},
 	{"togglePreview", "togglePreview", "Toggle Preview", "Open the panel on Preview, or close it", "Cmd+Shift+J", "Ctrl+Shift+J"},
+	{"filePicker", "filePicker", "Find File", "Open Files in the workspace panel with the filter focused; Enter opens the first match", "Cmd+P", "Ctrl+P"},
 	{"toggleWhisper", "toggleWhisper", "Toggle Voice Input", "Start or stop voice recording", "Cmd+Shift+V", "Ctrl+Shift+V"},
 	{"nextThread", "nextThread", "Next Thread", "Switch to the next chat thread", "Ctrl+Tab", "Ctrl+Tab"},
 	{"previousThread", "previousThread", "Previous Thread", "Switch to the previous chat thread", "Ctrl+Shift+Tab", "Ctrl+Shift+Tab"},

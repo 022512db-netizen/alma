@@ -24,7 +24,8 @@ import (
 //   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
 //   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
 //     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
-//     preview.toggle, rightPanel.toggle);
+//     preview.toggle, rightPanel.toggle), and ⌘P finds a file there
+//     (filePicker.toggle);
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
@@ -87,6 +88,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "togglePreview") {
 		a.ux17DockTab(artTabPreview)
+	}
+	if !a.pal.open && a.palKey(c, "filePicker") {
+		a.ux17FilePicker()
 	}
 	if !a.pal.open && a.palKey(c, "openUsage") {
 		a.openSettingsTab("usage", "")

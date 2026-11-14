@@ -1777,6 +1777,10 @@
                 "label": "プレビューの切り替え",
                 "description": "パネルをプレビューで開く、または閉じます"
             },
+            "filePicker": {
+                "label": "ファイルを検索",
+                "description": "ワークスペースパネルのファイルをフィルターにフォーカスして開きます。Enter で最初の一致を開きます"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",

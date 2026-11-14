@@ -134,6 +134,16 @@ func (a *App) artFilterRow(c *ui.Context, p *theme.Palette, s *artState) {
 				in.Focus()
 			}
 			in.OnTextKey(func(k ui.TextKey) bool {
+				// Enter opens the first file the filter shows (⌘P's quick
+				// open, ux17_dock.go).
+				if k.Key == ui.KeyEnter && k.Mods == 0 {
+					if nodes, ok := a.w1VisibleNodes(s); ok {
+						if f := ux17FirstFile(nodes, st.query); f != "" {
+							a.artSelectFile(s, f)
+						}
+					}
+					return true
+				}
 				if k.Key == ui.KeyEscape && k.Mods == 0 {
 					if st.query != "" {
 						st.query = ""

@@ -1882,6 +1882,10 @@
                 "label": "Toggle Preview",
                 "description": "Open the panel on Preview, or close it"
             },
+            "filePicker": {
+                "label": "Find File",
+                "description": "Open Files in the workspace panel with the filter focused; Enter opens the first match"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"
