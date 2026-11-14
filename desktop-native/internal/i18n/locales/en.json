@@ -2207,6 +2207,19 @@
                 "minToolCallsHint": "Conversations with fewer tool calls will be skipped"
             }
         },
+        "cron": {
+            "title": "Scheduled Tasks",
+            "every": "Every {{interval}}",
+            "at": "Once at {{time}}",
+            "lastRun": "Last run {{time}}",
+            "neverRun": "Not run yet",
+            "runNow": "Run now",
+            "started": "Started",
+            "empty": "No scheduled tasks",
+            "emptyHint": "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\".",
+            "deleteTitle": "Delete this scheduled task?",
+            "deleteDesc": "It won't run again. Threads it already wrote stay."
+        },
         "hooks": {
             "title": "Hooks",
             "description": "Configure shell command hooks that run at lifecycle events. Hooks are stored as a JSON config file for easy editing.",

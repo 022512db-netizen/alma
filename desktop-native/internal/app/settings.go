@@ -92,6 +92,7 @@ var settingsTabs = []settingsTab{
 	{"skills", "settings.skills.title", "Skills", snWandSparkles},
 	{"plugins", "settings.plugins.title", "Plugins", snPuzzle},
 	{"hooks", "settings.hooks.title", "Hooks", snWebhook},
+	{"cron", "settings.cron.title", "Scheduled Tasks", snClock}, // ux25_cron.go
 	{"whisper", "settings.whisper.title", "Speech", snMic},
 	{"tts", "", "Text-to-Speech", snVolume2},
 	{"people", "", "People", snUsers},
@@ -144,6 +145,7 @@ var settingsSearchKeywords = map[string]string{
 	"skills":            "skill 技能",
 	"plugins":           "plugin extension install update 插件 扩展 更新",
 	"hooks":             "hook event 钩子 事件",
+	"cron":              "cron schedule automation timer 定时 计划 任务 自动化",
 	"speech":            "speech voice input whisper dictation 语音 输入 听写",
 	"text-to-speech":    "tts read aloud voice output 朗读 语音合成",
 	"people":            "people contact person 联系人 人物",

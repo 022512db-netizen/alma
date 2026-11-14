@@ -1,0 +1,71 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+)
+
+// CronJob is a scheduled task (electron/services/cronService.ts
+// CronJobRecord), as Settings → Scheduled Tasks lists it.
+type CronJob struct {
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	ScheduleType  string         `json:"scheduleType"` // at | every | cron
+	Schedule      any            `json:"schedule"`     // a string, or {every} from older jobs
+	ExecutionMode string         `json:"executionMode"`
+	Payload       CronJobPayload `json:"payload"`
+	Enabled       bool           `json:"enabled"`
+	CreatedAt     string         `json:"createdAt"`
+	LastRunAt     *string        `json:"lastRunAt"`
+	LastRunResult *string        `json:"lastRunResult"`
+	RunCount      int            `json:"runCount"`
+}
+
+type CronJobPayload struct {
+	SystemEvent    string `json:"systemEvent,omitempty"`
+	AgentTurn      string `json:"agentTurn,omitempty"`
+	ThreadID       string `json:"threadId,omitempty"`
+	SourceThreadID string `json:"sourceThreadId,omitempty"`
+	Timezone       string `json:"timezone,omitempty"`
+}
+
+// CronJobs is GET /api/cron/jobs.
+func (c *Client) CronJobs(ctx context.Context) ([]CronJob, error) {
+	var r []CronJob
+	err := c.do(ctx, "GET", "/api/cron/jobs", nil, &r)
+	return r, err
+}
+
+// CronToggle is POST /api/cron/jobs/:id/toggle.
+func (c *Client) CronToggle(ctx context.Context, id string, enabled bool) error {
+	return c.do(ctx, "POST", "/api/cron/jobs/"+url.PathEscape(id)+"/toggle", map[string]any{"enabled": enabled}, nil)
+}
+
+// CronRun is POST /api/cron/jobs/:id/run: the job now, as well as on time.
+func (c *Client) CronRun(ctx context.Context, id string) error {
+	return c.do(ctx, "POST", "/api/cron/jobs/"+url.PathEscape(id)+"/run", nil, nil)
+}
+
+// CronDelete is DELETE /api/cron/jobs/:id.
+func (c *Client) CronDelete(ctx context.Context, id string) error {
+	return c.do(ctx, "DELETE", "/api/cron/jobs/"+url.PathEscape(id), nil, nil)
+}
+
+// ScheduleText is the schedule as a string: an interval ("5m"), a cron
+// expression, or an ISO time.
+func (j CronJob) ScheduleText() string {
+	switch v := j.Schedule.(type) {
+	case string:
+		return v
+	case map[string]any:
+		for _, k := range []string{"every", "cron", "at"} {
+			if s, ok := v[k].(string); ok {
+				return s
+			}
+		}
+	case nil:
+		return ""
+	}
+	return fmt.Sprint(j.Schedule)
+}

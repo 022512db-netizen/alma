@@ -2205,6 +2205,19 @@
                 "minToolCallsHint": "工具调用次数低于此值的对话将被跳过"
             }
         },
+        "cron": {
+            "title": "定时任务",
+            "every": "每 {{interval}}",
+            "at": "于 {{time}} 执行一次",
+            "lastRun": "上次运行 {{time}}",
+            "neverRun": "尚未运行",
+            "runNow": "立即运行",
+            "started": "已开始运行",
+            "empty": "没有定时任务",
+            "emptyHint": "让 Agent 按计划做事即可创建，例如“每天早上 9 点总结我的收件箱”。",
+            "deleteTitle": "删除这个定时任务？",
+            "deleteDesc": "它不会再运行。已经写出的对话会保留。"
+        },
         "hooks": {
             "title": "钩子",
             "description": "配置在生命周期事件中运行的 Shell 命令钩子。钩子以 JSON 配置文件的形式存储，便于编辑。",
