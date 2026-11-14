@@ -57,6 +57,24 @@ func TestUx17OpenEditor(t *testing.T) {
 	if id, _ := a.edFavorite(); id != "vscode" {
 		t.Fatalf("favorite = %q", id)
 	}
+
+	// The code icon beside the title's workspace opens it the same way.
+	a.threads[0].WorkspaceID = &w1
+	a.cv.ws = map[string]*cvWorkspace{"w1": {loaded: true, w: &api.CVWorkspace{ID: "w1", Name: "proj", Path: dir}}}
+	frames()
+	tip := "Open in VS Code"
+	if runtime.GOOS == "darwin" {
+		tip += "  ⌘O"
+	} else {
+		tip += "  Ctrl+O"
+	}
+	if err := tt.Click(tip); err != nil {
+		t.Fatalf("no editor icon: %v; %q", err, tt.Texts())
+	}
+	frames()
+	if len(ran) != 2 || !strings.Contains(ran[1], dir) {
+		t.Fatalf("the icon ran %q", ran)
+	}
 	artPrefSet(edPref, "zed")
 	if id, _ := a.edFavorite(); id != "zed" {
 		t.Fatalf("chosen = %q", id)

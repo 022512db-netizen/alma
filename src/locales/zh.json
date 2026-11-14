@@ -207,6 +207,7 @@
         "startedInBackground": "已在后台开始",
         "noWorkspaceToOpen": "这个对话没有可打开的工作区",
         "workspaceNotHere": "这个工作区不在这台电脑上",
+        "openInEditorName": "用 {{name}} 打开",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",

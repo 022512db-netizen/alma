@@ -207,6 +207,7 @@
         "startedInBackground": "Started in the background",
         "noWorkspaceToOpen": "This chat has no workspace to open",
         "workspaceNotHere": "This workspace isn't on this computer",
+        "openInEditorName": "Open in {{name}}",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",

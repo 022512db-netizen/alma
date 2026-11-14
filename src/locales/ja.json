@@ -207,6 +207,7 @@
         "startedInBackground": "バックグラウンドで開始しました",
         "noWorkspaceToOpen": "このチャットには開けるワークスペースがありません",
         "workspaceNotHere": "このワークスペースはこのコンピューターにありません",
+        "openInEditorName": "{{name}} で開く",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",

@@ -5,15 +5,21 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Open in editor, after T3Code's editor.openFavorite: ⌘O opens the open
 // chat's workspace in the editor chosen in Settings → General → Coding
 // Agent, the first one found on this computer until one is chosen. The
-// file manager is always there to fall back on.
+// file manager is always there to fall back on. Beside the workspace in
+// the title, a code icon does the same, its tooltip naming the editor
+// and the key.
 
 // edApp is an editor: its macOS app name and its command elsewhere.
 type edApp struct{ id, name, mac, cli string }
@@ -160,5 +166,54 @@ func (a *App) ux17OpenEditor() {
 	id, _ := a.edFavorite()
 	if err := edOpen(id, ws.Path); err != nil {
 		a.showError(err.Error())
+	}
+}
+
+var (
+	edLocalMu sync.Mutex
+	edLocal   = map[string]bool{}
+)
+
+// edIsLocal reports whether path is a folder on this computer, asked
+// once per path.
+func edIsLocal(path string) bool {
+	edLocalMu.Lock()
+	defer edLocalMu.Unlock()
+	ok, seen := edLocal[path]
+	if !seen {
+		fi, err := os.Stat(path)
+		ok = err == nil && fi.IsDir()
+		edLocal[path] = ok
+	}
+	return ok
+}
+
+// ux17EditorCrumb is the code icon beside the title's workspace, when an
+// editor is here to open it in (the name itself reveals the folder).
+func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
+	id, name := a.edFavorite()
+	if id == edFiles || path == "" || !edIsLocal(path) {
+		return
+	}
+	tip := strings.ReplaceAll(i18n.T("chat.openInEditorName", "Open in {{name}}"), "{{name}}", name)
+	if v, ok := a.palBinding("openInEditor"); ok && v != "" {
+		if runtime.GOOS == "darwin" {
+			v = spKeyLabel(v)
+		}
+		tip += "  " + v
+	}
+	b := ui.ButtonBase(c.Key("cv-open-editor")).AlignItems(ui.Center).Label(tip).Tooltip(tip).Shrink(0)
+	fg := z6rCrumbFg(p.MutedForeground, 0.8)
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, luCode).Size(11, 11).TextColor(fg).Margin(1, 0, 0, 0)
+	})
+	if b.Clicked() {
+		if err := edOpen(id, path); err != nil {
+			a.showError(err.Error())
+		}
 	}
 }
