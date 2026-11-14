@@ -49,9 +49,13 @@ func ux3Badge(c *ui.Context, p *theme.Palette, n int) {
 }
 
 // ux3Label is ⌘n on macOS, Ctrl+n elsewhere.
-func ux3Label(n int) string {
+func ux3Label(n int) string { return ux3Mod() + itoa(n) }
+
+// ux3Mod is the primary modifier as a key cap reads it: ⌘ on macOS,
+// Ctrl+ elsewhere, where ui.Cmd is Ctrl.
+func ux3Mod() string {
 	if runtime.GOOS == "darwin" {
-		return "⌘" + itoa(n)
+		return "⌘"
 	}
-	return "Ctrl+" + itoa(n)
+	return "Ctrl+"
 }

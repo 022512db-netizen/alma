@@ -124,7 +124,7 @@ func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 				// kbd ml-2 h-5 rounded border bg-muted px-1.5 font-mono text-[10px].
 				ui.Row(c).Margin(0, 0, 0, 6.5).Height(16.25).Padding(0, 4.875).Gap(3.25).AlignItems(ui.Center).
 					Radius(radiusXs).Border(1, p.Border).Background(p.Muted).Children(func() {
-					ui.Text(c, "⌘").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					ui.Text(c, strings.TrimSuffix(ux3Mod(), "+")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					ui.Text(c, "↵").Font(theme.FontMono).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.MutedForeground)
 				})
 			}

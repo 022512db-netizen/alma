@@ -1150,8 +1150,10 @@ func (a *App) paletteFooter(c *ui.Context, p *theme.Palette) {
 		BorderWidth(1, 0, 0, 0).BorderColor(edge).Children(func() {
 		hint("↑↓", 32.5, tx.hintNavigate)
 		hint("↵", 20.5, tx.hintSelect)
-		if a.current != "" && len(s.results) > 0 {
-			hint("⌘↵", 32.5, tx.hintOpenBeside)
+		// Open beside works on any thread row, the recent ones too.
+		if r, ok := s.rows[s.sel]; ok && r.kind == palThread && a.current != "" && r.thread.id != a.current {
+			k := ux3Mod() + "↵"
+			hint(k, 20.5+float32(len([]rune(k))-1)*12, tx.hintOpenBeside)
 		}
 		hint("esc", 26.5, tx.hintClose)
 	})

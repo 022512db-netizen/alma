@@ -405,7 +405,7 @@ func (a *App) gwAnnotateView(c *ui.Context, p *theme.Palette, lb *gwLb, cur *api
 				}
 				return false
 			})
-			title := i18n.T("chat.imageAnnotate.applyShortcut", "⌘↵")
+			title := strings.Replace(i18n.T("chat.imageAnnotate.applyShortcut", "⌘↵"), "⌘", ux3Mod(), 1) // Ctrl+↵ off macOS
 			if !canApply && !an.applying {
 				title = i18n.T("chat.imageAnnotate.applyDisabledHint", "Mark a spot and describe it first")
 			}
