@@ -62,6 +62,8 @@ type Application struct {
 	onBeforeQuit      listeners[func(*QuitEvent)]
 	onWillQuit        listeners[func(*QuitEvent)]
 	onQuit            listeners[func()]
+	// quitShortcut decides each quit from the keyboard (SetQuitShortcut).
+	quitShortcut      func(repeat bool) bool
 	onActivate        listeners[func(bool)]
 	onDidBecomeActive listeners[func()]
 	onDidResignActive listeners[func()]
@@ -489,6 +491,13 @@ func (a *Application) OnWillQuit(fn func(e *QuitEvent)) (off func()) {
 	return a.onWillQuit.add(fn, false)
 }
 
+// SetQuitShortcut has fn decide each quit asked from the keyboard (Cmd+Q
+// on macOS) before it starts: repeat is the key's auto-repeat while it is
+// held, and false holds the quit back, as a "hold or press twice to quit"
+// does. The Quit menu item clicked, the Dock's Quit and Quit itself don't
+// ask. fn runs on the main thread; nil quits at once.
+func (a *Application) SetQuitShortcut(fn func(repeat bool) bool) { a.quitShortcut = fn }
+
 // OnQuit is called after the event loop has stopped.
 func (a *Application) OnQuit(fn func()) (off func()) { return a.onQuit.add(fn, false) }
 
@@ -639,6 +648,12 @@ func (appHandler) QuitRequested() bool {
 	}
 	// The backend stops its loop itself.
 	App.loopStopping()
+	return true
+}
+func (appHandler) QuitShortcut(repeat bool) bool {
+	if fn := App.quitShortcut; fn != nil && !App.stopping {
+		return fn(repeat)
+	}
 	return true
 }
 func (appHandler) Terminating() { App.finish() }

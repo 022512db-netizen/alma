@@ -835,6 +835,8 @@
             "title": "Window Behavior",
             "minimizeToTray": "Minimize to system tray",
             "closeToTray": "Close to system tray",
+            "confirmQuit": "Hold ⌘Q or press it twice to quit",
+            "quitHoldHint": "Hold ⌘Q or press it twice to quit",
             "hideDockIcon": "Hide Dock icon (menu bar only mode)",
             "hideDockIconDesc": "When enabled, the app icon will be hidden from the Dock and only appear in the menu bar (macOS only)",
             "hideMenuBarIcon": "Hide menu bar icon",

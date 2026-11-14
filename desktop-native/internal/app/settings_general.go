@@ -186,6 +186,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					s.checkbox(c, p, "general.minimizeToTray", T("settings.window.minimizeToTray", "Minimize to tray"), false)
 					s.checkbox(c, p, "general.closeToTray", T("settings.window.closeToTray", "Close to tray"), false)
 					if mac {
+						if sCheckbox(c.Key("confirm-quit"), p, T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit"), a.qhOn(), false) {
+							a.qhSet(!a.qhOn())
+						}
 						ui.Column(c).Children(func() {
 							s.checkbox(c, p, "general.hideDockIcon", T("settings.window.hideDockIcon", "Hide Dock icon"), hideTray)
 							sHint(c, p, T("settings.window.hideDockIconDesc", ""), 3.25)

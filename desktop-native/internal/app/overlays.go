@@ -340,6 +340,7 @@ func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
 		a.reminderIn = false
 	}
 	a.toaster(c, p)
+	a.qhHint(c, p) // ux14_quithold.go
 }
 
 func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {

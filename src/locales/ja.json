@@ -805,6 +805,8 @@
             "title": "ウィンドウ動作",
             "minimizeToTray": "システムトレイに最小化",
             "closeToTray": "システムトレイに閉じる",
+            "confirmQuit": "⌘Q を長押しするか 2 回押して終了する",
+            "quitHoldHint": "⌘Q を長押しするか 2 回押して終了",
             "hideDockIcon": "Dockアイコンを非表示（メニューバーのみモード）",
             "hideDockIconDesc": "有効にすると、アプリアイコンがDockから非表示になり、メニューバーにのみ表示されます（macOSのみ）",
             "hideMenuBarIcon": "メニューバーアイコンを非表示",

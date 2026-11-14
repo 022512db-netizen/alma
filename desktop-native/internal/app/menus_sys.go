@@ -58,6 +58,7 @@ func (a *App) SetupSystem() {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.menus.sys.quitting = true })
 	a.c3WillQuitHooks() // c3_quit.go: app.willQuit plugin hooks
+	a.qhInstall()       // ux14_quithold.go: hold Cmd+Q to quit
 	mygo.App.OnQuit(func() { mygo.GlobalShortcut.UnregisterAll() })
 	// macOS keeps the app running when its window closes (window-all-closed
 	// quits elsewhere); the Dock icon brings the window back (activate).

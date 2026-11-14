@@ -57,6 +57,7 @@ type threadState struct {
 type App struct {
 	win    *mygo.Window
 	post   func(func()) // tests: where update sends work when there is no window
+	qh     quitHold     // ux14_quithold.go
 	client *api.Client
 	socket *api.Socket
 	ctx    context.Context

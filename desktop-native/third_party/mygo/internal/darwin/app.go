@@ -303,6 +303,13 @@ func registerAppDelegate() {
 		// returns and deferred cleanup in main runs.
 		method("applicationShouldTerminate:", func(self id, _ objc.SEL, app id) uint {
 			b := theBackend
+			// Cmd+Q comes as the key-down that the menu's key equivalent
+			// took; a click on the Quit item does not.
+			if ev := send(b.app, "currentEvent"); ev != 0 && sendInt(ev, "type") == 10 /* NSEventTypeKeyDown */ {
+				if !b.h.QuitShortcut(sendBool(ev, "isARepeat")) {
+					return nsTerminateCancel
+				}
+			}
 			if b.h.QuitRequested() {
 				b.Quit()
 			}

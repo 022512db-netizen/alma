@@ -152,6 +152,10 @@ type AppHandler interface {
 	// to quit (Cmd+Q, Dock > Quit, logout). Returning true lets the quit
 	// proceed.
 	QuitRequested() bool
+	// QuitShortcut is called, before QuitRequested, when the keyboard asks
+	// to quit (Cmd+Q on macOS); repeat is the key's auto-repeat while it
+	// is held. Returning false holds the quit back.
+	QuitShortcut(repeat bool) bool
 	// Terminating is called right before the process is terminated by the
 	// OS (logout/shutdown); Run will not return.
 	Terminating()

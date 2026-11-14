@@ -833,6 +833,8 @@
             "title": "窗口行为",
             "minimizeToTray": "最小化到系统托盘",
             "closeToTray": "关闭到系统托盘",
+            "confirmQuit": "按住 ⌘Q 或连按两次才退出",
+            "quitHoldHint": "按住 ⌘Q 或连按两次退出",
             "hideDockIcon": "隐藏 Dock 图标（仅菜单栏模式）",
             "hideDockIconDesc": "启用后，应用图标将从 Dock 中隐藏，仅显示在菜单栏中（仅限 macOS）",
             "hideMenuBarIcon": "隐藏菜单栏图标",
