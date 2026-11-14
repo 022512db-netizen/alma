@@ -113,29 +113,31 @@ type palGroup struct {
 
 // paletteState is the palette's state on App.
 type paletteState struct {
-	open, was   bool
-	openedAt    time.Time
-	focused     bool
-	query       string
-	prevQuery   string
-	sel         string // the selected item's value
-	scroll      bool   // scroll the selection into view this frame
-	order       []string
-	groupOf     map[string]int
-	rows        map[string]palRow
-	recent      []string
-	ptrX, ptrY  float32
-	ptrKnown    bool
-	ptrMoved    bool
-	ptrSettled  bool   // the panel was settled last frame too
-	pending     string // the query waiting out the debounce
-	pendingAt   time.Time
-	debounced   string
-	seq         int
-	cancel      context.CancelFunc
-	results     []palThreadResult
-	searching   bool
-	lastHovered string
+	open, was  bool
+	openedAt   time.Time
+	focused    bool
+	query      string
+	prevQuery  string
+	sel        string // the selected item's value
+	scroll     bool   // scroll the selection into view this frame
+	order      []string
+	groupOf    map[string]int
+	rows       map[string]palRow
+	recent     []string
+	ptrX, ptrY float32
+	ptrKnown   bool
+	ptrMoved   bool
+	ptrSettled bool   // the panel was settled last frame too
+	pending    string // the query waiting out the debounce
+	pendingAt  time.Time
+	debounced  string
+	seq        int
+	cancel     context.CancelFunc
+	results    []palThreadResult
+	// recentThreads backs the empty palette's thread rows (ux6_palrecent.go).
+	recentThreads []palThreadResult
+	searching     bool
+	lastHovered   string
 
 	// The project files group (palette_files.go).
 	files     []api.PalFileNode
@@ -170,6 +172,7 @@ func (a *App) openPalette() {
 		return
 	}
 	a.pal.open = true
+	a.pal.gen++ // the recent threads may have changed since (ux6_palrecent.go)
 }
 
 func (a *App) closePalette() {
@@ -561,6 +564,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		}
 	}
 	if !hasQuery {
+		add(ux6RecentHeading(), a.ux6RecentRows())
 		var rows []palRow
 		for _, q := range s.recent {
 			v := "recent:" + q
@@ -973,7 +977,7 @@ func (a *App) paletteList(c *ui.Context, p *theme.Palette, groups []palGroup) {
 func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected bool, selBg ui.Color, last, scrollSelf bool) {
 	s := &a.pal
 	h := float32(palItemH)
-	if r.kind == palThread {
+	if r.kind == palThread && r.thread.snippet != "" {
 		h = palThreadH
 	}
 	row := ui.Row(c.Key(r.value)).Height(h).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusSm)
@@ -1066,7 +1070,9 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 					ui.Text(c, oneLine(t.snippet)).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…")
 				}
 			})
-			ui.Textf(c, "%d matches", t.matches).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
+			if t.matches > 0 {
+				ui.Textf(c, "%d matches", t.matches).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
+			}
 			if a.current != "" && t.id != a.current {
 				b := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: muted, hoverBg: p.Muted.Alpha(0.5)}.
 					build(c, p, piColumns2, palT().openBeside)

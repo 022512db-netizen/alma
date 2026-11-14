@@ -3773,6 +3773,7 @@
             "allSettings": "所有设置",
             "threads": "对话",
             "recent": "最近搜索",
+            "recentThreads": "最近对话",
             "projectFiles": "项目文件",
             "projectFilesIn": "{{name}} 中的文件",
             "actions": "操作"

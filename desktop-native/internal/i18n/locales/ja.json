@@ -3613,6 +3613,7 @@
             "allSettings": "すべての設定",
             "threads": "スレッド",
             "recent": "最近の検索",
+            "recentThreads": "最近のスレッド",
             "projectFiles": "プロジェクトファイル",
             "projectFilesIn": "{{name}} のファイル",
             "actions": "アクション"
