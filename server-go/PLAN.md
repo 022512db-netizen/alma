@@ -10233,3 +10233,24 @@ from a shell (the contract suite over an ssh tty on Linux) never got past
 `{"status":"starting"}`. It now gets Setsid (a new session, no controlling
 terminal; still its own group, so stopProcess's group kill is unchanged).
 Test: nodechild TestChildLeadsItsOwnSession.
+
+## Shipped — 0.4.589 / 0.4.590 (2026-11-14)
+
+The branch landed on main as one squashed commit (main is linear-only;
+full history on origin `server-go`) and shipped as 0.4.589: the app
+starts the Go server, which runs the bundled Node as its child.
+
+Final test pass before the merge:
+
+- server-go: `go vet ./...`, `go test ./...` green (Go 1.26.8 and 1.27.3).
+- Contract suite (WSL, after the main sync): node, go and go-proxy fail
+  the same 13 Linux-environment tests; no Go-only failure.
+- desktop-native e2e, Linux (WSL ubuntu-wsl): Go 250 pass, Node 248
+  pass; no Go-only failure.
+- desktop-native e2e, macOS (mac1): Go 268 / Node 268 pass; the one
+  Go-only red (W5Mermaid, client-only) passed on its rerun.
+
+0.4.589's mac build failed almapack's m12 check: the Go server was linked
+for macOS 13.0. almapack now builds it with its own toolchain
+(`GOTOOLCHAIN=runtime.Version()`, Go 1.27) and `-macos=12.0`; shipped as
+0.4.590.
