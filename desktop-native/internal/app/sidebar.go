@@ -17,6 +17,7 @@ import (
 // Electron's `!collapsed &&` unmounts titles and footer at once.
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
+	a.f6.inSide = false
 	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
 	defer a.sbSnow(c, p, op)
 	if a.hdsOn() { // herdr: the agents' sidebar (hds_sidebar.go)
@@ -39,6 +40,7 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	if op < 1 {
 		card.Opacity(op)
 	}
+	defer func() { a.f6.inSide = card.FocusWithin() }() // F6 (ux19_focus.go)
 	card.Children(func() {
 		// The h-12 drag strip; the button cluster floats over it (sbChrome).
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
@@ -175,6 +177,10 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		row.Margin(0, 0, float32(math.Round(float64(h+3.25)))-h, 0)
 	} else {
 		row.Height(denH)
+	}
+	if a.f6.sideReq == id { // F6 (ux19_focus.go)
+		a.f6.sideReq = ""
+		row.FocusFromKeyboard()
 	}
 	hovered := row.Hovered() && !collapsed
 	if !collapsed {

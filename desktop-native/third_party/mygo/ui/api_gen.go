@@ -4125,6 +4125,19 @@ func (_handle Element) Focus() Element {
 	return wrapElement(_node.Focus())
 }
 
+// FocusFromKeyboard gives the element the keyboard focus as Tab would,
+// its focus ring showing: for a key that moves the focus between parts
+// of the window, as F6.
+func (_handle Element) FocusFromKeyboard() Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.FocusFromKeyboard())
+}
+
 // FocusGroup makes the elements inside the element that take the focus one
 // stop of Tab, as the controls of a toolbar, a radio group or a tab list
 // are: Tab moves the focus into the group, to the element of it that had

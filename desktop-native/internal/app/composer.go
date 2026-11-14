@@ -46,6 +46,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpStashBar(c, p, key, &text) // composer_stash.go: Cmd+S puts a message aside
 	}
 	a.ux13Redirect(c, key, &text, noModel) // ux13_typefocus.go: typing in the messages goes here
+	// F6 (ux19_focus.go)
+	if a.f6.cmpReq {
+		a.f6.cmpReq = false
+		a.ux13Focus(key, text)
+	}
 
 	a.cvGoalLoop(c, p, home) // chatview_indicators.go
 	if !home {
@@ -219,6 +224,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			ta.Focus() // insertReferenceTokens' focus (cmpRefInsertExternal)
 			a.cmp.refFocus = nil
 		}
+		a.f6.inCmp = ta.Focused() // ux19_focus.go
 		if a.cmp.caret >= 0 && a.cmp.caretKey == key {
 			ta.SetTextSelection(a.cmp.caret, a.cmp.caret)
 			a.cmp.caret = -1

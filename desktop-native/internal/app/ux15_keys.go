@@ -74,6 +74,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && !a.th.open && a.palKey(c, "themePicker") {
 		a.ux19ToggleThemes(a.ux19Dark(c)) // ux19_theme.go
 	}
+	a.ux19FocusKeys(c) // F6 (ux19_focus.go)
 	if a.palKey(c, "cycleTheme") {
 		a.ux15CycleTheme()
 	}

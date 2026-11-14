@@ -168,6 +168,7 @@ type App struct {
 	pal            paletteState
 	ps             psState        // project search, ux18_search.go
 	th             thState        // theme picker, ux19_theme.go
+	f6             f6State        // F6 between the window's parts, ux19_focus.go
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
 	settingsTab    string

@@ -1383,6 +1383,17 @@ func (e *node) Focus() *node {
 	return e
 }
 
+// FocusFromKeyboard gives the element the keyboard focus as Tab would,
+// its focus ring showing: for a key that moves the focus between parts
+// of the window, as F6.
+func (e *node) FocusFromKeyboard() *node {
+	e.Focus()
+	if e.hasState() {
+		e.c.rt.focusVisible = true
+	}
+	return e
+}
+
 // AutoFocus gives the element the keyboard focus in the frame it appears,
 // as the first field of a dialog.
 func (e *node) AutoFocus() *node {

@@ -129,6 +129,7 @@ func (a *App) artSaveWidth(w float32) {
 // artDock builds the dock, the Row's last child after the main pane.
 func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	s := a.artS()
+	a.f6.inDock = false
 	a.artSyncWidth()
 	a.artThreadSwitch()
 	a.artPoll()
@@ -212,6 +213,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		}
 		a.artResizeHandle(c, p, s, winW, open)
 	})
+	a.f6.inDock = box.FocusWithin() // F6 (ux19_focus.go)
 }
 
 // artContentWidth is the width the dock's content is laid out at: the
@@ -527,6 +529,10 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	case b.Hovered():
 		fg = p.Foreground
 		b.Background(p.Muted.Alpha(0.5))
+	}
+	if active && a.f6.tabReq { // F6 (ux19_focus.go)
+		a.f6.tabReq = false
+		b.FocusFromKeyboard()
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
