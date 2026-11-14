@@ -577,23 +577,27 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		add(tx.recent, rows)
 	}
 	var acts []palRow
+	var actSc []int
 	wsID, _ := a.palWorkspace()
 	for i := range paletteActions {
 		it := &paletteActions[i]
 		if it.win98 && !retro || it.needsWs && wsID == "" || it.needsThread && a.current == "" {
 			continue
 		}
-		if palMatch(it.id, it.kw, search) {
+		if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 { // ux27_palrank.go
 			acts = append(acts, palRow{value: it.id, kind: palAction, act: it})
+			actSc = append(actSc, sc)
 		}
 	}
-	add(tx.actions, acts)
+	add(tx.actions, palRanked(acts, actSc))
 	var toggles []palRow
+	var setSc []int
 	if a.settingsTree != nil {
 		for i := range paletteToggles {
 			it := &paletteToggles[i]
-			if palMatch(it.id, it.kw, search) {
+			if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 {
 				toggles = append(toggles, palRow{value: it.id, kind: palToggle, tog: it})
+				setSc = append(setSc, sc)
 			}
 		}
 	}
@@ -603,18 +607,20 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		rows := toggles
 		for i := range paletteDeep {
 			it := &paletteDeep[i]
-			if palMatch(it.id, it.kw, search) {
+			if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 {
 				rows = append(rows, palRow{value: it.id, kind: palDeep, deep: it})
+				setSc = append(setSc, sc)
 			}
 		}
 		for i := range paletteNav {
 			it := &paletteNav[i]
 			v := "settings:" + it.id
-			if palMatch(v, it.kw, search) {
+			if sc := palHit(v, it.tr, it.kw, search); sc >= 0 {
 				rows = append(rows, palRow{value: v, kind: palNav, nav: it})
+				setSc = append(setSc, sc)
 			}
 		}
-		add(tx.settings, rows)
+		add(tx.settings, palRanked(rows, setSc))
 	}
 	// CommandSeparators render only with an empty search, and the files
 	// and threads groups only with one, so no separator ever shows.
