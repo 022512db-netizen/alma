@@ -21,6 +21,8 @@ import (
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
+//   - ⌘⇧X opens the composer's project picker, its search focused
+//     (composer.workspace);
 //   - ⌘⌥C copies the open thread's reference (thread.copyReference;
 //     ⌘⇧C is the inspector's pick key);
 //   - ⌘Z, with no text field focused, takes back the last delete while
@@ -63,6 +65,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "openInEditor") {
 		a.ux17OpenEditor() // ux17_editor.go
+	}
+	if !a.pal.open && a.palKey(c, "workspacePicker") {
+		a.ux17ToggleWorkspace()
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
 		a.ux17CopyThreadRef(c) // ux17_threadref.go
@@ -202,4 +207,36 @@ func (a *App) ux15CycleTheme() {
 			return
 		}
 	}
+}
+
+// palTextKey reports whether k, in a text field, is the binding id: for
+// a binding the field would take for itself, as ⌘⇧X its cut.
+func (a *App) palTextKey(k ui.TextKey, id string) bool {
+	v, ok := a.palBinding(id)
+	if !ok {
+		return false
+	}
+	mods, key, ok := kbSParse(v)
+	return ok && k.Mods == mods && k.Key == key
+}
+
+// ux17ToggleWorkspace is ⌘⇧X: the composer's project card, opened with its
+// search focused (Enter takes the first match, Escape closes it), or
+// closed. A chat with messages keeps its project, so there is nothing to
+// open there.
+func (a *App) ux17ToggleWorkspace() {
+	w := a.cmpWs()
+	h := &w.p
+	if h.open {
+		h.open = false
+		h.gen++
+		return
+	}
+	key := a.current
+	if a.cmpWsSelection(key).locked || (key != "" && a.generating[key]) || a.cmp.submitting {
+		return
+	}
+	h.open = true
+	h.gen++
+	w.focusReq = true
 }

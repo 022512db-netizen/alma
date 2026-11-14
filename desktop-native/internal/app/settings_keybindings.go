@@ -46,6 +46,7 @@ var kbSConfigs = []kbSConfig{
 	{"favoriteThread", "favoriteThread", "Favorite Thread", "Add the open thread to Favorites, or take it out", "Cmd+Shift+P", "Ctrl+Shift+P"},
 	{"cycleTheme", "cycleTheme", "Cycle Theme", "Switch between Light, Dark and System", "Cmd+Alt+Shift+A", "Ctrl+Alt+Shift+A"},
 	{"openInEditor", "openInEditor", "Open in Editor", "Open the chat's workspace in your editor", "Cmd+O", "Ctrl+O"},
+	{"workspacePicker", "workspacePicker", "Select Project", "Open the composer's project picker", "Cmd+Shift+X", "Ctrl+Shift+X"},
 	{"copyThreadReference", "copyThreadReference", "Copy Thread Reference", "Copy the open thread as a reference to paste into another chat", "Cmd+Alt+C", "Alt+Shift+C"},
 }
 

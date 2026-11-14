@@ -1842,6 +1842,10 @@
                 "label": "在编辑器中打开",
                 "description": "在编辑器中打开当前对话的工作区"
             },
+            "workspacePicker": {
+                "label": "选择项目",
+                "description": "打开输入框的项目选择器"
+            },
             "copyThreadReference": {
                 "label": "复制对话引用",
                 "description": "把当前对话复制为引用，粘贴到其他对话中"

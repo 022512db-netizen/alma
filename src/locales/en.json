@@ -1844,6 +1844,10 @@
                 "label": "Open in Editor",
                 "description": "Open the chat's workspace in your editor"
             },
+            "workspacePicker": {
+                "label": "Select Project",
+                "description": "Open the composer's project picker"
+            },
             "copyThreadReference": {
                 "label": "Copy Thread Reference",
                 "description": "Copy the open thread as a reference to paste into another chat"

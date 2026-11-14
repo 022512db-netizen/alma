@@ -1739,6 +1739,10 @@
                 "label": "エディタで開く",
                 "description": "チャットのワークスペースをエディタで開く"
             },
+            "workspacePicker": {
+                "label": "プロジェクトを選択",
+                "description": "入力欄のプロジェクト選択を開きます"
+            },
             "copyThreadReference": {
                 "label": "スレッド参照をコピー",
                 "description": "開いているスレッドを参照としてコピーし、別のチャットに貼り付けます"

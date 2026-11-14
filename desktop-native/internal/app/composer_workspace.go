@@ -46,6 +46,7 @@ type cmpWsState struct {
 	p           cmpHover
 	in          bool
 	wasOpen     bool    // the card was open last frame
+	focusReq    bool    // ⌘⇧X opened the card: its search takes the focus
 	homeSet     bool    // the home composer's choice replaces general.defaultWorkspaceId
 	homeID      *string // the home composer's project; nil is No project
 	homeTree    *bool   // nil follows the project's autoWorktree
@@ -473,6 +474,19 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			if in.Focused() {
 				in.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.5)).Border(1, p.Ring)
 			}
+			if w.focusReq {
+				in.Focus()
+				w.focusReq = false
+			}
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if (k.Key != ui.KeyEscape || k.Mods != 0) && !a.palTextKey(k, "workspacePicker") {
+					return false
+				}
+				w.p.open = false
+				w.p.gen++
+				a.update(func() {})
+				return true
+			})
 			if in.Submitted() && len(shown) > 0 {
 				id := shown[0].ID
 				choose(&id)

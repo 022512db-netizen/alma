@@ -133,6 +133,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if a.stashListKey(k, key) { // the open stash list (composer_stash.go)
 					return true
 				}
+				if a.palTextKey(k, "workspacePicker") { // ⌘⇧X over the editor's cut (ux15_keys.go)
+					a.ux17ToggleWorkspace()
+					return true
+				}
 				if a.ux15QueueKey(key, k) { // ⌥↑ edits, ⌘⇧↩ steers a queued message (ux15_keys.go)
 					return true
 				}
