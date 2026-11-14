@@ -44,6 +44,7 @@ type sbState struct {
 	// Project mode.
 	projCollapsed map[string]bool
 	projRevealed  map[string]bool
+	projIdleShown bool // the empty projects' fold is open (ux25_idleproj.go)
 	pinnedClosed  bool
 	projKey       sbProjKey
 	projItems     []sbProjItem

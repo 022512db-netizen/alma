@@ -3272,6 +3272,7 @@
             "uncategorized": "Uncategorized",
             "working": "Working...",
             "showAll": "Show all · {{count}} more",
+            "emptyProjects": "{{count}} empty projects",
             "showRecent": "Show recent only"
         },
         "hideExternalChats": "Hide External Chats",

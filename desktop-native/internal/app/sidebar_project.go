@@ -50,6 +50,7 @@ const (
 	sbPKRow
 	sbPKFold
 	sbPKEmpty
+	sbPKIdleFold // ux25_idleproj.go
 )
 
 // sbProjItem is one row of the flattened, virtualized list.
@@ -357,6 +358,9 @@ func (a *App) sbProjBuild() {
 		})
 	}
 
+	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
+	idleFrom := len(groups) - idleN
+
 	merged := map[string]bool{}
 	for i := range s.workspaces {
 		ws := &s.workspaces[i]
@@ -398,6 +402,12 @@ func (a *App) sbProjBuild() {
 			s.proj.projects++
 		}
 		s.proj.total += len(g.threads)
+		if idleN > 0 && gi == idleFrom {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKIdleFold, ""}, kind: sbPKIdleFold, g: gi, hidden: idleN})
+		}
+		if idleN > 0 && gi >= idleFrom && !s.projIdleShown {
+			continue
+		}
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
 		if s.projCollapsed[g.id] {
 			continue
@@ -860,6 +870,8 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 				s.proj.rev++
 			}
 		})
+	case sbPKIdleFold:
+		a.ux25IdleFoldView(c, p, it)
 	case sbPKEmpty:
 		box := ui.Box(c.Key(it.key)).Height(24).Shrink(0).Padding(0, 0, 0, 18)
 		a.sbProjMotion(c, box, it, g.id)

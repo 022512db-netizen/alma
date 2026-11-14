@@ -3157,6 +3157,7 @@
             "uncategorized": "未分類",
             "working": "作業中...",
             "showAll": "すべて表示 · 他 {{count}} 件",
+            "emptyProjects": "空のプロジェクト {{count}} 件",
             "showRecent": "最近のみ表示"
         }
     },
