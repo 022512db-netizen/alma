@@ -19609,7 +19609,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * resume): thread → chat.defaultModel → recent threads → first enabled
      * model. See automated-turn-model.ts. Undefined = no model on this computer.
      */
-    private async resolveAutomatedTurnModel(threadId: string, logTag: string): Promise<string | undefined> {
+    private async resolveAutomatedTurnModel(threadId: string, logTag: string, preferred?: string | null): Promise<string | undefined> {
         let defaultModel: string | undefined;
         try {
             const settingsRow = databaseService.getSettings();
@@ -19618,7 +19618,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             /* ignore */
         }
         const pick = await pickAutomatedTurnModel({
-            threadModel: databaseService.getThreadById(threadId)?.model,
+            threadModel: preferred || databaseService.getThreadById(threadId)?.model,
             defaultModel,
             recentThreadModels: () => databaseService.getRecentThreadModels(threadId),
             enabledModels: () => this.listEnabledModelStrings(),
@@ -37117,7 +37117,11 @@ ${result.logs}
             startTurn: async (threadId, model, text, source, metadata) => {
                 // A run that is still going takes the message as a steer.
                 if (this.activeGenerations.has(threadId) && this.steerActiveGeneration(threadId, userTurn(text), metadata)) return;
-                await this.generateChatResponse(threadId, model, userTurn(text), { source, userMessageMetadata: metadata });
+                // The main conversation's model can outlive its provider (removed,
+                // disabled, set from another device): go out with the next usable
+                // one rather than fail every turn with "Provider not found or disabled".
+                const usable = (await this.resolveAutomatedTurnModel(threadId, 'Personal', model)) || model;
+                await this.generateChatResponse(threadId, usable, userTurn(text), { source, userMessageMetadata: metadata });
             },
             messageText: messageId => {
                 const parts = databaseService.getMessageById(messageId)?.message?.parts;

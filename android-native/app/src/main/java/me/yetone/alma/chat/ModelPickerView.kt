@@ -34,7 +34,7 @@ fun ModelPickerView(
     val app = LocalApp.current ?: return
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { app.refreshSettings() }
+    LaunchedEffect(Unit) { app.refreshModels(); app.refreshSettings() }
 
     class Group(val key: String, val title: String, val models: List<ModelInfo>)
 

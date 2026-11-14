@@ -196,6 +196,7 @@ fun ComposerView(model: ThreadModel) {
     var field by remember { mutableStateOf(TextFieldValue("")) }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
     var showCamera by remember { mutableStateOf(false) }
     var attachError by remember { mutableStateOf<String?>(null) }
     var dropTargeted by remember { mutableStateOf(false) }
@@ -1061,10 +1062,19 @@ fun ComposerView(model: ThreadModel) {
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
                         if (pasteableFiles) add(MenuItem("Paste File", "doc.on.clipboard") { pasteFiles() })
+                        // The main conversation has no title bar: its model is switched here.
+                        if (personalChat) {
+                            add(MenuItem.Divider)
+                            val current = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
+                            add(MenuItem(current?.name ?: "Model", "cpu") { showModelPicker = true })
+                        }
                     },
                     // iOS opens the menu over the button, bottoms level.
                     alignment = Alignment.BottomEnd,
                 )
+                if (showModelPicker) {
+                    ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
+                }
             }
 
             AnimatedVisibility(

@@ -550,6 +550,16 @@ class AppModel {
         s.await()?.let { settings = it }
     }
 
+    /** The computer's models as they are now (a provider added or removed since bootstrap). */
+    suspend fun refreshModels() {
+        val api = api ?: return
+        val m = runCatching { api.models() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        models = m
+        if (selectedModel == null || m.none { it.id == selectedModel }) {
+            updateSelectedModel(settings.defaultModel ?: m.firstOrNull()?.id)
+        }
+    }
+
     suspend fun refreshSettings() {
         val api = api ?: return
         runCatching { api.settings() }.getOrNull()?.let { settings = it }
