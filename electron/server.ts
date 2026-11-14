@@ -21037,6 +21037,17 @@ English only. Match the storage format. No quotes around output.`,
                 })
                 .join('\n\n');
 
+            // Settings → General → Tool Model → Title instructions: the
+            // user's own wording rules (as T3Code), after the defaults so
+            // they win where the two disagree.
+            const custom = (() => {
+                try {
+                    const v = parseStoredSettings(databaseService.getSettings())?.chat?.titleInstructions;
+                    return typeof v === 'string' ? v.trim().slice(0, 2000) : '';
+                } catch {
+                    return '';
+                }
+            })();
             console.log(`[TitleGen] Calling generateText with conversation text (${conversationText.length} chars)...`);
             const result = await generateText({
                 model: aiModel,
@@ -21047,7 +21058,7 @@ Generate a short title (3-8 words) that captures the main topic or purpose of th
 The title should be clear and informative, not generic.
 IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.
 Do NOT use quotes around the title.
-Do NOT include any explanation, just output the title directly.`,
+Do NOT include any explanation, just output the title directly.${custom ? `\n\nThe user's own instructions for titles, which take precedence over the above:\n${custom}` : ''}`,
                 messages: [
                     {
                         role: 'user',

@@ -43,6 +43,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				}
 			})
 			a.modelSelector(c, p, &s.toolPick, false)
+			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
 		})
 
 		// Vision Model

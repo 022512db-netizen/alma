@@ -78,6 +78,8 @@ export interface AppSettings {
         // when text is selected in a message: one click sends `prompt` with the
         // selection attached as a snippet reference.
         selectionActions?: Array<{ label: string; prompt: string }>;
+        // Extra instructions for naming threads (the tool model's title prompt).
+        titleInstructions?: string;
         // Auto suggestions settings
         autoSuggestions: {
             enabled: boolean; // Enable automatic quick reply suggestions

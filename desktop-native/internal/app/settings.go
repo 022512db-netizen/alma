@@ -28,6 +28,7 @@ type settingsWindow struct {
 	win         *mygo.Window
 	opening     bool
 	asking      bool // the unsaved-close confirm is up
+	titleOpen   bool // ux25_titleprompt.go: the Title instructions fold is open
 	closeOK     bool // it was answered OK: the next close goes through
 
 	base   uintptr        // the settingsTree local was copied from

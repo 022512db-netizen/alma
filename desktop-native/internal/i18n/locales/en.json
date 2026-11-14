@@ -1119,6 +1119,8 @@
             "title": "Tool Model",
             "description": "A fast model that maintains quality, used for thread title generation, memory operations, and other automated tasks.",
             "selectModel": "Select Tool Model",
+            "titleInstructions": "Title instructions",
+            "titleInstructionsPlaceholder": "e.g. Always in English, under five words, no emoji",
             "noProviders": "No providers configured",
             "noProvidersDesc": "Please configure at least one AI provider to use the tool model feature.",
             "configureProviders": "Configure Providers",
