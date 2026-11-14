@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // The Go server (server-go's cmd/alma-server) is packaged as
@@ -11,7 +12,8 @@ import (
 // bundled Node, which it runs as its child (internal/sidecar
 // resolveBundle; ALMA_GO_SERVER=0 at run time starts Node alone). It is
 // pure Go (SQLite through a WebAssembly build), so it cross-compiles with
-// CGO_ENABLED=0 for every target. macOS signs it with the other code among
+// CGO_ENABLED=0 for every target (macOS: linked for macMinimumSystemVersion,
+// m12). macOS signs it with the other code among
 // the resources (mygo signNestedCode); Windows signs it as the bundled Node.
 
 // gs1Opts are the gs1 flags.
@@ -44,8 +46,17 @@ func (p *packer) gs1Stage(res string) error {
 		return err
 	}
 	logf("Building the Go server for %s/%s", p.goos, p.goarch)
-	env := []string{"GOOS=" + p.goos, "GOARCH=" + p.goarch, "CGO_ENABLED=0"}
-	if err := command(src, env, "go", "build", "-trimpath", "-ldflags=-s -w", "-o", out, "./cmd/alma-server"); err != nil {
+	// The toolchain that built almapack (desktop-native's), not
+	// server-go's older go line: the -macos link flag is Go 1.27's.
+	env := []string{"GOOS=" + p.goos, "GOARCH=" + p.goarch, "CGO_ENABLED=0", "GOTOOLCHAIN=" + runtime.Version()}
+	ldflags := "-s -w"
+	if p.goos == "darwin" {
+		// The app starts it, so it runs where the app does (m12): Go's
+		// linker otherwise writes its own floor (13.0), newer than
+		// LSMinimumSystemVersion, as mygo does for the app's executable.
+		ldflags += " -macos=" + macMinimumSystemVersion
+	}
+	if err := command(src, env, "go", "build", "-trimpath", "-ldflags="+ldflags, "-o", out, "./cmd/alma-server"); err != nil {
 		return err
 	}
 	return p.fa6SignServer(out) // fa6_win.go: as the bundled Node
