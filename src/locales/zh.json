@@ -1884,6 +1884,10 @@
                 "label": "查找文件",
                 "description": "在工作区面板中打开文件页并聚焦过滤框；回车打开第一个匹配"
             },
+            "projectSearch": {
+                "label": "在项目中搜索",
+                "description": "搜索对话工作区中的文件内容"
+            },
             "quickChat": {
                 "label": "快捷对话",
                 "description": "打开快捷对话悬浮窗"
@@ -5395,5 +5399,20 @@
             "agent_other": "派出 {{count}} 个子代理",
             "other_other": "另外 {{count}} 步"
         }
+    },
+    "projectSearch": {
+        "title": "搜索项目内容",
+        "placeholder": "搜索项目内容…",
+        "placeholderIn": "在 {{name}} 中搜索",
+        "matchCase": "区分大小写",
+        "wholeWord": "全字匹配",
+        "regex": "使用正则表达式",
+        "searching": "搜索中…",
+        "invalidRegex": "正则表达式无效",
+        "summary": "{{files}} 个文件中有 {{results}} 个结果",
+        "empty": "输入内容以搜索整个项目。",
+        "loading": "正在查找工作区…",
+        "noResults": "没有找到结果。",
+        "noWorkspace": "这个对话没有可搜索的工作区"
     }
 }

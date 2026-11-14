@@ -333,7 +333,15 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 	adv := artMonoAdvance()
 	digits := len(strconv.Itoa(n))
 	gutter := max(float32(artCodeGutter), 6.5+13+float32(digits)*adv)
+	goTo := st.gotoLine > 0 && st.gotoPath == v.path && v.content != nil && !v.loading
+	if goTo {
+		st.flashLine, st.flashAt = min(st.gotoLine, n), c.Now()
+		st.gotoPath, st.gotoLine = "", 0
+	}
 	if st.wrap {
+		if goTo {
+			st.wrapList.ScrollTo(st.flashLine-1, ui.Center)
+		}
 		a.artCodeWrapped(c, p, s, lines, bg, numFg, gutter)
 		return
 	}
@@ -343,6 +351,9 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 	if viewH <= 0 {
 		viewH = 900
 	}
+	if goTo {
+		st.codeScroll.Y = max(0, float32(st.flashLine-1)*artCodeRow-viewH/3)
+	}
 	contentW := gutter + 6.5 + v.codeW + 13
 	first := max(0, int(st.codeScroll.Y/artCodeRow)-4)
 	last := min(n, int((st.codeScroll.Y+viewH)/artCodeRow)+5)
@@ -351,6 +362,7 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 		a.tkQuoteArea("code", vp, body.ID())
 		a.c1ArtCodeBody(body, v) // c1_art_view.go: Copy takes whole lines
 		body.Children(func() {
+			ux18Flash(c, p, st, float32(st.flashLine-1)*artCodeRow)
 			for _, i := range a.c1ArtCodeRows(c, body.ID(), first, last, n) {
 				lc := c.Key(i)
 				top := float32(i) * artCodeRow

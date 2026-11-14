@@ -1781,6 +1781,10 @@
                 "label": "ファイルを検索",
                 "description": "ワークスペースパネルのファイルをフィルターにフォーカスして開きます。Enter で最初の一致を開きます"
             },
+            "projectSearch": {
+                "label": "プロジェクト内を検索",
+                "description": "チャットのワークスペースのファイル内容を検索します"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",
@@ -5277,5 +5281,20 @@
             "agent_other": "サブエージェントを {{count}} 件実行",
             "other_other": "ほか {{count}} ステップ"
         }
+    },
+    "projectSearch": {
+        "title": "プロジェクトの内容を検索",
+        "placeholder": "プロジェクトの内容を検索…",
+        "placeholderIn": "{{name}} 内を検索",
+        "matchCase": "大文字と小文字を区別",
+        "wholeWord": "単語単位で検索",
+        "regex": "正規表現を使用",
+        "searching": "検索中…",
+        "invalidRegex": "正規表現が無効です",
+        "summary": "{{files}} 個のファイルで {{results}} 件",
+        "empty": "入力してプロジェクト全体を検索します。",
+        "loading": "ワークスペースを探しています…",
+        "noResults": "結果が見つかりません。",
+        "noWorkspace": "このチャットには検索できるワークスペースがありません"
     }
 }

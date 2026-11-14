@@ -166,6 +166,7 @@ type App struct {
 	sb sbState
 
 	pal            paletteState
+	ps             psState        // project search, ux18_search.go
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
 	settingsTab    string

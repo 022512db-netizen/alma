@@ -66,6 +66,14 @@ type artFilesState struct {
 	codeScroll ui.ScrollState
 	wrapList   ui.ListState
 
+	// gotoPath and gotoLine are where project search (ux18_search.go)
+	// opens the file: the view scrolls there once it has loaded, and the
+	// line glows a moment, from flashAt.
+	gotoPath  string
+	gotoLine  int
+	flashLine int
+	flashAt   time.Time
+
 	md     markdown.Options
 	mdDark bool
 	mdSet  bool

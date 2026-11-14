@@ -1886,6 +1886,10 @@
                 "label": "Find File",
                 "description": "Open Files in the workspace panel with the filter focused; Enter opens the first match"
             },
+            "projectSearch": {
+                "label": "Search in Project",
+                "description": "Search the contents of the chat's workspace"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"
@@ -5440,5 +5444,20 @@
             "other_one": "{{count}} other step",
             "other_other": "{{count}} other steps"
         }
+    },
+    "projectSearch": {
+        "title": "Search project contents",
+        "placeholder": "Search project contents…",
+        "placeholderIn": "Search in {{name}}",
+        "matchCase": "Match case",
+        "wholeWord": "Match whole word",
+        "regex": "Use regular expression",
+        "searching": "Searching…",
+        "invalidRegex": "Invalid regular expression",
+        "summary": "{{results}} results in {{files}} files",
+        "empty": "Type to search across your project.",
+        "loading": "Finding the workspace…",
+        "noResults": "No results found.",
+        "noWorkspace": "This chat has no workspace to search"
     }
 }

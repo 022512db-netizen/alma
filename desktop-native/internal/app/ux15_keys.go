@@ -26,6 +26,7 @@ import (
 //     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
 //     preview.toggle, rightPanel.toggle), and ⌘P finds a file there
 //     (filePicker.toggle);
+//   - ⌘⇧F searches the workspace's files (projectSearch.toggle);
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
@@ -91,6 +92,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "filePicker") {
 		a.ux17FilePicker()
+	}
+	if !a.pal.open && !a.ps.open && a.palKey(c, "projectSearch") {
+		a.ux18ToggleSearch() // ux18_search.go
 	}
 	if !a.pal.open && a.palKey(c, "openUsage") {
 		a.openSettingsTab("usage", "")
