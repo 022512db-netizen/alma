@@ -1831,6 +1831,10 @@
                 "label": "Favorite Thread",
                 "description": "Add the open thread to Favorites, or take it out"
             },
+            "cycleTheme": {
+                "label": "Cycle Theme",
+                "description": "Switch between Light, Dark and System"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"

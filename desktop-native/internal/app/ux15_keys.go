@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The keys T3Code's keybindings.ts gives and Alma had no answer for; the
@@ -18,6 +20,7 @@ import (
 //   - ⌘⇧E steps the reasoning effort to the next level, the card showing
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
+//   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
 //   - ⌘Z, with no text field focused, takes back the last delete while
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
@@ -52,6 +55,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "favoriteThread") {
 		a.sbToggleFavorite(a.current)
+	}
+	if a.palKey(c, "cycleTheme") {
+		a.ux15CycleTheme()
 	}
 	// Only while there is a delete to take back and no text to undo in:
 	// otherwise ⌘Z stays the Edit menu's.
@@ -169,4 +175,23 @@ func (a *App) ux15BackgroundSubmit(key string, submit func(string) bool, text st
 	a.draft[key] = ""
 	a.newChat()
 	return true
+}
+
+// ux15CycleTheme is ⌘⌥⇧A: the palette's Theme toggle, saying where it went
+// (System can look the same as the theme before it).
+func (a *App) ux15CycleTheme() {
+	for i := range paletteToggles {
+		if it := &paletteToggles[i]; it.path == "general.theme" {
+			a.paletteToggle(it)
+			v := a.themeSetting
+			if v != "light" && v != "dark" {
+				v = "system"
+			}
+			a.showToast(i18n.T("settings.theme", "Theme") + ": " + i18n.T("settings.appearance."+v, it.cycleLabels[v]))
+			if a.win != nil {
+				a.win.Invalidate()
+			}
+			return
+		}
+	}
 }

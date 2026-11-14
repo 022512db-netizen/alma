@@ -74,6 +74,16 @@ func TestUx15Keys(t *testing.T) {
 		t.Fatal("⌘⇧P again did not take it out")
 	}
 
+	a.settingsTree = map[string]any{"general": map[string]any{"theme": "light"}}
+	a.themeSetting = "light"
+	for _, want := range []string{"dark", "system", "light"} {
+		tt.Key(ui.Cmd|ui.Alt|ui.Shift, ui.KeyA)
+		frames()
+		if a.themeSetting != want {
+			t.Fatalf("⌘⌥⇧A: theme %q, want %q", a.themeSetting, want)
+		}
+	}
+
 	a.deleteThread("t3")
 	frames()
 	if a.threadByID("t3") != nil || !a.goneThreads["t3"] || a.ux15Undoable() == nil {

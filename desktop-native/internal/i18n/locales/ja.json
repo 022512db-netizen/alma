@@ -1726,6 +1726,10 @@
                 "label": "スレッドをお気に入り",
                 "description": "開いているスレッドをお気に入りに追加・解除する"
             },
+            "cycleTheme": {
+                "label": "テーマを切り替え",
+                "description": "ライト・ダーク・システムを順に切り替える"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",
