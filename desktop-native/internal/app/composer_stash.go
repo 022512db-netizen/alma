@@ -174,8 +174,8 @@ func (a *App) stashListKey(k ui.TextKey, key string) bool {
 
 func stashSnippetOf(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > stashSnippet {
-		return string(r[:stashSnippet]) + "…"
+	if cut, ok := clipChars(s, stashSnippet); ok { // ux21_clip.go
+		return cut + "…"
 	}
 	return s
 }

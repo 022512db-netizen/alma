@@ -53,11 +53,7 @@ func (a *App) msgCreateSnippet(d *msgSnippetDialog) {
 	text, threadID, msgID, title := d.text, d.threadID, d.msgID, strings.TrimSpace(d.title)
 	name := title
 	if name == "" {
-		r := []rune(strings.SplitN(text, "\n", 2)[0])
-		if len(r) > 40 {
-			r = r[:40]
-		}
-		name = string(r)
+		name, _ = clipChars(strings.SplitN(text, "\n", 2)[0], 40) // ux21_clip.go
 	}
 	label := cmpRefLabel(name)
 	src := a.w5SnipSource(text, msgID, threadID) // w5_select.go: sourceThreadId ?? threadId

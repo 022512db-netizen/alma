@@ -485,9 +485,7 @@ func (a *App) artMentionDoRename(s *artState, r *api.ArtResolvedRef) {
 	}
 	st.busy = true
 	id, uri, th, title := r.ID, st.resURI, s.threadID, strings.TrimSpace(st.renameText)
-	if len(title) > 80 {
-		title = title[:80]
-	}
+	title, _ = clipChars(title, 80) // ux21_clip.go
 	go func() {
 		err := a.client.ArtRefRenameSnippet(a.ctx, id, title)
 		var fresh *api.ArtResolvedRef
