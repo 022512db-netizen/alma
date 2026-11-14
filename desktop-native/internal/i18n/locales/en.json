@@ -3198,6 +3198,7 @@
         "expand": "Expand Sidebar",
         "collapse": "Collapse Sidebar",
         "unreadCompletion": "Finished — unread",
+        "unreadFailed": "Failed — unread",
         "permissionPending": "Permission request pending",
         "permissionsPending": "{{count}} permission requests pending",
         "toggle": "Toggle Sidebar",

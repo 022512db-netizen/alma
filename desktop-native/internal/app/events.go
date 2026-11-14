@@ -49,6 +49,7 @@ func (a *App) handleEvent(ev api.Event) {
 		was := a.generating[d.ID]
 		if d.IsGenerating {
 			a.generating[d.ID] = true
+			a.ux26Clear(d.ID) // ux26_failbadge.go
 			if ts := a.states[d.ID]; ts != nil {
 				ts.lastError = ""
 				if ts.data != nil && d.Model != "" && !d.EphemeralModel {
@@ -93,6 +94,9 @@ func (a *App) handleEvent(ev api.Event) {
 			Message  string `json:"message"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
+		if ev.Type == "generation_error" {
+			a.ux26OnError(d.ThreadID) // ux26_failbadge.go
+		}
 		if ts := a.states[d.ThreadID]; ts != nil {
 			msg := d.Message
 			if s, ok := d.Error.(string); ok && s != "" {

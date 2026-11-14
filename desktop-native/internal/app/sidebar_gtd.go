@@ -558,7 +558,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			})
 		case a.unread[id]:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
-				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(sbSky.Alpha(0.7))
+				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
 			})
 		}
 		if renaming {

@@ -933,14 +933,19 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
 				}
 				if closed {
-					unread, working := false, false
+					unread, failed, working := false, false, false
 					for _, ti := range g.threads {
 						id := a.sbThread(ti).ID
 						unread = unread || a.unread[id]
+						failed = failed || a.ux26Failed(id)
 						working = working || a.generating[id]
 					}
 					if unread {
-						ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).Shrink(0)
+						dot := sbSky.Alpha(0.7)
+						if failed {
+							dot = p.Destructive.Alpha(0.85)
+						}
+						ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
 					}
 					if working {
 						p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
@@ -1084,7 +1089,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		case split:
 			if a.unread[id] && !hovered {
 				ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7))
+					ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id))
 				})
 			}
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 13)
@@ -1098,7 +1103,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 		case a.unread[id]:
 			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7))
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
 	})

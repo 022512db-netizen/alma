@@ -255,7 +255,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		case a.generating[id]:
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
 		case a.unread[id] && !(split && hovered):
-			ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).MarginEnd(4.95).Tooltip(i18n.T("sidebar.unreadCompletion", "Finished — unread"))
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).MarginEnd(4.95).Tooltip(a.ux26DotTip(id))
 		}
 		if split {
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 14)

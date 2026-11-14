@@ -37,6 +37,9 @@ import (
 type w8State struct {
 	pal *theme.Palette
 
+	// threads whose unread mark is a failed reply's (ux26_failbadge.go)
+	failed map[string]bool
+
 	// the new-chat page has a reference over it (Main.tsx referenceDropActive)
 	homeOver bool
 	// a reference chip dragging: its copy's place and its press offset
