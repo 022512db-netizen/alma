@@ -198,10 +198,7 @@ func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 	}
 	tip := strings.ReplaceAll(i18n.T("chat.openInEditorName", "Open in {{name}}"), "{{name}}", name)
 	if v, ok := a.palBinding("openInEditor"); ok && v != "" {
-		if runtime.GOOS == "darwin" {
-			v = spKeyLabel(v)
-		}
-		tip += "  " + v
+		tip += "  " + kbLabel(v)
 	}
 	b := ui.ButtonBase(c.Key("cv-open-editor")).AlignItems(ui.Center).Label(tip).Tooltip(tip).Shrink(0)
 	fg := z6rCrumbFg(p.MutedForeground, 0.8)

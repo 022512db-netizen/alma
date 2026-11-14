@@ -644,6 +644,7 @@ type a1KbdTipKey struct{}
 // px-1.5 py-0.5 rounded text-ui-2xs font-mono` chip, gap-2; the shadcn
 // tip fades and zooms in from 95%, sliding down from slide-in-from-top-2.
 func a1KbdTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys string) {
+	keys = kbLabel(keys) // ux20_keylabel.go
 	anchor.Description(label + " " + keys)
 	mrTipBase(c, anchor, "a1kbd:"+label, 0.5, 0, 0, -slide, func(tip ui.Element) { // mr_tips.go: enter and exit
 		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0).

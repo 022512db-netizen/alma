@@ -220,6 +220,8 @@ func spCheckWAV(t *testing.T, wav []byte, secs float64) {
 func TestE2ESpeechFlow(t *testing.T) {
 	base, fw, _ := spE2ESetup(t, true, nil)
 	a, tt, p := spE2EApp(t, base)
+	wk, _ := a.palBinding("toggleWhisper")
+	hint := " (" + kbLabel(wk) + ")"
 	for _, scheme := range []string{"light", "dark"} {
 		tt.SetDark(scheme == "dark")
 		a.draft[a.current] = ""
@@ -230,7 +232,7 @@ func TestE2ESpeechFlow(t *testing.T) {
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		tt.Frame()
 		tt.Advance(900 * time.Millisecond)
-		if !tt.HasText("Click to start voice input (⌘⇧V)") {
+		if !tt.HasText("Click to start voice input" + hint) {
 			t.Errorf("hover tooltip missing: %v", tt.Texts())
 		}
 		shot(t, tt, scheme+"-sp-2-hover")
@@ -251,7 +253,7 @@ func TestE2ESpeechFlow(t *testing.T) {
 			t.Errorf("level of the sine = %v, want the analyser's ~0.7+", lv)
 		}
 		shot(t, tt, scheme+"-sp-3-recording")
-		if tt.HasText("Click to stop recording (⌘⇧V)") {
+		if tt.HasText("Click to stop recording" + hint) {
 			t.Errorf("tooltip still open after the press (Radix closes it)")
 		}
 		tt.Move(600, 300)
@@ -260,7 +262,7 @@ func TestE2ESpeechFlow(t *testing.T) {
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		tt.Frame()
 		tt.Advance(900 * time.Millisecond)
-		if !tt.HasText("Click to stop recording (⌘⇧V)") {
+		if !tt.HasText("Click to stop recording" + hint) {
 			t.Errorf("recording tooltip missing: %v", tt.Texts())
 		}
 		shot(t, tt, scheme+"-sp-3c-recording-hover")

@@ -1044,11 +1044,17 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 		case palAction:
 			ui.Icon(c, r.act.icon).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
 			label(r.act.tr)
+			if id := palKeyOf[r.act.id]; id != "" {
+				a.kbKeycap(c, p, id) // ux20_keylabel.go
+			}
 			chevron()
 		case palToggle:
 			it := r.tog
 			ui.Icon(c, it.icon).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
 			label(it.tr)
+			if id := palKeyOf[it.path]; id != "" {
+				a.kbKeycap(c, p, id)
+			}
 			cur := a.settingAt(it.path)
 			switch {
 			case it.cycle != nil:
@@ -1074,6 +1080,9 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 		case palNav:
 			ui.Icon(c, r.nav.icon).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
 			label(r.nav.tr)
+			if id := palKeyOf[r.nav.id]; id != "" {
+				a.kbKeycap(c, p, id)
+			}
 			chevron()
 		case palFileRow:
 			f := r.file

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -290,9 +289,7 @@ func (a *App) spLevelNow() float32 {
 }
 
 // spKeyLabel is formatKeybinding: "Cmd+Shift+V" -> "⌘⇧V".
-func spKeyLabel(k string) string {
-	return strings.NewReplacer("Cmd+", "⌘", "Ctrl+", "⌃", "Alt+", "⌥", "Shift+", "⇧", "+", "").Replace(k)
-}
+func spKeyLabel(k string) string { return kbLabel(k) } // ux20_keylabel.go
 
 type spFg struct{}
 type spSpin struct{}

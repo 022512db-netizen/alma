@@ -1,7 +1,6 @@
 package app
 
 import (
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -130,10 +129,7 @@ func (a *App) stashToggle(text string) {
 
 func (a *App) stashKeyLabel() string {
 	v, _ := a.palBinding("stashPrompt")
-	if runtime.GOOS == "darwin" {
-		return spKeyLabel(v)
-	}
-	return v
+	return kbLabel(v)
 }
 
 // stashShortcut handles the stash binding for the composer of key, once
