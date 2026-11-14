@@ -146,15 +146,15 @@ func menusContextMenu() {
 	ui.EditMenu = func(editable, selected bool) []ui.EditMenuItem {
 		var out []ui.EditMenuItem
 		if selected {
-			out = append(out, ui.EditMenuItem{Label: "Copy", Command: "copy", Accelerator: "CmdOrCtrl+C"})
+			out = append(out, ui.EditMenuItem{Label: i18n.T("common.copy", "Copy"), Command: "copy", Accelerator: "CmdOrCtrl+C"})
 		}
 		if editable {
 			if selected {
-				out = append(out, ui.EditMenuItem{Label: "Cut", Command: "cut", Accelerator: "CmdOrCtrl+X"})
+				out = append(out, ui.EditMenuItem{Label: i18n.T("fileExplorer.contextMenu.cut", "Cut"), Command: "cut", Accelerator: "CmdOrCtrl+X"})
 			}
 			out = append(out,
-				ui.EditMenuItem{Label: "Paste", Command: "paste", Accelerator: "CmdOrCtrl+V"},
-				ui.EditMenuItem{Label: "Select All", Command: "selectAll", Accelerator: "CmdOrCtrl+A"})
+				ui.EditMenuItem{Label: i18n.T("fileExplorer.contextMenu.paste", "Paste"), Command: "paste", Accelerator: "CmdOrCtrl+V"},
+				ui.EditMenuItem{Label: i18n.T("common.selectAll", "Select All"), Command: "selectAll", Accelerator: "CmdOrCtrl+A"})
 		}
 		return out
 	}

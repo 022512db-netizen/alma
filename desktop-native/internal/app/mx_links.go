@@ -17,6 +17,12 @@ func (a *App) mxOpenHTTP(u string, mods ui.Modifiers) {
 		openExternal(u)
 		return
 	}
+	a.brOpenInDock(u)
+}
+
+// brOpenInDock opens u in the dock's browser, a tab of the workspace's
+// strip, the dock on its Browser tab.
+func (a *App) brOpenInDock(u string) {
 	w := a.bpWorkspace(a.artS().wsID)
 	t := a.bpOpenURL(w, u, "user")
 	a.artOpen(artTabPreview)

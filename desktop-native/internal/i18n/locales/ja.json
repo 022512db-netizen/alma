@@ -195,6 +195,12 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "linkMenu": {
+            "open": "リンクを開く",
+            "openInApp": "内蔵ブラウザで開く",
+            "openExternal": "システムのブラウザで開く",
+            "copy": "リンクをコピー"
+        },
         "sendAfterUpload": "アップロード完了後に送信",
         "find": {
             "placeholder": "スレッド内を検索",
@@ -3028,6 +3034,7 @@
         "confirm": "確認",
         "stop": "停止",
         "copy": "コピー",
+        "selectAll": "すべて選択",
         "copied": "コピーしました",
         "copyError": "エラーをコピー",
         "undo": "元に戻す",

@@ -195,6 +195,12 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "linkMenu": {
+            "open": "Open Link",
+            "openInApp": "Open in Built-in Browser",
+            "openExternal": "Open in System Browser",
+            "copy": "Copy Link"
+        },
         "sendAfterUpload": "Sends when the upload finishes",
         "find": {
             "placeholder": "Find in thread",
@@ -3141,6 +3147,7 @@
         "confirm": "Confirm",
         "stop": "Stop",
         "copy": "Copy",
+        "selectAll": "Select All",
         "copied": "Copied",
         "copyError": "Copy error",
         "undo": "Undo",

@@ -195,6 +195,12 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "linkMenu": {
+            "open": "打开链接",
+            "openInApp": "在内置浏览器中打开",
+            "openExternal": "在系统浏览器中打开",
+            "copy": "复制链接"
+        },
         "sendAfterUpload": "上传完成后发送",
         "find": {
             "placeholder": "在对话中查找",
@@ -3139,6 +3145,7 @@
         "confirm": "确认",
         "stop": "停止",
         "copy": "复制",
+        "selectAll": "全选",
         "copied": "已复制",
         "copyError": "复制错误信息",
         "undo": "撤销",
