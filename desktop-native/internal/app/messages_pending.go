@@ -262,6 +262,8 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 		a.update(func() {
 			delete(s.responding, rid)
 			if err != nil {
+				// The card stays to try again; say why nothing happened.
+				a.pushToast(toastError, i18n.T("chat.toolPermission.respondFailed", "Couldn't send your decision"), err.Error())
 				return
 			}
 			if tcid != "" {
@@ -610,29 +612,13 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			ui.Text(c, e).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
 		}
 		ui.Column(c.Key(itoa(d.idx))).Margin(9.75, 0, 0, 0).Gap(4.875).Children(func() {
-			for _, o := range cur.Options {
+			for n, o := range cur.Options {
 				checked := false
 				for _, l := range d.sel[d.idx] {
 					checked = checked || l == o.Label
 				}
-				if a.msgQOption(c, p, o, cur.MultiSelect, checked, busy).Clicked() && !busy {
-					i := d.idx
-					if cur.MultiSelect {
-						if checked {
-							var keep []string
-							for _, l := range d.sel[i] {
-								if l != o.Label {
-									keep = append(keep, l)
-								}
-							}
-							d.sel[i] = keep
-						} else {
-							d.sel[i] = append(d.sel[i], o.Label)
-						}
-					} else {
-						d.sel[i] = []string{o.Label}
-					}
-					d.custom[i] = ""
+				if a.msgQOption(c, p, o, cur.MultiSelect, checked, busy, n+1).Clicked() && !busy {
+					msgQPick(d, cur, o.Label)
 				}
 			}
 			if cur.CustomAllowed() {
@@ -763,7 +749,7 @@ func msgQMark(c *ui.Context, p *theme.Palette, multi, checked bool, idle ui.Colo
 }
 
 // msgQOption is OptionRow.
-func (a *App) msgQOption(c *ui.Context, p *theme.Palette, o api.QuestionOption, multi, checked, disabled bool) ui.Element {
+func (a *App) msgQOption(c *ui.Context, p *theme.Palette, o api.QuestionOption, multi, checked, disabled bool, n int) ui.Element {
 	b := ui.ButtonBase(c.Key("opt"+o.Label)).Gap(8.125).Padding(8.125, 9.75).Radius(radiusXl).AlignItems(ui.Center).Label(o.Label)
 	hov := b.Hovered() && !disabled
 	bg, border := p.Background.Alpha(.4), p.Border.Alpha(.6)
@@ -794,8 +780,31 @@ func (a *App) msgQOption(c *ui.Context, p *theme.Palette, o api.QuestionOption, 
 			}
 			info.Children(func() { ui.Icon(c, msgIcInfo).Size(11.375, 11.375).TextColor(fg) })
 		}
+		if n >= 1 && n <= 9 { // the digit that picks it from the composer (ux1_keys.go)
+			ui.Text(c, itoa(n)).Shrink(0).FontSize(11).LineHeight(1.4).FontFeatures("tnum").Padding(0, 4.875).Radius(4.875).
+				Border(1, p.Border.Alpha(.6)).TextColor(p.MutedForeground.Alpha(.7))
+		}
 	})
 	return b
+}
+
+// msgQPick picks (or, in a multi-select, toggles) an option of the current
+// question.
+func msgQPick(d *msgQDraft, cur api.Question, label string) {
+	i := d.idx
+	if cur.MultiSelect {
+		for k, l := range d.sel[i] {
+			if l == label {
+				d.sel[i] = append(append([]string{}, d.sel[i][:k]...), d.sel[i][k+1:]...)
+				d.custom[i] = ""
+				return
+			}
+		}
+		d.sel[i] = append(d.sel[i], label)
+	} else {
+		d.sel[i] = []string{label}
+	}
+	d.custom[i] = ""
 }
 
 // ---- AskUserQuestionResultCard ----

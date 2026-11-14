@@ -72,6 +72,8 @@ type App struct {
 	threads      []api.Thread
 	threadsReady bool
 	generating   map[string]bool
+	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
+	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)
 	unread       map[string]bool
 	states       map[string]*threadState
 

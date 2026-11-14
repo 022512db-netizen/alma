@@ -134,6 +134,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.update(func() {})
 					return true
 				}
+				if a.ux1QuestionKey(key, k.Key, k.Mods, k.Text()) { // 1–9 and Enter answer a question (ux1_keys.go)
+					return true
+				}
 				if a.cmpSlashKey(key, k, submit) {
 					return true
 				}
@@ -274,7 +277,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					}
 				})
 			} else if streaming {
-				a.cmpSubmitButton(c, p, "streaming", false, i18n.T("chat.stopGeneration", "Stop generation"), func() { a.stop(key) }, i18n.T("chat.stopGeneration", "Stop generation"))
+				if a.ux1Stopping(key) {
+					a.cmpSubmitButton(c, p, "submitted", true, i18n.T("chat.stopping", "Stopping…"), func() {})
+				} else {
+					a.cmpSubmitButton(c, p, "streaming", false, i18n.T("chat.stopGeneration", "Stop generation"), func() { a.ux1Stop(key) }, i18n.T("chat.stopGeneration", "Stop generation")+" (Esc)")
+				}
 				if a.cmpCanSubmit(key, text) {
 					a.cmpSubmitButton(c, p, "ready", false, i18n.T("chat.queueMessage", "Queue message"), func() {
 						if submit(text) {
@@ -290,7 +297,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					status = "error" // fa1_submit.go: errorMode={!!generationError}
 				}
 				status = a.fa5QcSubmitStatus(status) // fa5_qc.go: Quick Chat's 'error'
-				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text), i18n.T("chat.sendMessage", "Send message"), func() {
+				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) || a.ux1Guard(key), i18n.T("chat.sendMessage", "Send message"), func() {
 					if submit(text) {
 						text = ""
 					}
@@ -308,6 +315,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			})
 		}
 	})
+	if text != a.draft[key] {
+		// A digit typed into the empty composer while the agent asks picks
+		// that option instead (ux1_keys.go): digits never reach OnTextKey.
+		if a.draft[key] == "" && a.ux1QuestionDigit(key, text) {
+			text = ""
+		} else {
+			a.ux1TypedAt = ux1Now()
+		}
+	}
 	a.draft[key] = text
 	a.n1NewChatDraftSave(key, text)
 }

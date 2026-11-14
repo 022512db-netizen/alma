@@ -195,6 +195,7 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "stopping": "停止中…",
         "continueTurn": "続ける",
         "continueTurnMessage": "続けて",
         "loadSlow": "会話を読み込んでいます…",
@@ -364,6 +365,7 @@
             "rollingBack": "ロールバック中…"
         },
         "toolPermission": {
+            "respondFailed": "決定を送信できませんでした",
             "awaitingApproval": "承認待ち",
             "approved": "承認済み",
             "denied": "拒否済み",

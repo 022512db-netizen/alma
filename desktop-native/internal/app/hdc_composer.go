@@ -436,6 +436,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						return false
 					}
 					st, en := k.Selection()
+					if a.ux1HerdrPromptKey(ps, k.Key, k.Mods, k.Text()) { // 1–9 / Esc answer the agent's question (ux1_keys.go)
+						return true
+					}
 					if s, ok := hdcHistory.Step(ps.key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
 						k.SetText(s)
 						d.text, d.caret = s, utf8.RuneCountInString(s)

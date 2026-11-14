@@ -30,7 +30,8 @@ type hdcPromptSt struct {
 	editing    string // the "Type something" row being written in
 	draft      string
 	editFocus  bool
-	ghost      bool // a handed-over banner fading out: reads nothing
+	ghost      bool      // a handed-over banner fading out: reads nothing
+	shownAt    time.Time // keys answer it only after ux1TypingGuard (ux1_keys.go)
 }
 
 // hdcBarArea is the AnimatePresence stack over the composer: it opens room
@@ -417,6 +418,12 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 	if !pr.mounted {
 		pr.mounted = true
 		pr.gen++
+		pr.shownAt = ux1Now()
+	}
+	// Esc is Cancel (its tooltip says so), wherever the focus is, unless a
+	// text field took it first.
+	if pr.prompt != nil && pr.prompt.Cancel && pr.editing == "" && !pr.ghost && c.Shortcut(0, ui.KeyEscape) {
+		a.hdcPromptEsc(ps, pr.prompt)
 	}
 	gen := pr.gen
 	// The prompt may still be drawing when the status flips: read twice.

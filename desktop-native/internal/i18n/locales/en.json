@@ -195,6 +195,7 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "stopping": "Stopping…",
         "continueTurn": "Continue",
         "continueTurnMessage": "Continue",
         "loadSlow": "Still loading this conversation…",
@@ -397,6 +398,7 @@
             "rollingBack": "Rolling back…"
         },
         "toolPermission": {
+            "respondFailed": "Couldn't send your decision",
             "awaitingApproval": "Awaiting approval",
             "approved": "Approved",
             "denied": "Denied",
