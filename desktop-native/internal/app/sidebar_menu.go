@@ -18,6 +18,7 @@ type sbMenuState struct {
 	threadID string
 	x, y     float32
 	footer   bool // GTD's Batch Actions button: no summarize item
+	key      bool // opened from the keyboard: focus goes back to the row (ux20_menukeys.go)
 	inst     any  // the GTD list item it opened on: a thread shows in several sections
 }
 
@@ -46,8 +47,9 @@ func sbMenuItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconF
 // sbMenuItemSized is sbMenuItem with the icon's size: an svg Radix lets
 // shrink renders smaller beside a label that wraps.
 func sbMenuItemSized(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconSize float32, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0)
-	if b.Hovered() {
+	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0).
+		FocusRing(false) // the keyboard's item is highlighted as the pointer's is
+	if b.Hovered() || b.FocusVisible() {
 		b.Background(p.Muted)
 		if fg = w3MenuHover(b, fg); w3On() { // w3_retro.go
 			iconFg = fg
@@ -114,10 +116,13 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		panel.Absolute().Left(x).Top(y)
 		s.menuPres.radix(panel, open, dx, 0, .5, .5)
 		var subAt ui.Rect
+		panel.FocusGroup(ui.Vertical) // ↑↓ Home End among the items (ux20_menukeys.go)
 		panel.Children(func() {
-			close := func() { s.menu = nil; s.subOpen = "" }
+			close := func() { a.ux20MenuClosed(); s.menu = nil; s.subOpen = "" }
+			first := true
 			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
 				b := sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)
+				a.ux20MenuItemFocus(b, key, &first)
 				if b.Hovered() && s.subOpen != "" {
 					s.subOpen = ""
 				}
@@ -127,6 +132,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
 					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
 				})
+				a.ux20MenuItemFocus(b, key, &first)
 				if s.subOpen == key {
 					b.Background(p.Muted)
 					subAt = b.Bounds()
@@ -134,6 +140,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				if (b.Hovered() || b.Clicked()) && open {
 					s.subOpen = key
 				}
+				a.ux20SubKeys(b, key, open)
 			}
 			if gtd && a.selectMode && a.selected[t.ID] {
 				a.sbBatchMenuItems(c, p, item, sub, close)
@@ -215,6 +222,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				menuSeparator(c, p)
 				// The two-line label squeezes the unshrunk Compass to ~11.25.
 				summ := sbMenuItemSized(c, p, "summ", sbICompass, 11.25, p.Foreground, i18n.T("sidebar.gtd.summarize", "Have Alma read this conversation"), p.Foreground, nil)
+				a.ux20MenuItemFocus(summ, "summ", &first)
 				if summ.Hovered() && s.subOpen != "" {
 					s.subOpen = ""
 				}
@@ -230,9 +238,11 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0).Clicked() && open {
+			del := sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0)
+			a.ux20MenuItemFocus(del, "del", &first)
+			if del.Clicked() && open {
 				s.delID = t.ID
-				close()
+				s.menu, s.subOpen = nil, "" // the confirm takes the focus
 			}
 		})
 		subPanel := ui.Element{}
@@ -244,11 +254,13 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		}
 		a.m1SbSubGhost(c, p, t) // m1_submenu.go: the closed submenu's animate-out
 		if open && panel.OverlayShortcut(0, ui.KeyEscape) {
+			a.ux20MenuClosed()
 			s.menu, s.subOpen = nil, ""
 		}
 		if open && panel.PressedOutside() && (subPanel == ui.Element{} || subPanel.PressedOutside()) {
 			s.menu, s.subOpen = nil, ""
 		}
+		a.ux20MenuArrows(panel, subPanel, open)
 	})
 	return true
 }
@@ -267,8 +279,10 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 	} else {
 		sp.Width(ui.Auto)
 	}
+	sp.FocusGroup(ui.Vertical)
 	sp.Children(func() {
-		close := func() { s.menu, s.subOpen = nil, "" }
+		close := func() { a.ux20MenuClosed(); s.menu, s.subOpen = nil, "" }
+		fs := a.ux20SubFirst() // ux20_menukeys.go: the keyboard's first stop
 		check := func() {
 			ui.Icon(c, sbICircleCheck).Size(12, 12).TextColor(p.Primary).Shrink(0).MarginStart(6.5)
 		}
@@ -282,21 +296,21 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				if on {
 					fg, tr = p.Primary, check
 				}
-				if sbMenuItem(c, p, st.id, st.icon, fg, i18n.T(st.key, st.en), p.Foreground, tr).Clicked() {
+				if fs(sbMenuItem(c, p, st.id, st.icon, fg, i18n.T(st.key, st.en), p.Foreground, tr)).Clicked() {
 					a.sbSetStatus([]string{t.ID}, st.id)
 					close()
 				}
 			}
 		case "bstatus":
 			for _, st := range sbGtdStatuses {
-				if sbMenuItem(c, p, st.id, st.icon, p.Foreground, i18n.T(st.key, st.en), p.Foreground, nil).Clicked() {
+				if fs(sbMenuItem(c, p, st.id, st.icon, p.Foreground, i18n.T(st.key, st.en), p.Foreground, nil)).Clicked() {
 					a.sbSetStatus(a.sbSelectedIDs(), st.id)
 					close()
 				}
 			}
 		case "blabels":
 			for _, lb := range a.sbSortedLabels() {
-				if a.sbLabelItem(c, p, lb, nil).Clicked() {
+				if fs(a.sbLabelItem(c, p, lb, nil)).Clicked() {
 					a.sbToggleLabel(a.sbSelectedIDs(), lb.ID)
 					close()
 				}
@@ -311,8 +325,9 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				if has[lb.ID] {
 					tr = check
 				}
-				b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0)
-				if b.Hovered() {
+				b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
+				fs(b)
+				if b.Hovered() || b.FocusVisible() {
 					b.Background(p.Muted)
 				}
 				b.Children(func() {
@@ -334,13 +349,14 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 					continue
 				}
 				slot := i + 1
-				if sbMenuItem(c, p, "slot"+strconv.Itoa(slot), sbIPin, p.MutedForeground, sbTitle(pt), p.Foreground, nil).Clicked() {
+				if fs(sbMenuItem(c, p, "slot"+strconv.Itoa(slot), sbIPin, p.MutedForeground, sbTitle(pt), p.Foreground, nil)).Clicked() {
 					a.sbSetPin(t.ID, slot)
 					close()
 				}
 			}
 		}
 	})
+	a.ux20SubBack(sp)
 	return sp
 }
 

@@ -632,8 +632,8 @@ func (a *App) sbToggleLabel(ids []string, labelID string) {
 
 // sbLabelItem is a label menu item: the color dot and the name.
 func (a *App) sbLabelItem(c *ui.Context, p *theme.Palette, lb api.UISThreadLabel, trailing func()) ui.Element {
-	b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0)
-	if b.Hovered() {
+	b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
+	if b.Hovered() || b.FocusVisible() {
 		b.Background(p.Muted)
 	}
 	return b.Children(func() {

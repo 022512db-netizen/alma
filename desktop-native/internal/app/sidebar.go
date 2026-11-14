@@ -268,6 +268,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		x, y, _ := row.PointerPosition()
 		a.sbOpenMenu(id, b.X+x, b.Y+y)
 	}
+	a.ux20RowMenuKey(row, id) // ux20_menukeys.go
 	if row.Clicked() && a.current != id {
 		a.navigate(id)
 	}
