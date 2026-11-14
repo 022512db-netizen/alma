@@ -201,6 +201,8 @@
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",
+        "retryTurn": "重试",
+        "checkApiKey": "检查 API Key",
         "continueTurnMessage": "继续",
         "loadSlow": "对话仍在加载…",
         "loadFailed": "无法加载这个对话",

@@ -5,17 +5,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// fa1ErrorMode is ChatComposer's errorMode (Chat.tsx: !!generationError):
-// the conversation's last generation failed and its error still shows.
-// The new-chat page has none.
-func (a *App) fa1ErrorMode(key string, home bool) bool {
-	if home || key == "" {
-		return false
-	}
-	ts := a.states[key]
-	return ts != nil && ts.lastError != ""
-}
-
 // fa1ErrorSubmit is PromptInputSubmit's status 'error': !bg-destructive/10
 // (hover /20) over the disabled mute disc too, the X text-destructive, or
 // text-muted-foreground/60 when disabled (the later class wins).

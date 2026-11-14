@@ -134,7 +134,7 @@ func TestE2EFa1Chat(t *testing.T) {
 			a.draft[cur] = ""
 		}
 
-		// 2. The composer's error submit.
+		// 2. The composer's submit after a failed reply.
 		ts := a.states[cur]
 		ts.lastError = "Upstream returned 500"
 		a.draft[cur] = "Try again" // a disabled button has no label to find
@@ -159,8 +159,10 @@ func TestE2EFa1Chat(t *testing.T) {
 		x.wait(300 * time.Millisecond)
 		without := redness()
 		t.Logf("%s submit corner redness: error %d, ready %d", scheme, withErr, without)
-		if withErr < without+20 {
-			t.Errorf("%s: the error submit shows no destructive colour (%d vs %d)", scheme, withErr, without)
+		// Send still sends after a failed reply, so it keeps its own look;
+		// the error card above carries Retry.
+		if withErr > without+20 {
+			t.Errorf("%s: a failed reply turned Send red (%d vs %d)", scheme, withErr, without)
 		}
 		ts.lastError, a.draft[cur] = "", ""
 		x.wait(200 * time.Millisecond)

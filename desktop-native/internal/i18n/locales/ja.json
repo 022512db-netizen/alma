@@ -201,6 +201,8 @@
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",
+        "retryTurn": "再試行",
+        "checkApiKey": "API キーを確認",
         "continueTurnMessage": "続けて",
         "loadSlow": "会話を読み込んでいます…",
         "loadFailed": "この会話を読み込めませんでした",

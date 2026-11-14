@@ -107,6 +107,7 @@ func (a *App) handleEvent(ev api.Event) {
 			}
 			msg = a1GenErrorText(ev.Data, msg) // a1_main.go
 			ts.lastError = msg
+			ts.lastErrKey = a1AuthErrorProvider(ev.Data)
 		}
 
 	case "message_added", "message_updated":

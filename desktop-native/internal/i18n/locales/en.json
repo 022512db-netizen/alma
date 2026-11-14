@@ -201,6 +201,8 @@
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",
+        "retryTurn": "Retry",
+        "checkApiKey": "Check API key",
         "continueTurnMessage": "Continue",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",

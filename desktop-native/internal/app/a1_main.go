@@ -472,6 +472,22 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 				a.sendTo(ts.id, i18n.T("chat.continueTurnMessage", "Continue"))
 			}
 		}
+		// Retry runs the failed turn again; a refused key also offers the
+		// provider's settings, where the key is fixed.
+		if !a.generating[ts.id] && ts.data != nil && len(ts.data.Messages) > 0 {
+			if a.a1ErrAction(c, p, "retry", i18n.T("chat.retryTurn", "Retry")) {
+				last := &ts.data.Messages[len(ts.data.Messages)-1] // as its row's Regenerate
+				ts.lastError, ts.lastErrKey = "", ""
+				a.regenerate(ts.id, last.ID)
+			}
+		}
+		if prov := ts.lastErrKey; prov != "" {
+			if a.a1ErrAction(c, p, "check-key", i18n.T("chat.checkApiKey", "Check API key")) {
+				st := a.provState()
+				st.active, st.activeInit = prov, true
+				a.showSettings("providers", "")
+			}
+		}
 		x := ui.ButtonBase(c.Key("close")).Size(19.5, 19.5).Radius(999).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 			Label(i18n.T("common.close", "Close"))
 		if x.Hovered() {
@@ -479,9 +495,55 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		}
 		x.Children(func() { ui.Icon(c, luX).Size(11.375, 11.375).TextColor(p.Destructive) })
 		if x.Clicked() {
-			ts.lastError = ""
+			ts.lastError, ts.lastErrKey = "", ""
 		}
 	})
+}
+
+// a1ErrAction is one of the error card's outline buttons.
+func (a *App) a1ErrAction(c *ui.Context, p *theme.Palette, key, label string) bool {
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Padding(1.6, 8.125).Radius(6.5).
+		Border(1, p.Destructive.Alpha(.4)).Label(label)
+	if b.Hovered() {
+		b.Background(p.Destructive.Alpha(.1))
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+	})
+	return b.Clicked()
+}
+
+// a1AuthErrorProvider is the provider a generation_error says refused its
+// key (HTTP 401/403, or an auth error code), or "".
+func a1AuthErrorProvider(data []byte) string {
+	var d struct {
+		a1ErrDetails
+		ProviderID string        `json:"providerId"`
+		Model      string        `json:"model"`
+		Details    *a1ErrDetails `json:"details"`
+	}
+	if json.Unmarshal(data, &d) != nil {
+		return ""
+	}
+	det := &d.a1ErrDetails
+	if d.Details != nil {
+		det = d.Details
+	}
+	auth := det.StatusCode != nil && (*det.StatusCode == 401 || *det.StatusCode == 403)
+	if !auth {
+		k := strings.ToLower(det.code() + " " + det.Type)
+		auth = strings.Contains(k, "api_key") || strings.Contains(k, "authentication") || strings.Contains(k, "unauthorized")
+	}
+	if !auth {
+		return ""
+	}
+	prov := strings.TrimSpace(d.ProviderID)
+	if prov == "" {
+		if i := strings.Index(d.Model, ":"); i > 0 {
+			prov = d.Model[:i]
+		}
+	}
+	return prov
 }
 
 // a1BatchDeleteTitle and a1BatchDeleteDesc are the batch delete dialog's

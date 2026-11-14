@@ -48,6 +48,7 @@ type threadState struct {
 	gaveUp      bool // the watchdog stopped: say so, with Retry
 	err         string
 	lastError   string
+	lastErrKey  string // the provider whose key the last error refused (a1_main.go)
 	list        ui.ListState
 	usedAt      int64
 }
