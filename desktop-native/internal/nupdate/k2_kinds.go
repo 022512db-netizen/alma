@@ -287,6 +287,7 @@ var k2Signer = func(path string) (string, bool) {
 	ps := `$s = Get-AuthenticodeSignature -LiteralPath $env:K2_SIGNED_FILE; if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject } else { exit 3 }`
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
 	cmd.Env = append(os.Environ(), "K2_SIGNED_FILE="+path)
+	hideConsole(cmd) // no Terminal window flashing up while an update checks out
 	out, err := cmd.Output()
 	if err != nil {
 		return "", false

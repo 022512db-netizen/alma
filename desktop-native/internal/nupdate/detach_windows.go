@@ -17,3 +17,11 @@ func detach(cmd *exec.Cmd) {
 	_ = detachedProcess
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup | createNoWindow, HideWindow: true}
 }
+
+// hideConsole runs a short-lived console helper (powershell.exe checking
+// a signature) with no console window: from a GUI app, Windows otherwise
+// opens one, and Windows 11 shows it as a Terminal tab that flashes up.
+func hideConsole(cmd *exec.Cmd) {
+	const createNoWindow = 0x08000000
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow, HideWindow: true}
+}

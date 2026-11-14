@@ -64,7 +64,9 @@ func chatPlayDemo(preset string, volume float64) {
 			cmds = [][]string{{"paplay", path}, {"aplay", "-q", path}}
 		}
 		for _, c := range cmds {
-			if err := exec.Command(c[0], c[1:]...).Run(); err == nil {
+			cmd := exec.Command(c[0], c[1:]...)
+			gd1HideConsole(cmd) // powershell on Windows: no window for the preview
+			if err := cmd.Run(); err == nil {
 				return
 			}
 		}

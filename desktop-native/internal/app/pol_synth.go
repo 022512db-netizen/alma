@@ -120,7 +120,9 @@ func polSynthPlay(preset string, volume float64, note int) {
 			cmds = [][]string{{"paplay", path}, {"aplay", "-q", path}}
 		}
 		for _, c := range cmds {
-			if exec.Command(c[0], c[1:]...).Run() == nil {
+			cmd := exec.Command(c[0], c[1:]...)
+			gd1HideConsole(cmd) // powershell on Windows: no window per sound
+			if cmd.Run() == nil {
 				return
 			}
 		}
