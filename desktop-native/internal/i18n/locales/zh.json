@@ -912,6 +912,7 @@
         "systemInfo": "信息",
         "systemDebug": "调试",
         "about": {
+            "copyVersion": "复制版本号",
             "title": "关于",
             "description": "Alma 是 <author>yetone</author> 打造的优雅 AI 提供商编排桌面端。",
             "version": "当前版本",

@@ -914,6 +914,7 @@
         "systemInfo": "Info",
         "systemDebug": "Debug",
         "about": {
+            "copyVersion": "Copy version",
             "title": "About",
             "description": "Alma is a polished desktop orchestrator for AI providers, crafted by <author>yetone</author>.",
             "version": "Current version",

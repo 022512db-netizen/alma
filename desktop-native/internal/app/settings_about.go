@@ -84,6 +84,7 @@ type aboutPage struct {
 	restartPres presence
 	supportOpen bool
 	sup         supState
+	verCopied   int // ux24_version.go
 }
 
 func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
@@ -126,7 +127,10 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 					}
 					ui.Column(c).Children(func() {
 						aboutMuted(c, p, T("settings.about.version", "Current version"))
-						ui.Text(c, aboutVersion()).FontSize(16.25).FontWeight(600).LineHeight(22.75 / 16.25).TextColor(p.Foreground)
+						ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+							ui.Text(c, aboutVersion()).FontSize(16.25).FontWeight(600).LineHeight(22.75 / 16.25).TextColor(p.Foreground)
+							a.ux24CopyVersion(c, p, st) // ux24_version.go
+						})
 					})
 					ui.Column(c).Children(func() {
 						aboutMuted(c, p, T("settings.about.statusLabel", "Update status"))

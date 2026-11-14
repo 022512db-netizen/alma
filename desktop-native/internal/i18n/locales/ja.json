@@ -879,6 +879,7 @@
         "systemInfo": "情報",
         "systemDebug": "デバッグ",
         "about": {
+            "copyVersion": "バージョンをコピー",
             "title": "バージョン情報",
             "description": "Alma は <author>yetone</author> が手掛ける洗練された AI プロバイダー統合デスクトップです。",
             "version": "現在のバージョン",
