@@ -23,11 +23,13 @@ package app
 //     outlined dashed primary/40 on primary/[0.04] meanwhile.
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -381,7 +383,7 @@ func w8Index(l []string, s string) int {
 func (a *App) w8ProjFolderDrop(e ui.Element) {
 	st := a.w8()
 	if files := e.DroppedFiles(); len(files) > 0 {
-		a.w8AddProjectPath(files[0])
+		a.w8AddProjectDirs(files)
 	}
 	over := e.FileDragOver()
 	e.Transition(colorFade(200 * time.Millisecond)) // transition-colors duration-200, both ways (fa1)
@@ -390,15 +392,38 @@ func (a *App) w8ProjFolderDrop(e ui.Element) {
 	}
 }
 
+// w8AddProjectDirs adds each dropped folder as a project, as T3Code's
+// sidebar takes several at once; a plain file is no project and is passed
+// over. The toast names what was added, as the list may not show it
+// where the pointer is.
+func (a *App) w8AddProjectDirs(paths []string) {
+	var names []string
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			continue
+		}
+		a.w8AddProjectPath(p)
+		names = append(names, w8ProjName(p))
+	}
+	if len(names) > 0 {
+		a.showToast(i18n.T("sidebar.projectDropped", "Added {{name}} to Projects", "name", strings.Join(names, ", ")))
+	}
+}
+
+func w8ProjName(path string) string {
+	name := filepath.Base(strings.TrimRight(path, `/\`))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = path
+	}
+	return name
+}
+
 func (a *App) w8AddProjectPath(path string) {
 	c := a.client
 	if c == nil || path == "" {
 		return
 	}
-	name := filepath.Base(strings.TrimRight(path, `/\`))
-	if name == "" || name == "." || name == string(filepath.Separator) {
-		name = path
-	}
+	name := w8ProjName(path)
 	go func() {
 		if _, err := c.CreateWorkspace(a.ctx, path, name); err != nil && !strings.Contains(err.Error(), "already exists") {
 			return // the renderer throws it to the console only

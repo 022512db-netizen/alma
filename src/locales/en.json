@@ -3149,6 +3149,7 @@
         }
     },
     "sidebar": {
+        "projectDropped": "Added {{name}} to Projects",
         "draft": "Unsent draft",
         "settingsWindowOpen": "Settings is open — bring it to the front",
         "expand": "Expand Sidebar",

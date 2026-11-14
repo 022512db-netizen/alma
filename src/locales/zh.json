@@ -3147,6 +3147,7 @@
         }
     },
     "sidebar": {
+        "projectDropped": "已将 {{name}} 加入项目",
         "draft": "未发送的草稿",
         "settingsWindowOpen": "设置窗口仍开着，点击切回",
         "expand": "展开侧边栏",
