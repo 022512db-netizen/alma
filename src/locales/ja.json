@@ -4059,6 +4059,7 @@
         "maybeLater": "あとで"
     },
     "artifactsUi": {
+        "resizeColumn": "ドラッグで幅を調整、ダブルクリックで自動幅に戻す",
         "railPin": "ツールバーを固定",
         "dockPin": "このチャットで開いたままにする",
         "dockUnpin": "固定を解除",

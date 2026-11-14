@@ -38,6 +38,7 @@ type apSheet struct {
 	numW   float32
 	scroll ui.ScrollState
 	az     *azXlGeom // auto table layout, wrapped rows (az_xlsx.go)
+	colW   ux24ColW  // widths dragged by hand (ux24_xlcols.go)
 }
 
 type apXlsx struct {
@@ -453,6 +454,9 @@ func (a *App) apXlsxView(c *ui.Context, p *theme.Palette, pv *apPrev) {
 							cell.FontWeight(500).Background(headBg)
 						}
 					}
+				}
+				if first == 0 {
+					a.ux24ColHandles(c, p, sh, xs, firstCol, lastCol, g.height(0), tableH) // ux24_xlcols.go
 				}
 			})
 		})

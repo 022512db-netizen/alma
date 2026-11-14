@@ -30,6 +30,7 @@ type azXlGeom struct {
 	xs    []float32 // column left edges; xs[cols] is the table's right edge
 	tops  []float32 // tops[r]: row r's top, r ≤ mrows
 	textH map[int]float32
+	ugen  int // the colW generation laid out (ux24_xlcols.go)
 }
 
 // azXlFont is a row's font: the header row is font-medium.
@@ -98,10 +99,10 @@ func azXlSheetGeom(s *apSheet) *azXlGeom {
 // layout fits the columns to avail (the panel less p-4) and sizes the
 // measured rows' heights at those widths.
 func (g *azXlGeom) layout(s *apSheet, avail float32) {
-	if g.avail >= 0 && azAbs32(g.avail-avail) < 0.5 {
+	if g.avail >= 0 && azAbs32(g.avail-avail) < 0.5 && g.ugen == s.colW.gen {
 		return
 	}
-	g.avail = avail
+	g.avail, g.ugen = avail, s.colW.gen
 	sumMax, sumMin := g.numW, g.numW
 	for k := range g.maxW {
 		sumMax += g.maxW[k]
@@ -124,6 +125,7 @@ func (g *azXlGeom) layout(s *apSheet, avail float32) {
 	default:
 		copy(w, g.minW)
 	}
+	s.colW.apply(w) // ux24_xlcols.go
 	g.xs = make([]float32, g.cols+1)
 	x := numW
 	for k := range w {

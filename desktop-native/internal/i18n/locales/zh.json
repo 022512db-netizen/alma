@@ -4211,6 +4211,7 @@
         "maybeLater": "稍后再说"
     },
     "artifactsUi": {
+        "resizeColumn": "拖动调整宽度，双击恢复自动宽度",
         "railPin": "固定工具栏",
         "dockPin": "固定在这个对话里",
         "dockUnpin": "取消固定",
