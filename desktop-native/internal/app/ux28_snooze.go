@@ -35,8 +35,12 @@ type ux28Snooze struct {
 	armed  time.Time       // the wake the timer is set for
 	waking map[string]bool // threads being woken
 	open   bool            // the Snoozed pill's list
-	pres   presence
-	ids    []string // snoozed threads at the last scan, soonest first
+	// rowMenu is the thread whose row Snooze button has its times open.
+	rowMenu string
+	rowOpen bool
+	rowPres presence
+	pres    presence
+	ids     []string // snoozed threads at the last scan, soonest first
 }
 
 // ux28Until is when t wakes; zero when it isn't snoozed.
@@ -332,6 +336,60 @@ func (a *App) ux28SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs fun
 			a.ux28SnoozeThread(t.ID, ps.at)
 			close()
 		}
+	}
+}
+
+// ux28RowButton is the row's hover Snooze button, beside Delete, as
+// T3Code's SnoozeMenuButton: a click lists the times under it.
+func (a *App) ux28RowButton(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	if sbIsCron(t) {
+		return
+	}
+	sz := &a.sb.sz
+	id := t.ID
+	mine := sz.rowMenu == id
+	lbl := i18n.T("sidebar.snooze.menu", "Snooze")
+	b := ui.ButtonBase(c.Key("sbSnooze")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl)
+	if !mine || !sz.rowOpen {
+		b.Tooltip(lbl)
+	}
+	mpFadePresence(b, rowDuration)
+	col := p.MutedForeground.Alpha(0.4)
+	if b.Hovered() || mine && sz.rowOpen {
+		col = p.Foreground.Alpha(0.75)
+	}
+	col = fadeColor(b, mpDelFgKey{}, col, rowDuration)
+	b.Children(func() { ui.Icon(c, sbIClock).Size(13, 13).TextColor(col) })
+	if b.Clicked() {
+		if mine && sz.rowOpen {
+			sz.rowOpen = false
+		} else {
+			sz.rowMenu, sz.rowOpen, sz.rowPres = id, true, presence{}
+		}
+	}
+	if !mine || !sz.rowPres.shown(sz.rowOpen) {
+		if mine && !sz.rowOpen {
+			sz.rowMenu = ""
+		}
+		return
+	}
+	keep := true
+	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
+		menuPanel(panel, p, 200)
+		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(4, 0, 0, 0)
+		v := sz.rowPres.progress(panel, sz.rowOpen, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
+		sc := .95 + .05*v
+		panel.TransformOrigin(1, 0).Opacity(v).Scale(sc, sc)
+		if !sz.rowOpen {
+			panel.IgnoreInput(true)
+		}
+		panel.FocusGroup(ui.Vertical)
+		panel.Children(func() {
+			a.ux28SubMenu(c, p, t, func(e ui.Element) ui.Element { return e }, func() { sz.rowOpen = false })
+		})
+	})
+	if !keep {
+		sz.rowOpen = false
 	}
 }
 

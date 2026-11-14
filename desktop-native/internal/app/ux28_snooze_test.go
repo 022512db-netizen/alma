@@ -115,9 +115,12 @@ func TestUx28SnoozeUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames()
-	if err := tt.Click("Snooze"); err != nil {
-		t.Fatalf("Snooze: %v; texts %v", err, tt.Texts())
+	sn := tt.FindAll("Snooze") // the row's hover clock comes first; the menu's entry last
+	if len(sn) == 0 {
+		t.Fatalf("no Snooze: %v", tt.Texts())
 	}
+	m := sn[len(sn)-1]
+	tt.ClickAt(m.X+m.W/2, m.Y+m.H/2)
 	frames()
 	if err := tt.Click("In 1 hour"); err != nil {
 		t.Fatalf("In 1 hour: %v; texts %v", err, tt.Texts())
@@ -185,5 +188,38 @@ func TestUx28RaiseHand(t *testing.T) {
 		if got := ux28Snoozed(a.threadByID(id), time.Now()); got != want {
 			t.Errorf("%s snoozed %v, want %v", id, got, want)
 		}
+	}
+}
+
+// TestUx28RowButton: the row's hover clock lists the times, and one snoozes.
+func TestUx28RowButton(t *testing.T) {
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "t2", Title: "Second thread", UpdatedAt: now})
+	a.goneThreads = map[string]bool{}
+	tt := ui.NewTester(a.View, 1100, 760)
+	frames := func() {
+		for i := 0; i < 20; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	r, ok := tt.Find("Second thread")
+	if !ok {
+		t.Fatalf("no row: %v", tt.Texts())
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	frames()
+	if err := tt.Click("Snooze"); err != nil {
+		t.Fatalf("clock: %v; texts %v", err, tt.Texts())
+	}
+	frames()
+	if err := tt.Click("In 3 hours"); err != nil {
+		t.Fatalf("In 3 hours: %v; texts %v", err, tt.Texts())
+	}
+	frames()
+	if !ux28Snoozed(a.threadByID("t2"), time.Now()) {
+		t.Fatal("t2 not snoozed")
 	}
 }

@@ -232,7 +232,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			}
 			a.sbDraftPen(c, p, id, 12)
 		}
-		show := hovered || menuOpen || a.armedDelete == id // ThreadDeleteButton: group-hover only, renaming or not
+		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		split := !a.generating[id] && a.sbInSplit(id)
 		end := jump > 0 || show && !split || a.generating[id] || a.unread[id] && !(split && hovered)
 		if x.any() {
@@ -252,6 +252,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		case jump > 0:
 			ux3Badge(c, p, jump)
 		case show && !split:
+			a.ux28RowButton(c, p, t) // ux28_snooze.go: the hover Snooze clock
 			delClicked = a.deleteButton(c, p, id)
 		case a.generating[id]:
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
