@@ -340,9 +340,7 @@ func msgRowFor(pt *api.Part) msgRowLabel {
 			r.object = d
 		} else {
 			r.object = msgStr(in["command"])
-			if len(r.object) > 80 {
-				r.object = r.object[:80]
-			}
+			r.object, _ = clipChars(r.object, 80)
 		}
 	case "BashOutput":
 		r.verb, r.object = v("checked", "Checked"), i18n.T("activity.object.shellOutput", "shell output")

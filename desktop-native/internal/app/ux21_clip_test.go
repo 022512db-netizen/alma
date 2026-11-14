@@ -30,4 +30,16 @@ func TestUx21ClipChars(t *testing.T) {
 	if got := stashSnippetOf(strings.Repeat("👍🏽", 100)); !strings.HasSuffix(got, "👍🏽…") {
 		t.Errorf("stash snippet ends %q", got[len(got)-12:])
 	}
+	// Reply quotes, notifications, reference labels and chart labels too.
+	flags := strings.Repeat("🇯🇵", 400)
+	for name, got := range map[string]string{
+		"reply":        n3aReplyExcerpt(flags),
+		"notification": qwNtClamp(flags),
+		"reference":    cmpRefLabel(flags),
+		"project":      pjEllipsize(flags, 5),
+	} {
+		if !strings.HasSuffix(got, "🇯🇵…") || strings.Count(strings.TrimSuffix(got, "…"), "🇯🇵")*len("🇯🇵") != len(strings.TrimSuffix(got, "…")) {
+			t.Errorf("%s: a flag cut in half: %q", name, got[max(0, len(got)-20):])
+		}
+	}
 }

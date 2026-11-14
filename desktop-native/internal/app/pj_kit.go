@@ -226,11 +226,10 @@ func pjTextLink(c *ui.Context, p *theme.Palette, label string, size float32, fg,
 
 // pjEllipsize shortens s to n runes.
 func pjEllipsize(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
+	if cut, more := clipChars(s, n); more {
+		return cut + "…"
 	}
-	return string(r[:n]) + "…"
+	return s
 }
 
 // pjParseTime reads an ISO timestamp.

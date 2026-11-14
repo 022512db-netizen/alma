@@ -83,10 +83,10 @@ func bpgBarOf(in *bpgInput) *bpgBar {
 		b.xs = append(b.xs, bpgPadL+float32(i)*(b.barW+bpgBarGap))
 		b.ys = append(b.ys, bpgPadT+bpgPlotH-h)
 		b.hs = append(b.hs, h)
-		r := []rune(d.label)
 		l := d.label
-		if len(r) > 10 {
-			l = string(r[:9]) + "…"
+		if _, more := clipChars(l, 10); more {
+			l, _ = clipChars(l, 9)
+			l += "…"
 		}
 		b.labels = append(b.labels, l)
 		b.values = append(b.values, d.text)

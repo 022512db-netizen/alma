@@ -93,8 +93,8 @@ func qwNtReplyPreview(parts []api.Part) string {
 // qwNtClamp is fireBackgroundReplyNotification's clamp: 110 characters.
 func qwNtClamp(s string) string {
 	const maxRunes = 110
-	if r := []rune(s); len(r) > maxRunes {
-		s = strings.TrimRight(string(r[:maxRunes]), " \t\n") + "…"
+	if cut, more := clipChars(s, maxRunes); more {
+		s = strings.TrimRight(cut, " \t\n") + "…"
 	}
 	return s
 }

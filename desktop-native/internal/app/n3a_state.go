@@ -102,11 +102,11 @@ func n3aReplyExcerpt(text string) string {
 	s = n3aReFence.ReplaceAllString(s, " ")
 	s = n3aReLead.ReplaceAllString(s, "")
 	s = strings.TrimSpace(n3aReSpace.ReplaceAllString(s, " "))
-	r := []rune(s)
-	if len(r) <= n3aReplyExcerptMax {
+	if _, more := clipChars(s, n3aReplyExcerptMax); !more {
 		return s
 	}
-	return strings.TrimRight(string(r[:n3aReplyExcerptMax-1]), " \t\n") + "…"
+	cut, _ := clipChars(s, n3aReplyExcerptMax-1)
+	return strings.TrimRight(cut, " \t\n") + "…"
 }
 
 // n3aBuildReplyTo is buildReplyTo: nil for an optimistic bubble or a role

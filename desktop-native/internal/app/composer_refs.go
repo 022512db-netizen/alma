@@ -171,8 +171,9 @@ func cmpRefLabel(in string) string {
 	if s == "" {
 		return "untitled"
 	}
-	if r := []rune(s); len(r) > 80 {
-		return strings.TrimRight(string(r[:79]), " \t\n") + "…"
+	if _, more := clipChars(s, 80); more {
+		cut, _ := clipChars(s, 79)
+		return strings.TrimRight(cut, " \t\n") + "…"
 	}
 	return s
 }

@@ -88,8 +88,9 @@ func msgDescribeURL(href string) string {
 		return full
 	}
 	tail := segs[len(segs)-1]
-	if r := []rune(tail); len(r) > linkMaxTail {
-		tail = string(r[:linkMaxTail-1]) + "…"
+	if _, more := clipChars(tail, linkMaxTail); more {
+		cut, _ := clipChars(tail, linkMaxTail-1)
+		tail = cut + "…"
 	}
 	if len(segs) == 1 {
 		return host + "/" + tail
