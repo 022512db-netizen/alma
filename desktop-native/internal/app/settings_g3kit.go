@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -341,12 +342,19 @@ func g3ShellInput(c *ui.Context, p *theme.Palette, value *string, placeholder st
 type g3NumDraft struct {
 	text    string
 	focused bool
-	step    float64 // the step attribute; 0 is 1 (fa2_numstep.go)
+	step    float64   // the step attribute; 0 is 1 (fa2_numstep.go)
+	typedAt time.Time // the last key typed, while its value waits to apply
 }
 
+// g3NumSettle is how long a typed number waits before it applies, unless
+// Enter or leaving the field applies it first: typing 30 never saves 3 on
+// its way (T3Code #36303).
+const g3NumSettle = 700 * time.Millisecond
+
 // g3NumberInput is NumberField: the text is a draft; a complete in-range
-// value applies live, and on blur or Enter the draft is clamped (or
-// reverted when empty). Outside changes show unless the field is being
+// value applies once typing pauses (g3NumSettle) and the arrow keys' step
+// at once, and on blur or Enter the draft is clamped (or reverted when
+// empty). Outside changes show unless the field is being
 // edited. It reports the new value and whether it changed.
 func g3NumberInput(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, lo, hi float64, integer, disabled bool) (float64, bool) {
 	return g3NumberInputStyled(c, p, d, value, lo, hi, integer, disabled, nil)
@@ -382,6 +390,11 @@ func g3NumberInputStyled(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, 
 	}
 	next, changed := value, false
 	if in.Changed() {
+		d.typedAt = c.Now()
+		time.AfterFunc(g3NumSettle, c.Invalidate)
+	}
+	if !d.typedAt.IsZero() && c.Now().Sub(d.typedAt) >= g3NumSettle {
+		d.typedAt = time.Time{}
 		if n, ok := parse(d.text); ok && n >= lo && n <= hi && n != value {
 			next, changed = n, true
 		}
@@ -392,6 +405,7 @@ func g3NumberInputStyled(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, 
 	commit := in.Submitted() || (d.focused && !focused)
 	d.focused = focused
 	if commit {
+		d.typedAt = time.Time{}
 		n, ok := parse(d.text)
 		if !ok {
 			d.text = g3FormatNum(next)
