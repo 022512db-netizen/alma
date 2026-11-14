@@ -196,6 +196,10 @@
     },
     "chat": {
         "stopping": "正在停止…",
+        "reconnecting": "正在重新连接…",
+        "notConnectedYet": "还没连上 Alma 服务",
+        "serverDidNotStart": "Alma 服务没能启动",
+        "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",
         "continueTurnMessage": "继续",
         "loadSlow": "对话仍在加载…",

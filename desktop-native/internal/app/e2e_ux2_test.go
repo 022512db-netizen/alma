@@ -145,4 +145,18 @@ func TestE2EUx3(t *testing.T) {
 	if a.current != want {
 		t.Fatalf("⌘2 opened %q, want %q", a.current, want)
 	}
+	tt.HoldModifiers(0)
+
+	// The socket drops: after the grace, Reconnecting….
+	a.connected = false
+	end := time.Now().Add(ux4ConnGrace + 300*time.Millisecond)
+	for time.Now().Before(end) {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !tt.HasText("Reconnecting…") {
+		t.Fatalf("no Reconnecting… pill: %v", tt.Texts())
+	}
+	shot(t, tt, "ux4-reconnecting-dark")
 }

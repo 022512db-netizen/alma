@@ -699,7 +699,7 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
 	if a.client == nil || a.socket == nil {
-		a.showToast("Not connected to the Alma server yet")
+		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return false
 	}
 	atts := a.cmpTakeReadyAtts(key, false)

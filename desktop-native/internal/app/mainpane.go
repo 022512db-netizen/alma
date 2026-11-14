@@ -25,9 +25,10 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	// window's right edge instead of giving up room to it.
 	a.cgRevealFade(c, ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight(), cgRevContent).Children(func() { // cg_reveal.go
 		a.topBar(c, p)
+		a.ux4ConnBanner(c, p) // the socket dropped: Reconnecting… (ux4_conn.go)
 		if a.backendErr != "" {
 			ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "The Alma server didn't start").FontWeight(600).FontSize(textBody)
+				ui.Text(c, i18n.T("chat.serverDidNotStart", "The Alma server didn't start")).FontWeight(600).FontSize(textBody)
 				ui.Text(c, a.backendErr).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(560)
 			})
 			return
@@ -92,7 +93,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
-				ui.Text(c, "Starting the Alma server…").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("chat.serverStarting", "Starting the Alma server…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 		}
 	})

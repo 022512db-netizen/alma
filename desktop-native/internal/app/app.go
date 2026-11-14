@@ -85,6 +85,7 @@ type App struct {
 	n1  n1State  // origin/main renderer catch-up (n1_*.go)
 	ux2 ux2State // persistent drafts (ux2_*.go)
 	ux3 ux3State // ⌘1–9 thread jumps (ux3_jump.go)
+	ux4 ux4State // the Reconnecting… pill (ux4_conn.go)
 
 	gd1 gd1State // the launch target and client-only mode (gd1_launch.go)
 
