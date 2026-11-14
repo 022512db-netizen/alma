@@ -357,7 +357,7 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 			ui.Icon(c, luX).Size(13, 13).TextColor(p.Foreground)
 		})
 		if x.Clicked() {
-			a.cmpRemoveAtt(key, at.id)
+			a.ux27RemoveAtt(key, at) // ⌘Z brings it back (ux27_attundo.go)
 		}
 	})
 	view := ux25AttViewable(at) // ux25_queuepics.go

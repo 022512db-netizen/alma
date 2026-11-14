@@ -33,6 +33,7 @@ type cmpState struct {
 	modelsLoading bool
 
 	queue      map[string][]*cmpQueued
+	attUndo    []ux27Removed // ux27_attundo.go
 	queueSeq   int
 	editID     string
 	editText   string
@@ -775,6 +776,7 @@ func (a *App) cmpTakeReadyAtts(key string, take bool) []*cmpAtt {
 		}
 	}
 	if take {
+		a.ux27Forget(key) // ux27_attundo.go: sent, no longer the draft's
 		if len(rest) == 0 {
 			delete(a.cmp.atts, key)
 		} else {

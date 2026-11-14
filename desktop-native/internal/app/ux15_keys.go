@@ -125,6 +125,8 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if g := a.ux15Undoable(); g != nil && !c.TextFocused() && c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.ux7Undo(g)
 		g.toast.removed = c.Now() // as its Undo button does
+	} else if !c.TextFocused() && a.cmpHasUndo(a.current) && c.Shortcut(ui.Cmd, ui.KeyZ) {
+		a.ux27Restore(a.current, a.draft[a.current]) // ux27_attundo.go
 	}
 }
 
