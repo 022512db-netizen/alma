@@ -208,6 +208,7 @@
         "noWorkspaceToOpen": "This chat has no workspace to open",
         "workspaceNotHere": "This workspace isn't on this computer",
         "openInEditorName": "Open in {{name}}",
+        "threadReferenceCopied": "Thread reference copied",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",
@@ -1842,6 +1843,10 @@
             "openInEditor": {
                 "label": "Open in Editor",
                 "description": "Open the chat's workspace in your editor"
+            },
+            "copyThreadReference": {
+                "label": "Copy Thread Reference",
+                "description": "Copy the open thread as a reference to paste into another chat"
             },
             "quickChat": {
                 "label": "Quick Chat",

@@ -21,6 +21,8 @@ import (
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
+//   - ⌘⌥C copies the open thread's reference (thread.copyReference;
+//     ⌘⇧C is the inspector's pick key);
 //   - ⌘Z, with no text field focused, takes back the last delete while
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
@@ -61,6 +63,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "openInEditor") {
 		a.ux17OpenEditor() // ux17_editor.go
+	}
+	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
+		a.ux17CopyThreadRef(c) // ux17_threadref.go
 	}
 	// Only while there is a delete to take back and no text to undo in:
 	// otherwise ⌘Z stays the Edit menu's.

@@ -208,6 +208,7 @@
         "noWorkspaceToOpen": "这个对话没有可打开的工作区",
         "workspaceNotHere": "这个工作区不在这台电脑上",
         "openInEditorName": "用 {{name}} 打开",
+        "threadReferenceCopied": "已复制对话引用",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",
@@ -1840,6 +1841,10 @@
             "openInEditor": {
                 "label": "在编辑器中打开",
                 "description": "在编辑器中打开当前对话的工作区"
+            },
+            "copyThreadReference": {
+                "label": "复制对话引用",
+                "description": "把当前对话复制为引用，粘贴到其他对话中"
             },
             "quickChat": {
                 "label": "快捷对话",

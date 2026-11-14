@@ -208,6 +208,7 @@
         "noWorkspaceToOpen": "このチャットには開けるワークスペースがありません",
         "workspaceNotHere": "このワークスペースはこのコンピューターにありません",
         "openInEditorName": "{{name}} で開く",
+        "threadReferenceCopied": "スレッド参照をコピーしました",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",
@@ -1737,6 +1738,10 @@
             "openInEditor": {
                 "label": "エディタで開く",
                 "description": "チャットのワークスペースをエディタで開く"
+            },
+            "copyThreadReference": {
+                "label": "スレッド参照をコピー",
+                "description": "開いているスレッドを参照としてコピーし、別のチャットに貼り付けます"
             },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
