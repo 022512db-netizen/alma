@@ -205,6 +205,8 @@
         "reconnecting": "再接続中…",
         "notConnectedYet": "Alma サーバーにまだ接続していません",
         "startedInBackground": "バックグラウンドで開始しました",
+        "noWorkspaceToOpen": "このチャットには開けるワークスペースがありません",
+        "workspaceNotHere": "このワークスペースはこのコンピューターにありません",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",
@@ -1122,6 +1124,7 @@
             "acpProviderGroup": "ACP Providers",
             "acpProviderDesc": "Codex CLI や Gemini CLI など、設定済みの ACP provider を使います。",
             "manageProviders": "Providers を管理",
+            "editor": "ワークスペースを開くアプリ",
             "noAcpProviders": "ACP provider はまだ設定されていません。"
         },
         "channels": {
@@ -1729,6 +1732,10 @@
             "cycleTheme": {
                 "label": "テーマを切り替え",
                 "description": "ライト・ダーク・システムを順に切り替える"
+            },
+            "openInEditor": {
+                "label": "エディタで開く",
+                "description": "チャットのワークスペースをエディタで開く"
             },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",

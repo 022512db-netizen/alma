@@ -205,6 +205,8 @@
         "reconnecting": "Reconnecting…",
         "notConnectedYet": "Not connected to the Alma server yet",
         "startedInBackground": "Started in the background",
+        "noWorkspaceToOpen": "This chat has no workspace to open",
+        "workspaceNotHere": "This workspace isn't on this computer",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",
@@ -1157,6 +1159,7 @@
             "acpProviderGroup": "ACP Providers",
             "acpProviderDesc": "Use a configured ACP provider such as Codex CLI or Gemini CLI.",
             "manageProviders": "Manage Providers",
+            "editor": "Open Workspaces In",
             "noAcpProviders": "No ACP providers configured yet."
         },
         "agents": {
@@ -1834,6 +1837,10 @@
             "cycleTheme": {
                 "label": "Cycle Theme",
                 "description": "Switch between Light, Dark and System"
+            },
+            "openInEditor": {
+                "label": "Open in Editor",
+                "description": "Open the chat's workspace in your editor"
             },
             "quickChat": {
                 "label": "Quick Chat",

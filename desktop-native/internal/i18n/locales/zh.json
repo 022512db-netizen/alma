@@ -205,6 +205,8 @@
         "reconnecting": "正在重新连接…",
         "notConnectedYet": "还没连上 Alma 服务",
         "startedInBackground": "已在后台开始",
+        "noWorkspaceToOpen": "这个对话没有可打开的工作区",
+        "workspaceNotHere": "这个工作区不在这台电脑上",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",
@@ -1155,6 +1157,7 @@
             "acpProviderGroup": "ACP Providers",
             "acpProviderDesc": "使用已配置的 ACP provider，例如 Codex CLI 或 Gemini CLI。",
             "manageProviders": "管理 Providers",
+            "editor": "用以下应用打开工作区",
             "noAcpProviders": "还没有配置 ACP provider。"
         },
         "agents": {
@@ -1832,6 +1835,10 @@
             "cycleTheme": {
                 "label": "切换主题",
                 "description": "在浅色、深色和跟随系统之间切换"
+            },
+            "openInEditor": {
+                "label": "在编辑器中打开",
+                "description": "在编辑器中打开当前对话的工作区"
             },
             "quickChat": {
                 "label": "快捷对话",

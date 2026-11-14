@@ -45,6 +45,7 @@ var kbSConfigs = []kbSConfig{
 	{"reasoningEffort", "reasoningEffort", "Reasoning Effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
 	{"favoriteThread", "favoriteThread", "Favorite Thread", "Add the open thread to Favorites, or take it out", "Cmd+Shift+P", "Ctrl+Shift+P"},
 	{"cycleTheme", "cycleTheme", "Cycle Theme", "Switch between Light, Dark and System", "Cmd+Alt+Shift+A", "Ctrl+Alt+Shift+A"},
+	{"openInEditor", "openInEditor", "Open in Editor", "Open the chat's workspace in your editor", "Cmd+O", "Ctrl+O"},
 }
 
 func (k kbSConfig) def() string {

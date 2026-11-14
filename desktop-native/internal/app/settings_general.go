@@ -108,6 +108,13 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						s.tab, a.settingsTab = "providers", "providers"
 					}
 				})
+				ui.Column(c).Children(func() { // ux17_editor.go
+					sLabel(c, p, T("settings.codingAgent.editor", "Open Workspaces In")).Margin(0, 0, 9.75, 0)
+					cur, _ := a.edFavorite()
+					if v, ok := s.sSelect(c, p, "editor", cur, edOptions()); ok {
+						artPrefSet(edPref, v)
+					}
+				})
 			})
 		})
 

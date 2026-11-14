@@ -59,6 +59,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if a.palKey(c, "cycleTheme") {
 		a.ux15CycleTheme()
 	}
+	if !a.pal.open && a.palKey(c, "openInEditor") {
+		a.ux17OpenEditor() // ux17_editor.go
+	}
 	// Only while there is a delete to take back and no text to undo in:
 	// otherwise ⌘Z stays the Edit menu's.
 	if g := a.ux15Undoable(); g != nil && !c.TextFocused() && c.Shortcut(ui.Cmd, ui.KeyZ) {
