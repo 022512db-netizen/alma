@@ -315,6 +315,12 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	} else {
 		rt.downs = append(rt.downs, 0)
 	}
+	if button == 0 {
+		rt.keyAt = 0
+		if len(chain) > 0 {
+			rt.keyAt = chain[0]
+		}
+	}
 	if button == 0 && rt.scrollbarPress(chain, x, y) {
 		return
 	}
@@ -644,8 +650,9 @@ func scrollBy(s *state, dx, dy float32) bool {
 }
 
 // scrollKey scrolls with the keys that scroll pages in browsers the
-// innermost container around the focus that can go that way, or under the
-// pointer without a focus, and reports whether one moved.
+// innermost container around the focus that can go that way, or around
+// where the last press landed, or under the pointer, and reports whether
+// one moved.
 func (rt *engine) scrollKey(mods Modifiers, key Key) bool {
 	const line, far = 40, 1e9
 	var dx, dy, page float32
@@ -674,6 +681,9 @@ func (rt *engine) scrollKey(mods Modifiers, key Key) bool {
 		return s != nil && s.flags&(flagScrollX|flagScrollY) != 0
 	}
 	chain := rt.focusChain()
+	if !slices.ContainsFunc(chain, scroller) {
+		chain = rt.chainOf(rt.keyAt)
+	}
 	if !slices.ContainsFunc(chain, scroller) && rt.pointerIn {
 		chain = rt.hitChain(rt.pointerX, rt.pointerY)
 	}
@@ -696,9 +706,12 @@ func (rt *engine) scrollKey(mods Modifiers, key Key) bool {
 
 // focusChain returns the focused element and its ancestors, innermost
 // first.
-func (rt *engine) focusChain() []uint64 {
+func (rt *engine) focusChain() []uint64 { return rt.chainOf(rt.focused) }
+
+// chainOf returns id and its ancestors, innermost first.
+func (rt *engine) chainOf(id uint64) []uint64 {
 	var chain []uint64
-	for s := rt.states[rt.focused]; s != nil; s = rt.states[s.parent] {
+	for s := rt.states[id]; s != nil; s = rt.states[s.parent] {
 		chain = append(chain, s.id)
 		if s.parent == 0 {
 			break

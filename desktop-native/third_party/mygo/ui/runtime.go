@@ -261,7 +261,11 @@ type engine struct {
 
 	pointerX, pointerY float32
 	pointerIn          bool
-	hover              []uint64
+	// keyAt is the element the last press landed on: the keys that scroll
+	// pages scroll around it while nothing that scrolls has the focus, as
+	// in a browser, wherever the pointer went since.
+	keyAt uint64
+	hover []uint64
 	// chain is a buffer for the elements under the pointer.
 	chain       []uint64
 	pressed     *state
