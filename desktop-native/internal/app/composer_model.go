@@ -61,11 +61,11 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 		if m.Key() == cur {
 			selProvider = cmpProviderName(m)
 		}
-		if q != "" && !strings.Contains(strings.ToLower(cmpModelLabel(m)), q) &&
-			!strings.Contains(strings.ToLower(m.ProviderName), q) && !strings.Contains(strings.ToLower(m.ID), q) {
-			continue
-		}
 		list = append(list, m)
+	}
+	if q != "" {
+		list = ux26RankModels(list, q) // ux26_modelq.go
+		selProvider, cur = "", ""      // the best match leads, not the selection
 	}
 	var order []string
 	groups := map[string][]*api.CmpModel{}
