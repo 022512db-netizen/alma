@@ -43,6 +43,7 @@ var kbSConfigs = []kbSConfig{
 	{"commandPalette", "commandPalette", "Command Palette", "Open or close the command palette", "Cmd+K", "Ctrl+K"},
 	{"modelPicker", "modelPicker", "Choose Model", "Open the composer's model menu", "Cmd+Shift+M", "Ctrl+Shift+M"},
 	{"reasoningEffort", "reasoningEffort", "Reasoning Effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
+	{"favoriteThread", "favoriteThread", "Favorite Thread", "Add the open thread to Favorites, or take it out", "Cmd+Shift+P", "Ctrl+Shift+P"},
 }
 
 func (k kbSConfig) def() string {

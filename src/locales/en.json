@@ -1826,6 +1826,10 @@
                 "label": "Reasoning Effort",
                 "description": "Step to the next reasoning level"
             },
+            "favoriteThread": {
+                "label": "Favorite Thread",
+                "description": "Add the open thread to Favorites, or take it out"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"

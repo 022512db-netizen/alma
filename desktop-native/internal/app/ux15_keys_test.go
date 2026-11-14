@@ -63,6 +63,17 @@ func TestUx15Keys(t *testing.T) {
 		t.Fatal("⌘⇧M again did not close it")
 	}
 
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	frames()
+	if ft := a.threadByID(a.current); ft == nil || !ft.IsFavorited {
+		t.Fatal("⌘⇧P did not favorite the thread")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	frames()
+	if a.threadByID(a.current).IsFavorited {
+		t.Fatal("⌘⇧P again did not take it out")
+	}
+
 	a.deleteThread("t3")
 	frames()
 	if a.threadByID("t3") != nil || !a.goneThreads["t3"] || a.ux15Undoable() == nil {

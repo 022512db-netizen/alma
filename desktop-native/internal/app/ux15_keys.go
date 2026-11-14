@@ -17,6 +17,7 @@ import (
 //   - ⌘⇧M opens the composer's model menu (modelPicker.toggle);
 //   - ⌘⇧E steps the reasoning effort to the next level, the card showing
 //     which (composer.effort);
+//   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘Z, with no text field focused, takes back the last delete while
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
@@ -46,6 +47,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "reasoningEffort") {
 		a.ux15StepEffort()
+	}
+	if !a.pal.open && a.current != "" && a.palKey(c, "favoriteThread") {
+		a.sbToggleFavorite(a.current)
 	}
 	// Only while there is a delete to take back and no text to undo in:
 	// otherwise ⌘Z stays the Edit menu's.

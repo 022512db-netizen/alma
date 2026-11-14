@@ -1824,6 +1824,10 @@
                 "label": "推理强度",
                 "description": "切换到下一档推理强度"
             },
+            "favoriteThread": {
+                "label": "收藏对话",
+                "description": "收藏当前对话，或取消收藏"
+            },
             "quickChat": {
                 "label": "快捷对话",
                 "description": "打开快捷对话悬浮窗"
