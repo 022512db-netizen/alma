@@ -97,9 +97,25 @@ type UsageStats struct {
 // UsageStats fetches the usage statistics for period: day, week,
 // month, year or all.
 func (c *Client) UsageStats(ctx context.Context, period string) (*UsageStats, error) {
+	return c.UsageStatsFor(ctx, period, "", "")
+}
+
+// UsageStatsFor is UsageStats narrowed to one provider, or to one of its
+// models.
+func (c *Client) UsageStatsFor(ctx context.Context, period, providerID, modelID string) (*UsageStats, error) {
 	path := "/api/usage/stats"
+	q := url.Values{}
 	if period != "" {
-		path += "?" + url.Values{"period": {period}}.Encode()
+		q.Set("period", period)
+	}
+	if providerID != "" {
+		q.Set("providerId", providerID)
+	}
+	if modelID != "" {
+		q.Set("modelId", modelID)
+	}
+	if len(q) > 0 {
+		path += "?" + q.Encode()
 	}
 	var out UsageStats
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {

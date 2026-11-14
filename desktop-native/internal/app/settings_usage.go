@@ -26,6 +26,9 @@ func init() { settingsPages["usage"] = (*App).settingsUsage }
 type usSState struct {
 	started bool
 	period  string
+	filter  string             // ux25_usagefilter.go: "", "p:<provider>" or "m:<provider>\x00<model>"
+	known   []api.UsageByModel // every model seen unfiltered, for the filter's menu
+	last    string             // the key of the stats last shown
 
 	stats   map[string]*api.UsageStats
 	errs    map[string]error
@@ -81,7 +84,13 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	T := i18n.T
-	data, err := st.stats[st.period], st.errs[st.period]
+	key := usSKey(st.period, st.filter)
+	data, err := st.stats[key], st.errs[key]
+	if data == nil && err == nil && st.stats[st.last] != nil {
+		data = st.stats[st.last] // the last answer stays up while the next one loads
+	} else if data != nil {
+		st.last = key
+	}
 	switch {
 	case data == nil && err == nil:
 		// isLoading: the Loader2 spinner, centered in h-64.
@@ -99,8 +108,9 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Gap(usSSectionGap).Children(func() {
 		// Period Selector
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			sH3(c, p, T("settings.usage.title", "Usage"), 0)
-			ui.Box(c).Width(180).Children(func() {
+			sH3(c, p, T("settings.usage.title", "Usage"), 0).Grow(1)
+			a.ux25UsageFilter(c, p, st) // ux25_usagefilter.go
+			ui.Box(c).Width(180).Margin(0, 0, 0, 9.75).Children(func() {
 				opts := []selOpt{
 					{"day", T("settings.usage.today", "Today")},
 					{"week", T("settings.usage.thisWeek", "This Week")},
@@ -157,10 +167,12 @@ func (a *App) usSLive(st *usSState) bool {
 // seconds unless force, and asked again every 1.5s while the server says
 // the price list is not ready.
 func (a *App) usSFetchStats(st *usSState, period string, force bool) {
-	if a.client == nil || st.loading[period] {
+	filter := st.filter
+	key := usSKey(period, filter)
+	if a.client == nil || st.loading[key] {
 		return
 	}
-	if !force && st.stats[period] != nil && time.Since(st.fetched[period]) < 30*time.Second {
+	if !force && st.stats[key] != nil && time.Since(st.fetched[key]) < 30*time.Second {
 		return
 	}
 	if st.loading == nil {
@@ -169,30 +181,34 @@ func (a *App) usSFetchStats(st *usSState, period string, force bool) {
 		st.errs = map[string]error{}
 		st.fetched = map[string]time.Time{}
 	}
-	st.loading[period] = true
+	st.loading[key] = true
 	client := a.client
+	pid, mid := usSParseFilter(filter)
 	go func() {
-		r, err := client.UsageStats(a.ctx, period)
+		r, err := client.UsageStatsFor(a.ctx, period, pid, mid)
 		a.update(func() {
-			st.loading[period] = false
-			st.fetched[period] = time.Now()
+			st.loading[key] = false
+			st.fetched[key] = time.Now()
 			if err != nil {
 				// SWR keeps the last data beside the error; the page shows
 				// the error only when there is none.
-				st.errs[period] = err
+				st.errs[key] = err
 				return
 			}
-			st.errs[period] = nil
-			st.stats[period] = r
+			st.errs[key] = nil
+			st.stats[key] = r
+			if filter == "" {
+				usSRemember(st, r.ByModel)
+			}
 			// ActivityHeatmapContainer scrolls to its end as each render
 			// hands it a new calendarData.
-			if period == st.period {
+			if period == st.period && filter == st.filter {
 				st.heatPin = true
 			}
 			if r.PricingReady != nil && !*r.PricingReady {
 				time.AfterFunc(1500*time.Millisecond, func() {
 					a.update(func() {
-						if a.usSLive(st) && st.period == period {
+						if a.usSLive(st) && st.period == period && st.filter == filter {
 							a.usSFetchStats(st, period, true)
 						}
 					})
