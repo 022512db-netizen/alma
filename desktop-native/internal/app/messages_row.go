@@ -402,7 +402,8 @@ func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, 
 		a.msgMemoryButton(c, p, m, btn) // messages_chrome_ext.go; first, as in Electron
 		// n3a_reactions.go
 		a.n3aReactButton(c, p, m, btn)
-		a.w4CopyButton(c, p, btn, m) // w4_text.go: completion text; hidden when empty
+		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
+		a.w4CopyButton(c, p, btn, m)        // w4_text.go: completion text; hidden when empty
 		a.msgReadAloud(c, p, btn, m)
 		rb := btn
 		rb.disabled = a.pickModel() == ""

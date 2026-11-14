@@ -40,6 +40,7 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 			a.msgMemoryButton(c, p, m, btn) // after the time, as in Electron
 			// n3a_reactions.go
 			a.n3aReactButton(c, p, m, btn)
+			a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
 			// mx_memory.go: reminder bubbles keep Copy
 			txt := mxCopyText(m, txt)
 			if strings.TrimSpace(txt) != "" {
