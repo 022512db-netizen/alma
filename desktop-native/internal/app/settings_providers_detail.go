@@ -284,13 +284,8 @@ func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, pr
 				a.provPatch(st, id, map[string]any{"apiKey": v}, func(x *api.ProvConfig) { x.APIKey = v }, nil)
 			})
 			in.Grow(1).MinWidth(0)
-			icon := siProvEye
-			if show {
-				icon = siProvEyeOff
-			}
-			if provIconBtn(c.Key("eye"), p, icon, 13, "", "", false, false, 0, 26).Clicked() {
-				st.showKey[id] = !show
-			}
+			ux23Reveal(c.Key("eye"), p, &show, 26)
+			st.showKey[id] = show
 		})
 		link, ok := provAPIKeyLinks[linkID]
 		if !ok {

@@ -3074,6 +3074,8 @@
         }
     },
     "common": {
+        "showSecret": "Show",
+        "hideSecret": "Hide",
         "ok": "OK",
         "cancel": "Cancel",
         "save": "Save",

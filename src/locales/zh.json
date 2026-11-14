@@ -3072,6 +3072,8 @@
         }
     },
     "common": {
+        "showSecret": "显示",
+        "hideSecret": "隐藏",
         "ok": "确定",
         "cancel": "取消",
         "save": "保存",

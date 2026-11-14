@@ -40,6 +40,7 @@ type frQsState struct {
 	found  []string // predefined provider ids found on this computer
 
 	key  string
+	show bool   // the key unmasked (ux23_reveal.go)
 	pick string // the chip chosen for the key; "" follows the guess
 
 	busy string // the provider id being connected
@@ -118,12 +119,15 @@ func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
 		}
 	}
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-		in := provInput(c.Key("qs-key"), p, &st.key, i18n.T("main.quickSetup.keyPlaceholder", "Paste an API key")).Password().Grow(1).MinWidth(0)
+		in := ux23Mask(provInput(c.Key("qs-key"), p, &st.key, i18n.T("main.quickSetup.keyPlaceholder", "Paste an API key")), st.show).Grow(1).MinWidth(0)
 		if in.Changed() {
 			st.err = ""
 		}
 		if in.Submitted() {
 			connect()
+		}
+		if st.key != "" {
+			ux23Reveal(c, p, &st.show, swControlH)
 		}
 		if st.busy != "" && st.busy == target && key != "" {
 			ui.Spinner(c).FontSize(textSm).TextColor(p.MutedForeground).Margin(0, 9.75)

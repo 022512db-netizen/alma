@@ -2961,6 +2961,8 @@
         }
     },
     "common": {
+        "showSecret": "表示",
+        "hideSecret": "隠す",
         "ok": "OK",
         "cancel": "キャンセル",
         "save": "保存",

@@ -25,6 +25,7 @@ type secSState struct {
 	editing string // "" while adding
 	name    string
 	value   string
+	show    bool // the value unmasked (ux23_reveal.go)
 	note    string
 	env     bool
 	saving  bool
@@ -71,7 +72,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, T("settings.secrets.cliHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
 			if secSAddButton(c, p, T("settings.secrets.add", "Add secret")).Clicked() {
-				st.editing, st.name, st.value, st.note, st.env = "", "", "", "", true
+				st.editing, st.name, st.value, st.note, st.env, st.show = "", "", "", "", true, false
 				st.dlgOpen = true
 			}
 		})
@@ -143,7 +144,7 @@ func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.Secr
 			if s.Note != nil {
 				note = *s.Note
 			}
-			st.editing, st.name, st.value, st.note, st.env = s.Name, s.Name, "", note, s.Env
+			st.editing, st.name, st.value, st.note, st.env, st.show = s.Name, s.Name, "", note, s.Env, false
 			st.dlgOpen = true
 		}
 		if secSIconButton(c, p, siSecTrash2, T("settings.secrets.delete", "Delete"), p.Destructive).Clicked() {
@@ -211,10 +212,13 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 				}
 				ui.Column(c).Gap(4.875).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.value", "Value"))
-					in := dataSInput(c, p, "secS-value", &st.value, T("settings.secrets.valuePlaceholder", "Paste the token…"), fg).Password()
-					if st.editing != "" {
-						in.AutoFocus()
-					}
+					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						in := ux23Mask(dataSInput(c, p, "secS-value", &st.value, T("settings.secrets.valuePlaceholder", "Paste the token…"), fg), st.show).Grow(1).MinWidth(0)
+						if st.editing != "" {
+							in.AutoFocus()
+						}
+						ux23Reveal(c, p, &st.show, swControlH)
+					})
 				})
 				ui.Column(c).Gap(4.875).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.note", "Note"))
