@@ -424,7 +424,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 	w := a.cmpWs()
 	q := strings.ToLower(strings.TrimSpace(w.q))
 	var shown []api.CmpWorkspace
-	for _, ws := range w.list {
+	for _, ws := range a.ux26WsOrdered(w.list) { // ux26_wsorder.go
 		if q == "" || strings.Contains(strings.ToLower(ws.Name), q) || strings.Contains(strings.ToLower(ws.Path), q) {
 			shown = append(shown, ws)
 		}
