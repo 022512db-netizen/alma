@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -151,9 +150,9 @@ func sbWaitingLines(c *ui.Context, p *theme.Palette, x sbExtra, mt, track float3
 			FontSize(10).LineHeight(1.4286).LetterSpacing(track).TextColor(col)
 	}
 	if x.approvals > 0 {
-		s := "Permission request pending"
+		s := i18n.T("sidebar.permissionPending", "Permission request pending")
 		if x.approvals > 1 {
-			s = strconv.Itoa(x.approvals) + " permission requests pending"
+			s = i18n.T("sidebar.permissionsPending", "{{count}} permission requests pending", "count", x.approvals)
 		}
 		line("sbWaitA", s)
 	}

@@ -3047,6 +3047,8 @@
         "expand": "Expand Sidebar",
         "collapse": "Collapse Sidebar",
         "unreadCompletion": "Finished — unread",
+        "permissionPending": "Permission request pending",
+        "permissionsPending": "{{count}} permission requests pending",
         "toggle": "Toggle Sidebar",
         "newChat": "New Chat",
         "settings": "Settings",

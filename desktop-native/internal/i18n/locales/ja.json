@@ -2934,6 +2934,8 @@
         "expand": "サイドバーを展開",
         "collapse": "サイドバーを折りたたむ",
         "unreadCompletion": "完了 — 未読",
+        "permissionPending": "権限リクエストが保留中",
+        "permissionsPending": "{{count}} 件の権限リクエストが保留中",
         "toggle": "サイドバーを切り替え",
         "newChat": "新規チャット",
         "settings": "設定",
