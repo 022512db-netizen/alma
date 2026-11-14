@@ -823,7 +823,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		}
 		rowKey := fmt.Sprintf("%s-row-%d", segKey, i)
 		forced := a.msgApprovalFor(pt.ToolCallID) != nil
-		open := s.rows[rowKey] || forced
+		open := a.ux25ToolOpen(s.rows, rowKey, pt) || forced // ux25_toolexpand.go
 		wrap := ui.Column(c.Key(rowKey))
 		if wrap.Hovered() {
 			st.hoverPhase = phaseIdx
