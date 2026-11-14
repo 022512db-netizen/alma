@@ -64,12 +64,24 @@ func bpgStreaming(pt *api.Part) bool {
 	return pt.State != "output-available" && pt.State != "output-error" && pt.State != "output-denied"
 }
 
-// bpgPartKey identifies a tool part across frames.
+// bpgPartKey identifies a tool part across frames: its message, its place
+// in it and its call id. A call id alone is not unique: DeepSeek numbers
+// its calls per response (call_0, call_1, ...), so a later turn's widget
+// took an earlier one's web view, height and load, and the two loaded
+// each other's page by turns: one stuck loading, the other laid out at
+// 1px with its page showing under the text that followed.
 func bpgPartKey(m *api.Message, pt *api.Part) string {
-	if pt.ToolCallID != "" {
-		return pt.ToolCallID
+	k := m.ID + "/" + pt.Type
+	for i := range m.Message.Parts {
+		if &m.Message.Parts[i] == pt {
+			k += "/" + strconv.Itoa(i)
+			break
+		}
 	}
-	return m.ID + "/" + pt.Type
+	if pt.ToolCallID != "" {
+		k += "/" + pt.ToolCallID
+	}
+	return k
 }
 
 // bpgParse is extractToolInput plus usePlottable, cached per part while
