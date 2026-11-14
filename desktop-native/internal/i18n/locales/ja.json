@@ -1759,6 +1759,10 @@
                 "label": "スレッド参照をコピー",
                 "description": "開いているスレッドを参照としてコピーし、別のチャットに貼り付けます"
             },
+            "regenerateTitle": {
+                "label": "タイトルを再生成",
+                "description": "開いているスレッドに、今の会話から名前を付け直す"
+            },
             "settleThread": {
                 "label": "完了にして次へ",
                 "description": "開いているスレッドを完了にして次を開きます。完了済みのスレッドでもう一度押すと元に戻します"
@@ -3040,6 +3044,8 @@
         }
     },
     "sidebar": {
+        "regenerateTitleFailed": "タイトルを再生成できませんでした",
+        "regenerateTitleEmpty": "まだ名前を付けられません：スレッドにメッセージがありません",
         "projectDropped": "{{name}} をプロジェクトに追加しました",
         "draft": "未送信の下書き",
         "settingsWindowOpen": "設定ウィンドウが開いています — 前面に表示",
@@ -3057,6 +3063,7 @@
         "showExternalChats": "外部チャットを表示",
         "contextMenu": {
             "rename": "名前を変更",
+            "regenerateTitle": "タイトルを再生成",
             "copyId": "スレッド ID をコピー",
             "shareWithTeam": "チームと共有",
             "stopSharingWithTeam": "チームとの共有を停止",

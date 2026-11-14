@@ -148,6 +148,16 @@ func (c *Client) UpdateThread(ctx context.Context, id string, patch map[string]a
 	return &out, c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(id), patch, &out)
 }
 
+// RegenerateThreadTitle names the thread again from its conversation as it
+// stands; the new title also arrives as title_generated.
+func (c *Client) RegenerateThreadTitle(ctx context.Context, id string) (string, error) {
+	var out struct {
+		Title string `json:"title"`
+	}
+	err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(id)+"/regenerate-title", map[string]any{}, &out)
+	return out.Title, err
+}
+
 // SetSidebarPin pins a thread into slot 1–3, or unpins it (nil).
 func (c *Client) SetSidebarPin(ctx context.Context, id string, slot *int) error {
 	return c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(id)+"/sidebar-pin", map[string]any{"slot": slot}, nil)

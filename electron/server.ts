@@ -4705,6 +4705,7 @@ export class APIServer {
         this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
         this.app.post('/api/threads/:id/switch', this.switchThread.bind(this));
         this.app.post('/api/threads/:id/compact', this.compactThread.bind(this));
+        this.app.post('/api/threads/:id/regenerate-title', this.regenerateThreadTitle.bind(this));
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
@@ -20983,7 +20984,14 @@ English only. Match the storage format. No quotes around output.`,
     }
 
     // Generate a concise title for a thread based on conversation content
-    private async generateThreadTitle(threadId: string, messages: UIMessage[]): Promise<string | null> {
+    /**
+     * generateThreadTitle names the thread from its conversation. With
+     * `from`, it renames a thread already named `from` (Regenerate title):
+     * the conversation is its opening and its latest turns, as the topic
+     * may have moved on, and a name chosen meanwhile still wins.
+     */
+    private async generateThreadTitle(threadId: string, messages: UIMessage[], opts?: { from?: string }): Promise<string | null> {
+        const expected = opts?.from ?? 'New Chat';
         const startTime = performance.now();
         console.log(`[TitleGen] Starting title generation for thread ${threadId}`);
         try {
@@ -21019,8 +21027,10 @@ English only. Match the storage format. No quotes around output.`,
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
 
             // Extract conversation content for title generation
-            const conversationText = messages
-                .slice(0, 4) // Use first few messages for context
+            const picked = opts?.from !== undefined && messages.length > 6
+                ? [...messages.slice(0, 2), ...messages.slice(-4)]
+                : messages.slice(0, 4); // Use first few messages for context
+            const conversationText = picked
                 .map(m => {
                     const text = this.extractTextFromUIMessage(m);
                     return `${m.role}: ${text.substring(0, 500)}`; // Limit text length
@@ -21058,7 +21068,7 @@ Do NOT include any explanation, just output the title directly.`,
                 // thinking (the user renamed it, or asked the agent to via
                 // `alma thread rename`); a name someone chose always wins.
                 const current = databaseService.getThreadById(threadId);
-                if (current && current.title !== 'New Chat') {
+                if (current && current.title !== expected) {
                     console.log(`[TitleGen] Thread was renamed meanwhile ("${current.title}"), keeping it`);
                     this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
                     return current.title;
@@ -21080,6 +21090,24 @@ Do NOT include any explanation, just output the title directly.`,
             // Broadcast that title generation has finished due to error
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
+        }
+    }
+
+    /** POST /api/threads/:id/regenerate-title: a fresh name from the conversation as it stands. */
+    private async regenerateThreadTitle(req: express.Request, res: express.Response) {
+        const threadId = req.params.id;
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return res.status(404).json({ error: 'Thread not found' });
+        if (this.threadTitleGenerationInFlight.has(threadId)) return res.status(409).json({ error: 'A title is already being generated' });
+        const messages = databaseService.getActivePathMessages(threadId).map(m => m.message);
+        if (messages.length === 0) return res.status(400).json({ error: 'The thread has no messages yet' });
+        this.threadTitleGenerationInFlight.add(threadId);
+        try {
+            const title = await this.generateThreadTitle(threadId, messages, { from: thread.title });
+            if (!title) return res.status(502).json({ error: 'No title came back; check the tool model in Settings' });
+            res.json({ title });
+        } finally {
+            this.threadTitleGenerationInFlight.delete(threadId);
         }
     }
 

@@ -1862,6 +1862,10 @@
                 "label": "复制对话引用",
                 "description": "把当前对话复制为引用，粘贴到其他对话中"
             },
+            "regenerateTitle": {
+                "label": "重新生成标题",
+                "description": "按当前对话内容重新为打开的会话命名"
+            },
             "settleThread": {
                 "label": "标记完成并前往下一个对话",
                 "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
@@ -3151,6 +3155,8 @@
         }
     },
     "sidebar": {
+        "regenerateTitleFailed": "无法重新生成标题",
+        "regenerateTitleEmpty": "还没有可命名的内容：这个会话还没有消息",
         "projectDropped": "已将 {{name}} 加入项目",
         "draft": "未发送的草稿",
         "settingsWindowOpen": "设置窗口仍开着，点击切回",
@@ -3166,6 +3172,7 @@
         "soundEffects": "声音效果",
         "contextMenu": {
             "rename": "重命名",
+            "regenerateTitle": "重新生成标题",
             "copyId": "复制会话 ID",
             "shareWithTeam": "分享给团队",
             "stopSharingWithTeam": "停止分享给团队",

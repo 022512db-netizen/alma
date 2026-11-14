@@ -162,6 +162,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.showSuccess(i18n.T("common.copied", "Copied"), "")
 				close()
 			}
+			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
+				a.ux23RegenTitle(t.ID) // ux23_title.go
+				close()
+			}
 			if a.sb.teamHosting && !sbIsCron(t) {
 				shared := sbThreadMeta(t).TeamShared
 				on := shared != nil && shared != false

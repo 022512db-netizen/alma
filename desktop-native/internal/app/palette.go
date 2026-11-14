@@ -34,6 +34,7 @@ type paletteActionItem struct {
 	icon                *ui.SVG
 	win98               bool // listed only under a retro theme (palRetro)
 	needsWs             bool // listed only over a chat with a workspace
+	needsThread         bool // listed only over an open thread
 	tr                  string
 	kw                  []string
 }
@@ -579,7 +580,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 	wsID, _ := a.palWorkspace()
 	for i := range paletteActions {
 		it := &paletteActions[i]
-		if it.win98 && !retro || it.needsWs && wsID == "" {
+		if it.win98 && !retro || it.needsWs && wsID == "" || it.needsThread && a.current == "" {
 			continue
 		}
 		if palMatch(it.id, it.kw, search) {
@@ -779,6 +780,8 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.ux17FilePicker()
 	case "action:project-search":
 		a.ux18ToggleSearch()
+	case "action:regenerate-title":
+		a.ux23RegenTitle(a.current) // ux23_title.go
 	case "action:choose-theme":
 		a.th.req = true // themePicker opens it, knowing the mode
 	case "action:minesweeper":
@@ -802,6 +805,8 @@ func init() {
 			keywords: []string{"file", "open", "find", "go to", "picker"}, icon: piFileCode, needsWs: true},
 		paletteActionItem{id: "action:project-search", labelKey: "settings.keybindings.projectSearch.label", label: "Search in Project",
 			keywords: []string{"search", "grep", "find", "contents", "project", "text"}, icon: piSearch, needsWs: true},
+		paletteActionItem{id: "action:regenerate-title", labelKey: "settings.keybindings.regenerateTitle.label", label: "Regenerate Title",
+			keywords: []string{"title", "rename", "name", "regenerate", "thread"}, icon: piSparkles, needsThread: true},
 		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose Theme",
 			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
 	)

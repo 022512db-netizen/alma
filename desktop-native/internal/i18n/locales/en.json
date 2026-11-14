@@ -1864,6 +1864,10 @@
                 "label": "Copy Thread Reference",
                 "description": "Copy the open thread as a reference to paste into another chat"
             },
+            "regenerateTitle": {
+                "label": "Regenerate Title",
+                "description": "Name the open thread again from its conversation as it stands now"
+            },
             "settleThread": {
                 "label": "Mark Done and Next",
                 "description": "Mark the open thread Done and open the next one; again on a Done thread puts it back"
@@ -3153,6 +3157,8 @@
         }
     },
     "sidebar": {
+        "regenerateTitleFailed": "Couldn't regenerate the title",
+        "regenerateTitleEmpty": "Nothing to name yet: the thread has no messages",
         "projectDropped": "Added {{name}} to Projects",
         "draft": "Unsent draft",
         "settingsWindowOpen": "Settings is open — bring it to the front",
@@ -3168,6 +3174,7 @@
         "soundEffects": "Sound Effects",
         "contextMenu": {
             "rename": "Rename",
+            "regenerateTitle": "Regenerate title",
             "copyId": "Copy thread ID",
             "shareWithTeam": "Share with team",
             "stopSharingWithTeam": "Stop sharing with team",
