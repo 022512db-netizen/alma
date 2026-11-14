@@ -523,6 +523,17 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 			return
 		}
 	}
+	// A touchpad swipe goes along its main axis, as NSScrollView's
+	// predominant-axis scrolling has it: fingers drifting while they
+	// swipe across a wide table don't scroll the chat around it, which
+	// would stop it following its end.
+	if precise && dx != 0 && dy != 0 {
+		if abs32(dx) > abs32(dy) {
+			dy = 0
+		} else {
+			dx = 0
+		}
+	}
 	// Shift turns the wheel sideways: down is toward the end, which is
 	// to the left right to left.
 	sideways := mods&Shift != 0 && dx == 0
