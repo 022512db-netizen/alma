@@ -218,7 +218,16 @@ func (ed *editor) process(c *context, e *node) {
 		}
 		switch ev.kind {
 		case editKey:
+			// An Enter that comes while an input method composes is the
+			// input method's: it commits the candidate, as the browser's
+			// isComposing Enter does, without submitting the input or
+			// breaking the line.
+			composing := ed.compose != ""
 			ed.commitCompose()
+			if composing && ev.key == KeyEnter && ev.mods == 0 {
+				c.rt.consumed = true
+				break
+			}
 			ed.key(c, st, ev)
 		case editInsert:
 			ed.compose = ""
