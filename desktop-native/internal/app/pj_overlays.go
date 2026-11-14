@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -97,16 +96,7 @@ func (a *App) pjOpenReference(uri, threadID string) {
 				}
 				return
 			}
-			if strings.HasPrefix(nav.Route, "/chat/") {
-				a.navigate(strings.TrimPrefix(nav.Route, "/chat/"))
-				return
-			}
-			if strings.HasPrefix(nav.Route, "/date/") { // DateReferencePage (date refs)
-				a.navigate(nav.Route)
-				return
-			}
-			if nav.Route == "/team" {
-				a.cvTeamOpen("", "", "")
+			if a.c2OpenRoute(nav.Route) {
 				return
 			}
 			if nav.SettingsSection != "" {
@@ -118,7 +108,7 @@ func (a *App) pjOpenReference(uri, threadID string) {
 				return
 			}
 			if nav.Route != "" {
-				a.showToast(i18n.T("references.openElsewhere", "Open this reference in Alma's Electron window."))
+				a.showToast(r.Title)
 			}
 		})
 	}()

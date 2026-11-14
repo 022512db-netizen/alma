@@ -156,7 +156,13 @@ func (a *App) c2ScratchExpiring(ev api.Event) bool {
 func (a *App) c2OpenRoute(route string) bool {
 	switch {
 	case strings.HasPrefix(route, "/chat/"):
-		a.navigate(strings.TrimPrefix(route, "/chat/"))
+		// /chat/<thread>#msg-<message> scrolls to the message.
+		id, msg, _ := strings.Cut(strings.TrimPrefix(route, "/chat/"), "#msg-")
+		if msg != "" {
+			a.srcJumpTo(id, msg)
+		} else {
+			a.navigate(id)
+		}
 	case strings.HasPrefix(route, "/date/"):
 		a.navigate(route)
 	case route == "/team":
