@@ -3088,6 +3088,20 @@
         }
     },
     "sidebar": {
+        "snooze": {
+            "menu": "スヌーズ",
+            "in1h": "1 時間後",
+            "in3h": "3 時間後",
+            "evening": "今夜",
+            "tomorrow": "明日",
+            "nextWeek": "来週",
+            "snoozed": "{{when}} までスヌーズ",
+            "shelf": "スヌーズ中",
+            "wake": "今すぐ戻す",
+            "back": "スヌーズ終了",
+            "backMany": "{{count}} 件のスレッドのスヌーズが終了しました",
+            "open": "開く"
+        },
         "regenerateTitleFailed": "タイトルを再生成できませんでした",
         "regenerateTitleEmpty": "まだ名前を付けられません：スレッドにメッセージがありません",
         "projectDropped": "{{name}} をプロジェクトに追加しました",

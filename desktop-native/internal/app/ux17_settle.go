@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -61,7 +63,7 @@ func (a *App) ux17NextOpen(id string) string {
 	}
 	for k := 1; k < len(ts); k++ {
 		t := &ts[(i+k+len(ts))%len(ts)]
-		if t.ID == id || a.goneThreads[t.ID] {
+		if t.ID == id || a.goneThreads[t.ID] || ux28Snoozed(t, time.Now()) {
 			continue
 		}
 		if s := sbThreadMeta(t).GtdStatus; s != "done" && s != "archived" {

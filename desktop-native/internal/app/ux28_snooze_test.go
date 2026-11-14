@@ -1,0 +1,148 @@
+package app
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+func TestUx28Presets(t *testing.T) {
+	loc := time.FixedZone("x", 8*3600)
+	ids := func(now time.Time) (out []string) {
+		for _, p := range ux28Presets(now) {
+			out = append(out, p.id+"@"+p.at.Format("Mon 15:04"))
+		}
+		return
+	}
+	cases := []struct {
+		now  time.Time
+		want []string
+	}{
+		// Wednesday morning: everything, soonest first.
+		{time.Date(2026, 11, 11, 10, 0, 0, 0, loc), []string{"1h@Wed 11:00", "3h@Wed 13:00", "evening@Wed 18:00", "tomorrow@Thu 09:00", "week@Mon 09:00"}},
+		// 15:00: In 3 hours is 18:00, the evening's own minute — one row.
+		{time.Date(2026, 11, 11, 15, 0, 0, 0, loc), []string{"1h@Wed 16:00", "3h@Wed 18:00", "tomorrow@Thu 09:00", "week@Mon 09:00"}},
+		// Late: no evening.
+		{time.Date(2026, 11, 11, 21, 30, 0, 0, loc), []string{"1h@Wed 22:30", "3h@Thu 00:30", "tomorrow@Thu 09:00", "week@Mon 09:00"}},
+		// Sunday: Next week is tomorrow.
+		{time.Date(2026, 11, 15, 20, 0, 0, 0, loc), []string{"1h@Sun 21:00", "3h@Sun 23:00", "tomorrow@Mon 09:00"}},
+		// Monday morning: Next week is the Monday after.
+		{time.Date(2026, 11, 16, 8, 0, 0, 0, loc), []string{"1h@Mon 09:00", "3h@Mon 11:00", "evening@Mon 18:00", "tomorrow@Tue 09:00", "week@Mon 09:00"}},
+	}
+	for _, c := range cases {
+		got := ids(c.now)
+		if len(got) != len(c.want) {
+			t.Errorf("%v: got %v, want %v", c.now, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%v: got %v, want %v", c.now, got, c.want)
+				break
+			}
+		}
+	}
+}
+
+func TestUx28Snoozed(t *testing.T) {
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	th := func(meta string) *api.Thread { return &api.Thread{ID: "t", Metadata: json.RawMessage(meta)} }
+	for meta, want := range map[string]bool{
+		``:   false,
+		`{}`: false,
+		`{"snoozedUntil":"2026-11-11T11:00:00Z"}`:      true,
+		`{"snoozedUntil":"2026-11-11T09:00:00Z"}`:      false,
+		`{"snoozedUntil":""}`:                          false,
+		`{"snoozedUntil":"soon"}`:                      false,
+		`{"snoozedUntil":"2026-11-11T19:00:00+08:00"}`: true,
+	} {
+		if got := ux28Snoozed(th(meta), now); got != want {
+			t.Errorf("%s: %v, want %v", meta, got, want)
+		}
+	}
+}
+
+// A thread whose snooze came due wakes at the top of the list, once.
+func TestUx28Wake(t *testing.T) {
+	a, _ := liveApp()
+	a.goneThreads = map[string]bool{}
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	a.threads = []api.Thread{
+		{ID: "a", Metadata: json.RawMessage(`{"snoozedUntil":"` + past + `","x":1}`), UpdatedAt: "2020-01-01T00:00:00Z"},
+		{ID: "b", Metadata: json.RawMessage(`{"snoozedUntil":"` + future + `"}`)},
+		{ID: "c"},
+	}
+	a.ux28Scan(time.Now())
+	if !a.sb.sz.waking["a"] || len(a.sb.sz.ids) != 1 || a.sb.sz.ids[0] != "b" {
+		t.Fatalf("scan: waking %v, ids %v", a.sb.sz.waking, a.sb.sz.ids)
+	}
+	a.ux28Scan(time.Now()) // a second scan doesn't wake it twice
+	a.ux28Wake([]string{"a"})
+	if !ux28Until(&a.threads[0]).IsZero() || a.threads[0].UpdatedAt == "2020-01-01T00:00:00Z" {
+		t.Fatalf("a not woken: %s %s", a.threads[0].Metadata, a.threads[0].UpdatedAt)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(a.threads[0].Metadata, &m)
+	if m["x"] != float64(1) {
+		t.Fatalf("other metadata lost: %v", m)
+	}
+	if a.sb.sz.waking["a"] {
+		t.Fatal("still waking")
+	}
+}
+
+// Right-click → Snooze → In 1 hour takes the row out of the list and
+// into the Snoozed pill; the pill's Wake now brings it back.
+func TestUx28SnoozeUI(t *testing.T) {
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "t2", Title: "Second thread", UpdatedAt: now})
+	a.goneThreads = map[string]bool{}
+	tt := ui.NewTester(a.View, 1100, 760)
+	frames := func() {
+		for i := 0; i < 20; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	if err := tt.RightClick("Second thread"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if err := tt.Click("Snooze"); err != nil {
+		t.Fatalf("Snooze: %v; texts %v", err, tt.Texts())
+	}
+	frames()
+	if err := tt.Click("In 1 hour"); err != nil {
+		t.Fatalf("In 1 hour: %v; texts %v", err, tt.Texts())
+	}
+	frames()
+	if !ux28Snoozed(a.threadByID("t2"), time.Now()) {
+		t.Fatal("t2 not snoozed")
+	}
+	frames() // the row's exit
+	frames()
+	if tt.HasText("Second thread") {
+		t.Fatalf("snoozed thread still in the list: %v", tt.Texts())
+	}
+	if err := tt.Click("Snoozed 1"); err != nil {
+		t.Fatalf("pill: %v; texts %v", err, tt.Texts())
+	}
+	frames()
+	if !tt.HasText("Second thread") {
+		t.Fatalf("pill list lacks the thread: %v", tt.Texts())
+	}
+	if err := tt.Click("Wake now"); err != nil {
+		t.Fatalf("Wake now: %v", err)
+	}
+	frames()
+	if ux28Snoozed(a.threadByID("t2"), time.Now()) || tt.HasText("Snoozed 1") {
+		t.Fatal("not woken")
+	}
+}

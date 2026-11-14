@@ -3201,6 +3201,20 @@
         }
     },
     "sidebar": {
+        "snooze": {
+            "menu": "Snooze",
+            "in1h": "In 1 hour",
+            "in3h": "In 3 hours",
+            "evening": "This evening",
+            "tomorrow": "Tomorrow",
+            "nextWeek": "Next week",
+            "snoozed": "Snoozed until {{when}}",
+            "shelf": "Snoozed",
+            "wake": "Wake now",
+            "back": "Back from snooze",
+            "backMany": "{{count}} threads are back from snooze",
+            "open": "Open"
+        },
         "regenerateTitleFailed": "Couldn't regenerate the title",
         "regenerateTitleEmpty": "Nothing to name yet: the thread has no messages",
         "projectDropped": "Added {{name}} to Projects",

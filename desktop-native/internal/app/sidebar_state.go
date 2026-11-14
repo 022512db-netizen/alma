@@ -14,7 +14,8 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
-	shift  ux21Shift // ux21_shift.go: clicks on rows that just slid in
+	shift  ux21Shift  // ux21_shift.go: clicks on rows that just slid in
+	sz     ux28Snooze // ux28_snooze.go: snoozed threads
 	inited bool
 
 	// width is settings.ui.sidebarWidth (200–500); resizing drags it.
@@ -178,9 +179,11 @@ func (a *App) sbVisible() []int {
 	}
 	a.sb.visKey = k
 	out := a.sb.vis[:0]
+	now := time.Now()
+	a.ux28Scan(now)
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] {
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) {
 			continue
 		}
 		out = append(out, i)

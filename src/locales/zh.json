@@ -3199,6 +3199,20 @@
         }
     },
     "sidebar": {
+        "snooze": {
+            "menu": "暂缓",
+            "in1h": "1 小时后",
+            "in3h": "3 小时后",
+            "evening": "今晚",
+            "tomorrow": "明天",
+            "nextWeek": "下周",
+            "snoozed": "已暂缓到 {{when}}",
+            "shelf": "已暂缓",
+            "wake": "现在唤醒",
+            "back": "暂缓结束",
+            "backMany": "{{count}} 个对话暂缓结束",
+            "open": "打开"
+        },
         "regenerateTitleFailed": "无法重新生成标题",
         "regenerateTitleEmpty": "还没有可命名的内容：这个会话还没有消息",
         "projectDropped": "已将 {{name}} 加入项目",

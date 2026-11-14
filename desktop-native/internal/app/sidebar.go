@@ -72,6 +72,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		more := a.palMoreButton(c, p) // menus_more.go
 		a.palMoreMenu(c, p, more)
 		a.sxSettingsChip(c, p) // SettingsWindowChip ml-1 (sx_sidebar.go)
+		a.ux28Pill(c, p)       // ux28_snooze.go: Snoozed N
 		if a.sidebarMode == "project" {
 			a.sbmoProjUpdateBadge(c, p) // ProjectSidebar's rounded-full Update Badge
 		} else if sbUpdateBadgeButton != nil {

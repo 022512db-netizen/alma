@@ -1,0 +1,355 @@
+package app
+
+// Snooze, after T3Code's thread snooze (Sidebar.snooze.ts): a thread that
+// can wait is put out of the list until a chosen time, then comes back on
+// its own. Mark Done (ux17_settle.go) is for a finished thread; Snooze is
+// for one that isn't finished yet, but isn't for now.
+//
+//   - the row's menu has Snooze: In 1 hour, In 3 hours, This evening
+//     (while it is before 18:00), Tomorrow, Next week (Monday 09:00); the
+//     toast says until when, with Undo;
+//   - a snoozed thread is gone from every sidebar view; the footer's
+//     Snoozed pill lists them, soonest first, each opened by a click or
+//     woken by its own button;
+//   - at the time, the thread comes back at the top of the list, and a
+//     toast says so with Open. One that came due while Alma was closed
+//     comes back when it starts.
+//
+// The time is metadata.snoozedUntil, so every window and device that
+// reads the thread sees it.
+
+import (
+	"encoding/json"
+	"sort"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ux28Snooze is the sidebar's snooze state (sbState.sz).
+type ux28Snooze struct {
+	armed  time.Time       // the wake the timer is set for
+	waking map[string]bool // threads being woken
+	open   bool            // the Snoozed pill's list
+	pres   presence
+	ids    []string // snoozed threads at the last scan, soonest first
+}
+
+// ux28Until is when t wakes; zero when it isn't snoozed.
+func ux28Until(t *api.Thread) time.Time {
+	if len(t.Metadata) == 0 {
+		return time.Time{}
+	}
+	var m struct {
+		Until string `json:"snoozedUntil"`
+	}
+	if json.Unmarshal(t.Metadata, &m) != nil || m.Until == "" {
+		return time.Time{}
+	}
+	u, err := time.Parse(time.RFC3339, m.Until)
+	if err != nil {
+		return time.Time{}
+	}
+	return u
+}
+
+// ux28Snoozed reports whether t is out of the list at now.
+func ux28Snoozed(t *api.Thread, now time.Time) bool {
+	u := ux28Until(t)
+	return !u.IsZero() && u.After(now)
+}
+
+// ux28Preset is one row of the Snooze menu.
+type ux28Preset struct {
+	id, key, en string
+	at          time.Time
+}
+
+// ux28Presets are the menu's times at now, soonest first, one per minute
+// (on a Sunday, Next week is Tomorrow, so it is left out).
+func ux28Presets(now time.Time) []ux28Preset {
+	day := func(d, h int) time.Time {
+		y, m, dd := now.Date()
+		return time.Date(y, m, dd+d, h, 0, 0, 0, now.Location())
+	}
+	monday := (int(time.Monday) - int(now.Weekday()) + 7) % 7
+	if monday == 0 {
+		monday = 7
+	}
+	all := []ux28Preset{
+		{"1h", "sidebar.snooze.in1h", "In 1 hour", now.Add(time.Hour)},
+		{"3h", "sidebar.snooze.in3h", "In 3 hours", now.Add(3 * time.Hour)},
+		{"evening", "sidebar.snooze.evening", "This evening", day(0, 18)},
+		{"tomorrow", "sidebar.snooze.tomorrow", "Tomorrow", day(1, 9)},
+		{"week", "sidebar.snooze.nextWeek", "Next week", day(monday, 9)},
+	}
+	out := all[:0:0]
+	seen := map[int64]bool{}
+	for _, p := range all {
+		mn := p.at.Unix() / 60
+		if !p.at.After(now) || seen[mn] {
+			continue
+		}
+		seen[mn] = true
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
+	return out
+}
+
+// ux28When is a wake time as the menu and the list show it: the time
+// today, Tomorrow and the time, else the date and the time.
+func ux28When(at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	hm := at.Format("15:04")
+	y, m, d := now.Date()
+	ay, am, ad := at.Date()
+	switch {
+	case y == ay && m == am && d == ad:
+		return hm
+	case time.Date(y, m, d+1, 0, 0, 0, 0, now.Location()).Equal(time.Date(ay, am, ad, 0, 0, 0, 0, now.Location())):
+		return i18n.T("sidebar.snooze.tomorrow", "Tomorrow") + " " + hm
+	}
+	return at.Format("1/2") + " " + hm
+}
+
+// ux28SnoozeThread puts id out of the list until at.
+func (a *App) ux28SnoozeThread(id string, at time.Time) {
+	t := a.threadByID(id)
+	if t == nil {
+		return
+	}
+	now := time.Now()
+	a.sbPatchMeta(id, map[string]any{
+		"snoozedUntil": at.UTC().Format(time.RFC3339),
+		"snoozedAt":    now.UTC().Format(time.RFC3339),
+	})
+	a.ux28Arm(at)
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(at, now)), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = func() { a.ux28Unsnooze(id, false) }
+}
+
+// ux28Unsnooze takes id's snooze off; bump moves it to the top of the
+// list, as a thread that just came back.
+func (a *App) ux28Unsnooze(id string, bump bool) {
+	t := a.threadByID(id)
+	if t == nil {
+		return
+	}
+	m := map[string]any{}
+	if len(t.Metadata) > 0 {
+		_ = json.Unmarshal(t.Metadata, &m)
+	}
+	delete(m, "snoozedUntil")
+	delete(m, "snoozedAt")
+	b, _ := json.Marshal(m)
+	t.Metadata = b
+	patch := map[string]any{"metadata": m, "skipUpdatedAt": true}
+	if bump {
+		t.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		delete(patch, "skipUpdatedAt")
+	}
+	a.sbTouch()
+	a.sbUpdateThread(id, patch)
+}
+
+// ux28Scan runs as the sidebar rebuilds its rows: it wakes the threads
+// that came due and sets the timer for the next.
+func (a *App) ux28Scan(now time.Time) {
+	sz := &a.sb.sz
+	var next time.Time
+	var due []string
+	type snz struct {
+		id string
+		at time.Time
+	}
+	var on []snz
+	for i := range a.threads {
+		t := &a.threads[i]
+		u := ux28Until(t)
+		switch {
+		case u.IsZero():
+		case u.After(now):
+			if next.IsZero() || u.Before(next) {
+				next = u
+			}
+			if !hiddenFromThreadList(*t) && !a.goneThreads[t.ID] {
+				on = append(on, snz{t.ID, u})
+			}
+		case !sz.waking[t.ID]:
+			if sz.waking == nil {
+				sz.waking = map[string]bool{}
+			}
+			sz.waking[t.ID] = true
+			due = append(due, t.ID)
+		}
+	}
+	sort.SliceStable(on, func(i, j int) bool { return on[i].at.Before(on[j].at) })
+	sz.ids = sz.ids[:0]
+	for _, s := range on {
+		sz.ids = append(sz.ids, s.id)
+	}
+	if !next.IsZero() {
+		a.ux28Arm(next)
+	}
+	if len(due) > 0 {
+		go a.update(func() { a.ux28Wake(due) })
+	}
+}
+
+// ux28Arm sets the wake timer for at, unless one is set sooner.
+func (a *App) ux28Arm(at time.Time) {
+	sz := &a.sb.sz
+	if now := time.Now(); !sz.armed.IsZero() && sz.armed.After(now) && !sz.armed.After(at) {
+		return
+	}
+	sz.armed = at
+	time.AfterFunc(time.Until(at)+time.Second, func() {
+		a.update(func() {
+			if a.sb.sz.armed.Equal(at) {
+				a.sb.sz.armed = time.Time{}
+			}
+			a.sbTouch() // the rows rebuild, and ux28Scan wakes what is due
+		})
+	})
+}
+
+// ux28Wake brings ids back to the top of the list and says so.
+func (a *App) ux28Wake(ids []string) {
+	sz := &a.sb.sz
+	var back []string
+	for _, id := range ids {
+		delete(sz.waking, id)
+		t := a.threadByID(id)
+		if t == nil || ux28Until(t).IsZero() || ux28Snoozed(t, time.Now()) {
+			continue
+		}
+		a.ux28Unsnooze(id, true)
+		back = append(back, id)
+	}
+	switch {
+	case len(back) == 1:
+		id := back[0]
+		title := ""
+		if t := a.threadByID(id); t != nil {
+			title = sbTitle(t)
+		}
+		it := a.pushToast(toastPlain, i18n.T("sidebar.snooze.back", "Back from snooze"), title)
+		it.action = i18n.T("sidebar.snooze.open", "Open")
+		it.onAction = func() { a.navigate(id) }
+	case len(back) > 1:
+		a.pushToast(toastPlain, i18n.T("sidebar.snooze.backMany", "{{count}} threads are back from snooze", "count", len(back)), "")
+	}
+}
+
+// ux28List is the snoozed threads, soonest wake first, as the sidebar's
+// last scan found them.
+func (a *App) ux28List() []*api.Thread {
+	var out []*api.Thread
+	for _, id := range a.sb.sz.ids {
+		if t := a.threadByID(id); t != nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ux28SubMenu is the row menu's Snooze submenu; fs is its keyboard stop.
+func (a *App) ux28SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs func(ui.Element) ui.Element, close func()) {
+	now := time.Now()
+	for _, ps := range ux28Presets(now) {
+		when := ux28When(ps.at, now)
+		tr := func() {
+			ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
+		}
+		if fs(sbMenuItem(c, p, "sz-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr)).Clicked() {
+			a.ux28SnoozeThread(t.ID, ps.at)
+			close()
+		}
+	}
+}
+
+// ux28Pill is the footer's Snoozed pill and its list; nothing while no
+// thread is snoozed.
+func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
+	now := time.Now()
+	list := a.ux28List()
+	sz := &a.sb.sz
+	if len(list) == 0 {
+		sz.open = false
+		return
+	}
+	label := i18n.T("sidebar.snooze.shelf", "Snoozed") + " " + itoa(len(list))
+	ui.Box(c).Width(4.875).Shrink(0)
+	b := ui.ButtonBase(c.Key("ux28-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
+	a.sbmoPillLook(c, p, b, sbIClock, label)
+	if b.Clicked() {
+		sz.open = !sz.open
+	}
+	if !sz.pres.shown(sz.open) {
+		return
+	}
+	keep := true
+	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
+		menuPanel(panel, p, 260).MaxHeight(360)
+		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
+		// Grows up out of the pill: ease-out in, the same out, 150ms.
+		v := sz.pres.progress(panel, sz.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
+		sc := .95 + .05*v
+		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
+		if !sz.open {
+			panel.IgnoreInput(true)
+		}
+		panel.Children(func() {
+			ui.Scroll(c.Key("ux28-list")).Grow(1).Shrink(1).Children(func() {
+				for _, t := range list {
+					a.ux28Row(c, p, t, now)
+				}
+			})
+		})
+	})
+	if !keep {
+		sz.open = false
+	}
+}
+
+// ux28Row is one snoozed thread in the pill's list: its title and wake
+// time; a click opens it, Wake brings it back now.
+func (a *App) ux28Row(c *ui.Context, p *theme.Palette, t *api.Thread, now time.Time) {
+	id := t.ID
+	title := sbTitle(t)
+	r := ui.ButtonBase(c.Key("sz-"+id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	hov := r.Hovered()
+	if hov || r.FocusVisible() {
+		r.Background(p.Muted)
+	}
+	wake := false
+	r.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+			ui.Text(c, ux28When(ux28Until(t), now)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		})
+		lbl := i18n.T("sidebar.snooze.wake", "Wake now")
+		w := ui.ButtonBase(c.Key("wake")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
+		if w.Hovered() {
+			w.Background(p.Foreground.Alpha(0.08))
+		}
+		w.Opacity(boolf(hov || w.FocusVisible()))
+		w.Children(func() {
+			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+		})
+		wake = w.Clicked()
+	})
+	switch {
+	case wake:
+		a.ux28Unsnooze(id, true)
+	case r.Clicked():
+		a.sb.sz.open = false
+		a.navigate(id)
+	}
+}

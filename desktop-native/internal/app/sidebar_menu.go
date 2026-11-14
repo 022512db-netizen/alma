@@ -200,6 +200,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if !sbIsCron(t) {
+				sub("snooze", sbIClock, i18n.T("sidebar.snooze.menu", "Snooze")) // ux28_snooze.go
+			}
 			if proj {
 				pinned := t.SidebarPinSlot != nil
 				switch {
@@ -251,8 +254,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		})
 		subPanel := ui.Element{}
 		if s.subOpen != "" && open && subAt.W > 0 {
+			key := s.subOpen // a pick closes it as it builds; it is placed by the key it was built under
 			subPanel = a.sbSubMenu(c, p, t, x+w-4, subAt.Y)
-			m1SubPlace(c, "sb", s.subOpen, subPanel, subAt, x+w-4, subAt.Y) // m1_submenu.go: flip, shift, enter; top on the trigger's (Radix align start)
+			m1SubPlace(c, "sb", key, subPanel, subAt, x+w-4, subAt.Y) // m1_submenu.go: flip, shift, enter; top on the trigger's (Radix align start)
 		} else {
 			m1SubGone(c, "sb")
 		}
@@ -291,6 +295,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			ui.Icon(c, sbICircleCheck).Size(12, 12).TextColor(p.Primary).Shrink(0).MarginStart(6.5)
 		}
 		switch s.subOpen {
+		case "snooze":
+			a.ux28SubMenu(c, p, t, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
