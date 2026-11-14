@@ -24,7 +24,7 @@ func TestUx25CronPage(t *testing.T) {
 		mu.Unlock()
 		if r.Method == "GET" && r.URL.Path == "/api/cron/jobs" {
 			w.Write([]byte(`[
-{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","enabled":true,"lastRunAt":null,"lastRunResult":null,"runCount":0},
+{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","payload":{"threadId":"t9"},"enabled":true,"lastRunAt":null,"lastRunResult":null,"runCount":0},
 {"id":"j2","name":"Old style","scheduleType":"every","schedule":{"every":"1h"},"enabled":false,"lastRunAt":"2026-11-14T08:00:00.000Z","lastRunResult":"Done.\nmore","runCount":3}]`))
 			return
 		}
@@ -59,6 +59,13 @@ func TestUx25CronPage(t *testing.T) {
 	r := rs[len(rs)-1]
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames()
+	if err := tt.Click("Open conversation"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if a.cvRoute() != "t9" {
+		t.Errorf("Open conversation went to %q", a.current)
+	}
 	mu.Lock()
 	got := strings.Join(hits, "\n")
 	mu.Unlock()

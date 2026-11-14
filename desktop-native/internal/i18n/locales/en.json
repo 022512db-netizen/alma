@@ -2213,6 +2213,7 @@
             "at": "Once at {{time}}",
             "lastRun": "Last run {{time}}",
             "neverRun": "Not run yet",
+            "openThread": "Open conversation",
             "runNow": "Run now",
             "started": "Started",
             "empty": "No scheduled tasks",

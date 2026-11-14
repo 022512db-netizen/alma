@@ -2211,6 +2211,7 @@
             "at": "于 {{time}} 执行一次",
             "lastRun": "上次运行 {{time}}",
             "neverRun": "尚未运行",
+            "openThread": "打开对话",
             "runNow": "立即运行",
             "started": "已开始运行",
             "empty": "没有定时任务",

@@ -117,6 +117,15 @@ func cronSchedule(j api.CronJob) string {
 	return s
 }
 
+// cronThread is the conversation a job posts into, or else the one it
+// was made in; an isolated job's own runs stay out of the sidebar.
+func cronThread(j api.CronJob) string {
+	if j.Payload.ThreadID != "" {
+		return j.Payload.ThreadID
+	}
+	return j.Payload.SourceThreadID
+}
+
 // cronResult is the first line of the last run's result.
 func cronResult(j api.CronJob) string {
 	if j.LastRunResult == nil {
@@ -189,6 +198,12 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 					}
 					if g4Btn(c.Key("cron-run-"+j.ID), p, o).Clicked() {
 						a.cronRun(st, j.ID)
+					}
+					if tid := cronThread(j); tid != "" {
+						if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
+							tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
+							a.d6OpenThread(tid)
+						}
 					}
 					if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
 						tip: T("common.delete", "Delete")}).Clicked() {
