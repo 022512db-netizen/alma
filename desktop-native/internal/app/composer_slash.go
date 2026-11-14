@@ -132,15 +132,20 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		}
 	}
 	s.items = a.tkSlashItems(s.items, key, search, lower)
+	skStart := len(s.items)
+	var skScore []int
 	for _, sk := range a.cmp.skillList {
 		if !sk.Enabled {
 			continue
 		}
-		ln := strings.ToLower(sk.Name)
-		if search == "" || strings.Contains(ln, lower) || strings.Contains(strings.ToLower(sk.Description), lower) || strings.Contains("skills:"+ln, lower) {
-			s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, desc: strings.Join(strings.Fields(sk.Description), " ")})
+		sc := ux26SkillScore(sk.Name, sk.Description, search, lower) // ux26_slashq.go
+		if sc < 0 {
+			continue
 		}
+		s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, desc: strings.Join(strings.Fields(sk.Description), " ")})
+		skScore = append(skScore, sc)
 	}
+	sort.Stable(cmpSlashByScore{s.items[skStart:], skScore})
 	// Prompts rank a name prefix over a name substring over the body.
 	bare := strings.TrimPrefix(lower, "prompts:")
 	start := len(s.items)
