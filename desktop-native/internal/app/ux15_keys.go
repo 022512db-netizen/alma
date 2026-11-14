@@ -21,6 +21,7 @@ import (
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
+//   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
@@ -68,6 +69,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "openInEditor") {
 		a.ux17OpenEditor() // ux17_editor.go
+	}
+	if !a.pal.open && a.palKey(c, "newChatWithoutProject") {
+		a.ux17NewChatNoProject()
 	}
 	if !a.pal.open && a.palKey(c, "openUsage") {
 		a.openSettingsTab("usage", "")
@@ -248,4 +252,11 @@ func (a *App) ux17ToggleWorkspace() {
 	h.open = true
 	h.gen++
 	w.focusReq = true
+}
+
+// ux17NewChatNoProject is ⌘⌥N: a new chat, its project set to none
+// rather than the default one.
+func (a *App) ux17NewChatNoProject() {
+	a.newChat()
+	a.cmpWsPatch("", map[string]any{"workspaceId": nil})
 }

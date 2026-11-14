@@ -1757,6 +1757,10 @@
                 "label": "完了にして次へ",
                 "description": "開いているスレッドを完了にして次を開きます。完了済みのスレッドでもう一度押すと元に戻します"
             },
+            "newChatWithoutProject": {
+                "label": "プロジェクトなしで新規チャット",
+                "description": "既定のプロジェクトを使わずに新しいチャットを始めます"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",

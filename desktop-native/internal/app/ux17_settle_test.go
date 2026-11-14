@@ -69,3 +69,19 @@ func TestUx17Settle(t *testing.T) {
 		t.Fatalf("⌘⇧S on Done: t1 %q", status("t1"))
 	}
 }
+
+// ⌘⌥N opens a new chat with no project, though a default is set.
+func TestUx17NewChatNoProject(t *testing.T) {
+	a, _ := liveApp()
+	a.settingsTree = map[string]any{"general": map[string]any{"defaultWorkspaceId": "w1"}}
+	if a.cmpWsSelection("").id != "w1" {
+		t.Fatal("the default project is not chosen")
+	}
+	tt := ui.NewTester(a.View, 1100, 760)
+	tt.Frame()
+	tt.Key(ui.Cmd|ui.Alt, ui.KeyN)
+	tt.Frame()
+	if a.current != "" || a.cmpWsSelection("").id != "" {
+		t.Fatalf("⌘⌥N: open %q, project %q", a.current, a.cmpWsSelection("").id)
+	}
+}

@@ -1860,6 +1860,10 @@
                 "label": "标记完成并前往下一个对话",
                 "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
             },
+            "newChatWithoutProject": {
+                "label": "新建无项目对话",
+                "description": "新建一个不带项目的对话，不使用默认项目"
+            },
             "quickChat": {
                 "label": "快捷对话",
                 "description": "打开快捷对话悬浮窗"

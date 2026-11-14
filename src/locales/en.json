@@ -1862,6 +1862,10 @@
                 "label": "Mark Done and Next",
                 "description": "Mark the open thread Done and open the next one; again on a Done thread puts it back"
             },
+            "newChatWithoutProject": {
+                "label": "New Chat Without Project",
+                "description": "Start a new chat with no project, whatever the default is"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"
