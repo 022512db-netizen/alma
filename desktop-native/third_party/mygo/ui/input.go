@@ -510,6 +510,14 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 	// only when no handler takes it, so a handler around one, as a canvas
 	// that zooms with Ctrl and the wheel, still sees it first.
 	ev := InputEvent{Kind: InputScroll, DX: dx, DY: dy, Mods: mods, Precise: precise, Momentum: momentum}
+	if dx != 0 {
+		for _, id := range chain {
+			if s := rt.states[id]; s != nil && canScrollX(s, rt.pointerX, rt.pointerY, dx) {
+				ev.ScrollsX = true
+				break
+			}
+		}
+	}
 	for _, id := range chain {
 		if s := rt.states[id]; s != nil && s.input != nil && s.flags&flagDisabled == 0 && rt.deliver(s, ev) {
 			return
@@ -546,6 +554,25 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 			return
 		}
 	}
+}
+
+// canScrollX reports whether container s can move sideways by dx, a
+// window's DX at the pointer.
+func canScrollX(s *state, px, py, dx float32) bool {
+	if s.flags&flagScrollX == 0 {
+		return false
+	}
+	sx, _ := s.vector(px, py, dx, 0)
+	if s.rtl {
+		sx = -sx
+	}
+	switch {
+	case sx < 0:
+		return s.scrollX > 0
+	case sx > 0:
+		return s.scrollX < s.contentW-float64(s.w)-0.5
+	}
+	return false
 }
 
 // zoom gives a pinch to the element under the pointer that handles its

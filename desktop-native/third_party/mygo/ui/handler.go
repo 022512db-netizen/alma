@@ -79,6 +79,10 @@ type InputEvent struct {
 	DX, DY   float32
 	Precise  bool
 	Momentum bool
+	// ScrollsX marks an InputScroll that a scroll container under the
+	// pointer can still move sideways by: a handler taking sideways
+	// swipes for itself leaves those to the container.
+	ScrollsX bool
 	// Scale is what InputZoom zooms by.
 	Scale float32
 	// Start and End are the runes InputSelect selects.

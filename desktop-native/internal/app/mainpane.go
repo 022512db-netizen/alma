@@ -23,7 +23,9 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	// column kept its content's min-content width (the composer toolbar, a
 	// wide image), so in a narrow window it pushed the dock past the
 	// window's right edge instead of giving up room to it.
-	a.cgRevealFade(c, ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight(), cgRevContent).Children(func() { // cg_reveal.go
+	pane := ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight()
+	a.cgRevealFade(c, pane, cgRevContent).Children(func() { // cg_reveal.go
+		defer a.swipeHandle(c, p, pane) // two-finger back/forward (ux11_swipe.go)
 		a.topBar(c, p)
 		a.ux4ConnBanner(c, p) // the socket dropped: Reconnecting… (ux4_conn.go)
 		if a.backendErr != "" {

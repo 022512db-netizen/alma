@@ -170,10 +170,32 @@ func TestE2EUx10ModelError(t *testing.T) {
 	if !a.sbHasDraft(id) {
 		t.Fatal("the left thread has no draft mark")
 	}
-	t.Logf("threads %d visible %d mode %q", len(a.threads), len(a.sbVisible()), a.sidebarMode)
 	shot(t, tt, "ux10-8-sidebar-draft")
 	tt.SetDark(true)
 	settle(300 * time.Millisecond)
 	shot(t, tt, "ux10-9-sidebar-draft-dark")
 	tt.SetDark(false)
+
+	// A two-finger swipe to the right goes back to the thread.
+	if !a.canGoBack() {
+		t.Fatal("no history to swipe back to")
+	}
+	for i := 0; i < 15; i++ {
+		tt.Scroll(800, 400, -10, 0.3)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	settle(50 * time.Millisecond)
+	if !a.swipe.tracking || a.swipe.progress < 1 {
+		t.Fatalf("swipe: tracking=%v progress=%v", a.swipe.tracking, a.swipe.progress)
+	}
+	shot(t, tt, "ux10-10-swipe-armed")
+	tt.Scroll(800, 400, 0, 0) // the fingers lift
+	settle(400 * time.Millisecond)
+	if a.current != id {
+		t.Fatalf("swipe back: current = %q, want %q", a.current, id)
+	}
+	if a.swipe.shown {
+		t.Error("the indicator stayed after the swipe")
+	}
 }

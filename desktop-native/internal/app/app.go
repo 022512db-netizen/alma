@@ -89,6 +89,7 @@ type App struct {
 	ux3   ux3State   // ⌘1–9 thread jumps (ux3_jump.go)
 	ux4   ux4State   // the Reconnecting… pill (ux4_conn.go)
 	stash stashState // the prompt stash (composer_stash.go)
+	swipe swipeState // two-finger back/forward swipes (ux11_swipe.go)
 
 	gd1 gd1State // the launch target and client-only mode (gd1_launch.go)
 
