@@ -86,3 +86,20 @@ func ux17FirstFile(nodes []*api.ArtFileNode, query string) string {
 	}
 	return first
 }
+
+// ux17BranchPicker is ⌘⇧G (T3Code's composer.branch): the panel's Commit
+// tab with the branch picker open, its box focused to find or create a
+// branch; again, closed.
+func (a *App) ux17BranchPicker() {
+	if a.current == "" {
+		return
+	}
+	s := a.artS()
+	st := &s.gitp
+	if s.open && s.tab == artTabCommit && st.branchOpen {
+		st.branchOpen = false
+		return
+	}
+	a.artOpen(artTabCommit)
+	s.branchReq = true // the tab opens it once bound to the workspace
+}

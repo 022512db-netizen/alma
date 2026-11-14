@@ -1781,6 +1781,10 @@
                 "label": "ファイルを検索",
                 "description": "ワークスペースパネルのファイルをフィルターにフォーカスして開きます。Enter で最初の一致を開きます"
             },
+            "branchPicker": {
+                "label": "ブランチを切り替え",
+                "description": "ワークスペースのブランチ選択を開き、ブランチを検索・切り替え・作成します"
+            },
             "projectSearch": {
                 "label": "プロジェクト内を検索",
                 "description": "チャットのワークスペースのファイル内容を検索します"
@@ -4121,6 +4125,7 @@
         "createPRShort": "PR を作成",
         "noBranch": "ブランチなし",
         "newBranchPlaceholder": "新しいブランチ名...",
+        "findOrCreateBranch": "ブランチを検索または作成...",
         "fetch": "フェッチ",
         "pull": "プル",
         "noUpstream": "アップストリーム未設定",

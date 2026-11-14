@@ -25,7 +25,8 @@ import (
 //   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
 //     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
 //     preview.toggle, rightPanel.toggle), and ⌘P finds a file there
-//     (filePicker.toggle);
+//     (filePicker.toggle), and ⌘⇧G opens its branch picker
+//     (composer.branch);
 //   - ⌘⇧F searches the workspace's files (projectSearch.toggle);
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
@@ -92,6 +93,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "filePicker") {
 		a.ux17FilePicker()
+	}
+	if !a.pal.open && a.palKey(c, "branchPicker") {
+		a.ux17BranchPicker()
 	}
 	if !a.pal.open && !a.ps.open && a.palKey(c, "projectSearch") {
 		a.ux18ToggleSearch() // ux18_search.go

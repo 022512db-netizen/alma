@@ -113,3 +113,37 @@ func TestMenusCloseInWindow(t *testing.T) {
 		t.Fatal("closed something with nothing open")
 	}
 }
+
+// ⌘⇧G opens the Commit tab with the branch picker up; again closes it.
+func TestUx17BranchPicker(t *testing.T) {
+	a, _ := liveApp()
+	w := a.cmpWs()
+	w.list = []api.CmpWorkspace{{ID: "w1", Name: "proj", Path: t.TempDir()}}
+	w.at = time.Now()
+	wid := "w1"
+	for i := range a.threads {
+		if a.threads[i].ID == a.current {
+			a.threads[i].WorkspaceID = &wid
+		}
+	}
+	tt := ui.NewTester(a.View, 1300, 800)
+	for i := 0; i < 3; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	s := a.artS()
+	s.wsID, s.threadID = "w1", a.current // a bound workspace
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyG)
+	for i := 0; i < 3; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	if !s.open || s.tab != artTabCommit || !s.gitp.branchOpen || s.gitp.ws != s.wsID || s.wsID == "" {
+		t.Fatalf("⌘⇧G: open %v tab %q picker %v ws %q/%q", s.open, s.tab, s.gitp.branchOpen, s.gitp.ws, s.wsID)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyG)
+	tt.Frame()
+	if s.gitp.branchOpen || !s.open {
+		t.Fatalf("⌘⇧G again: picker %v panel %v", s.gitp.branchOpen, s.open)
+	}
+}

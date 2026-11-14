@@ -1884,6 +1884,10 @@
                 "label": "查找文件",
                 "description": "在工作区面板中打开文件页并聚焦过滤框；回车打开第一个匹配"
             },
+            "branchPicker": {
+                "label": "切换分支",
+                "description": "打开工作区的分支选择器，查找、切换或新建分支"
+            },
             "projectSearch": {
                 "label": "在项目中搜索",
                 "description": "搜索对话工作区中的文件内容"
@@ -4267,6 +4271,7 @@
         "createPRShort": "创建 PR",
         "noBranch": "无分支",
         "newBranchPlaceholder": "新分支名称...",
+        "findOrCreateBranch": "查找或新建分支...",
         "fetch": "Fetch",
         "pull": "Pull",
         "noUpstream": "未设置上游分支",

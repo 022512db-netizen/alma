@@ -303,6 +303,11 @@ func (a *App) artCommitTab(c *ui.Context, p *theme.Palette, s *artState) {
 	if st.ws != s.wsID {
 		st.bind(a, s)
 	}
+	if s.branchReq && s.wsID != "" { // ⌘⇧G (ux17_dock.go)
+		s.branchReq = false
+		st.selFile, st.selCommit = nil, ""
+		st.branchOpen, st.branches, st.newBranch = true, nil, ""
+	}
 	if s.wsID == "" {
 		ui.Column(c).Grow(1).FillWidth().Padding(13).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Text(c, i18n.T("artifactsUi.noWorkspaceSelected", "No workspace selected")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)

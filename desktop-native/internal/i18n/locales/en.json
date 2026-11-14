@@ -1886,6 +1886,10 @@
                 "label": "Find File",
                 "description": "Open Files in the workspace panel with the filter focused; Enter opens the first match"
             },
+            "branchPicker": {
+                "label": "Switch Branch",
+                "description": "Open the workspace's branch picker to find, switch or create a branch"
+            },
             "projectSearch": {
                 "label": "Search in Project",
                 "description": "Search the contents of the chat's workspace"
@@ -4283,6 +4287,7 @@
         "createPRShort": "Create PR",
         "noBranch": "No branch",
         "newBranchPlaceholder": "New branch name...",
+        "findOrCreateBranch": "Find or create a branch...",
         "fetch": "Fetch",
         "pull": "Pull",
         "noUpstream": "No upstream set",

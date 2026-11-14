@@ -184,6 +184,16 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 					if nm == "" || st.creating {
 						return
 					}
+					// The box finds as well: a name that is already a branch
+					// checks it out.
+					for _, br := range st.branches {
+						if br.Name == nm {
+							if !br.Current {
+								a.artGCheckout(s, nm)
+							}
+							return
+						}
+					}
 					st.creating = true
 					a.artGGo(s, func(cl *api.Client, ws string) func() {
 						err := cl.ArtGitCreateBranch(a.ctx, ws, nm, true)
@@ -199,7 +209,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 						}
 					})
 				}
-				in := artGInputSz(c.Key("art-git-newbranch"), p, &st.newBranch, i18n.T("artifactsUi.newBranchPlaceholder", "New branch name..."), 29.25, textSm, lhSm).
+				in := artGInputSz(c.Key("art-git-newbranch"), p, &st.newBranch, i18n.T("artifactsUi.findOrCreateBranch", "Find or create a branch..."), 29.25, textSm, lhSm).
 					Grow(1).OnSubmit(create)
 				if open && st.branchPres.entering {
 					in.Focus()
@@ -211,7 +221,11 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 			})
 			ui.Scroll(c.Key("art-git-branches")).FillWidth().MaxHeight(300).Children(func() {
 				var local, remote []api.ArtGitBranch
+				q := strings.ToLower(strings.TrimSpace(st.newBranch))
 				for _, br := range st.branches {
+					if q != "" && !strings.Contains(strings.ToLower(br.Name), q) {
+						continue
+					}
 					if br.Remote {
 						remote = append(remote, br)
 					} else {
@@ -287,22 +301,31 @@ func (a *App) artGBranchGroup(c *ui.Context, p *theme.Palette, s *artState, titl
 					}
 				}
 			})
-			if row.Clicked() && !skip && !br.Current && st.checkingOut == "" {
-				name := br.Name
-				st.checkingOut = name
-				a.artGGo(s, func(cl *api.Client, ws string) func() {
-					err := cl.ArtGitCheckout(a.ctx, ws, name)
-					return func() {
-						st.checkingOut = ""
-						if err != nil {
-							a.showError(err.Error())
-							return
-						}
-						st.branchOpen = false
-						a.artGChanged(s)
-					}
-				})
+			if row.Clicked() && !skip && !br.Current {
+				a.artGCheckout(s, br.Name)
 			}
+		}
+	})
+}
+
+// artGCheckout checks out the branch name and closes the picker.
+func (a *App) artGCheckout(s *artState, name string) {
+	st := &s.gitp
+	if st.checkingOut != "" {
+		return
+	}
+	st.checkingOut = name
+	a.artGGo(s, func(cl *api.Client, ws string) func() {
+		err := cl.ArtGitCheckout(a.ctx, ws, name)
+		return func() {
+			st.checkingOut = ""
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			st.branchOpen = false
+			st.newBranch = ""
+			a.artGChanged(s)
 		}
 	})
 }

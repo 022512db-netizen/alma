@@ -50,6 +50,7 @@ type artState struct {
 	// dock
 	open           bool
 	tab            string
+	branchReq      bool    // ⌘⇧G: open the Commit tab's branch picker
 	width          float32 // requested width (settings.ui.artifactPanelWidth)
 	widthFromSet   bool    // width came from settings (or a drag) already
 	contentVisible bool
