@@ -125,12 +125,13 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
-	a.palShortcuts(c) // every settings.keybindings action (palette_keys.go)
-	a.ux3Shortcuts(c) // ⌘1–9 open the sidebar's threads (ux3_jump.go)
-	a.menusSync()     // global shortcuts, tray, Dock (menus_sys.go)
-	a.cvShortcuts(c)  // mouse back/forward (chatview_route.go)
-	a.hdsShortcuts(c) // ⌘⇧A Alma/Herdr, side paths (hds_state.go)
-	a.gb1Frame()      // $pageview on a route change, loading watchdog (gb1_analytics.go)
+	a.palShortcuts(c)  // every settings.keybindings action (palette_keys.go)
+	a.ux3Shortcuts(c)  // ⌘1–9 open the sidebar's threads (ux3_jump.go)
+	a.ux15Shortcuts(c) // ⌘K, ⌘⇧[ ⌘⇧], ⌘⇧M, ⌘Z after a delete (ux15_keys.go)
+	a.menusSync()      // global shortcuts, tray, Dock (menus_sys.go)
+	a.cvShortcuts(c)   // mouse back/forward (chatview_route.go)
+	a.hdsShortcuts(c)  // ⌘⇧A Alma/Herdr, side paths (hds_state.go)
+	a.gb1Frame()       // $pageview on a route change, loading watchdog (gb1_analytics.go)
 	if c.Shortcut(0, ui.KeyEscape) {
 		switch {
 		case azIgFS != nil: // the infographic fullscreen preview (az_infographic.go)
