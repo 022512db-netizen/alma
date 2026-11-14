@@ -7873,6 +7873,16 @@ export class APIServer {
         // Data export/import routes
         this.app.get('/api/data/export', this.exportAllData.bind(this));
         this.app.post('/api/data/import', this.importAllData.bind(this));
+        this.app.get('/api/data/storage', (_req, res) => {
+            res.json({ bytes: databaseService.storageBytes() });
+        });
+        this.app.post('/api/data/reclaim', (_req, res) => {
+            try {
+                res.json(databaseService.reclaimSpace());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
 
         // Cloud sync (experimental)
         this.app.get('/api/cloud-sync/state', this.getCloudSyncState.bind(this));

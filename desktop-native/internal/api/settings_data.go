@@ -159,3 +159,27 @@ func (c *Client) PutConfig(ctx context.Context, path string, cfg map[string]any)
 	}
 	return &r, nil
 }
+
+// StorageBytes is GET /api/data/storage: the database's size on disk.
+func (c *Client) StorageBytes(ctx context.Context) (int64, error) {
+	var r struct {
+		Bytes int64 `json:"bytes"`
+	}
+	if err := c.do(ctx, "GET", "/api/data/storage", nil, &r); err != nil {
+		return 0, err
+	}
+	return r.Bytes, nil
+}
+
+// ReclaimSpace is POST /api/data/reclaim: a VACUUM, with the database's
+// size before and after.
+func (c *Client) ReclaimSpace(ctx context.Context) (before, after int64, err error) {
+	var r struct {
+		Before int64 `json:"before"`
+		After  int64 `json:"after"`
+	}
+	if err := c.do(ctx, "POST", "/api/data/reclaim", nil, &r); err != nil {
+		return 0, 0, err
+	}
+	return r.Before, r.After, nil
+}

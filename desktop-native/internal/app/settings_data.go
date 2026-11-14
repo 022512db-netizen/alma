@@ -224,6 +224,7 @@ func (a *App) dataSManageCard(c *ui.Context, p *theme.Palette, st *dataSState) {
 				a.dataSImport(st)
 			}
 		})
+		a.ux25Reclaim(c, p) // ux25_reclaim.go
 	})
 }
 

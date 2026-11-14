@@ -6199,6 +6199,36 @@ export class DatabaseService {
     }
 
     // Settings CRUD
+    /** storageBytes is the database's size on disk, its WAL included. */
+    storageBytes(): number {
+        let n = 0;
+        for (const f of [this.dbPath, `${this.dbPath}-wal`]) {
+            try {
+                n += fs.statSync(f).size;
+            } catch {}
+        }
+        return n;
+    }
+
+    /**
+     * reclaimSpace is Settings → Data → Reclaim space (as T3Code): a full
+     * VACUUM, asked for by hand so its pause is expected, which also turns
+     * on incremental auto-vacuum for a database made before it was the
+     * default, so the launch-time slices keep it small from then on.
+     */
+    reclaimSpace(): { before: number; after: number } {
+        const db = this.sqlite;
+        if (!db) throw new Error('Database not initialized');
+        db.pragma('wal_checkpoint(TRUNCATE)');
+        const before = this.storageBytes();
+        if (Number(db.pragma('auto_vacuum', { simple: true })) !== 2) {
+            db.pragma('auto_vacuum = INCREMENTAL');
+        }
+        db.exec('VACUUM');
+        db.pragma('wal_checkpoint(TRUNCATE)');
+        return { before, after: this.storageBytes() };
+    }
+
     getSettings(): { settingsData: string } | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
