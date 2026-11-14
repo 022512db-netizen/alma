@@ -152,4 +152,15 @@ func TestUx18SearchDialog(t *testing.T) {
 	if a.ps.open {
 		t.Fatal("⌘⇧F did not close it")
 	}
+
+	// The palette lists it too, over a chat with a workspace.
+	a.openPalette()
+	frames()
+	tt.Type("search in project")
+	frames()
+	tt.Key(0, ui.KeyEnter)
+	frames()
+	if a.pal.open || !a.ps.open {
+		t.Fatalf("palette: open %v, search %v", a.pal.open, a.ps.open)
+	}
 }

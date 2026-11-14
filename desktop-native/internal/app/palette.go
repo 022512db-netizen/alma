@@ -33,6 +33,7 @@ type paletteActionItem struct {
 	keywords            []string
 	icon                *ui.SVG
 	win98               bool // listed only under a retro theme (palRetro)
+	needsWs             bool // listed only over a chat with a workspace
 	tr                  string
 	kw                  []string
 }
@@ -575,9 +576,10 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		add(tx.recent, rows)
 	}
 	var acts []palRow
+	wsID, _ := a.palWorkspace()
 	for i := range paletteActions {
 		it := &paletteActions[i]
-		if it.win98 && !retro {
+		if it.win98 && !retro || it.needsWs && wsID == "" {
 			continue
 		}
 		if palMatch(it.id, it.kw, search) {
@@ -773,6 +775,10 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.palRun("open-references", it.tr)
 	case "action:prompt-apps":
 		a.palRun("open-prompt-apps-manager", it.tr)
+	case "action:find-file":
+		a.ux17FilePicker()
+	case "action:project-search":
+		a.ux18ToggleSearch()
 	case "action:minesweeper":
 		a.palRun("open-minesweeper", it.tr)
 	case "action:quick-chat":
@@ -784,6 +790,17 @@ func (a *App) paletteAction(it *paletteActionItem) {
 	default:
 		a.palRun(it.id, it.tr)
 	}
+}
+
+// T3Code's palette lists its file picker and project search; these are
+// native only, so not in palette_gen.go.
+func init() {
+	paletteActions = append(paletteActions,
+		paletteActionItem{id: "action:find-file", labelKey: "settings.keybindings.filePicker.label", label: "Find File",
+			keywords: []string{"file", "open", "find", "go to", "picker"}, icon: piFileCode, needsWs: true},
+		paletteActionItem{id: "action:project-search", labelKey: "settings.keybindings.projectSearch.label", label: "Search in Project",
+			keywords: []string{"search", "grep", "find", "contents", "project", "text"}, icon: piSearch, needsWs: true},
+	)
 }
 
 // palOpenBeside opens a thread as a split pane right of the current one.
