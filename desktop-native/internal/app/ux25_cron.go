@@ -188,9 +188,14 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 						}
 						g4Text(c, j.Name, textSm, 16.25, 500, fg).MaxLines(1).Ellipsis("…")
 						meta := cronSchedule(j)
+						if j.NextRunAt != nil {
+							if t := sbParseTime(*j.NextRunAt); t.After(now) {
+								meta += " · " + T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now))
+							}
+						}
 						if j.LastRunAt != nil {
 							if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
-								meta += " · " + T("settings.cron.lastRun", "Last run {{time}}", "time", sbFormatDistance(t, now))
+								meta += " · " + T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now))
 							}
 						} else {
 							meta += " · " + T("settings.cron.neverRun", "Not run yet")
@@ -296,7 +301,7 @@ func cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now
 				ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(dot).Shrink(0)
 				when := ""
 				if t := sbParseTime(r.StartedAt); !t.IsZero() {
-					when = sbFormatDistance(t, now)
+					when = g4T("settings.cron.ago", "{{time}} ago", "time", sbFormatDistance(t, now))
 					if r.CompletedAt != nil {
 						if e := sbParseTime(*r.CompletedAt); !e.IsZero() && e.After(t) {
 							when += " · " + cronDur(e.Sub(t))

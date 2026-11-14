@@ -29,7 +29,7 @@ func TestUx25CronPage(t *testing.T) {
 		}
 		if r.Method == "GET" && r.URL.Path == "/api/cron/jobs" {
 			w.Write([]byte(`[
-{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","payload":{"threadId":"t9"},"enabled":true,"lastRunAt":null,"lastRunResult":null,"runCount":2},
+{"id":"j1","name":"Inbox digest","scheduleType":"every","schedule":"30m","payload":{"threadId":"t9"},"enabled":true,"nextRunAt":"2999-01-01T00:00:00Z","lastRunAt":null,"lastRunResult":null,"runCount":2},
 {"id":"j2","name":"Old style","scheduleType":"every","schedule":{"every":"1h"},"enabled":false,"lastRunAt":"2026-11-14T08:00:00.000Z","lastRunResult":"Done.\nmore","runCount":3}]`))
 			return
 		}
@@ -49,7 +49,7 @@ func TestUx25CronPage(t *testing.T) {
 		}
 	}
 	frames()
-	for _, s := range []string{"Inbox digest", "Old style", "Every 1h", "Done."} {
+	for _, s := range []string{"Inbox digest", "Old style", "Every 1h", "Done.", "Next run in", " ago"} {
 		if !tt.HasText(s) && !strings.Contains(strings.Join(tt.Texts(), "|"), s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
+import { cronNextRunAt } from './services/cronNextRun';
 import './ws-proxy-patch';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
@@ -8536,7 +8537,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Cron Jobs API
         this.app.get('/api/cron/jobs', (_req, res) => {
             if (!this.cronService) return res.json([]);
-            res.json(this.cronService.listJobs());
+            const now = Date.now();
+            res.json(this.cronService.listJobs().map(job => ({ ...job, nextRunAt: cronNextRunAt(job, now) })));
         });
         this.app.post('/api/cron/jobs', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });

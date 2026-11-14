@@ -20,6 +20,7 @@ type CronJob struct {
 	LastRunAt     *string        `json:"lastRunAt"`
 	LastRunResult *string        `json:"lastRunResult"`
 	RunCount      int            `json:"runCount"`
+	NextRunAt     *string        `json:"nextRunAt"` // when the server knows it
 }
 
 type CronJobPayload struct {
