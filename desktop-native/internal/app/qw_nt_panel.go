@@ -441,7 +441,9 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 		frame.Jump(qwNtEnterKey{}, 0)
 		frame.Jump(qwNtDragKey{}, 0)
 		frame.Jump(qwNtStackKey{}, qwNtStackOffset(it.index))
-		time.AfterFunc(30*time.Millisecond, qwNtChime)
+		if a.d1NotificationSoundEnabled() { // d1_herdr_notify.go: Settings > General switch
+			time.AfterFunc(30*time.Millisecond, qwNtChime)
+		}
 		if truthy(a.settingAt("tts.readNotifications")) {
 			parts := []string{}
 			for _, s := range []string{it.n.Title, it.n.Message} {

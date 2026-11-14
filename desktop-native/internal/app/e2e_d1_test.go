@@ -6,7 +6,7 @@ package app
 //   - TestE2ED1Ambient*: 2cdc7e3e, looping indicators rest in a background
 //     window, the shared clock slows to 10 fps, shimmers share one phase,
 //     the herdr "needs input" ping stops after 4 pulses.
-//   - TestE2ED1HerdrNotify: ce7e9fa3, General › Agent notifications.
+//   - TestE2ED1HerdrNotify: ce7e9fa3, General › Notifications.
 //   - TestE2ED1HdsBrowse: f660c43b, New workspace › Choose….
 //   - TestE2ED1LongImage: ecab774a, a long image attached as slices.
 
@@ -181,7 +181,7 @@ func TestE2ED1AmbientPhase(t *testing.T) {
 	}
 }
 
-// TestE2ED1HerdrNotify: General › Agent notifications, on by default; off
+// TestE2ED1HerdrNotify: General › Notifications, on by default; off
 // is saved and gates the herdr desktop alerts.
 func TestE2ED1HerdrNotify(t *testing.T) {
 	base := os.Getenv("ALMA_E2E_URL")
@@ -215,14 +215,14 @@ func TestE2ED1HerdrNotify(t *testing.T) {
 	}
 	const label = "Notify when an agent asks or finishes"
 	for i := 0; i < 40; i++ {
-		if r, ok := tt.Find("Agent notifications"); ok && r.Y > 60 && r.Y < 500 {
+		if r, ok := tt.Find(label); ok && r.Y > 60 && r.Y < 500 {
 			break
 		}
 		tt.Scroll(600, 400, 0, 120)
 		settle(60 * time.Millisecond)
 	}
-	if _, ok := tt.Find("Agent notifications"); !ok {
-		t.Fatalf("no Agent notifications card: %v", tt.Texts())
+	if _, ok := tt.Find(label); !ok {
+		t.Fatalf("no Notifications card: %v", tt.Texts())
 	}
 	tt.Move(1, 1)
 	settle(1400 * time.Millisecond)

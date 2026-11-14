@@ -12,7 +12,10 @@ import (
 func (s *settingsWindow) d1HerdrNotifyCard(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	a2Card("settings-general-herdr-notifications", c.Key("herdr-notifications"), p, func() { // a2_anchor.go
-		sH3(c, p, T("herdr.notify.settingTitle", "Agent notifications"), 13)
+		sH3(c, p, T("herdr.notify.settingTitle", "Notifications"), 13)
+		s.switchRow(c, p, "general.notificationSound",
+			T("herdr.notify.sound", "Notification sound"),
+			T("herdr.notify.soundDesc", "Play a chime when a notification appears."))
 		s.switchRow(c, p, "general.herdrNotifications",
 			T("herdr.notify.setting", "Notify when an agent asks or finishes"),
 			T("herdr.notify.settingDesc", "Show a desktop notification when a herdr agent needs your input or finishes a turn. Turn off if your agent (for example Claude Code) already notifies you."))
@@ -28,5 +31,16 @@ func (a *App) d1HerdrNotificationsEnabled() bool {
 		return true
 	}
 	v, ok := g["herdrNotifications"].(bool)
+	return !ok || v
+}
+
+// d1NotificationSoundEnabled is the saved general.notificationSound,
+// default on: the chime a notification card plays as it appears.
+func (a *App) d1NotificationSoundEnabled() bool {
+	g, _ := a.settingsTree["general"].(map[string]any)
+	if g == nil {
+		return true
+	}
+	v, ok := g["notificationSound"].(bool)
 	return !ok || v
 }

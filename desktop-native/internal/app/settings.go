@@ -358,6 +358,7 @@ var settingsDefaults = map[string]any{
 	"general.windowsShell": "auto",
 
 	"general.herdrNotifications": true, // d1_herdr_notify.go: default on
+	"general.notificationSound":  true, // d1_herdr_notify.go: default on
 }
 
 // save is handleSave: the changed top-level sections go back to the
