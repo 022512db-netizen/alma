@@ -96,6 +96,9 @@ func (a *App) ux7Commit(g *ux7Group) {
 	}
 	g.done = true
 	a.ux7Drop(g)
+	for _, id := range g.ids {
+		a.uxDraftForget(id)
+	}
 	c, ids := a.client, slices.Clone(g.ids)
 	go func() {
 		for _, id := range ids {
@@ -142,6 +145,7 @@ func (a *App) ux7Flush() {
 		}
 		g.done = true
 		for _, id := range g.ids {
+			a.uxDraftForget(id)
 			_ = a.client.DeleteThread(ctx, id)
 		}
 	}

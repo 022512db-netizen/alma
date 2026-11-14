@@ -56,7 +56,12 @@ func TestUx7UndoDelete(t *testing.T) {
 		t.Fatal("Undo left the tombstone")
 	}
 
-	// A batch: one toast, then both go when it leaves.
+	// A batch: one toast, then both go when it leaves, their drafts with
+	// them; a kept thread's draft stays.
+	a.draft = map[string]string{"b": "half a thought", "a": "keep me"}
+	d := a.uxDrafts()
+	d.all["b"] = uxDraft{Text: "half a thought"}
+	d.all["a"] = uxDraft{Text: "keep me"}
 	a.toasts = nil
 	a.deleteThread("b")
 	a.deleteThread("c")
@@ -71,6 +76,9 @@ func TestUx7UndoDelete(t *testing.T) {
 	mu.Unlock()
 	a.toasts[0].removed = time.Now()
 	drain(posted, 300*time.Millisecond, func() bool { mu.Lock(); defer mu.Unlock(); return len(deleted) == 2 })
+	if _, ok := a.draft["b"]; ok || d.all["b"].Text != "" || a.draft["a"] != "keep me" || d.all["a"].Text != "keep me" {
+		t.Fatalf("drafts after delete: %v %v", a.draft, d.all)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if strings.Join(deleted, ",") != "b,c" {

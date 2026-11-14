@@ -98,6 +98,21 @@ func (a *App) uxDraftSave(key, text string) {
 	d.timer = time.AfterFunc(uxDraftDebounce, func() { artPrefSet(uxDraftsKey, snap) })
 }
 
+// uxDraftForget drops a deleted thread's unsent text, kept and saved
+// alike (T3Code #29564): it has no composer to come back to.
+func (a *App) uxDraftForget(key string) {
+	delete(a.draft, key)
+	d := a.uxDrafts()
+	if _, ok := d.all[key]; !ok {
+		return
+	}
+	d.seen[key] = true
+	sub, edit := a.cmp.submitting, a.cmp.editID
+	a.cmp.submitting, a.cmp.editID = false, ""
+	a.uxDraftSave(key, "")
+	a.cmp.submitting, a.cmp.editID = sub, edit
+}
+
 // uxDraftTrim copies the drafts, the newest uxDraftCap of them.
 func uxDraftTrim(all map[string]uxDraft) map[string]uxDraft {
 	keys := make([]string, 0, len(all))
