@@ -271,7 +271,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	}
 	a.ux20RowMenuKey(row, id) // ux20_menukeys.go
 	if row.Clicked() && a.current != id {
-		a.navigate(id)
+		a.ux21OpenRow(id)
 	}
 	if row.DoubleClicked() {
 		a.renaming, a.renameText = id, title

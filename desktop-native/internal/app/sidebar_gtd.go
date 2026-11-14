@@ -586,7 +586,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				}
 				s.lastSel = it.flat
 			} else if a.current != id {
-				a.navigate(id)
+				a.ux21OpenRow(id)
 			}
 		}
 		if !sel && row.DoubleClicked() {

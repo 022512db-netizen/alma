@@ -693,7 +693,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		}
 	})
 	if row.Clicked() && !active {
-		a.navigate(id)
+		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
 		b := row.Bounds()
@@ -1099,7 +1099,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		a.sbOpenMenu(id, b.X+x, b.Y+y)
 	}
 	if row.Clicked() && !active {
-		a.navigate(id)
+		a.ux21OpenRow(id)
 	}
 	if row.DoubleClicked() {
 		a.renaming, a.renameText = id, title
