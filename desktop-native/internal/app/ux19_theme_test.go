@@ -68,4 +68,15 @@ func TestUx19ThemePicker(t *testing.T) {
 	if a.th.open {
 		t.Fatal("⌘⌥A did not close it")
 	}
+
+	// The palette lists it too.
+	a.openPalette()
+	frames()
+	tt.Type("choose theme")
+	frames()
+	tt.Key(0, ui.KeyEnter)
+	frames()
+	if a.pal.open || !a.th.open {
+		t.Fatalf("palette: open %v, picker %v", a.pal.open, a.th.open)
+	}
 }

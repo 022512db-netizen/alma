@@ -22,6 +22,7 @@ const (
 
 type thState struct {
 	open, was bool
+	req       bool // asked for from the palette
 	openedAt  time.Time
 	focused   bool
 	query     string
@@ -186,6 +187,12 @@ func (a *App) ux19Save(name string) {
 // themePicker is the overlay.
 func (a *App) themePicker(c *ui.Context, p *theme.Palette) {
 	s := &a.th
+	if s.req {
+		s.req = false
+		if !s.open {
+			a.ux19ToggleThemes(a.ux19Dark(c))
+		}
+	}
 	if !s.open {
 		s.was = false
 		return

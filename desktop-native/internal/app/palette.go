@@ -779,6 +779,8 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.ux17FilePicker()
 	case "action:project-search":
 		a.ux18ToggleSearch()
+	case "action:choose-theme":
+		a.th.req = true // themePicker opens it, knowing the mode
 	case "action:minesweeper":
 		a.palRun("open-minesweeper", it.tr)
 	case "action:quick-chat":
@@ -800,6 +802,8 @@ func init() {
 			keywords: []string{"file", "open", "find", "go to", "picker"}, icon: piFileCode, needsWs: true},
 		paletteActionItem{id: "action:project-search", labelKey: "settings.keybindings.projectSearch.label", label: "Search in Project",
 			keywords: []string{"search", "grep", "find", "contents", "project", "text"}, icon: piSearch, needsWs: true},
+		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose Theme",
+			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
 	)
 }
 
