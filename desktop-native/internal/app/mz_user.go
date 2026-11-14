@@ -56,9 +56,16 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 	if !draws {
 		return txt
 	}
-	bubble := a.mpUserBubble(c, m, ui.Column(c).Padding(9.75, 13).Radius(24, 4, 24, 24).Background(p.ChatUserBg).TextColor(p.ChatUserFg).
-		MaxWidthPercent(80).Clip()) // mp_messages.go: floatIn
-	w3Bubble(bubble, p) // w3_retro.go
+	// ux24_filecards.go: attachments alone stand without a bubble.
+	bare := !hasVoice && q == nil && ux24AttachOnly(m)
+	var bubble ui.Element
+	if bare {
+		bubble = a.mpUserBubble(c, m, ui.Column(c).AlignItems(ui.End).TextColor(p.Foreground).MaxWidthPercent(80))
+	} else {
+		bubble = a.mpUserBubble(c, m, ui.Column(c).Padding(9.75, 13).Radius(24, 4, 24, 24).Background(p.ChatUserBg).TextColor(p.ChatUserFg).
+			MaxWidthPercent(80).Clip()) // mp_messages.go: floatIn
+		w3Bubble(bubble, p) // w3_retro.go
+	}
 	bubble.Children(func() {
 		if hasVoice {
 			// The voice note: its capsule, the transcript under it in
@@ -84,7 +91,9 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 				a.msgFilePart(c, p, ts, m, k)
 			}
 		}
-		a.mpUserSheen(c, m, bubble) // mp_messages.go
+		if !bare {
+			a.mpUserSheen(c, m, bubble) // mp_messages.go
+		}
 	})
 	return txt
 }
@@ -148,7 +157,7 @@ func (a *App) mzUserPathChip(c *ui.Context, p *theme.Palette, path string) {
 		ui.Box(c).Padding(6.5).Radius(3.25).Background(p.Background.Alpha(.5)).Children(func() {
 			ui.Icon(c, msgFileIcon(msgFileKind(name))).Size(16.25, 16.25)
 		})
-		ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).MaxLines(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
+		ux24CardText(c, p, name, ux24FileMeta(name, ux24PathSize(path)), false) // ux24_filecards.go
 	})
 }
 

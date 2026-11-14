@@ -395,7 +395,7 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			ui.Box(c).Padding(6.5).Radius(3.25).Background(p.Background.Alpha(.5)).Children(func() {
 				ui.Icon(c, msgFileIcon(msgFileKind(name))).Size(16.25, 16.25)
 			})
-			ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).MaxLines(1).Grow(1).TextAlign(ui.Start)
+			ux24CardText(c, p, name, ux24FileMeta(name, ux24DataSize(pt.URL)), true) // ux24_filecards.go
 			if strings.HasPrefix(pt.URL, "data:") {
 				a.fa1DataDownload(c, p, name, pt.URL) // fa1_media.go: the Download button
 			}
