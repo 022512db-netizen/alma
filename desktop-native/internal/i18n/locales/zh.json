@@ -4018,6 +4018,7 @@
         "taskFallback": "任务",
         "focus": {
             "workingFor": "已工作 {{seconds}} 秒",
+            "workingForDuration": "已工作 {{duration}}",
             "working": "工作中",
             "showSteps": "展开步骤",
             "hideSteps": "收起步骤",

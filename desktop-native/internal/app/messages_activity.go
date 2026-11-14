@@ -190,12 +190,7 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 		}
 		msgMeta(m, "usage", &usage)
 		if ms := usage.TTFT + usage.Streaming; ms >= 1000 {
-			sec := int(math.Round(ms / 1000))
-			if sec < 60 {
-				d.workedFor = fmt.Sprintf("%ds", sec)
-			} else {
-				d.workedFor = fmt.Sprintf("%dm %ds", sec/60, sec%60)
-			}
+			d.workedFor = fmtElapsed(int64(math.Round(ms / 1000)))
 		}
 	}
 	// End resources: the explicit ones, then the files written or edited.

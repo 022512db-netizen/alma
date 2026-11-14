@@ -764,7 +764,7 @@ func (a *App) cvFocusActivityCard(c *ui.Context, p *theme.Palette, current strin
 		label := i18n.T("activity.focus.working", "Working")
 		if startedAt > 0 {
 			sec := max(0, (nowMs()-startedAt)/1000)
-			label = i18n.T("activity.focus.workingFor", "Working for {{seconds}}s", "seconds", strconv.FormatInt(sec, 10))
+			label = i18n.T("activity.focus.workingForDuration", "Working for {{duration}}", "duration", fmtElapsed(sec))
 			c.After(time.Duration(1000-(nowMs()-startedAt)%1000) * time.Millisecond)
 		}
 		b := ui.ButtonBase(c.Key("cv-focus-head")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Padding(8.125, 13, 3.25, 13)

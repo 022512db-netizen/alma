@@ -4028,6 +4028,7 @@
         "taskFallback": "Task",
         "focus": {
             "workingFor": "Working for {{seconds}}s",
+            "workingForDuration": "Working for {{duration}}",
             "working": "Working",
             "showSteps": "Show steps",
             "hideSteps": "Hide steps",

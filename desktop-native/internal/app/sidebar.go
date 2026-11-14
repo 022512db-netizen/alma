@@ -216,6 +216,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
 				m1TitleDecorate(c, p, tt, id, title, false, false) // m1_title.go: thinking shimmer, typewriter caret
 				a.gwcRedact(tt, fg, gwcBar)
+				ux9TitleTip(c, row, tt, title)
 			}
 			m := sbThreadMeta(t)
 			if m.TeamShared != nil && m.TeamShared != false {

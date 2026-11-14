@@ -3872,6 +3872,7 @@
         "taskFallback": "タスク",
         "focus": {
             "workingFor": "{{seconds}}秒 作業中",
+            "workingForDuration": "{{duration}} 作業中",
             "working": "作業中",
             "showSteps": "ステップを表示",
             "hideSteps": "ステップを隠す",
