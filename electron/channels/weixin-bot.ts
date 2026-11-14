@@ -15,6 +15,7 @@ import { promisify } from 'util';
 import { BoundedSeenSet } from './inbound-dedupe';
 import { RecentTextStore, idsOf, parseWeixinJson, quoteContext } from './weixin-ref';
 import { app } from 'electron';
+import { authEndpoint } from '../auth-endpoint';
 
 const execFileAsync = promisify(execFile);
 
@@ -229,7 +230,8 @@ async function apiGet(url: string, headers?: Record<string, string>, timeoutMs =
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const res = await fetch(url, {
+        // The QR login endpoints; contract tests point them at a mock (B95).
+        const res = await fetch(authEndpoint(url), {
             method: 'GET',
             headers: { 'X-WECHAT-UIN': randomWechatUIN(), ...headers },
             signal: controller.signal,
@@ -1102,6 +1104,30 @@ export class WeixinBot {
     async doLogout(): Promise<void> {
         await this.stop();
         clearCredentials();
+        this.credentials = null;
+        this.loggedIn = false;
+        this.qrUrl = null;
+        this.qrToken = null;
+        this.contextTokens.clear();
+    }
+
+    /**
+     * go-bridge(b95): the Go server ran the QR login and saved credentials.json;
+     * take them up as pollLoginStatus's confirm would, then run the loop.
+     */
+    async adoptGoLogin(): Promise<void> {
+        const creds = loadCredentials();
+        if (!creds) return;
+        this.credentials = creds;
+        this.loggedIn = true;
+        this.tokenStale = false;
+        this.loginInProgress = false;
+        await this.start();
+    }
+
+    /** go-bridge(b95): doLogout's in-memory half; the Go server removes the files. */
+    async forgetLoginForGo(): Promise<void> {
+        await this.stop();
         this.credentials = null;
         this.loggedIn = false;
         this.qrUrl = null;

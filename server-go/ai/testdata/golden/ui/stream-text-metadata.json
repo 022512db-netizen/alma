@@ -1,0 +1,161 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "finish",
+        "reason": "stop"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hi",
+          "state": "done"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "msg-gen",
+        "metadata": {
+          "kind": "finish",
+          "reason": "stop"
+        },
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "Hi",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "finishReason": "stop"
+  },
+  "sse": "data: {\"type\":\"start\",\"messageMetadata\":{\"kind\":\"start\"},\"messageId\":\"msg-gen\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"0\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"0\",\"delta\":\"Hi\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"0\"}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"message-metadata\",\"messageMetadata\":{\"kind\":\"step\"}}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"stop\",\"messageMetadata\":{\"kind\":\"finish\",\"reason\":\"stop\"}}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "start"
+      },
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "start"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "start"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hi",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "start"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hi",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "step"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hi",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "msg-gen",
+      "metadata": {
+        "kind": "finish",
+        "reason": "stop"
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hi",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Hi"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

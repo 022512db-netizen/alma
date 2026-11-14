@@ -1,0 +1,36 @@
+{
+  "api": "chat",
+  "mode": "generate",
+  "modelId": "gpt-4o",
+  "settings": {},
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "c4",
+      "created": 1700000300,
+      "model": "gpt-4o",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "length",
+          "message": {
+            "role": "assistant",
+            "content": "Hel"
+          }
+        }
+      ]
+    }
+  }
+}

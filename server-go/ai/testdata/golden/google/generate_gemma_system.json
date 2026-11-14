@@ -1,0 +1,43 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Hi"
+      }
+    ],
+    "finishReason": {
+      "unified": "length",
+      "raw": "MAX_TOKENS"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "google": {
+        "promptFeedback": null,
+        "groundingMetadata": null,
+        "urlContextMetadata": null,
+        "safetyRatings": null,
+        "usageMetadata": null,
+        "finishMessage": null,
+        "serviceTier": null
+      }
+    },
+    "warnings": [],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemma-3-27b-it:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"thinkingConfig\":{\"thinkingBudget\":0}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Rule one.\\n\\nRule two.\\n\\n\"},{\"text\":\"Hello\"}]}]}"
+    }
+  ]
+}

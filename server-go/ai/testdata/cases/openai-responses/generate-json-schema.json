@@ -1,0 +1,15 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [{"role": "user", "content": [{"type": "text", "text": "JSON please"}]}],
+    "responseFormat": {"type": "json", "name": "person", "description": "A person", "schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"], "additionalProperties": false}},
+    "providerOptions": {"openai": {"textVerbosity": "low", "strictJsonSchema": false}}
+  },
+  "response": {
+    "json": {
+      "id": "resp_j", "created_at": 1741257734, "model": "gpt-4o",
+      "output": [{"id": "msg_j", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{\"name\":\"Ada\"}", "annotations": []}]}],
+      "usage": {"input_tokens": 9, "output_tokens": 6}
+    }
+  }
+}

@@ -1,0 +1,103 @@
+// Package nodebridge tells the Node server about what the Go server did
+// that Node keeps in memory: a settings row the Go server wrote, a phone
+// request the Go server answered. The endpoints live under /__alma_go/ in
+// electron/server.ts (setupGoBridgeRoutes), exist only when the Go server
+// launched Node, and check the per-launch secret both share (sent in
+// X-Alma-Go-Secret). The proxy never forwards /__alma_go/ from outside.
+package nodebridge
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// SecretHeader carries the per-launch secret.
+const SecretHeader = "X-Alma-Go-Secret"
+
+// Client calls the bridge.
+type Client struct {
+	Addr   func() string // Node's host:port
+	Secret string
+	HTTP   *http.Client
+
+	mu        sync.Mutex
+	lastPhone time.Time
+}
+
+// New returns a bridge client.
+func New(addr func() string, secret string) *Client {
+	return &Client{Addr: addr, Secret: secret, HTTP: &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{Proxy: nil, IdleConnTimeout: 4 * time.Second},
+	}}
+}
+
+func (c *Client) post(ctx context.Context, path string, body any) error {
+	return c.postBytes(ctx, path, jsonx.Marshal(body))
+}
+
+// postBytes is post with the JSON body already encoded.
+func (c *Client) postBytes(ctx context.Context, path string, body []byte) error {
+	addr := c.Addr()
+	if addr == "" {
+		return fmt.Errorf("nodebridge: Node server is not running")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(SecretHeader, c.Secret)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("nodebridge: %s: HTTP %d %s", path, resp.StatusCode, msg)
+	}
+	return nil
+}
+
+// SettingsWritten runs Node's after-write effects for a settings row the Go
+// server saved: caches first (network, shell, auto-download, agent and tool
+// state), then restarts of what a changed section drives (channel bots,
+// device name, relay, team).
+func (c *Client) SettingsWritten(ctx context.Context, previous, current *jsonx.Object) error {
+	b := jsonx.NewObject()
+	b.Set("previous", previous)
+	b.Set("current", current)
+	return c.post(ctx, "/__alma_go/settings-written", b)
+}
+
+// SettingsReset runs Node's after-reset effects.
+func (c *Client) SettingsReset(ctx context.Context) error {
+	b := jsonx.NewObject()
+	b.Set("reset", true)
+	return c.post(ctx, "/__alma_go/settings-written", b)
+}
+
+// PhoneSeen tells Node a phone talked to the Go server (Remote Access
+// presence); fire-and-forget, at most once a second.
+func (c *Client) PhoneSeen() {
+	c.mu.Lock()
+	if time.Since(c.lastPhone) < time.Second {
+		c.mu.Unlock()
+		return
+	}
+	c.lastPhone = time.Now()
+	c.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.post(ctx, "/__alma_go/phone-seen", jsonx.NewObject())
+	}()
+}

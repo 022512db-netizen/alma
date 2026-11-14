@@ -95,8 +95,12 @@ export class HeartbeatService {
     // Track last proactive patrol reply time per group
     private lastPatrolReply: Map<number | string, number> = new Map();
 
-    constructor(port: number) {
+    /** The interval lives elsewhere (the Go server), which calls runTick(). */
+    private readonly externalTimer: boolean;
+
+    constructor(port: number, opts: { externalTimer?: boolean } = {}) {
         this.port = port;
+        this.externalTimer = !!opts.externalTimer;
     }
 
     /**
@@ -164,8 +168,10 @@ export class HeartbeatService {
         // Connect WebSocket to trigger agent turns
         this.connectWebSocket();
 
-        const intervalMs = this.config.intervalMinutes * 60 * 1000;
-        this.timer = setInterval(() => this.tick(), intervalMs);
+        if (!this.externalTimer) {
+            const intervalMs = this.config.intervalMinutes * 60 * 1000;
+            this.timer = setInterval(() => this.tick(), intervalMs);
+        }
         console.log(`[Heartbeat] Started (every ${this.config.intervalMinutes}m, active ${this.config.activeHoursStart}-${this.config.activeHoursEnd})`);
     }
 
@@ -373,6 +379,11 @@ export class HeartbeatService {
         } catch (err) {
             console.error('[Heartbeat] Failed to process response:', err);
         }
+    }
+
+    /** One heartbeat, when the timer is external. */
+    runTick(): Promise<void> {
+        return this.tick();
     }
 
     /**

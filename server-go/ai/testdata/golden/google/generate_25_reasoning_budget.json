@@ -1,0 +1,45 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok"
+      }
+    ],
+    "finishReason": {
+      "unified": "error",
+      "raw": "MALFORMED_FUNCTION_CALL"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "google": {
+        "promptFeedback": null,
+        "groundingMetadata": null,
+        "urlContextMetadata": {
+          "urlMetadata": []
+        },
+        "safetyRatings": null,
+        "usageMetadata": null,
+        "finishMessage": "bad call",
+        "serviceTier": null
+      }
+    },
+    "warnings": [],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"responseMimeType\":\"application/json\",\"thinkingConfig\":{\"thinkingBudget\":19661}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Q\"}]},{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"shot\",\"args\":{}}}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"shot\",\"response\":{\"name\":\"shot\",\"content\":\"t\"}}},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}},{\"text\":\"Tool executed successfully and returned this image as a response\"},{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"JVBERi0=\"}},{\"text\":\"Tool executed successfully and returned this file as a response\"}]}]}"
+    }
+  ]
+}

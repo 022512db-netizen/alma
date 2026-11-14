@@ -1,0 +1,103 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "tool type: provider"
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "gpt-4o-2024-08-06",
+      "timestamp": "2024-03-25T09:06:38.000Z"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{\"ci"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "ty\":\"SF\"}"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_2",
+      "toolName": "time"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_2",
+      "delta": "{}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "weather",
+      "input": "{\"city\":\"SF\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_2",
+      "toolName": "time",
+      "input": "{}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "tool_calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 30,
+          "noCache": 30,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 12,
+          "text": 12,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 30,
+          "completion_tokens": 12,
+          "total_tokens": 42
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://proxy.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4.1\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather in SF and the time?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false},\"strict\":true}},{\"type\":\"function\",\"function\":{\"name\":\"time\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"weather\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

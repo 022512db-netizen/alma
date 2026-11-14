@@ -1,0 +1,3794 @@
+{
+  "snapshots": [
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "think",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s2"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hel",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "input-streaming",
+          "title": "Weather",
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "input-streaming",
+          "title": "Weather",
+          "input": {
+            "city": "Ber"
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "input-streaming",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "input-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 1
+          },
+          "preliminary": true,
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "input-streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "input-streaming",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "input-available",
+          "input": {
+            "city": "Paris"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "approval-requested",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "signature": "sig"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "approval-responded",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "input-available",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "providerExecuted": true
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "input-available",
+          "input": {
+            "city": "Rome"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "approval-requested",
+          "input": {
+            "city": "Rome"
+          },
+          "approval": {
+            "id": "ap2",
+            "isAutomatic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "approval-responded",
+          "input": {
+            "city": "Rome"
+          },
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1,
+          "y": 2
+        },
+        "b": [
+          1
+        ]
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1,
+          "y": 2
+        },
+        "b": [
+          1
+        ]
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1,
+          "y": 2
+        },
+        "b": [
+          1
+        ]
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "Bye",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1,
+          "y": 2
+        },
+        "b": [
+          1
+        ]
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "Bye",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "metadata": {
+        "a": 1,
+        "nested": {
+          "x": 1,
+          "y": 2
+        },
+        "b": [
+          1
+        ],
+        "done": true
+      },
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "thinking",
+          "providerMetadata": {
+            "p": {
+              "sig": "s3"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "title": "Weather",
+          "input": {
+            "city": "Berlin"
+          },
+          "output": {
+            "t": 2
+          },
+          "callProviderMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "c2",
+          "state": "output-error",
+          "input": "{\"a\":",
+          "errorText": "bad json"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c3",
+          "state": "output-denied",
+          "input": {
+            "city": "Paris"
+          },
+          "approval": {
+            "id": "ap1",
+            "approved": false,
+            "reason": "no",
+            "signature": "sig"
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "c4",
+          "state": "output-error",
+          "toolMetadata": {
+            "k": "v"
+          },
+          "input": null,
+          "errorText": "boom",
+          "providerExecuted": true,
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c5",
+          "state": "output-available",
+          "input": {
+            "city": "Rome"
+          },
+          "output": null,
+          "approval": {
+            "id": "ap2",
+            "approved": true,
+            "isAutomatic": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "data-weather",
+          "id": "d1",
+          "data": {
+            "temp": 2
+          }
+        },
+        {
+          "type": "data-note",
+          "data": "plain"
+        },
+        {
+          "type": "data-note",
+          "data": "plain2"
+        },
+        {
+          "type": "data-keep",
+          "id": "k1",
+          "data": null,
+          "transient": false
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s1",
+          "url": "https://example.com",
+          "title": "Ex"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "s2",
+          "mediaType": "application/pdf",
+          "title": "Doc",
+          "filename": "d.pdf"
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "url": "data:image/png;base64,AAAA",
+          "providerMetadata": {
+            "p": {
+              "sig": "s1"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "mediaType": "image/png",
+          "url": "https://example.com/r.png"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "cmp"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "Bye",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": []
+}

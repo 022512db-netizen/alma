@@ -203,7 +203,15 @@ function isNotUsersClaude(file: string): boolean {
     const owned = [path.join(os.homedir(), '.alma')];
     const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
     if (resourcesPath) owned.push(resourcesPath);
-    if (owned.some(dir => r.startsWith(norm(dir)))) return true;
+    // Both sides resolved: a home under a symlink (macOS /var is /private/var) still owns its ~/.alma.
+    const resolved = (dir: string) => {
+        try {
+            return realpathSync(dir);
+        } catch {
+            return dir;
+        }
+    };
+    if (owned.some(dir => r.startsWith(norm(dir)) || r.startsWith(norm(resolved(dir))))) return true;
     return /[\\/]@anthropic-ai[\\/]claude-agent-sdk[^\\/]*[\\/]/i.test(real);
 }
 

@@ -242,6 +242,25 @@ export class WeixinBridge {
         return this.bot;
     }
 
+    /** go-bridge(b95): the bot, created as startLogin creates it. */
+    ensureBotForGo(): WeixinBot {
+        if (!this.bot) {
+            this.bot = new WeixinBot((conversationId, text, contextToken, media) => this.handleMessage(conversationId, text, contextToken, media));
+        }
+        return this.bot;
+    }
+
+    getBotForGo(): WeixinBot | null {
+        return this.bot;
+    }
+
+    /** go-bridge(b95): waitForLoginAndStart's WebSocket, before a Go login's loop starts. */
+    connectForGo(): void {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            this.connectWebSocket();
+        }
+    }
+
     // ── QR Login flow ──
 
     async startLogin(): Promise<void> {

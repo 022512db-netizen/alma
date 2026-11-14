@@ -1,0 +1,20 @@
+{
+  "error": {
+    "name": "AI_APICallError",
+    "message": "API key not valid. Please pass a valid API key.",
+    "statusCode": 400,
+    "isRetryable": false
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"x\"}]}]}"
+    }
+  ]
+}

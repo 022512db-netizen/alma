@@ -50,6 +50,11 @@ export function registerCaptureNativeHost(url: unknown, token: unknown): string 
     return null;
 }
 
+/** Forgets the host if it is still this one (the Go server's capture found it gone). */
+export function dropCaptureNativeHost(url: string, token: string): void {
+    if (host && host.url === url && host.token === token) host = null;
+}
+
 // powerSaveBlocker's started blockers (id -> prevent-display-sleep), held by
 // the native app while any is started; sent whole on every change and to a
 // newly registered host.

@@ -1,0 +1,26 @@
+vite detect -> 200 {"type":"bun-vite","command":"bun","defaultPort":5173}
+vite html-files -> 200 {"htmlFiles":["index.html"]}
+dev detect -> 200 {"type":"bun-dev","command":"bun","defaultPort":3000}
+dev html-files -> 200 {"htmlFiles":[]}
+static detect -> 200 {"type":"static","command":"","defaultPort":3000}
+static html-files -> 200 {"htmlFiles":["b.htm","docs/deep/y.html","docs/z.html","index.html"]}
+badjson detect -> 200 {"type":"static","command":"","defaultPort":3000}
+badjson html-files -> 200 {"htmlFiles":["sub/page.html"]}
+nulljson detect -> 200 {"type":"unknown","command":"","defaultPort":3000}
+nulljson html-files -> 200 {"htmlFiles":[]}
+empty detect -> 200 {"type":"unknown","command":"","defaultPort":3000}
+empty html-files -> 200 {"htmlFiles":[]}
+gone detect -> 200 {"type":"unknown","command":"","defaultPort":3000}
+gone html-files -> 200 {"htmlFiles":[]}
+missing detect -> 404 {"error":"Workspace not found"}
+  access-control-allow-origin: *
+  content-length: 31
+  content-type: application/json; charset=utf-8
+  etag: W/"1f-Gfq/MXT8ubShxj3uzuCYdopg5uk"
+  x-powered-by: Express
+missing html-files -> 404 {"error":"Workspace not found"}
+  access-control-allow-origin: *
+  content-length: 31
+  content-type: application/json; charset=utf-8
+  etag: W/"1f-Gfq/MXT8ubShxj3uzuCYdopg5uk"
+  x-powered-by: Express

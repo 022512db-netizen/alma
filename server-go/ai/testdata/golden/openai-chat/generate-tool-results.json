@@ -1,0 +1,60 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": "{\"city\":\"Paris\"}"
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_y",
+        "toolName": "time",
+        "input": ""
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "tool_calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 100,
+        "noCache": 100,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 20,
+        "text": 20,
+        "reasoning": 0
+      },
+      "raw": {
+        "prompt_tokens": 100,
+        "completion_tokens": 20,
+        "total_tokens": 120
+      }
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "warnings": [],
+    "response": {
+      "id": "chatcmpl-gen2",
+      "timestamp": "2024-03-25T09:06:41.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"Use tools.\"},{\"role\":\"user\",\"content\":\"Weather and time?\"},{\"role\":\"assistant\",\"content\":\"Let me check.\",\"tool_calls\":[{\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"}},{\"id\":\"call_b\",\"type\":\"function\",\"function\":{\"name\":\"time\",\"arguments\":\"{}\"}},{\"id\":\"call_c\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"NY\\\"}\"}},{\"id\":\"call_d\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"LA\\\"}\"}},{\"id\":\"call_e\",\"type\":\"function\",\"function\":{\"name\":\"time\",\"arguments\":\"{\\\"tz\\\":\\\"UTC\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_a\",\"content\":\"{\\\"temp\\\":18,\\\"unit\\\":\\\"C\\\"}\"},{\"role\":\"tool\",\"tool_call_id\":\"call_b\",\"content\":\"12:00\"},{\"role\":\"tool\",\"tool_call_id\":\"call_c\",\"content\":\"boom\"},{\"role\":\"tool\",\"tool_call_id\":\"call_d\",\"content\":\"nope\"},{\"role\":\"tool\",\"tool_call_id\":\"call_e\",\"content\":\"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"UTC noon\\\"}]\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_f\",\"type\":\"function\",\"function\":{\"name\":\"time\",\"arguments\":\"{}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_f\",\"content\":\"{\\\"code\\\":1}\"},{\"role\":\"user\",\"content\":\"And now?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false},\"strict\":true}},{\"type\":\"function\",\"function\":{\"name\":\"time\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"required\"}"
+    }
+  ]
+}

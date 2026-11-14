@@ -1,0 +1,62 @@
+state-idle 200 {"phase":"idle","brand":"feishu","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+start 200 {"phase":"pending_scan","brand":"feishu","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+state-app 200 {"phase":"pending_scan","brand":"feishu","verificationUrl":"https://open.feishu.cn/page/cli?code=app-feishu","qrDataUrl":"<png>","scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+state-user 200 {"phase":"pending_scan","brand":"feishu","verificationUrl":"https://accounts.feishu.cn/oauth/device?user_code=U1","qrDataUrl":"<png>","scanPurpose":"user","error":null,"configured":false,"appInfo":{"appId":"cli_feishu","appName":"Alma Test","brand":"feishu"},"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+state-connected 200 {"phase":"connected","brand":"feishu","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"user","error":null,"configured":true,"appInfo":{"appId":"cli_feishu","appName":"Alma Test","brand":"feishu"},"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+connect $ config init --new --brand feishu --name alma-feishu
+connect $ --profile alma-feishu auth login --no-wait --json --domain drive,docs,sheets,wiki
+connect $ --profile alma-feishu auth login --device-code dev-1
+status running=true
+status-lark running=false logFile=""
+send 200 {"ok":true,"messageId":"om_1"}
+send $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct1","msg_type":"text","content":"{\"text\":\"hello from the contract\"}"}
+send-long 200 {"ok":true,"messageId":"om_3"}
+send-long $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct1","msg_type":"text","content":"{\"text\":\"a long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of t... (20942 bytes)
+send-long $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct1","msg_type":"text","content":"{\"text\":\"\na long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of... (11820 bytes)
+send-none 400 {"error":"Message required"}
+send-lark 400 {"error":"Feishu bot not active"}
+send-refused 200 {"ok":true,"messageId":null}
+send-refused $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct2","msg_type":"text","content":"{\"text\":\"refused\"}"}
+photo 200 {"ok":true,"messageId":"om_media"}
+photo $ --profile alma-feishu im +messages-send --chat-id oc_ct1 --image ct-b95 cat.png --as bot
+photo $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct1","msg_type":"text","content":"{\"text\":\"look\"}"}
+file 200 {"ok":true,"messageId":"om_media"}
+file $ --profile alma-feishu im +messages-send --chat-id oc_ct1 --file ct-b95.pdf --as bot
+file-fallback 200 {"ok":true,"messageId":"om_5"}
+file-fallback $ --profile alma-feishu im +messages-send --chat-id oc_ct1 --file ct-b95.pdf --as bot
+file-fallback $ --profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_ct1","msg_type":"text","content":"{\"text\":\"the doc\n📎 ct-b95.pdf\"}"}
+photo-fails 200 {"ok":false,"messageId":null}
+photo-fails $ --profile alma-feishu im +messages-send --chat-id oc_ct1 --image ct-b95 cat.png --as bot
+photo-no-chat 400 {"error":"chatId required"}
+file-no-path 400 {"error":"filePath required"}
+reaction 200 {"ok":true}
+reaction $ --profile alma-feishu api POST /open-apis/im/v1/messages/om_1/reactions --as bot --data {"reaction_type":{"emoji_type":"THUMBSUP"}}
+reaction-none 400 {"error":"emoji required"}
+state groupHistory {"oc_ct1":[{"from":"Alma","isBot":true,"messageId":"om_1","text":"hello from the contract","timestamp":<ts>},{"from":"Alma","isBot":true,"messageId":"om_3","text":"a long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of the answer\na long line of the","timestamp":<ts>},{"from":"Alma","isBot":true,"messageId":"om_4","text":"look","timestamp":<ts>},{"from":"Alma","isBot":true,"text":"look","timestamp":<ts>},{"from":"Alma","isBot":true,"text"...
+state lastBotReplyTime {"oc_ct1":<ts>}
+state savedAt "<iso>"
+lark-start 200 {"phase":"pending_scan","brand":"lark","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+lark-pending 200 {"phase":"pending_scan","brand":"lark","verificationUrl":"https://open.lark.cn/page/cli?code=app-lark","qrDataUrl":"<png>","scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+lark-cancel 200 {"ok":true}
+lark-idle 200 {"phase":"idle","brand":"lark","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"app","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+lark $ config init --new --brand lark --name alma-lark
+disconnect 200 {"ok":true}
+disconnect $ --profile alma-feishu auth logout
+disconnect $ profile remove alma-feishu
+state-after 200 {"phase":"idle","brand":"feishu","verificationUrl":null,"qrDataUrl":null,"scanPurpose":"user","error":null,"configured":false,"appInfo":null,"cliVersion":"1.0.51","cliPath":"HOME/ghbin/lark-cli"}
+status stopped
+wx-status-before loggedIn=false
+wx-qrcode 200 {"qrcode":"<png>","expired":false,"loggedIn":false}
+wx-qrcode-again 200 {"qrcode":"<png>","expired":false,"loggedIn":false}
+wx-login > GET get_bot_qrcode?bot_type=3 uin=true client=""
+wx-login > GET get_qrcode_status?qrcode=ct%20qr%2F1 uin=true client="1"
+wx-credentials {\n  "bot_token": "ct-bot-token",\n  "base_url": "http://127.0.0.1:9",\n  "bot_id": "ct@im.bot",\n  "user_id": "ct@im.wechat"\n}
+wx-credentials mode 600
+wx-status-in loggedIn=true
+wx-qrcode-in 200 {"qrcode":null,"expired":false,"loggedIn":true}
+wx-logout 200 {"ok":true}
+wx-logout credentials.json gone=true
+wx-logout cursor.json gone=true
+wx-status-out loggedIn=false
+wx-qrcode-refused 500 {"error":"QR fetch ret=-1"}
+wx-refused > GET get_bot_qrcode?bot_type=3 uin=true client=""

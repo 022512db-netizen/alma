@@ -1,0 +1,27 @@
+{"type":"user","uuid":"u1","message":{"role":"user","content":"build it"}}
+{"type":"attachment","uuid":"q1","isSidechain":false,"timestamp":"2026-10-27T22:58:21.691Z","attachment":{"type":"queued_command","prompt":"use the gui<system-reminder>x</system-reminder>","commandMode":"prompt","origin":{"kind":"human"},"humanTurn":true}}
+{"type":"attachment","uuid":"q2","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b1</task-id>\n<summary>done</summary>\n</task-notification>","commandMode":"task-notification","origin":{"kind":"task-notification"}}}
+{"type":"attachment","uuid":"q3","attachment":{"type":"queued_command","prompt":"<task-notification>\n<summary>done</summary>\n</task-notification>","commandMode":"prompt"}}
+{"type":"attachment","uuid":"q4","attachment":{"type":"queued_command","prompt":"report","origin":{"kind":"peer"}}}
+{"type":"attachment","uuid":"q5","attachment":{"type":"queued_command","prompt":[{"type":"text","text":"[Image #1]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}],"commandMode":"prompt","origin":{"kind":"human"}}}
+{"type":"attachment","uuid":"q6","isSidechain":true,"attachment":{"type":"queued_command","prompt":"side","origin":{"kind":"human"}}}
+{"type":"attachment","attachment":{"type":"queued_command","prompt":"no uuid","commandMode":"prompt"},"timestamp":"2026-10-27T22:59:00.000Z"}
+{"type":"attachment","uuid":"q8","attachment":{"type":"queued_command","prompt":"/compact now","commandMode":"prompt"}}
+{"type":"attachment","uuid":"q9","attachment":{"type":"queued_command","prompt":"","commandMode":"prompt"}}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t1","sessionId":"s","content":"<task-notification>\n<task-id>b1</task-id>\n</task-notification>"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t2","sessionId":"s","content":"first"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t3","sessionId":"s","content":"second"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t4","sessionId":"s","content":"third"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t5","sessionId":"s","content":"<task-notification>\n<task-id>b1</task-id>\n</task-notification>"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"t6","sessionId":"s"}
+{"type":"queue-operation","operation":"remove","timestamp":"t7","sessionId":"s","content":"third","reason":"absorbed_mid_turn"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t8","sessionId":"s","content":"fourth<system-reminder>r</system-reminder>"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t9","sessionId":"s","content":"<agent-message from=\"a1\">\nreport\n</agent-message>"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t10","sessionId":"s","content":"<pasted_content id=\"1\">\nlog\n</pasted_content>"}
+{"type":"queue-operation","operation":"compact","timestamp":"t11","sessionId":"s"}
+{"type":"queue-operation","operation":"remove","timestamp":"t12","sessionId":"s","content":"never queued","reason":"absorbed_mid_turn"}
+{"type":"user","uuid":"u2","message":{"role":"user","content":"first"}}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t13","sessionId":"s","content":"<command-name>/clear</command-name>"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t14","sessionId":"s","content":"  spaced  "}
+{"type":"queue-operation","operation":"enqueue","content":"no time"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t16"}

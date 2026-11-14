@@ -1,0 +1,52 @@
+{
+  "snapshots": [
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "x",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "x",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": [
+    {
+      "name": "Error",
+      "message": "first"
+    },
+    {
+      "name": "Error",
+      "message": "second"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_LoadAPIKeyError",
+    "message": "Anthropic API key is missing. Pass it using the 'apiKey' parameter or the ANTHROPIC_API_KEY environment variable."
+  },
+  "requests": []
+}

@@ -323,8 +323,38 @@ function uiLocale(): string {
     return app.getLocale();
 }
 
+/**
+ * The fields storeMessage reads from simpleParser, as JSON for the Go server
+ * (go-bridge(email), server-go/PLAN.md "B15"): it parses the mail its own
+ * parser does not cover here. A throw (simpleParser, or toISOString on an
+ * invalid date) is `{error}`.
+ */
+export async function parseMailForGo(source: Buffer): Promise<Record<string, unknown>> {
+    try {
+        const parsed = await simpleParser(source);
+        return {
+            messageId: parsed.messageId ?? null,
+            subject: parsed.subject ?? null,
+            from: addressList(parsed.from),
+            to: addressList(parsed.to),
+            cc: addressList(parsed.cc),
+            date: parsed.date ? parsed.date.toISOString() : null,
+            text: parsed.text || '',
+            html: typeof parsed.html === 'string' ? parsed.html : null,
+            attachments: (parsed.attachments ?? []).map(att => ({
+                filename: att.filename ?? null,
+                contentType: att.contentType ?? null,
+                size: att.size ?? null,
+                content: att.content.toString('base64'),
+            })),
+        };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
 /** Tell the user new mail is waiting: a mailbox left to Alma is otherwise silent until someone opens Settings. */
-function notifyNewMail(account: EmailAccount, mails: NewMail[]): void {
+export function notifyNewMail(account: Pick<EmailAccount, 'name'>, mails: NewMail[]): void {
     // Headless has no notifications panel; the web UI and phone see the inbox_item_new broadcast.
     if (!hasNotificationsManager()) return;
     try {
@@ -338,9 +368,22 @@ function notifyNewMail(account: EmailAccount, mails: NewMail[]): void {
     }
 }
 
+/** POST an op to the Go server's email bridge (`/__alma_go/email-node`). */
+export type GoEmailPost = (body: { op: 'sync' } | { op: 'check'; accountId: string }) => Promise<any>;
+
 class EmailChannelManager {
     private runners = new Map<string, EmailAccountRunner>();
     private broadcast: BroadcastFn = () => {};
+    private goPost: GoEmailPost | null = null;
+
+    /**
+     * go-bridge(email): the Go server runs the IMAP runners (server-go/PLAN.md
+     * "B15"). This process then starts none; sync and check go to Go, and
+     * testAccount / send stay here for the routes Go leaves to Node.
+     */
+    useGoServer(post: GoEmailPost): void {
+        this.goPost = post;
+    }
 
     /**
      * Register the broadcast channel. Deliberately does NOT start runners: this
@@ -362,6 +405,10 @@ class EmailChannelManager {
 
     /** Reconcile runners with the enabled accounts in the DB. */
     syncRunners(): void {
+        if (this.goPost) {
+            void this.goPost({ op: 'sync' }).catch(err => console.error('[Email] Go runner sync failed:', err));
+            return;
+        }
         const accounts = databaseService.getAllEmailAccounts();
         const want = new Set(accounts.filter(a => a.enabled).map(a => a.id));
         for (const [id, runner] of this.runners) {
@@ -380,6 +427,11 @@ class EmailChannelManager {
     }
 
     async checkNow(accountId: string): Promise<number> {
+        if (this.goPost) {
+            const res = await this.goPost({ op: 'check', accountId });
+            if (res && typeof res.error === 'string') throw new Error(res.error);
+            return Number(res?.ingested ?? 0);
+        }
         const runner = this.runners.get(accountId);
         if (runner) return runner.checkNow();
         // Disabled account: still allow a manual one-off check.

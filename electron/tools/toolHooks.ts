@@ -452,6 +452,42 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
 }
 
 /**
+ * go-bridge(turns) B7: whether wrapToolExecute would run an MCP call exactly as
+ * the bare execute does, apart from what a Go turn reproduces itself (the vision
+ * block, the timeout, the rearview visits, cleanToolResult). That is: no plugin
+ * tool hooks, and no personal-agent ack or gate for this turn. When it holds, a
+ * Go turn calls the MCP server directly instead of through /turn/tool.
+ */
+export function mcpDirectAllowed(ctx: Pick<ToolExecutionContext, 'threadId' | 'source'>): boolean {
+    for (const hook of ['tool.willExecute', 'tool.didExecute', 'tool.onError'] as const) {
+        if (pluginHooks.getHooks(hook).length > 0) return false;
+    }
+    const personal = getPersonalAgent();
+    if (personal) {
+        if (ctx.threadId && ctx.threadId === personal.mainThreadId()) return false;
+        if (personal.isBackgroundTurn(ctx.threadId, ctx.source)) return false;
+    }
+    return true;
+}
+
+/** go-bridge(turns) B7: the timeouts resolveToolTimeoutMs reads (the env as this process saw it). */
+export function toolTimeoutSettings(): { timeoutMs: number; longTimeoutMs: number; maxTimeoutMs: number } {
+    return { timeoutMs: TOOL_TIMEOUT_DEFAULT_MS, longTimeoutMs: TOOL_TIMEOUT_LONG_MS, maxTimeoutMs: TOOL_TIMEOUT_MAX_MS };
+}
+
+/** go-bridge(turns) B7: the rearview visits of a Go turn's direct MCP calls, in the current tool context. */
+export function visitRearviewForTools(visits: unknown): void {
+    const ctx = toolHooksContext.getContext();
+    if (!ctx || !Array.isArray(visits)) return;
+    for (const v of visits) {
+        if (!v || typeof v !== 'object') continue;
+        const { tool, mark } = v as { tool?: unknown; mark?: unknown };
+        if (typeof tool !== 'string' || (mark !== '\u2713' && mark !== '!')) continue;
+        rearview.visit(rearviewKey(ctx), toolToWaypoint(tool), mark);
+    }
+}
+
+/**
  * Wrap all tools in a tool set with hook triggers.
  * Call this once when tools are initialized, not per-request.
  * Use toolHooksContext.setContext() to set the context per-request.

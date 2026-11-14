@@ -1,0 +1,139 @@
+// go-bridge(b88): GET /api/herdr/info and /api/herdr/workspaces, PUT and
+// DELETE /api/herdr/live-activity, POST /api/herdr/task, /follow, /answer
+// and /restart-agent (server-go/PLAN.md "B88"). The Go server runs the
+// routes: their checks, the task's steps (sendTask), the answer's keys
+// (parsePrompt, answerSteps), the restart's sequence (restartAgent) and the
+// answers. What stays here is the herdr service's own state, one op each:
+//
+// state {snapshot?, followed?, host?} → {online, why, snapshot?, followed?, host?}
+// snapshot → {snapshot}               the hub's snapshot, as JSON text
+// call {method, params, timeoutMs}    one hub call (svc.call) →
+//          {result?} (JSON text; absent for undefined) or
+//          {error: {rpc, code, message, text}}: rpc for a HerdrRpcError,
+//          message is err.message, text is String(err)
+// kick                                svc.hub.kick()
+// watch {watch} / unwatch {pane}      the followed chats
+// follower {thread} → {stops, follower}  (follower null for an empty thread)
+// attachments {thread, message?} → {has:false} | {has:true, attachments} | {has:true, error}
+// activity {token, environment} / activity-off {token?}
+// setup {action: state|install|start} → {has:false} | {has:true, ok?, online, state}
+//          Herdr Core's setup (B100); state is setup.state() as JSON text,
+//          ok is install()+waitOnline() or ensureOnline()
+// windows → {rows}                    open-url's window list (null without the helper or on an error)
+// chrome-open {url} → {connected:false} | {connected:true, tabId} | {error}
+//
+// Every op answers {found:false} before the herdr routes are registered
+// (Go then defers), else {found:true, ...}.
+
+import type express from 'express';
+import { herdrB88ForGo, type HerdrB88Ops } from './herdr';
+import { HerdrRpcError } from './herdr/client';
+
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export function registerB88GoBridge(
+    app: express.Express,
+    authorized: (req: express.Request) => boolean,
+    ops: () => HerdrB88Ops | null = herdrB88ForGo
+): void {
+    app.post('/__alma_go/herdr/b88', async (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const b = asRecord(req.body);
+        const svc = ops();
+        if (!svc) return res.json({ found: false });
+        const bad = () => res.status(400).json({ error: 'bad bridge request' });
+        switch (b.op) {
+            case 'state': {
+                const out: Record<string, unknown> = { found: true, online: svc.online(), why: svc.whyOffline() };
+                if (b.snapshot === true) out.snapshot = JSON.stringify(svc.snapshot() ?? null);
+                if (b.followed === true) out.followed = svc.followed();
+                if (b.host === true) out.host = svc.host();
+                return res.json(out);
+            }
+            case 'snapshot':
+                return res.json({ found: true, snapshot: JSON.stringify(svc.snapshot() ?? null) });
+            case 'call': {
+                if (typeof b.method !== 'string' || !b.method) return bad();
+                const timeout = typeof b.timeoutMs === 'number' ? b.timeoutMs : undefined;
+                try {
+                    const result = await svc.call(b.method, b.params, timeout);
+                    return res.json({ found: true, ...(result === undefined ? {} : { result: JSON.stringify(result) }) });
+                } catch (err) {
+                    const rpc = err instanceof HerdrRpcError;
+                    return res.json({
+                        found: true,
+                        error: { rpc, code: rpc ? err.code : null, message: message(err), text: String(err) },
+                    });
+                }
+            }
+            case 'kick':
+                svc.kick();
+                return res.json({ found: true });
+            case 'watch': {
+                const w = asRecord(b.watch);
+                const keys = ['paneId', 'threadId', 'task', 'workspace', 'workspaceId', 'agent'] as const;
+                if (!keys.every(k => typeof w[k] === 'string')) return bad();
+                svc.watch({
+                    paneId: w.paneId as string,
+                    threadId: w.threadId as string,
+                    task: w.task as string,
+                    workspace: w.workspace as string,
+                    workspaceId: w.workspaceId as string,
+                    agent: w.agent as string,
+                });
+                return res.json({ found: true });
+            }
+            case 'unwatch':
+                if (typeof b.pane !== 'string') return bad();
+                svc.unwatch(b.pane);
+                return res.json({ found: true });
+            case 'follower':
+                if (typeof b.thread !== 'string') return bad();
+                return res.json({ found: true, stops: svc.follows(), follower: b.thread ? svc.followerOf(b.thread) : null });
+            case 'attachments': {
+                if (typeof b.thread !== 'string' || (b.message !== undefined && typeof b.message !== 'string')) return bad();
+                if (!svc.turnAttachments) return res.json({ found: true, has: false });
+                try {
+                    return res.json({ found: true, has: true, attachments: await svc.turnAttachments(b.thread, b.message) });
+                } catch (err) {
+                    return res.json({ found: true, has: true, error: message(err) });
+                }
+            }
+            case 'activity':
+                if (typeof b.token !== 'string' || (b.environment !== 'development' && b.environment !== 'production')) return bad();
+                svc.registerActivity(b.token, b.environment);
+                return res.json({ found: true });
+            case 'activity-off':
+                if (b.token !== undefined && typeof b.token !== 'string') return bad();
+                svc.unregisterActivity(b.token);
+                return res.json({ found: true });
+            case 'setup': {
+                if (b.action !== 'state' && b.action !== 'install' && b.action !== 'start') return bad();
+                const setup = svc.setup;
+                if (!setup) return res.json({ found: true, has: false });
+                const out: Record<string, unknown> = { found: true, has: true };
+                if (b.action === 'install') out.ok = await setup.install();
+                if (b.action === 'start') out.ok = await setup.start();
+                out.online = svc.online();
+                out.state = JSON.stringify(setup.state());
+                return res.json(out);
+            }
+            case 'windows': {
+                const rows = await svc.windows().catch(() => null);
+                return res.json({ found: true, rows: rows ?? null });
+            }
+            case 'chrome-open': {
+                if (typeof b.url !== 'string') return bad();
+                try {
+                    const opened = await svc.chromeOpen(b.url);
+                    return res.json(opened ? { found: true, connected: true, tabId: opened.tabId } : { found: true, connected: false });
+                } catch (err) {
+                    return res.json({ found: true, error: message(err) });
+                }
+            }
+        }
+        return bad();
+    });
+}

@@ -1,0 +1,1619 @@
+package personal
+
+// The turn side of personalAgent.ts: the gate every background tool call
+// passes, approvals, the notice queue, dispatch, progress, inbound triage,
+// thread events and the cron observer. Every state.json write is here or in
+// agent.go; Node only reads a snapshot (StateChanged) and asks.
+//
+// Lock rule: a.mu is never held across StartTurn, SmallText, whenIdle or
+// Cron (round trips that wait on a whole turn, a model or another service).
+// Quick host ops (thread lookups, posting a notice) run under it, as the
+// synchronous host calls ran inside one JS task.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+const (
+	inboundPerHour   = 30
+	progressEvery    = 15 * time.Second
+	milestonesPerRun = 3
+	milestoneGap     = 3 * time.Minute
+	sideReplyTimeout = 20 * time.Second
+	staleAfter       = 6 * time.Hour
+	staleSweepEvery  = 30 * time.Minute
+	flushRetry       = 4 * time.Second
+	followUpQuiet    = 5 * time.Minute
+)
+
+var (
+	selfApprovalRE = regexp.MustCompile(`\balma\s+personal\s+(approve|deny|settings|main)\b|/api/personal/(approvals|settings|main)\b`)
+	cjkRE          = regexp.MustCompile(`[\x{3040}-\x{30ff}\x{3400}-\x{9fff}\x{ac00}-\x{d7af}]`)
+	skippedRE      = regexp.MustCompile(`^\[Skipped\]\s*`)
+	deliveryRE     = regexp.MustCompile(`^\[Delivery (Success|Skipped)\]`)
+)
+
+// replyingSources are turn sources that answer the user (no source: they typed it).
+var replyingSources = map[string]bool{"steering-followup": true, FollowupSource: true}
+
+var sourceNames = map[string]string{
+	"sms": "SMS", "imessage": "iMessage", "whatsapp": "WhatsApp",
+	"email": "Email", "telegram": "Telegram", "notification": "Notification",
+}
+
+// fifoSet is a Set capped at 500 that drops its oldest entry.
+type fifoSet struct {
+	m     map[string]bool
+	order []string
+}
+
+func (f *fifoSet) has(k string) bool { return f.m[k] }
+func (f *fifoSet) add(k string) {
+	if f.m == nil {
+		f.m = map[string]bool{}
+	}
+	if f.m[k] {
+		return
+	}
+	f.m[k] = true
+	f.order = append(f.order, k)
+	if len(f.order) > 500 {
+		delete(f.m, f.order[0])
+		f.order = f.order[1:]
+	}
+}
+
+type turnState struct {
+	inboundTimes     []time.Time
+	progressAt       map[string]time.Time
+	progressTimers   map[string]*time.Timer
+	lastDispatchAt   time.Time
+	ackTried         fifoSet
+	ackDone          fifoSet
+	flushTimer       *time.Timer
+	budgetDayNoticed string
+	sweeping         bool
+	attached         bool
+	cronAttached     bool
+	checkInMu        sync.Mutex
+}
+
+func newTurnState() turnState {
+	return turnState{progressAt: map[string]time.Time{}, progressTimers: map[string]*time.Timer{}}
+}
+
+func shortID() string {
+	b := make([]byte, 5)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func sv(o *jsonx.Object, k string) string {
+	if o == nil {
+		return ""
+	}
+	s, _ := o.Val(k).(string)
+	return s
+}
+
+func nv(o *jsonx.Object, k string) float64 {
+	f, _ := o.Val(k).(float64)
+	return f
+}
+
+func sp(s string) *string { return &s }
+
+func sliceUTF16(s string, n int) string {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= n {
+		return s
+	}
+	return string(utf16.Decode(u[:n]))
+}
+
+func capitalize(s string) string {
+	if k, ok := sourceNames[strings.ToLower(s)]; ok {
+		return k
+	}
+	if s == "" {
+		return s
+	}
+	u := utf16.Encode([]rune(s))
+	first := strings.ToUpper(string(utf16.Decode(u[:1])))
+	return first + string(utf16.Decode(u[1:]))
+}
+
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		if kv[i+1] == nil {
+			continue // undefined
+		}
+		if o, ok := kv[i+1].(*jsonx.Object); ok && o == nil {
+			continue
+		}
+		if s, ok := kv[i+1].(string); ok && s == "" && strings.HasSuffix(kv[i].(string), "?") {
+			continue
+		}
+		o.Set(strings.TrimSuffix(kv[i].(string), "?"), kv[i+1])
+	}
+	return o
+}
+
+// herdrMeta adds the notice fields naming the herdr chat a run follows up on.
+func herdrMeta(meta *jsonx.Object, ref any) *jsonx.Object {
+	r, ok := jsonx.AsObject(ref)
+	if !ok || !jsonx.Truthy(r.Val("paneId")) {
+		return meta
+	}
+	meta.Set("herdrPaneId", r.Val("paneId"))
+	if jsonx.Truthy(r.Val("workspaceId")) {
+		meta.Set("herdrWorkspaceId", r.Val("workspaceId"))
+	}
+	return meta
+}
+
+// ── lifecycle ──────────────────────────────────────────────────────────
+
+// Attach is attach(host): runs mid-flight when the app quit are failed,
+// queued notices retried, and the stale-run sweep started.
+func (a *Agent) Attach(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.turns.attached {
+		return
+	}
+	a.turns.attached = true
+	changed := false
+	for _, r := range a.st.runs {
+		if r.Val("status") == "running" && a.staleLocked(r) {
+			r.Set("status", "failed")
+			r.Set("error", "Interrupted (Alma quit while it ran)")
+			r.Set("completedAt", a.iso())
+			changed = true
+		}
+	}
+	if changed {
+		a.save()
+	}
+	if len(a.st.queue) > 0 {
+		a.scheduleFlushLocked()
+	}
+	if !a.turns.sweeping {
+		a.turns.sweeping = true
+		var tick func()
+		tick = func() {
+			a.failStaleRuns(context.Background())
+			time.AfterFunc(staleSweepEvery, tick)
+		}
+		time.AfterFunc(staleSweepEvery, tick)
+	}
+}
+
+func (a *Agent) staleLocked(r *jsonx.Object) bool {
+	t, err := parseISO(sv(r, "startedAt"))
+	return err == nil && a.now().Sub(t) > staleAfter
+}
+
+func (a *Agent) failStaleRuns(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	changed := false
+	for _, r := range a.st.runs {
+		if r.Val("status") != "running" {
+			continue
+		}
+		if th := sv(r, "threadId"); th != "" && a.host.IsGenerating(ctx, th) {
+			continue
+		}
+		if a.staleLocked(r) {
+			r.Set("status", "failed")
+			r.Set("error", "Timed out")
+			r.Set("completedAt", a.iso())
+			changed = true
+		}
+	}
+	if changed {
+		a.save()
+		a.changedLocked()
+	}
+}
+
+// NotifyChanged is notifyChanged(): clients refetch.
+func (a *Agent) NotifyChanged() { a.changed() }
+
+// ── what a turn is told ────────────────────────────────────────────────
+
+// ContextFor is contextFor; ok false is null.
+func (a *Agent) ContextFor(ctx context.Context, threadID, source string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.host == nil {
+		return "", false
+	}
+	s := a.settingsLocked()
+	if s.ThreadID != "" && threadID == s.ThreadID && !IsBackgroundSource(source) {
+		var pending []PendingLine
+		for _, ap := range a.pendingLocked() {
+			pending = append(pending, PendingLine{ID: sv(ap, "id"), Action: sv(ap, "action"), RunTitle: a.runTitleLocked(sv(ap, "runId"))})
+		}
+		return MainThreadContextText(pending, a.host.HerdrAvailable(ctx)), true
+	}
+	if a.isBackgroundTurnLocked(ctx, threadID, source) {
+		return BackgroundRulesText(s), true
+	}
+	return "", false
+}
+
+func (a *Agent) runTitleLocked(runID string) string {
+	if runID != "" {
+		if r := a.getRunLocked(runID); r != nil {
+			if t := sv(r, "title"); t != "" {
+				return t
+			}
+		}
+	}
+	return "A background run"
+}
+
+func (a *Agent) isBackgroundTurnLocked(ctx context.Context, threadID, source string) bool {
+	if IsBackgroundSource(source) {
+		return true
+	}
+	if threadID == "" || source != "background-resume" {
+		return false
+	}
+	return a.isBackgroundThreadLocked(ctx, threadID)
+}
+
+func (a *Agent) isBackgroundThreadLocked(ctx context.Context, threadID string) bool {
+	m := a.host.ThreadMetadata(ctx, threadID)
+	return m != nil && (jsonx.Truthy(m.Val("isCron")) || jsonx.Truthy(m.Val("personalRun")))
+}
+
+// ── the gate ───────────────────────────────────────────────────────────
+
+// Gate is gate(): a message for the model when the call must not run, "" when it may.
+func (a *Agent) Gate(ctx context.Context, toolName string, input any, threadID, source string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.host == nil || threadID == "" {
+		return ""
+	}
+	if c := a.codingGateLocked(ctx, toolName, input, threadID); c != "" {
+		return c
+	}
+	if !a.isBackgroundTurnLocked(ctx, threadID, source) {
+		return ""
+	}
+	a.noteStepLocked(threadID, toolName, input)
+	s := a.settingsLocked()
+	if OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd) {
+		return "[Blocked: daily budget] Background runs have used today's $" + budgetText(s.DailyBudgetUsd) + " budget. Stop now and end your reply with a short summary of where you got to."
+	}
+	if toolName == "Bash" {
+		cmd, _ := StringField(input, "command")
+		if selfApprovalRE.MatchString(cmd) {
+			return "[Blocked] Background runs cannot approve requests or change the personal agent's rules; only the user can."
+		}
+	}
+	cats := ClassifyToolCall(toolName, input)
+	if len(cats) == 0 {
+		return ""
+	}
+	mode, category := Decide(cats, s.Permissions)
+	if mode == "allow" || category == "" {
+		return ""
+	}
+	label := labelOf(category)
+	if mode == "never" {
+		return "[Blocked by the user's rules] Background runs may not " + label + ". Do not look for another way to do it; finish and say what you would have done."
+	}
+	if a.consumeGrantLocked(threadID, category) {
+		return ""
+	}
+	ap := a.requestApprovalLocked(ctx, threadID, category, DescribeToolCall(toolName, input), SummarizeToolCall(toolName, input))
+	return "[Held for the user's approval] This step would " + label + ". Request " + sv(ap, "id") + " was sent to the user. Stop here: end your reply with one line saying what you were about to do. If they approve, this run resumes and you may do it then."
+}
+
+func (a *Agent) codingGateLocked(ctx context.Context, toolName string, input any, threadID string) string {
+	if toolName != "Bash" || !a.host.HerdrAvailable(ctx) {
+		return ""
+	}
+	s := a.settingsLocked()
+	personal := s.ThreadID != "" && threadID == s.ThreadID
+	if !personal {
+		m := a.host.ThreadMetadata(ctx, threadID)
+		personal = m != nil && jsonx.Truthy(m.Val("personalRun"))
+	}
+	if !personal {
+		return ""
+	}
+	cmd, _ := StringField(input, "command")
+	if strings.Contains(cmd, DirectCodingMarker) {
+		return ""
+	}
+	if kind := CodingCommandKind(cmd); kind != "" {
+		return CodingWorkBlockText(cmd, kind)
+	}
+	return ""
+}
+
+func (a *Agent) consumeGrantLocked(threadID, category string) bool {
+	now := float64(a.now().UnixMilli())
+	kept := a.st.grants[:0]
+	for _, g := range a.st.grants {
+		if nv(g, "expiresAt") > now {
+			kept = append(kept, g)
+		}
+	}
+	a.st.grants = kept
+	for i, g := range a.st.grants {
+		if g.Val("threadId") == threadID && g.Val("category") == category {
+			a.st.grants = append(a.st.grants[:i:i], a.st.grants[i+1:]...)
+			a.save()
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) requestApprovalLocked(ctx context.Context, threadID, category, action, summary string) *jsonx.Object {
+	run := a.runForThreadLocked(threadID)
+	for _, p := range a.pendingLocked() {
+		if p.Val("threadId") == threadID && p.Val("category") == category && p.Val("action") == action {
+			return p
+		}
+	}
+	var runID any
+	if run != nil {
+		runID = run.Val("id")
+	}
+	ap := obj("id", shortID(), "runId", runID, "threadId", threadID, "category", category, "action", action,
+		"summary", summary, "status", "pending", "createdAt", a.iso())
+	a.st.approvals = append(a.st.approvals, ap)
+	if run != nil && run.Val("status") == "running" {
+		run.Set("status", "waiting")
+	}
+	a.save()
+	if run != nil {
+		a.updateProgressLocked(run, true)
+	}
+	title := ""
+	if run != nil {
+		title = jsonx.ToString(run.Val("title"))
+	} else if m := a.host.ThreadMetadata(ctx, threadID); m != nil && m.Val("title") != nil {
+		title = jsonx.ToString(m.Val("title"))
+	} else {
+		title = "A background run"
+	}
+	label := labelOf(category)
+	id := sv(ap, "id")
+	text := strings.Join([]string{
+		"**Needs your OK:** " + title + " wants to " + label + ".",
+		"",
+		EscapeMarkdown(summary),
+		"",
+		"Approve or decline here, or just tell me. (request " + id + ") @[Open the run](alma://thread/" + threadID + ")",
+	}, "\n")
+	var replyTo any
+	if run != nil {
+		replyTo = run.Val("replyTo")
+	}
+	a.notifyLocked(ctx, text,
+		obj("type", "approval", "approvalId", id, "runId", runID, "threadId", threadID, "category", category, "status", "pending", "title", title, "action", action),
+		obj("title", "Needs your OK", "body", title+" wants to "+label), "approval:"+id, replyTo)
+	a.changedLocked()
+	return ap
+}
+
+// ── notices ────────────────────────────────────────────────────────────
+
+// notifyLocked posts into the main conversation now, or once its turn ends.
+func (a *Agent) notifyLocked(ctx context.Context, text string, meta, push *jsonx.Object, onPosted string, replyTo any) {
+	main := a.mainThreadIDLocked(ctx)
+	if main == "" {
+		return
+	}
+	n := jsonx.NewObject()
+	n.Set("text", text)
+	n.Set("meta", meta)
+	if push != nil {
+		n.Set("push", push)
+	}
+	if onPosted != "" {
+		n.Set("onPosted", onPosted)
+	}
+	if q, ok := jsonx.AsObject(replyTo); ok && q.Val("threadId") == main {
+		n.Set("replyTo", q)
+	}
+	a.st.queue = append(a.st.queue, n)
+	a.save()
+	a.flushLocked(ctx)
+}
+
+func (a *Agent) flushLocked(ctx context.Context) {
+	main := a.mainThreadIDLocked(ctx)
+	if a.host == nil || main == "" {
+		return
+	}
+	for len(a.st.queue) > 0 {
+		n := a.st.queue[0]
+		var replyTo any
+		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == main {
+			replyTo = q
+		}
+		meta, _ := jsonx.AsObject(n.Val("meta"))
+		if meta == nil {
+			meta = jsonx.NewObject()
+		}
+		id := a.host.PostNotice(ctx, main, jsonx.ToString(n.Val("text")), meta, replyTo)
+		if id == "" {
+			break
+		}
+		a.st.queue = a.st.queue[1:]
+		on := sv(n, "onPosted")
+		if strings.HasPrefix(on, "run:") {
+			if r := a.getRunLocked(on[4:]); r != nil {
+				r.Set("reportMessageId", id)
+			}
+		} else if strings.HasPrefix(on, "approval:") {
+			for _, x := range a.st.approvals {
+				if x.Val("id") == on[9:] {
+					x.Set("messageId", id)
+					break
+				}
+			}
+		}
+		if p, ok := jsonx.AsObject(n.Val("push")); ok {
+			a.host.PushPhone(ctx, main, sv(p, "title"), sv(p, "body"))
+		}
+	}
+	a.save()
+	if len(a.st.queue) > 0 {
+		a.scheduleFlushLocked()
+	}
+}
+
+func (a *Agent) scheduleFlushLocked() {
+	if a.turns.flushTimer != nil {
+		return
+	}
+	a.turns.flushTimer = time.AfterFunc(flushRetry, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.turns.flushTimer = nil
+		a.flushLocked(context.Background())
+	})
+}
+
+// finishRunLocked is finishRun.
+func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status string, summary, errText *string, report bool) {
+	run.Set("status", status)
+	run.Set("completedAt", a.iso())
+	setOrDelete(run, "summary", summary)
+	setOrDelete(run, "error", errText)
+	run.Set("resumed", false)
+	a.save()
+	a.updateProgressLocked(run, true)
+	a.changedLocked()
+	rid := run.Val("id")
+	kept := make([]*jsonx.Object, 0, len(a.st.queue))
+	for _, n := range a.st.queue {
+		m, _ := jsonx.AsObject(n.Val("meta"))
+		if m != nil && m.Val("runId") == rid && m.Val("status") == "progress" {
+			continue
+		}
+		kept = append(kept, n)
+	}
+	a.st.queue = kept
+	if !report || !a.settingsLocked().ReportResults || a.mainThreadIDLocked(ctx) == "" {
+		return
+	}
+	sum := ""
+	if summary != nil {
+		sum = *summary
+	}
+	if status != "failed" && IsQuietRunReply(sum) {
+		return
+	}
+	title := jsonx.ToString(run.Val("title"))
+	said := sum
+	if status == "failed" {
+		zh := a.speaksCJKLocked(ctx, title)
+		e := ""
+		if errText != nil {
+			e = *errText
+		}
+		if zh {
+			if errText == nil {
+				e = "不知道哪里出了错"
+			}
+			said = "「" + title + "」没弄成：" + Clip(e, 300)
+		} else {
+			if errText == nil {
+				e = "something went wrong"
+			}
+			said = "I couldn't finish “" + title + "”: " + Clip(e, 300)
+		}
+	}
+	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
+	a.notifyLocked(ctx, said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
+}
+
+// speaksCJKLocked: the user's latest words, else the hint.
+func (a *Agent) speaksCJKLocked(ctx context.Context, hint string) bool {
+	latest := ""
+	if main := a.mainThreadIDLocked(ctx); main != "" {
+		latest = a.host.RecentUserText(ctx, main)
+	}
+	if latest == "" {
+		latest = hint
+	}
+	return cjkRE.MatchString(latest)
+}
+
+func (a *Agent) budgetNoticeOnceLocked(ctx context.Context) {
+	day := LocalDay(a.now())
+	if a.turns.budgetDayNoticed == day {
+		return
+	}
+	a.turns.budgetDayNoticed = day
+	usd := "$" + budgetText(a.settingsLocked().DailyBudgetUsd)
+	said := "Today's " + usd + " background budget is used up, so routines and side jobs are paused until tomorrow. Raise it in Rules if they should keep going."
+	if a.speaksCJKLocked(ctx, "") {
+		said = "今天 " + usd + " 的后台预算用完了，定时任务和另外在弄的活先停到明天。要继续的话去 Rules 里调高一点。"
+	}
+	a.notifyLocked(ctx, said, obj("type", "report", "status", "skipped", "title", "Budget"), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
+}
+
+func (a *Agent) newRunLocked(fields *jsonx.Object) *jsonx.Object {
+	run := obj("id", shortID(), "status", "running", "startedAt", a.iso(), "costUsd", 0.0)
+	for _, k := range fields.Keys() {
+		run.Set(k, fields.Val(k))
+	}
+	a.st.runs = append(a.st.runs, run)
+	if len(a.st.runs) > maxRuns {
+		a.st.runs = a.st.runs[len(a.st.runs)-maxRuns:]
+	}
+	a.save()
+	a.changedLocked()
+	return run
+}
+
+// ── progress ───────────────────────────────────────────────────────────
+
+func (a *Agent) noteStepLocked(threadID, toolName string, input any) {
+	run := a.runForThreadLocked(threadID)
+	if run == nil || run.Val("status") != "running" {
+		return
+	}
+	run.Set("steps", nv(run, "steps")+1)
+	run.Set("lastStep", Clip(collapseJSSpace(DescribeToolCall(toolName, input)), 120))
+	a.updateProgressLocked(run, false)
+}
+
+// updateProgressLocked: steps are saved now (a milestone) or at most every 15 s.
+func (a *Agent) updateProgressLocked(run *jsonx.Object, now bool) {
+	if run.Val("kind") != "dispatch" {
+		return
+	}
+	id := jsonx.ToString(run.Val("id"))
+	due := a.turns.progressAt[id].Add(progressEvery)
+	if !now && a.now().Before(due) {
+		if _, ok := a.turns.progressTimers[id]; !ok {
+			a.turns.progressTimers[id] = time.AfterFunc(due.Sub(a.now()), func() {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				delete(a.turns.progressTimers, id)
+				a.updateProgressLocked(run, true)
+			})
+		}
+		return
+	}
+	if t, ok := a.turns.progressTimers[id]; ok {
+		t.Stop()
+		delete(a.turns.progressTimers, id)
+	}
+	a.turns.progressAt[id] = a.now()
+	a.save()
+}
+
+// ReportProgress is reportProgress: a milestone the run reported itself.
+func (a *Agent) ReportProgress(ctx context.Context, threadID, text string) (*jsonx.Object, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run := a.runForThreadLocked(threadID)
+	if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") {
+		return nil, perr(404, "This thread is not a running background run")
+	}
+	line := Clip(jsonx.TrimJS(collapseJSSpace(text)), 200)
+	if line == "" {
+		return nil, perr(400, "text is required")
+	}
+	run.Set("milestone", line)
+	run.Set("milestoneAt", a.iso())
+	a.save()
+	a.updateProgressLocked(run, true)
+	a.tellMilestoneLocked(ctx, run, line)
+	a.changedLocked()
+	return run.Clone(), nil
+}
+
+func (a *Agent) tellMilestoneLocked(ctx context.Context, run *jsonx.Object, line string) {
+	if run.Val("kind") != "dispatch" || !a.settingsLocked().ReportResults || a.mainThreadIDLocked(ctx) == "" {
+		return
+	}
+	nowMs := float64(a.now().UnixMilli())
+	if nv(run, "told") >= milestonesPerRun || nowMs-nv(run, "toldAt") < float64(milestoneGap.Milliseconds()) {
+		return
+	}
+	run.Set("told", nv(run, "told")+1)
+	run.Set("toldAt", nowMs)
+	meta := herdrMeta(obj("type", "message", "status", "progress", "runId", run.Val("id"), "kind", run.Val("kind"), "threadId", run.Val("threadId")), run.Val("herdr"))
+	a.notifyLocked(ctx, line, meta, nil, "", run.Val("replyTo"))
+}
+
+// ── dispatch ───────────────────────────────────────────────────────────
+
+// DispatchInput is dispatch()'s input. ReplyTo nil: worked out here.
+type DispatchInput struct {
+	Title, Task, Model, SourceThreadID, SourceMessageID string
+	Busy, FollowUp                                      bool
+	ReplyTo                                             any
+	Herdr                                               *jsonx.Object
+}
+
+// Dispatch is dispatch(): a new work thread for a big job.
+func (a *Agent) Dispatch(ctx context.Context, in DispatchInput) (*jsonx.Object, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run, err := a.dispatchLocked(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return run.Clone(), nil
+}
+
+func (a *Agent) replyTargetLocked(ctx context.Context, threadID string, opts *jsonx.Object) any {
+	if a.host == nil {
+		return nil
+	}
+	return a.host.ReplyTarget(ctx, threadID, opts)
+}
+
+func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Object, error) {
+	host, err := a.need()
+	if err != nil {
+		return nil, err
+	}
+	task := jsonx.TrimJS(in.Task)
+	if task == "" {
+		return nil, perr(400, "task is required")
+	}
+	s := a.settingsLocked()
+	if OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd) {
+		return nil, perr(402, "Daily background budget ($"+budgetText(s.DailyBudgetUsd)+") reached; raise it or wait until tomorrow")
+	}
+	title := jsonx.TrimJS(in.Title)
+	if title == "" {
+		title = ConclusionOf(task, 60)
+	}
+	if title == "" {
+		title = "Work"
+	}
+	title = Clip(title, 80)
+	model := in.Model
+	if model == "" && s.ThreadID != "" {
+		model = host.ThreadModel(ctx, s.ThreadID)
+	}
+	if model == "" {
+		model = host.DefaultModel(ctx)
+	}
+	if model == "" {
+		return nil, perr(400, "No model configured")
+	}
+	main := a.mainThreadIDLocked(ctx)
+	replyTo := in.ReplyTo
+	if replyTo == nil && !in.FollowUp && main != "" {
+		src := in.SourceThreadID
+		if src == "" {
+			src = main
+		}
+		if src == main {
+			replyTo = a.replyTargetLocked(ctx, main, obj("before?", in.SourceMessageID, "always", true))
+		}
+	}
+	fields := obj("kind", "dispatch", "title", title, "source", "dispatch")
+	if replyTo != nil {
+		fields.Set("replyTo", replyTo)
+	}
+	if in.Herdr != nil {
+		fields.Set("herdr", in.Herdr)
+	}
+	run := a.newRunLocked(fields)
+	runID := sv(run, "id")
+	var parent any
+	if in.SourceThreadID != "" {
+		parent = in.SourceThreadID
+	} else if s.ThreadID != "" {
+		parent = s.ThreadID
+	}
+	pr := jsonx.NewObject()
+	pr.Set("runId", runID)
+	pr.Set("kind", "dispatch")
+	pr.Set("parentThreadId", parent)
+	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr))
+	if err != nil {
+		return nil, err
+	}
+	run.Set("threadId", threadID)
+	source := in.SourceThreadID
+	if source == "" {
+		source = s.ThreadID
+	}
+	if !in.Busy && !in.FollowUp && source != "" {
+		if f := host.ConversationFile(ctx, source, source+"-"+runID); f != "" {
+			run.Set("contextFile", f)
+		}
+	}
+	a.save()
+	text := task
+	if !in.FollowUp {
+		lines := []string{task}
+		if f := sv(run, "contextFile"); f != "" {
+			lines = append(lines, "", ConversationFileNote(f, "The conversation this was dispatched from"))
+		}
+		lines = append(lines, "",
+			"[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+			DoneMeans+" Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (`alma herdr new`/`send`) is followed by the main conversation until it is done; say in your conclusion which chat has it.",
+			"Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress \"<one short line>\"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]")
+		text = strings.Join(lines, "\n")
+	}
+	if !in.Busy {
+		a.turns.lastDispatchAt = a.now()
+	}
+	a.startTurnAsync(threadID, model, text, "dispatch", obj("personalRunId", runID), run, true)
+	a.changedLocked()
+	return run, nil
+}
+
+// startTurnAsync is `host.startTurn(...).catch(err => finishRun(run, 'failed', …))`.
+func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *jsonx.Object, report bool) {
+	go func() {
+		err := a.host.StartTurn(context.Background(), threadID, model, text, source, meta)
+		if err == nil {
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.finishRunLocked(context.Background(), run, "failed", nil, sp(err.Error()), report)
+	}()
+}
+
+// DispatchWhileBusy is dispatchWhileBusy; nil when it is not the main
+// conversation or no run could start.
+func (a *Agent) DispatchWhileBusy(ctx context.Context, threadID, text, contextFile, userMessageID string) *jsonx.Object {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	main := a.mainThreadIDLocked(ctx)
+	ask := jsonx.TrimJS(text)
+	if main == "" || threadID != main || ask == "" {
+		return nil
+	}
+	lines := []string{ask, "", "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]"}
+	if contextFile != "" {
+		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
+	}
+	title := ConclusionOf(ask, 60)
+	if title == "" {
+		title = ask
+	}
+	run, err := a.dispatchLocked(ctx, DispatchInput{
+		Title:          Clip(title, 60),
+		Task:           strings.Join(lines, "\n"),
+		SourceThreadID: threadID,
+		Busy:           true,
+		ReplyTo:        a.replyTargetLocked(ctx, threadID, obj("to?", userMessageID, "always", true)),
+	})
+	if err != nil {
+		log.Printf("[Personal] busy dispatch failed: %v", err)
+		return nil
+	}
+	return run.Clone()
+}
+
+// HerdrWatch is the stopped herdr chat (watch.ts HerdrTaskStop.watch).
+type HerdrWatch struct {
+	ThreadID, PaneID, WorkspaceID, Workspace, Task string
+}
+
+// HerdrStopped is herdrStopped; brief is watch.ts stopBrief(stop), made by Node.
+func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, contextFile string) *jsonx.Object {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	main := a.mainThreadIDLocked(ctx)
+	if main == "" || w.ThreadID != main {
+		return nil
+	}
+	lines := []string{brief}
+	if contextFile != "" {
+		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
+	}
+	herdr := obj("paneId", w.PaneID, "workspaceId?", w.WorkspaceID)
+	run, err := a.dispatchLocked(ctx, DispatchInput{Title: Clip("herdr · "+w.Workspace, 60), Task: strings.Join(lines, "\n"), SourceThreadID: main, Busy: true, FollowUp: true, Herdr: herdr})
+	if err == nil {
+		return run.Clone()
+	}
+	log.Printf("[Personal] herdr follow-up failed: %v", err)
+	said := "The herdr chat in “" + w.Workspace + "” stopped; it may be waiting on you."
+	if a.speaksCJKLocked(ctx, w.Task) {
+		said = "「" + w.Workspace + "」里的 herdr 对话停下了，可能在等你回答，去看一眼？"
+	}
+	a.notifyLocked(ctx, said, herdrMeta(obj("type", "message", "status", "progress", "title", w.Workspace), herdr), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
+	return nil
+}
+
+// ── side replies and the "on it" ack ───────────────────────────────────
+
+// SideReplyTo is sideReply(): the tool model, then the main model.
+func (a *Agent) SideReplyTo(ctx context.Context, text, context_ string) (SideReply, bool) {
+	if a.host == nil {
+		return SideReply{}, false
+	}
+	system, prompt := SideReplyPrompt(text, context_)
+	main := a.MainThreadID(ctx)
+	mainModel := ""
+	if main != "" {
+		mainModel = a.host.ThreadModel(ctx, main)
+	}
+	if mainModel == "" {
+		mainModel = a.host.DefaultModel(ctx)
+	}
+	ask := func(model string, d time.Duration) (SideReply, bool) {
+		c, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		return ParseSideReply(a.host.SmallText(c, system, prompt, model))
+	}
+	if r, ok := ask("", sideReplyTimeout/2); ok {
+		return r, true
+	}
+	log.Printf("[Personal] side reply: the tool model gave nothing usable; asking the main model")
+	if mainModel == "" {
+		return SideReply{}, false
+	}
+	return ask(mainModel, sideReplyTimeout)
+}
+
+// SideReplyFor is sideReplyFor: work (or no verdict) is acked first.
+func (a *Agent) SideReplyFor(ctx context.Context, userMessageID, text, context_ string) (SideReply, bool) {
+	r, ok := a.SideReplyTo(ctx, text, context_)
+	if !ok || r.Work {
+		a.mu.Lock()
+		a.ackLocked(ctx, userMessageID)
+		a.mu.Unlock()
+	}
+	return r, ok
+}
+
+// BusyDispatchWords is busyDispatchWords; ok false is null.
+func (a *Agent) BusyDispatchWords(ctx context.Context, userMessageID, text, sideReply string) (string, bool) {
+	if sideReply != "" {
+		return sideReply, true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.turns.ackDone.has(userMessageID) {
+		return "", false
+	}
+	if a.speaksCJKLocked(ctx, text) {
+		return "这条我另开了一个后台任务在弄，弄完把结果发你。", true
+	}
+	return "I've started on this one separately; I'll send you what I find when it's done.", true
+}
+
+// NoteToolCall is noteToolCall: the first tool of a turn the user started acks their message.
+func (a *Agent) NoteToolCall(ctx context.Context, threadID, source, userMessageID string) {
+	if threadID == "" || userMessageID == "" || source != "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if threadID != a.mainThreadIDLocked(ctx) {
+		return
+	}
+	a.ackLocked(ctx, userMessageID)
+}
+
+func (a *Agent) ackLocked(ctx context.Context, messageID string) bool {
+	emoji := a.settingsLocked().AckReaction
+	if a.host == nil || emoji == nil || *emoji == "" || a.turns.ackTried.has(messageID) {
+		return false
+	}
+	a.turns.ackTried.add(messageID)
+	done := a.host.AckMessage(ctx, messageID, *emoji)
+	if done {
+		a.turns.ackDone.add(messageID)
+	}
+	return done
+}
+
+// ── routing ────────────────────────────────────────────────────────────
+
+func decisionJS(d TriageDecision, parsed bool) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("action", d.Action)
+	o.Set("interrupt", d.Interrupt)
+	if parsed {
+		setOpt(o, "threadId", nilIfEmpty(d.ThreadID))
+		setOpt(o, "title", nilIfEmpty(d.Title))
+	}
+	o.Set("summary", d.Summary)
+	o.Set("reason", d.Reason)
+	if !parsed {
+		setOpt(o, "threadId", nilIfEmpty(d.ThreadID))
+	}
+	return o
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// Inbound is inbound(): triage an external message for the main conversation.
+func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *jsonx.Object, error) {
+	a.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			a.mu.Unlock()
+		}
+	}()
+	host, err := a.need()
+	if err != nil {
+		return nil, nil, err
+	}
+	text := jsonx.TrimJS(m.Text)
+	if text == "" && m.Subject == "" {
+		return nil, nil, perr(400, "text is required")
+	}
+	msg := m
+	if msg.Source == "" {
+		msg.Source = "external"
+	}
+	msg.Source = sliceUTF16(msg.Source, 40)
+	msg.Text = text
+	s := a.settingsLocked()
+	sender := capitalize(msg.Source)
+	if msg.From != "" {
+		sender += " from " + msg.From
+	}
+	if msg.Source == "notification" && msg.From != "" {
+		sender = msg.From
+	}
+	title := jsonx.TrimJS(msg.Subject)
+	if title == "" {
+		title = sender
+	}
+	title = Clip(title, 80)
+	run := a.newRunLocked(obj("kind", "inbound", "title", title, "source", "routed"))
+
+	now := a.now()
+	kept := a.turns.inboundTimes[:0]
+	for _, t := range a.turns.inboundTimes {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	a.turns.inboundTimes = append(kept, now)
+	flooded := len(a.turns.inboundTimes) > inboundPerHour
+	broke := OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd)
+
+	key := InboundKey(msg)
+	known := sv(a.st.routes, key)
+	if known != "" && !host.ThreadExists(ctx, known) {
+		known = ""
+	}
+	var cands []TriageCandidate
+	for _, c := range host.RecentThreads(ctx) {
+		if s.ThreadID == "" || c.ID != s.ThreadID {
+			cands = append(cands, c)
+		}
+	}
+	if known != "" {
+		found := false
+		for _, c := range cands {
+			found = found || c.ID == known
+		}
+		if !found {
+			t := "Earlier conversation"
+			if md := host.ThreadMetadata(ctx, known); md != nil && md.Val("title") != nil {
+				t = jsonx.ToString(md.Val("title"))
+			}
+			cands = append([]TriageCandidate{{ID: known, Title: t}}, cands...)
+		}
+	}
+
+	var d TriageDecision
+	parsed := false
+	if flooded || broke {
+		d = FallbackTriage(msg)
+		d.Interrupt = false
+		d.Reason = "daily budget reached"
+		if flooded {
+			d.Reason = "too many messages this hour"
+		}
+		if d.Action != "ignore" {
+			d.Action = "notify"
+		}
+	} else {
+		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle)
+		a.mu.Unlock()
+		out := host.SmallText(ctx, system, prompt, "")
+		a.mu.Lock()
+		if d, parsed = ParseTriage(out, cands, s.Routing.AutoHandle); !parsed {
+			d = FallbackTriage(msg)
+		}
+	}
+	if d.Action == "new_thread" && known != "" {
+		d.Action = "existing_thread"
+		d.ThreadID = known
+	}
+	run.Set("inbound", obj("source", msg.Source, "from?", msg.From, "subject?", msg.Subject, "action", d.Action, "interrupt", d.Interrupt, "reason", d.Reason))
+	summary := d.Summary
+	if summary == "" {
+		sub := msg.Subject
+		if sub == "" {
+			sub = ConclusionOf(text, 160)
+		}
+		summary = Clip(sub, 200)
+	}
+
+	if d.Action == "ignore" {
+		why := d.Reason
+		if why == "" {
+			why = summary
+		}
+		a.finishRunLocked(ctx, run, "done", sp("Ignored: "+why), nil, false)
+		if msg.Source == "notification" {
+			rs := a.st.runs[:0]
+			for _, r := range a.st.runs {
+				if r != run {
+					rs = append(rs, r)
+				}
+			}
+			a.st.runs = rs
+			a.save()
+			a.changedLocked()
+		}
+		return run.Clone(), decisionJS(d, parsed), nil
+	}
+
+	workThread := ""
+	if d.Action == "new_thread" || d.Action == "existing_thread" {
+		model := ""
+		if d.ThreadID != "" {
+			model = host.ThreadModel(ctx, d.ThreadID)
+		}
+		if model == "" && s.ThreadID != "" {
+			model = host.ThreadModel(ctx, s.ThreadID)
+		}
+		if model == "" {
+			model = host.DefaultModel(ctx)
+		}
+		if model != "" {
+			workThread = d.ThreadID
+			if workThread == "" {
+				t := d.Title
+				if t == "" {
+					t = title
+				}
+				pr := jsonx.NewObject()
+				pr.Set("runId", run.Val("id"))
+				pr.Set("kind", "inbound")
+				pr.Set("parentThreadId", nilIfEmpty(s.ThreadID))
+				if workThread, err = host.CreateThread(ctx, t, model, obj("personalRun", pr)); err != nil {
+					return nil, nil, err
+				}
+			}
+			a.st.routes.Set(key, workThread)
+			run.Set("threadId", workThread)
+			head := "[Incoming " + msg.Source
+			if msg.From != "" {
+				head += " from " + msg.From
+			}
+			if msg.Subject != "" {
+				head += " — " + msg.Subject
+			}
+			link := ""
+			if msg.URL != "" {
+				link = "Link: " + msg.URL
+			}
+			raw := []string{head + "]", link, "", Clip(text, 12000), "", "[Routed here by the main conversation. Work out what it needs and do the parts you can; anything that sends a reply as the user needs their OK.]"}
+			var lines []string
+			for i, l := range raw {
+				if l != "" || (i > 0 && raw[i-1] != "") {
+					lines = append(lines, l)
+				}
+			}
+			a.save()
+			a.mu.Unlock()
+			a.whenIdle(ctx, workThread, 2*time.Second)
+			a.mu.Lock()
+			a.startTurnAsync(workThread, model, strings.Join(lines, "\n"), "routed", obj("personalRunId", run.Val("id")), run, d.Interrupt)
+		} else {
+			d.Action = "notify"
+		}
+	}
+
+	if d.Action == "notify" || d.Interrupt {
+		link := ""
+		status := "done"
+		if workThread != "" {
+			status = "running"
+			label := "Handling it here"
+			if d.Action == "existing_thread" {
+				label = "Continues here"
+			}
+			link = " @[" + label + "](alma://thread/" + workThread + ")"
+		}
+		var push *jsonx.Object
+		if d.Interrupt {
+			push = obj("title", sender, "body", summary)
+		}
+		a.notifyLocked(ctx, "**"+sender+":** "+summary+link,
+			obj("type", "inbound", "runId", run.Val("id"), "kind", "inbound", "status", status, "threadId?", workThread, "title", title),
+			push, "run:"+sv(run, "id"), nil)
+	}
+	if workThread == "" {
+		a.finishRunLocked(ctx, run, "done", sp(summary), nil, false)
+	}
+	a.changedLocked()
+	return run.Clone(), decisionJS(d, parsed), nil
+}
+
+// NotificationBatch is one app's new Mac notifications, from the watcher.
+type NotificationBatch struct {
+	BundleID, App, Subject, Text, ThreadKey string
+}
+
+// OnNotifications is onNotifications.
+func (a *Agent) OnNotifications(ctx context.Context, b NotificationBatch) {
+	a.mu.Lock()
+	ok := a.settingsLocked().Routing.Notifications && a.mainThreadIDLocked(ctx) != ""
+	a.mu.Unlock()
+	if !ok || (jsonx.TrimJS(b.Text) == "" && b.Subject == "") {
+		return
+	}
+	text := b.Text
+	if text == "" {
+		text = b.Subject
+	}
+	if _, _, err := a.Inbound(ctx, InboundMessage{Source: "notification", From: b.App, Subject: b.Subject, ThreadKey: b.ThreadKey, Text: text}); err != nil {
+		log.Printf("[Personal] notification routing failed: %v", err)
+	}
+}
+
+// ── thread events ──────────────────────────────────────────────────────
+
+// ThreadEvent is onThreadEvent: fed every generation broadcast.
+func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object) {
+	threadID := sv(data, "threadId")
+	if a.host == nil || threadID == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch typ {
+	case "generation_completed":
+		a.onCompletedLocked(ctx, data)
+		if a.hideIfRepeatLocked(ctx, data) {
+			return
+		}
+		a.tagReplyLocked(ctx, data)
+		a.voiceReplyLocked(ctx, data)
+		go func() {
+			if _, err := a.maybeFollowUp(context.Background(), data); err != nil {
+				log.Printf("[Personal] follow-up check failed: %v", err)
+			}
+		}()
+	case "generation_error":
+		a.onErrorLocked(ctx, data)
+	case "generation_stopped":
+		run := a.runForThreadLocked(threadID)
+		if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
+			return
+		}
+		a.finishRunLocked(ctx, run, "failed", nil, sp("Stopped"), false)
+	}
+}
+
+func (a *Agent) hasPendingLocked(runID any) bool {
+	for _, ap := range a.st.approvals {
+		if ap.Val("runId") == runID && ap.Val("status") == "pending" {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
+	threadID := sv(data, "threadId")
+	if !a.isBackgroundTurnLocked(ctx, threadID, sv(data, "source")) && !a.isBackgroundThreadLocked(ctx, threadID) {
+		return
+	}
+	cost := 0.0
+	if jsonx.Truthy(data.Val("usage")) && jsonx.Truthy(data.Val("model")) {
+		model := jsonx.ToString(data.Val("model"))
+		if p := data.Val("providerId"); jsonx.Truthy(p) {
+			model = jsonx.ToString(p) + ":" + model
+		}
+		cost = a.host.CostOf(ctx, model, data.Val("usage"))
+	}
+	if cost > 0 {
+		day := LocalDay(a.now())
+		a.st.spend.Set(day, nv(a.st.spend, day)+cost)
+		days := a.st.spend.Keys()
+		sort.Strings(days)
+		if n := len(days) - 40; n > 0 {
+			for _, d := range days[:n] {
+				a.st.spend.Delete(d)
+			}
+		}
+	}
+	run := a.runForThreadLocked(threadID)
+	if run != nil {
+		run.Set("costUsd", Round(nv(run, "costUsd")+cost))
+	}
+	a.save()
+	if run == nil || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
+		return
+	}
+	if run.Val("status") != "running" && run.Val("status") != "waiting" {
+		return
+	}
+	if a.hasPendingLocked(run.Val("id")) {
+		run.Set("status", "waiting")
+		a.save()
+		a.changedLocked()
+		return
+	}
+	text := ""
+	if id := sv(data, "assistantMessageId"); id != "" {
+		text = a.host.MessageText(ctx, id)
+	}
+	if IsQuietRunReply(text) {
+		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
+		return
+	}
+	loud := run.Val("kind") != "inbound"
+	if in, ok := jsonx.AsObject(run.Val("inbound")); ok && jsonx.Truthy(in.Val("interrupt")) {
+		loud = true
+	}
+	a.finishRunLocked(ctx, run, "done", sp(ReportOf(text, 1500)), nil, loud)
+}
+
+// RepeatOf is repeatOf: the earlier main-conversation reply messageID repeats.
+func (a *Agent) repeatOfLocked(ctx context.Context, threadID, messageID string) string {
+	main := a.mainThreadIDLocked(ctx)
+	if main == "" || threadID != main {
+		return ""
+	}
+	return a.host.RepeatOf(ctx, threadID, messageID)
+}
+
+func (a *Agent) hideIfRepeatLocked(ctx context.Context, data *jsonx.Object) bool {
+	id := sv(data, "assistantMessageId")
+	if id == "" {
+		return false
+	}
+	of := a.repeatOfLocked(ctx, sv(data, "threadId"), id)
+	if of == "" {
+		return false
+	}
+	a.host.HideRepeat(ctx, id, of)
+	log.Printf("[Personal] reply repeats the one before it; hidden")
+	return true
+}
+
+func (a *Agent) tagReplyLocked(ctx context.Context, data *jsonx.Object) {
+	main := a.mainThreadIDLocked(ctx)
+	id := sv(data, "assistantMessageId")
+	if main == "" || sv(data, "threadId") != main || id == "" {
+		return
+	}
+	if src := sv(data, "source"); src != "" && !replyingSources[src] {
+		return
+	}
+	if rt := a.replyTargetLocked(ctx, main, obj("before", id, "always", false)); rt != nil {
+		a.host.SetReplyTo(ctx, id, rt)
+	}
+}
+
+// voiceReplyLocked is voiceReply: a reply to the user in the main
+// conversation may also be read out as a voice capsule (the host decides
+// from the settings).
+func (a *Agent) voiceReplyLocked(ctx context.Context, data *jsonx.Object) {
+	main := a.mainThreadIDLocked(ctx)
+	id := sv(data, "assistantMessageId")
+	if main == "" || sv(data, "threadId") != main || id == "" {
+		return
+	}
+	if src := sv(data, "source"); src != "" && !replyingSources[src] {
+		return
+	}
+	a.host.VoiceReply(ctx, main, id)
+}
+
+// maybeFollowUp is 说到做到: a reply that promised work gets a turn that does it.
+func (a *Agent) maybeFollowUp(ctx context.Context, data *jsonx.Object) (bool, error) {
+	a.mu.Lock()
+	main := a.mainThreadIDLocked(ctx)
+	recent := a.now().Sub(a.turns.lastDispatchAt) < followUpQuiet
+	a.mu.Unlock()
+	id := sv(data, "assistantMessageId")
+	if main == "" || sv(data, "threadId") != main || sv(data, "source") != "" || id == "" || recent {
+		return false, nil
+	}
+	text := a.host.MessageText(ctx, id)
+	if text == "" {
+		return false, nil
+	}
+	if !IsCommitment(a.host.SmallText(ctx, "Reply with only YES or NO.", CommitmentPrompt(text), "")) {
+		return false, nil
+	}
+	a.mu.Lock()
+	recent = a.now().Sub(a.turns.lastDispatchAt) < followUpQuiet
+	a.mu.Unlock()
+	if a.host.IsGenerating(ctx, main) || recent {
+		return false, nil
+	}
+	model := a.host.ThreadModel(ctx, main)
+	if model == "" {
+		model = a.host.DefaultModel(ctx)
+	}
+	if model == "" {
+		return false, nil
+	}
+	log.Printf("[Personal] reply promised work it did not do; following up")
+	return true, a.host.StartTurn(ctx, main, model, FollowupText, FollowupSource, obj("personalNudge", true))
+}
+
+func (a *Agent) onErrorLocked(ctx context.Context, data *jsonx.Object) {
+	run := a.runForThreadLocked(sv(data, "threadId"))
+	if run == nil || run.Val("status") != "running" || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
+		return
+	}
+	msg := "Generation failed"
+	if s, ok := data.Val("error").(string); ok {
+		msg = s
+	} else if s, ok := data.Val("message").(string); ok {
+		msg = s
+	}
+	loud := run.Val("kind") != "inbound"
+	if in, ok := jsonx.AsObject(run.Val("inbound")); ok && jsonx.Truthy(in.Val("interrupt")) {
+		loud = true
+	}
+	a.finishRunLocked(ctx, run, "failed", nil, sp(Clip(msg, 300)), loud)
+}
+
+// ── routines (cron) ────────────────────────────────────────────────────
+
+// BeforeRoutine is beforeRoutine; ok true means skip, with that reason.
+func (a *Agent) BeforeRoutine(ctx context.Context) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.settingsLocked()
+	if !OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd) {
+		return "", false
+	}
+	a.budgetNoticeOnceLocked(ctx)
+	return "Daily background budget ($" + budgetText(s.DailyBudgetUsd) + ") reached", true
+}
+
+func (a *Agent) runForCronLocked(cronRunID string) *jsonx.Object {
+	for _, r := range a.st.runs {
+		if r.Val("cronRunId") == cronRunID {
+			return r
+		}
+	}
+	return nil
+}
+
+// OnRoutineStart is onRoutineStart.
+func (a *Agent) OnRoutineStart(jobID, jobName, cronRunID, threadID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if r := a.runForCronLocked(cronRunID); r != nil {
+		if threadID != "" {
+			r.Set("threadId", threadID)
+		}
+		a.save()
+		return
+	}
+	a.newRunLocked(obj("kind", "routine", "title", jobName, "source", "cron", "jobId", jobID, "cronRunId", cronRunID, "threadId?", threadID))
+}
+
+// routineReplyTo is replyTarget.ts routineReplyTo.
+func routineReplyTo(payload *jsonx.Object, threadID string) any {
+	if payload == nil || jsonx.Truthy(payload.Val("personalCheckIn")) || threadID == "" {
+		return nil
+	}
+	r, ok := jsonx.AsObject(payload.Val("replyTo"))
+	if !ok || r.Val("threadId") != threadID {
+		return nil
+	}
+	return r
+}
+
+// OnRoutineEnd is onRoutineEnd; job is {id, name, payload}. result and
+// errText are nil for null.
+func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID string, result, errText *string, threadID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run := a.runForCronLocked(cronRunID)
+	if run == nil {
+		run = a.newRunLocked(obj("kind", "routine", "title", job.Val("name"), "source", "cron", "jobId", job.Val("id"), "cronRunId", cronRunID, "threadId?", threadID))
+	}
+	if threadID != "" {
+		run.Set("threadId", threadID)
+	}
+	payload, _ := jsonx.AsObject(job.Val("payload"))
+	s := a.settingsLocked()
+	if !jsonx.Truthy(run.Val("replyTo")) {
+		if rt := routineReplyTo(payload, s.ThreadID); rt != nil {
+			run.Set("replyTo", rt)
+		}
+	}
+	e := ""
+	if errText != nil {
+		e = *errText
+	}
+	if strings.HasPrefix(e, "[Skipped]") {
+		a.finishRunLocked(ctx, run, "skipped", sp(skippedRE.ReplaceAllString(e, "")), nil, false)
+		return
+	}
+	res := ""
+	if result != nil {
+		res = *result
+	}
+	nothing := IsQuietRunReply(res) || strings.HasPrefix(e, "[Delivery Skipped]")
+	main := s.ThreadID
+	inMain := main != "" && ((sv(run, "threadId") != "" && sv(run, "threadId") == main) || sv(payload, "threadId") == main)
+	if a.hasPendingLocked(run.Val("id")) {
+		run.Set("status", "waiting")
+		a.save()
+		a.changedLocked()
+		return
+	}
+	failed := e != "" && !deliveryRE.MatchString(e)
+	switch {
+	case failed:
+		a.finishRunLocked(ctx, run, "failed", nil, sp(e), !inMain)
+	case nothing:
+		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
+	default:
+		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain)
+	}
+}
+
+// AttachCron is attachCron: the check-in routine is kept from now on.
+func (a *Agent) AttachCron(ctx context.Context) {
+	a.mu.Lock()
+	a.turns.cronAttached = true
+	a.mu.Unlock()
+	a.SyncCheckIn(ctx)
+}
+
+// SyncCheckIn is syncCheckIn (主动开口): while proactive is on, one
+// main-session routine checks in a few times a day. Syncs run one at a time.
+func (a *Agent) SyncCheckIn(ctx context.Context) {
+	a.turns.checkInMu.Lock()
+	defer a.turns.checkInMu.Unlock()
+	a.mu.Lock()
+	if !a.turns.cronAttached || a.host == nil {
+		a.mu.Unlock()
+		return
+	}
+	s := a.settingsLocked()
+	main := a.mainThreadIDLocked(ctx)
+	a.mu.Unlock()
+	if err := a.syncCheckIn(ctx, s, main); err != nil {
+		log.Printf("[Personal] check-in routine sync failed: %v", err)
+	}
+}
+
+func (a *Agent) cron(ctx context.Context, kv ...any) (any, error) {
+	return a.host.Cron(ctx, obj(kv...))
+}
+
+func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error {
+	all, err := a.cron(ctx, "op", "listJobs")
+	if err != nil {
+		return err
+	}
+	var ours []*jsonx.Object
+	for _, j := range objects(all) {
+		if p, ok := jsonx.AsObject(j.Val("payload")); ok && jsonx.Truthy(p.Val("personalCheckIn")) {
+			ours = append(ours, j)
+		}
+	}
+	if !s.Proactive || main == "" {
+		for _, j := range ours {
+			if _, err := a.cron(ctx, "op", "removeJob", "id", j.Val("id")); err != nil {
+				return err
+			}
+		}
+		a.mu.Lock()
+		if !s.Proactive && a.st.checkInJobID != "" {
+			a.st.checkInJobID = ""
+			a.save()
+		}
+		a.mu.Unlock()
+		return nil
+	}
+	a.mu.Lock()
+	if id := a.st.checkInJobID; id != "" {
+		found := false
+		for _, j := range ours {
+			found = found || j.Val("id") == id
+		}
+		if !found {
+			// The user deleted it: they don't want her texting first.
+			a.st.checkInJobID = ""
+			s.Proactive = false
+			a.st.settings = s.JS()
+			a.save()
+			a.changedLocked()
+			a.mu.Unlock()
+			return nil
+		}
+	}
+	a.mu.Unlock()
+	if len(ours) > 0 {
+		keep := ours[0]
+		for _, j := range ours[1:] {
+			if _, err := a.cron(ctx, "op", "removeJob", "id", j.Val("id")); err != nil {
+				return err
+			}
+		}
+		if p, _ := jsonx.AsObject(keep.Val("payload")); sv(p, "threadId") != main {
+			if _, err := a.cron(ctx, "op", "updateJob", "id", keep.Val("id"), "patch", obj("payload", obj("threadId", main))); err != nil {
+				return err
+			}
+		}
+		a.mu.Lock()
+		if id := sv(keep, "id"); a.st.checkInJobID != id {
+			a.st.checkInJobID = id
+			a.save()
+		}
+		a.mu.Unlock()
+		return nil
+	}
+	job, err := a.cron(ctx, "op", "addJob", "opts", obj(
+		"name", "Check in", "scheduleType", "cron", "schedule", CheckInSchedule, "executionMode", "main",
+		"payload", obj("systemEvent", CheckInPrompt, "threadId", main, "personalCheckIn", true), "enabled", true))
+	if err != nil {
+		return err
+	}
+	jo, _ := jsonx.AsObject(job)
+	a.mu.Lock()
+	a.st.checkInJobID = sv(jo, "id")
+	a.save()
+	a.mu.Unlock()
+	return nil
+}

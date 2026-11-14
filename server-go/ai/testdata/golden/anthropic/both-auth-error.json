@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_InvalidArgumentError",
+    "message": "Both apiKey and authToken were provided. Please use only one authentication method."
+  },
+  "requests": []
+}

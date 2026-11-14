@@ -108,6 +108,14 @@ class HooksManager {
         fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2), 'utf-8');
         // Reload after saving (the file watcher will also trigger, but we do it
         // explicitly for immediate effect and to avoid race conditions)
+        this.applyConfig(config);
+    }
+
+    /**
+     * saveConfig after its write: the Go server (server-go PLAN.md "B33")
+     * writes hooks.json itself and then calls this through its bridge.
+     */
+    applyConfig(config: HooksConfig): void {
         this.unregisterAll();
         this.config = config;
         this.registerHooks();

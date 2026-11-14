@@ -1,0 +1,65 @@
+{
+  "modelId": "gpt-5.1",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "You are Alma."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "required"
+    },
+    "providerOptions": {
+      "openai": {
+        "store": false,
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "reasoningSummary": "auto",
+        "promptCacheKey": "thread-123",
+        "reasoningEffort": "medium"
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":null,\"summary\":[]}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.added\",\"item_id\":\"rs_1\",\"summary_index\":0}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_1\",\"summary_index\":0,\"delta\":\"Think A\"}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.done\",\"item_id\":\"rs_1\",\"summary_index\":0}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.added\",\"item_id\":\"rs_1\",\"summary_index\":1}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_1\",\"summary_index\":1,\"delta\":\"Think B\"}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.done\",\"item_id\":\"rs_1\",\"summary_index\":1}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"ENC1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Think A\"},{\"type\":\"summary_text\",\"text\":\"Think B\"}]}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"weather\",\"arguments\":\"\"}}\n\n",
+      "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"output_index\":1,\"delta\":\"{\\\"city\\\":\\\"SF\\\"}\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\",\"status\":\"completed\"}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}},\"service_tier\":\"default\"}}\n\n"
+    ]
+  }
+}

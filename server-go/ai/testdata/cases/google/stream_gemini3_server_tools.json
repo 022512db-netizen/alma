@@ -1,0 +1,46 @@
+{
+  "mode": "stream",
+  "modelId": "gemini-3-flash-preview",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "go"
+          }
+        ]
+      }
+    ],
+    "reasoning": "none",
+    "tools": [
+      {
+        "type": "provider",
+        "id": "google.code_execution",
+        "name": "code_execution",
+        "args": {}
+      },
+      {
+        "type": "provider",
+        "id": "google.google_maps",
+        "name": "google_maps",
+        "args": {}
+      },
+      {
+        "type": "provider",
+        "id": "google.unknown_tool",
+        "name": "u",
+        "args": {}
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"a\"}, {\"executableCode\": {\"language\": \"PYTHON\", \"code\": \"1+1\"}}, {\"text\": \"b\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"codeExecutionResult\": {\"outcome\": \"OUTCOME_OK\", \"output\": \"2\"}}, {\"codeExecutionResult\": {\"outcome\": \"OUTCOME_OK\"}}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"toolCall\": {\"toolType\": \"GOOGLE_MAPS\", \"id\": \"m1\"}}, {\"toolResponse\": {\"toolType\": \"GOOGLE_MAPS\", \"response\": {\"x\": 1}, \"id\": \"m1\"}, \"thoughtSignature\": \"z\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": []}, \"finishReason\": \"OTHER_REASON\"}]}\n\n"
+    ]
+  }
+}

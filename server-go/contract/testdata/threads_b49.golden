@@ -1,0 +1,22 @@
+no model 400 {"error":"Model parameter is required"}
+no model again 400 {"error":"Model parameter is required"}
+missing 404 {"error":"Thread not found"}
+missing again 404 {"error":"Thread not found"}
+empty 200 {"threadId":"ct-b49-e","usagePercent":0,"totalTokens":0,"contextWindow":128000}
+empty again 200 {"threadId":"ct-b49-e","usagePercent":0,"totalTokens":0,"contextWindow":128000}
+bad model 400 {"error":"Invalid model format"}
+bad model again 400 {"error":"Invalid model format"}
+estimate 200 {"threadId":"ct-b49-t","usagePercent":1.7,"totalTokens":2172,"contextWindow":128000}
+estimate again 200 {"threadId":"ct-b49-t","usagePercent":1.7,"totalTokens":2172,"contextWindow":128000}
+overhead 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+overhead again 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+usage disjoint 200 {"threadId":"ct-b49-t","usagePercent":5.1,"totalTokens":6500,"contextWindow":128000}
+usage disjoint again 200 {"threadId":"ct-b49-t","usagePercent":5.1,"totalTokens":6500,"contextWindow":128000}
+usage inclusive 200 {"threadId":"ct-b49-t","usagePercent":4.7,"totalTokens":6000,"contextWindow":128000}
+usage inclusive again 200 {"threadId":"ct-b49-t","usagePercent":4.7,"totalTokens":6000,"contextWindow":128000}
+usage zero 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+usage zero again 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+stale usage 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+stale usage again 200 {"threadId":"ct-b49-t","usagePercent":2.9,"totalTokens":3661,"contextWindow":128000}
+live turn 200 {"threadId":"ct-b49-t","usagePercent":3.4,"totalTokens":4328,"contextWindow":128000}
+live turn again 200 {"threadId":"ct-b49-t","usagePercent":3.4,"totalTokens":4328,"contextWindow":128000}

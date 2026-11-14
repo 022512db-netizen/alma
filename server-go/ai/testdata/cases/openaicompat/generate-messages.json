@@ -1,0 +1,305 @@
+{
+  "mode": "generate",
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "sys",
+        "providerOptions": {
+          "openaiCompatible": {
+            "cache": true
+          }
+        }
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "only",
+            "providerOptions": {
+              "openaiCompatible": {
+                "name": "alice"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "look",
+            "providerOptions": {
+              "openaiCompatible": {
+                "detail": "x"
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "data",
+              "data": "iVBORw0KGgo="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/*",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/cat.jpg"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "audio/wav",
+            "data": {
+              "type": "data",
+              "data": "UklGRiQAAABXQVZF"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "audio/mpeg",
+            "data": {
+              "type": "data",
+              "data": "SUQzBAAAAAAAAA=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "data",
+              "data": "JVBERi0xLjQ="
+            },
+            "filename": "a.pdf"
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "data",
+              "data": "JVBERi0xLjQ="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "text/plain",
+            "data": {
+              "type": "data",
+              "data": "aGVsbG8gd29ybGQ="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "text/csv",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/a.csv"
+            }
+          }
+        ],
+        "providerOptions": {
+          "openaiCompatible": {
+            "tag": 1
+          }
+        }
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "hmm"
+          },
+          {
+            "type": "text",
+            "text": "Calling"
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t1",
+            "toolName": "get_weather",
+            "input": {
+              "city": "Paris",
+              "units": null
+            },
+            "providerOptions": {
+              "google": {
+                "thoughtSignature": "abc"
+              },
+              "openaiCompatible": {
+                "x": 1
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t2",
+            "toolName": "noop",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "t3",
+            "toolName": "noop",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "t1",
+            "toolName": "get_weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 21.5,
+                "sky": "clear"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t2",
+            "toolName": "noop",
+            "output": {
+              "type": "text",
+              "value": "done"
+            },
+            "providerOptions": {
+              "openaiCompatible": {
+                "z": true
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t3",
+            "toolName": "noop",
+            "output": {
+              "type": "execution-denied"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t4",
+            "toolName": "noop",
+            "output": {
+              "type": "execution-denied",
+              "reason": "no"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t5",
+            "toolName": "noop",
+            "output": {
+              "type": "error-text",
+              "value": "boom"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t6",
+            "toolName": "noop",
+            "output": {
+              "type": "content",
+              "value": [
+                {
+                  "type": "text",
+                  "text": "hi"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "strict": true
+      },
+      {
+        "type": "function",
+        "name": "noop",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "type": "provider",
+        "id": "example.web_search",
+        "name": "web_search",
+        "args": {}
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "get_weather"
+    }
+  },
+  "response": {
+    "json": {
+      "id": "g3",
+      "created": 1700000300,
+      "model": "m-1",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": ""
+          },
+          "finish_reason": null
+        }
+      ],
+      "usage": null
+    }
+  }
+}

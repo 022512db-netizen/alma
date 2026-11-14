@@ -118,9 +118,12 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
     // Try Google provider
     const googleProvider = providers.find(p => p.type === 'google' && p.enabled && p.apiKey);
     if (googleProvider) {
+        // The provider's own endpoint (a proxy, a regional gateway), not always Google's default.
+        const baseURL = googleProvider.baseURL && isValidUrl(googleProvider.baseURL) ? googleProvider.baseURL : undefined;
         return {
             type: 'google',
             apiKey: googleProvider.apiKey,
+            baseURL,
             model: embeddingModel || 'text-embedding-004',
         };
     }

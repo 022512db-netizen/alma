@@ -1,0 +1,38 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Hel"
+      }
+    ],
+    "finishReason": {
+      "unified": "length",
+      "raw": "length"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "openai-compatible": {}
+    },
+    "warnings": [],
+    "response": {
+      "id": "c4",
+      "timestamp": "2023-11-14T22:18:20.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}]}"
+    }
+  ]
+}

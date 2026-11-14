@@ -1,0 +1,18 @@
+{
+  "parts": [],
+  "steps": [],
+  "errors": [],
+  "rejection": {
+    "name": "AI_APICallError",
+    "message": "bad key",
+    "statusCode": 401,
+    "isRetryable": false
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}"
+    }
+  ]
+}

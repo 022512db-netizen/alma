@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_LoadSettingError",
+    "message": "Azure OpenAI resource name setting is missing. Pass it using the 'resourceName' parameter or the AZURE_RESOURCE_NAME environment variable."
+  },
+  "requests": []
+}

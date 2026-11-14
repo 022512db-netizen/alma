@@ -1,0 +1,108 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "promptFeedback": {
+          "blockReason": "SAFETY",
+          "safetyRatings": [
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "probability": "HIGH",
+              "blocked": true
+            }
+          ]
+        },
+        "usageMetadata": {
+          "promptTokenCount": 2,
+          "totalTokenCount": 2
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "candidates": [
+          {
+            "finishReason": "SAFETY",
+            "finishMessage": "blocked",
+            "safetyRatings": [
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "probability": "HIGH",
+                "probabilityScore": 0.9,
+                "severity": "HARM_SEVERITY_HIGH",
+                "severityScore": 0.8,
+                "blocked": true
+              }
+            ]
+          }
+        ],
+        "promptFeedback": {
+          "blockReason": "SAFETY"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "content-filter",
+        "raw": "SAFETY"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 2,
+          "noCache": 2,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 0,
+          "text": 0,
+          "reasoning": 0
+        },
+        "raw": {
+          "promptTokenCount": 2,
+          "totalTokenCount": 2
+        }
+      },
+      "providerMetadata": {
+        "google": {
+          "promptFeedback": {
+            "blockReason": "SAFETY"
+          },
+          "groundingMetadata": null,
+          "urlContextMetadata": null,
+          "safetyRatings": [
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "probability": "HIGH",
+              "probabilityScore": 0.9,
+              "severity": "HARM_SEVERITY_HIGH",
+              "severityScore": 0.8,
+              "blocked": true
+            }
+          ],
+          "usageMetadata": null,
+          "finishMessage": "blocked",
+          "serviceTier": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"bad\"}]}],\"safetySettings\":[{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"threshold\":\"BLOCK_ONLY_HIGH\"},{\"category\":\"HARM_CATEGORY_DANGEROUS_CONTENT\",\"threshold\":\"BLOCK_ONLY_HIGH\"},{\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_ONLY_HIGH\"},{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"threshold\":\"BLOCK_ONLY_HIGH\"}]}"
+    }
+  ]
+}

@@ -3035,6 +3035,20 @@ export class DatabaseService {
     }
 
     /**
+     * addMessage's post-commit indexing, for a row the Go server inserted
+     * (POST /api/threads/:id/branch, B22, over /__alma_go/threads-rt): the
+     * gallery cache, FTS + reference links and, for a user participation,
+     * the time clues — the same calls in the same order as addMessage.
+     */
+    indexInsertedMessage(messageId: string): void {
+        const row = this.getMessageById(messageId);
+        if (!row) return;
+        this.syncGalleryImagesForMessage(row);
+        this.updateFtsForMessage(messageId, row.threadId, row.message);
+        if (isUserParticipation(row)) void indexMessageTimeClues(this, row.id).catch(() => {});
+    }
+
+    /**
      * Remove a message from the FTS index.
      */
     private deleteFtsForMessage(messageId: string): void {
@@ -3575,6 +3589,14 @@ export class DatabaseService {
         return (this.sqlite.prepare('SELECT key FROM mobile_revoked_devices').all() as Array<{ key: string }>).map(r => r.key);
     }
 
+    /** One IMMEDIATE transaction around a push-device read-then-write (see MobilePushStore). */
+    mobilePushTransaction<T>(fn: () => T): T {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.transaction(fn).immediate();
+    }
+
     addRevokedMobileDevice(key: string, deviceName: string | null): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
@@ -3625,7 +3647,32 @@ export class DatabaseService {
         return result;
     }
 
+    /**
+     * The thread with its active-path messages, read from ONE snapshot. The
+     * reads below (thread row, version info, path rows) are separate
+     * statements; another process — the Go server, which since B25 commits a
+     * Go turn's retry/edit replacement (truncate + insert + append, one
+     * transaction) — can commit between two of them, and a reader would then
+     * pair the new activePath with the old rows: the destructive midpoint
+     * CLAUDE.md rule 9 forbids, seen from the read side. A deferred
+     * transaction pins the snapshot; if the read path's own normalization
+     * write then finds the snapshot stale (SQLITE_BUSY*), it is redone under
+     * the write lock.
+     */
     getThreadWithMessages(id: string): ChatThreadWithMessages | undefined {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const read = this.sqlite.transaction(() => this.readThreadWithMessages(id));
+        try {
+            return read();
+        } catch (err) {
+            if (!String((err as { code?: unknown })?.code ?? '').startsWith('SQLITE_BUSY')) throw err;
+            return read.immediate();
+        }
+    }
+
+    private readThreadWithMessages(id: string): ChatThreadWithMessages | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }

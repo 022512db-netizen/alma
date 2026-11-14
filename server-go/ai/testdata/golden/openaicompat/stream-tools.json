@@ -1,0 +1,126 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "provider-defined tool example.web_search"
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "c3",
+      "modelId": "m-1",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "plan"
+    },
+    {
+      "type": "reasoning-end",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "get_weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{\"city\":"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "\"Paris\"}"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_2",
+      "toolName": "noop"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_2",
+      "delta": "{}"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_2",
+      "delta": ""
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "get_weather",
+      "input": "{\"city\":\"Paris\"}",
+      "providerMetadata": {
+        "example": {
+          "thoughtSignature": "sig-1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_2",
+      "toolName": "noop",
+      "input": "{}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "tool_calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 20,
+          "noCache": 20,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 10,
+          "text": 10,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 10
+        }
+      },
+      "providerMetadata": {
+        "example": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"description\":\"Weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":true}},{\"type\":\"function\",\"function\":{\"name\":\"noop\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

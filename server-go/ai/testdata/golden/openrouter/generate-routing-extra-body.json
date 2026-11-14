@@ -1,0 +1,50 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true}"
+      }
+    ],
+    "finishReason": {
+      "unified": "other"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 0
+      },
+      "outputTokens": {
+        "total": 0
+      }
+    },
+    "providerMetadata": {
+      "openrouter": {
+        "provider": "",
+        "reasoning_details": [],
+        "usage": {
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "totalTokens": 0
+        }
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "gen-4",
+      "modelId": "openai/gpt-4o-mini"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer or-test",
+        "content-type": "application/json",
+        "user-agent": "my-app/1.0 ai-sdk/provider-utils/5.0.0",
+        "x-call": "yes"
+      },
+      "body": "{\"model\":\"openai/gpt-4o-mini\",\"logit_bias\":{\"50256\":-100},\"logprobs\":true,\"top_logprobs\":0,\"temperature\":0.1,\"frequency_penalty\":0.3,\"presence_penalty\":0.4,\"response_format\":{\"type\":\"json_object\"},\"top_k\":2,\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"include_reasoning\":true,\"plugins\":[{\"id\":\"web\",\"max_results\":2}],\"web_search_options\":{\"search_context_size\":\"high\"},\"provider\":{\"order\":[\"OpenAI\",\"Azure\"],\"allow_fallbacks\":false},\"debug\":{\"echo_upstream_body\":true},\"cache_control\":{\"type\":\"explicit\"},\"route\":\"override\",\"custom\":1}"
+    }
+  ]
+}

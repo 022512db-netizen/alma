@@ -1,0 +1,16 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [{"role": "user", "content": [{"type": "text", "text": "JSON"}]}],
+    "responseFormat": {"type": "json"},
+    "maxOutputTokens": 5
+  },
+  "response": {
+    "json": {
+      "id": "resp_i", "created_at": 1741257735, "model": "gpt-4o",
+      "output": [{"id": "msg_i", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{\"a\":", "annotations": []}]}],
+      "incomplete_details": {"reason": "max_output_tokens"},
+      "usage": {"input_tokens": 4, "output_tokens": 5}
+    }
+  }
+}

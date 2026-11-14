@@ -1,0 +1,741 @@
+[
+ {
+  "op": "analyze",
+  "name": "darwin-basic",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "showSystem": true,
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Bash\"],\"reasoning\":\"count folders\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "linux-basic",
+  "platform": "linux",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "showSystem": true,
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Glob\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "darwin-relay",
+  "platform": "darwin",
+  "relay": true,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "showSystem": true,
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"BrowserOpen\",\"BrowserClick\"],\"reasoning\":\"web\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "linux-relay",
+  "platform": "linux",
+  "relay": true,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "showSystem": true,
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"BrowserOpen\",\"ChromeRelayRead\",\"BrowserOpen\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "relay-no-browser",
+  "platform": "darwin",
+  "relay": true,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\",\"ChromeRelayRead\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "mcp",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "showSystem": true,
+  "mcpTools": [
+   {
+    "id": "gh__issues",
+    "name": "issues",
+    "description": "List issues",
+    "serverName": "gh"
+   },
+   {
+    "id": "fs__ls",
+    "name": "ls",
+    "description": "",
+    "serverName": "fs"
+   }
+  ],
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"gh__issues\",\" fs__ls \",\"gh__issues\",\"nope__x\",\"Read\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "context",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "context": [
+   {
+    "role": "user",
+    "text": "hi"
+   },
+   {
+    "role": "assistant",
+    "text": "hello\nthere"
+   }
+  ],
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "long-ascii",
+  "platform": "darwin",
+  "relay": false,
+  "message": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaMIDDLEbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "long-cjk-emoji",
+  "platform": "darwin",
+  "relay": false,
+  "message": "文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀文件夹😀",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "exact-limit",
+  "platform": "darwin",
+  "relay": false,
+  "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "bashoutput-fill",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"BashOutput\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "task-fill",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Task\",\"Read\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "case-trim",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\" bash \",\"BASH\",\"Killshell\",\"skİll\",\"\",\"  \",\"read\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "fenced",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "Here you go:\n```json\n{\"tools\":[\"Read\",\"Grep\"],\"reasoning\":\"look\"}\n```\nDone."
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "multi-objects",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "first {\"a\":1} then {\"tools\":[\"Grep\"]} and {\"b\":{\"c\":\"}\"}}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "multi-valid",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\"]} or {\"tools\":[\"Write\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "reasoning-fallback",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "reasoning",
+    "text": "thinking {\"tools\":[\"Edit\"],\"reasoning\":\"from reasoning\"}"
+   },
+   {
+    "type": "text",
+    "text": "no json"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "reasoning-only",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "reasoning",
+    "text": "{\"tools\":[\"Write\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "empty",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": []
+ },
+ {
+  "op": "analyze",
+  "name": "whitespace",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "   \n "
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "unparsable",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "I would use the shell."
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "unparsable-long",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz😀tailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtailtail"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "unparsable-two",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "reasoning",
+    "text": "hmm"
+   },
+   {
+    "type": "text",
+    "text": "no"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "tools-not-array",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":\"Bash\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "tools-mixed",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[1,\"Read\",null,{\"x\":1},\"Grep\"],\"reasoning\":5}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "dup-keys",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Write\"],\"tools\":[\"Read\"],\"reasoning\":\"a\",\"reasoning\":\"b\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "braces-in-string",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\"],\"reasoning\":\"use {x} \\\"q\\\" \\\\\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "array-text",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "[\"Bash\"]"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "null-text",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "null"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "no-usage-tokens",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {},
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Bash\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "throw",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "throw": "Bad Request: model not found"
+ },
+ {
+  "op": "analyze",
+  "name": "provider-null",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "providerNull": true
+ },
+ {
+  "op": "analyze",
+  "name": "no-model",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  }
+ },
+ {
+  "op": "analyze",
+  "name": "bad-model",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "no-colon",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  }
+ },
+ {
+  "op": "analyze",
+  "name": "plugin-model",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "plugin:a:b:m",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Bash\"]}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "unicode-ws",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "﻿ {\"tools\":[\" Read　\"]} "
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "nested-escape",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "x {\"q\":\"\\\\\"} {\"tools\":[\"Grep\"],\"s\":\"\\\"}\"}"
+   }
+  ]
+ },
+ {
+  "op": "analyze",
+  "name": "unterminated",
+  "platform": "darwin",
+  "relay": false,
+  "message": "~/Downloads 下有多少文件夹",
+  "model": "p1:m1",
+  "usage": {
+   "inputTokens": 120,
+   "outputTokens": 30
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"tools\":[\"Read\"]"
+   }
+  ]
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-0",
+  "text": "short",
+  "max": 10
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-1",
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "max": 100
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-2",
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "max": 50
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-3",
+  "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+  "max": 120
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-4",
+  "text": "ab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cdab😀cd",
+  "max": 90
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-5",
+  "text": "xxxxxxxxxxxxxxxxxxxx",
+  "max": 0
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-6",
+  "text": "",
+  "max": 5
+ },
+ {
+  "op": "excerpt",
+  "name": "excerpt-7",
+  "text": "aaaaaaa",
+  "max": 6
+ }
+]

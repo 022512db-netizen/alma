@@ -1,0 +1,2114 @@
+// Package turns drives a chat turn's stream in Go (server-go PLAN.md, "B3
+// design"). Node prepares the turn (prompt, tools, row ids), hands it over
+// the /ws/threads bridge socket as turn_run, runs the tools
+// (/__alma_go/turn/tool), writes the assistant row (/turn/row), owns the
+// steering queue (/turn/steering) and finalizes (/turn/finish). Go runs the
+// streamText loop of streamTurn: the model call, the snapshot loop with its
+// message_delta broadcasts, the inactivity watchdog, steering folds and
+// same-bubble auto-continues.
+package turns
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"iter"
+	"log"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/ai/anthropic"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/openai"
+	"github.com/yetone/alma/server-go/ai/openaicompat"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
+)
+
+// Bridge is the Node side of a Go-driven turn (*nodebridge.Client).
+type Bridge interface {
+	TurnRow(ctx context.Context, req nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error)
+	TurnSteering(ctx context.Context, req nodebridge.TurnSteeringRequest) (*nodebridge.TurnSteeringResponse, error)
+	TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error)
+	TurnToolResult(ctx context.Context, req nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error)
+	TurnFinish(ctx context.Context, req nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error)
+	TurnValidate(ctx context.Context, req nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error)
+	TurnTrace(ctx context.Context, req nodebridge.TurnTraceRequest) error
+	TurnAbort(ctx context.Context, req nodebridge.TurnAbortRequest) error
+}
+
+// Broadcaster sends thread-sync broadcasts through Node (*threads.Service).
+type Broadcaster interface {
+	Broadcast(ctx context.Context, typ string, data any, partTypes []string) error
+	Fence(ctx context.Context) error
+}
+
+// ModelFunc builds the turn's language model on the given fetch.
+type ModelFunc func(p *nodebridge.TurnPrepareResponse, fetch providerutils.FetchFunc) (provider.LanguageModel, error)
+
+// Runner runs the turns Node hands to Go; it implements threads.TurnRunner.
+type Runner struct {
+	Bridge  Bridge
+	Threads Broadcaster
+	DB      func() *sql.DB
+	// Fetch is the network fetch under Node's wrappers (default: the
+	// proxy-aware global client).
+	Fetch providerutils.FetchFunc
+	// Model defaults to the custom (OpenAI-compatible) provider in the DB.
+	Model ModelFunc
+	// MCP (B7) is the Go server's MCP manager (nil: none, and a turn's MCP
+	// calls go through Node).
+	MCP func() MCPHost
+	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
+	OnEnd func(threadID, turnID string)
+	// SteerQueue (B28), when set, is the registry's steering queue for a
+	// thread (genreg.Steers): the step check reads it after a fence instead
+	// of asking Node, and the take and the finish carry it to Node's mirror.
+	SteerQueue func(threadID string) []string
+	// SteerBodies (B30), when set, is the registry's queue and its bodies
+	// from one read (genreg.SteerSnapshot): the take carries both, and Node
+	// folds Go's bodies.
+	SteerBodies func(threadID string) ([]string, []json.RawMessage)
+	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
+	// subscription tokens: claude-subscription turns run in Go.
+	ClaudeSub func() ClaudeSubAuth
+	// Copilot, when it returns non-nil, is the Go owner of the Copilot
+	// accounts: copilot turns run in Go.
+	Copilot func() CopilotAuth
+	// ACP (B102), when it returns non-nil, runs ACP turns' agents in Go
+	// (acphost.Host); a prepared turn with an ACP config needs it.
+	ACP func() ACPHost
+
+	mu    sync.Mutex
+	turns map[string]*turn
+}
+
+// New returns a runner on Node's bridge.
+func New(b Bridge, db func() *sql.DB, th Broadcaster) *Runner {
+	r := &Runner{Bridge: b, Threads: th, DB: db}
+	r.Fetch = providers.GlobalClient(db).Do
+	r.Model = r.dbModel
+	return r
+}
+
+// maxGenerationTime is streamTurn's 4 h watchdog (a var so tests can shorten it).
+var maxGenerationTime = 4 * time.Hour
+
+const (
+	maxSteps            = 100
+	rowWriteInterval    = time.Second
+	activePathRefresh   = 2 * time.Second
+	stepsTimeout        = 5 * time.Second
+	fenceTimeout        = 5 * time.Second
+	traceTimeout        = 5 * time.Second
+	broadcastTimeout    = 10 * time.Second
+	bridgeCallTimeout   = 30 * time.Second
+	defaultAutoContinue = 10
+)
+
+func maxAutoContinue() int {
+	if n, err := strconv.Atoi(os.Getenv("ALMA_MAX_AUTO_CONTINUE")); err == nil && n >= 0 {
+		return n
+	}
+	return defaultAutoContinue
+}
+
+// anthropicBetaHeader is what server.ts getAIModel's 'anthropic' case sends.
+const anthropicBetaHeader = "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14"
+
+// dbModel is server.ts getAIModel for the provider types Node hands to Go
+// (goTurnStreamBlocker checked the request shape), wrapped like getAIModel
+// wraps every non-ACP model: withUniversalMultimodalInput, then (outermost)
+// withHostedProviderTools (B5).
+func (r *Runner) dbModel(p *nodebridge.TurnPrepareResponse, fetch providerutils.FetchFunc) (provider.LanguageModel, error) {
+	return r.dbModelWith(p, fetch, r.hostedImagePersist(p.TurnID))
+}
+
+// CompletionModel (B23) is chatCompletions' getAIModel(provider, modelId,
+// {withTools: false}): the construction a turn's model gets (dbModel), on
+// r.Fetch, with persist for withHostedProviderTools' image results (Node's
+// gallery cache, not tied to a turn). Node's completions prepare admitted
+// only the types and provider shapes dbModel reproduces.
+func (r *Runner) CompletionModel(providerID, modelID string, prov *nodebridge.TurnProvider, persist func(base64, mediaType string) string) (provider.LanguageModel, error) {
+	if persist == nil {
+		persist = func(string, string) string { return "" }
+	}
+	return r.dbModelWith(&nodebridge.TurnPrepareResponse{ProviderID: providerID, ModelID: modelID, Provider: prov}, r.Fetch, persist)
+}
+
+// CompletionModelWith is CompletionModel on another fetch: server.ts
+// getAIModel for a call that sends no llmRequestHints (testProvider's
+// networkFetch, with its retries and header timeout).
+func (r *Runner) CompletionModelWith(fetch providerutils.FetchFunc, providerID, modelID string, prov *nodebridge.TurnProvider) (provider.LanguageModel, error) {
+	return r.dbModelWith(&nodebridge.TurnPrepareResponse{ProviderID: providerID, ModelID: modelID, Provider: prov}, fetch, func(string, string) string { return "" })
+}
+
+func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerutils.FetchFunc, persist hostedImagePersist) (provider.LanguageModel, error) {
+	if p.Plugin != nil {
+		// B103: getAIModelByProviderId's plugin branch (no provider row,
+		// and no hosted provider tools: only getAIModel adds them).
+		m, err := pluginModel(p, fetch)
+		if err != nil {
+			return nil, err
+		}
+		return withUniversalMultimodalInput(m), nil
+	}
+	db := r.DB()
+	if db == nil {
+		return nil, errors.New("database is not open")
+	}
+	var name, key, baseURL, customHeaders sql.NullString
+	var useMaxCompletion, isResponseAPI sql.NullBool
+	var apiFormat sql.NullString
+	err := db.QueryRow(`select "name","api_key","base_url","custom_headers","use_max_completion_tokens","is_response_api","api_format" from "providers" where "id"=?`, p.ProviderID).
+		Scan(&name, &key, &baseURL, &customHeaders, &useMaxCompletion, &isResponseAPI, &apiFormat)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", p.ProviderID, err)
+	}
+	base := baseURL.String
+	if p.Provider != nil && p.Provider.BaseURL != "" {
+		base = p.Provider.BaseURL
+	}
+	typ := "custom"
+	if p.Provider != nil {
+		typ = p.Provider.Type
+	}
+	var apiKey *string
+	if key.Valid {
+		k := key.String
+		apiKey = &k
+	}
+	var m provider.LanguageModel
+	switch typ {
+	case "custom":
+		headers := parseCustomHeaders(customHeaders.String)
+		// format = apiFormat || (isResponseAPI ? 'openai-responses' : 'openai-chat')
+		format := apiFormat.String
+		if format == "" {
+			format = "openai-chat"
+			if isResponseAPI.Bool {
+				format = "openai-responses"
+			}
+		}
+		switch format {
+		case "anthropic":
+			// createAnthropic({apiKey, baseURL: baseURL || undefined, headers}): no beta header.
+			s := anthropic.Settings{APIKey: apiKey, Fetch: fetch, Headers: sdkHeaders(headers)}
+			if base != "" {
+				s.BaseURL = &base
+			}
+			ap, err := anthropic.New(s)
+			if err != nil {
+				return nil, err
+			}
+			m = ap.LanguageModel(p.ModelID)
+		case "openai-responses":
+			// createOpenAI({apiKey, baseURL, headers}).responses(modelId).
+			m = openai.New(openai.Settings{APIKey: apiKey, BaseURL: base, Fetch: fetch, Headers: sdkHeaders(headers)}).Responses(p.ModelID)
+		default:
+			// server.ts's createOpenAICompatible: no includeUsage (B4: B3 copied
+			// ai-model.ts's, which a chat turn never uses). customFetch rewrites
+			// max_tokens when useMaxCompletionTokens is set.
+			f := fetch
+			if useMaxCompletion.Bool {
+				f = withMaxCompletionTokens(fetch, headers)
+			}
+			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkHeaders(headers)}).ChatModel(p.ModelID)
+		}
+	case "openai":
+		// createOpenAI({apiKey, baseURL: baseURL || undefined}); gpt-5* names
+		// .responses explicitly, the rest openai(modelId) — also Responses in
+		// @ai-sdk/openai 4. (Node's prepare built its own model, so it already
+		// logged "[openai] Using Responses API".)
+		m = openai.New(openai.Settings{APIKey: apiKey, BaseURL: base, Fetch: fetch}).Responses(p.ModelID)
+	case "anthropic":
+		// createAnthropic({apiKey, baseURL: baseURL || undefined, headers}).
+		s := anthropic.Settings{APIKey: apiKey, Fetch: fetch, Headers: map[string]string{"anthropic-beta": anthropicBetaHeader}}
+		if base != "" {
+			s.BaseURL = &base
+		}
+		ap, err := anthropic.New(s)
+		if err != nil {
+			return nil, err
+		}
+		m = ap.LanguageModel(p.ModelID)
+	default:
+		// B6: the other getAIModel provider types (providertypes.go).
+		pr := typedProvider{Type: typ, APIKey: apiKey, BaseURL: base}
+		if p.Provider != nil {
+			pr.APIVersion = p.Provider.APIVersion
+			pr.IsResponseAPI = p.Provider.IsResponseAPI != nil && *p.Provider.IsResponseAPI
+		}
+		if typ == "opencode-go" {
+			var avail sql.NullString
+			_ = db.QueryRow(`select "available_models" from "providers" where "id"=?`, p.ProviderID).Scan(&avail)
+			pr.AvailableModels, pr.SessionID = avail.String, p.ThreadID
+		}
+		pr.AihubmixResponses = p.AihubmixResponses
+		if typ == "claude-subscription" {
+			pr.SessionID = p.ThreadID
+			if r.ClaudeSub != nil {
+				pr.ClaudeSub = r.ClaudeSub()
+			}
+		}
+		if typ == "copilot" {
+			var acct sql.NullString
+			_ = db.QueryRow(`select "copilot_account_id" from "providers" where "id"=?`, p.ProviderID).Scan(&acct)
+			pr.CopilotAccountID = acct.String
+			if r.Copilot != nil {
+				pr.Copilot = r.Copilot()
+			}
+		}
+		var parallel *bool
+		if p.DisableParallelToolCalls {
+			f := false
+			parallel = &f
+		}
+		tm, err := typedModel(pr, p.ModelID, fetch, parallel)
+		if err != nil {
+			return nil, err
+		}
+		m = tm
+	}
+	return withHostedProviderTools(withUniversalMultimodalInput(m), persist), nil
+}
+
+// toolContextOpener is the bridge's tool-context/open call (*nodebridge.Client).
+type toolContextOpener interface {
+	TurnToolContextOpen(ctx context.Context, turnID string) (*nodebridge.TurnToolContextOpenResponse, error)
+}
+
+// openToolContext opens the turn's per-thread tool contexts in Node (subagent
+// events, bash streaming) as the turn starts (B26): Node's prepare no longer
+// opens them, and its /turn/tool opens them at the first tool if this call
+// did not get through.
+func (t *turn) openToolContext() {
+	op, ok := t.r.Bridge.(toolContextOpener)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	res, err := op.TurnToolContextOpen(ctx, t.p.TurnID)
+	switch {
+	case err != nil:
+		log.Printf("[turns] turn %s: tool-context/open: %v (Node opens them at the first tool)", t.p.TurnID, err)
+	case !res.Open:
+		log.Printf("[turns] turn %s: tool contexts not opened (aborted=%v)", t.p.TurnID, res.Aborted)
+	}
+}
+
+// imagePersister is the bridge's persist-image call (*nodebridge.Client).
+type imagePersister interface {
+	TurnPersistImage(ctx context.Context, req nodebridge.TurnPersistImageRequest) (string, error)
+}
+
+// hostedImagePersist is getHostedProviderToolMiddleware's persistImage:
+// Node's persistInlineDataUrlToCache owns gallery_cache's inline files and
+// their URL, so Go asks it.
+func (r *Runner) hostedImagePersist(turnID string) hostedImagePersist {
+	return func(b64, mediaType string) string {
+		ip, ok := r.Bridge.(imagePersister)
+		if !ok {
+			return ""
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+		defer cancel()
+		url, err := ip.TurnPersistImage(ctx, nodebridge.TurnPersistImageRequest{TurnID: turnID, Base64: b64, MediaType: mediaType})
+		if err != nil {
+			log.Printf("[turns] go turn %s: persisting a hosted image failed: %v", turnID, err)
+			return ""
+		}
+		return url
+	}
+}
+
+// Run starts a turn (turn_run). It must not block.
+func (r *Runner) Run(raw json.RawMessage) {
+	var p nodebridge.TurnPrepareResponse
+	if err := json.Unmarshal(raw, &p); err != nil || p.TurnID == "" {
+		log.Printf("[turns] bad turn_run: %v", err)
+		if p.TurnID != "" {
+			go r.finishError(p.TurnID, &nodebridge.TurnError{Message: "bad turn_run: " + errString(err), Name: "Error"}, nil)
+		}
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t := &turn{r: r, p: &p, ctx: ctx, cancel: cancel, storageID: p.MessageStorageID, uiMessageID: p.UIMessageID, thinkingDisabled: p.ThinkingDisabled,
+		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
+		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
+		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}}
+	r.mu.Lock()
+	if r.turns == nil {
+		r.turns = map[string]*turn{}
+	}
+	r.turns[p.TurnID] = t
+	r.mu.Unlock()
+	go func() {
+		defer func() {
+			r.mu.Lock()
+			delete(r.turns, p.TurnID)
+			r.mu.Unlock()
+			cancel()
+			if r.OnEnd != nil {
+				r.OnEnd(p.ThreadID, p.TurnID)
+			}
+		}()
+		t.run()
+	}()
+}
+
+// Abort stops a turn Node stopped (turn_aborted).
+func (r *Runner) Abort(turnID string) {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	if t != nil {
+		t.abort()
+	}
+}
+
+// stopGateTimeout bounds how long a stopped turn waits for the Go-served
+// stop that holds it (a var so tests can shorten it).
+var stopGateTimeout = 20 * time.Second
+
+// HoldStop (B24) arms a running turn's stop gate before Go serves a user stop
+// for it: once aborted, the turn waits at the gate before its stopped row and
+// its finish, so Go's stop broadcasts — and the frames the client sent right
+// after the stop — reach Node first, as they do when Node's stopGeneration
+// runs them in one go. Each hold has its own release (idempotent); the gate
+// opens when every hold is released. false = no such turn running.
+func (r *Runner) HoldStop(turnID string) (release func(), ok bool) {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	if t == nil {
+		return func() {}, false
+	}
+	t.mu.Lock()
+	if t.gate == nil {
+		t.gate = make(chan struct{})
+	}
+	t.gateHolds++
+	t.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			t.mu.Lock()
+			t.gateHolds--
+			if t.gateHolds == 0 && t.gate != nil {
+				close(t.gate)
+				t.gate = nil
+			}
+			t.mu.Unlock()
+		})
+	}, true
+}
+
+// waitStopGate waits (bounded) for a Go-served stop's release.
+func (t *turn) waitStopGate() {
+	t.mu.Lock()
+	gate := t.gate
+	t.mu.Unlock()
+	if gate == nil {
+		return
+	}
+	timer := time.NewTimer(stopGateTimeout)
+	defer timer.Stop()
+	select {
+	case <-gate:
+	case <-timer.C:
+		log.Printf("[turns] turn %s: stop gate not released in %v", t.p.TurnID, stopGateTimeout)
+	}
+}
+
+// Activity resets a turn's inactivity watchdog: one of its tools is producing
+// output in Node (turn_activity; streamTurn's externalResetRef).
+func (r *Runner) Activity(turnID string) {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	wd := t.wd
+	t.mu.Unlock()
+	if wd != nil {
+		wd.reset()
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return "missing turnId"
+	}
+	return err.Error()
+}
+
+func (r *Runner) finishError(turnID string, e, captured *nodebridge.TurnError) {
+	r.fence()
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	if _, err := r.Bridge.TurnFinish(ctx, nodebridge.TurnFinishRequest{TurnID: turnID, Error: e, CapturedError: captured}); err != nil {
+		log.Printf("[turns] turn %s: finish failed: %v", turnID, err)
+	}
+}
+
+// fence waits until Node has handled every broadcast sent before it, so an
+// HTTP call that follows lands after them.
+func (r *Runner) fence() {
+	if r.Threads == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), fenceTimeout)
+	defer cancel()
+	if err := r.Threads.Fence(ctx); err != nil {
+		log.Printf("[turns] fence: %v", err)
+	}
+}
+
+// turn is one Go-driven turn.
+type turn struct {
+	r      *Runner
+	p      *nodebridge.TurnPrepareResponse
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	storageID, uiMessageID string
+
+	mu              sync.Mutex
+	aborted         bool
+	gate            chan struct{} // B24: a Go-served stop holds the stopped turn here
+	gateHolds       int
+	injected        []injectedPart
+	modelOutputs    map[string]*provider.ToolResultOutput
+	approvals       map[string]*jsjson.Object
+	captured        any
+	latestStepInput []ai.ModelMessage
+	// sentImages is attempt.sentImages for the images a step sent (Node
+	// set it from the prepared messages; the retry shell reads it).
+	sentImages bool
+	// thinkingDisabled is turn.thinkingDisabledForGeneration (it outlives
+	// one attempt: Node seeds it and keeps what Go reports).
+	thinkingDisabled bool
+	// lastSent is turn.lastSentModelMessages (the thinking-binding
+	// rejection retry reads it).
+	lastSent     []ai.ModelMessage
+	wd           *watchdog
+	sawTransport bool
+	// activated: tools ToolSearch (or an overflow-archive pointer) turned on,
+	// in order; kept across auto-continue iterations like streamTurn's set.
+	activated []string
+	// rearview: direct MCP calls' rearview visits not yet sent to Node (B7).
+	rearview []nodebridge.RearviewVisit
+
+	// tool / reasoning timing (ToolCallTimingTracker, ReasoningTimingTracker)
+	toolStartTS map[string]float64
+	toolStart   map[string]time.Time
+	toolDur     map[string]float64
+	reasonStart map[int]float64
+	reasonDur   map[int]float64
+
+	// active path cache
+	pathAt time.Time
+	path   []string
+
+	// throttled row writes
+	rowMu        sync.Mutex
+	lastWrite    time.Time
+	pending      json.RawMessage
+	pendingTimer *time.Timer
+}
+
+func (t *turn) abort() {
+	t.mu.Lock()
+	t.aborted = true
+	t.mu.Unlock()
+	t.cancel()
+}
+
+func (t *turn) isAborted() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.aborted
+}
+
+func (t *turn) setInjected(raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	inj := decodeInjected(raw)
+	t.mu.Lock()
+	t.injected = inj
+	t.mu.Unlock()
+}
+
+func (t *turn) getInjected() []injectedPart {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.injected
+}
+
+func (t *turn) setCaptured(err any, onlyIfNil bool) {
+	t.mu.Lock()
+	if !onlyIfNil || t.captured == nil {
+		t.captured = err
+	}
+	t.mu.Unlock()
+}
+
+func (t *turn) onTransport() {
+	t.mu.Lock()
+	t.sawTransport = true
+	wd := t.wd
+	t.mu.Unlock()
+	if wd != nil {
+		wd.reset()
+	}
+}
+
+func epochMs(tm time.Time) float64 { return float64(tm.UnixMilli()) }
+
+func (t *turn) run() {
+	p := t.p
+	log.Printf("[turns] go turn %s thread %s started", p.TurnID, p.ThreadID)
+	t.openToolContext()
+	maxTimer := time.AfterFunc(maxGenerationTime, func() {
+		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)
+		// Node's watchdog: the reason, then the turn's controller (its tools stop too).
+		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+		if err := t.r.Bridge.TurnAbort(ctx, nodebridge.TurnAbortRequest{TurnID: p.TurnID, Reason: "max_generation_time"}); err != nil {
+			log.Printf("[turns] turn %s: abort in Node: %v", p.TurnID, err)
+		}
+		cancel()
+		t.abort()
+	})
+	defer maxTimer.Stop()
+
+	outcome, terr := t.stream()
+	if t.isAborted() {
+		t.waitStopGate()
+	}
+	t.mu.Lock()
+	captured := t.captured
+	t.mu.Unlock()
+	var capturedErr *nodebridge.TurnError
+	if captured != nil {
+		capturedErr = toTurnError(captured)
+	}
+	ctFinishHold(p)
+	t.r.fence()
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	req := nodebridge.TurnFinishRequest{TurnID: p.TurnID, Outcome: outcome, Error: terr}
+	if q := t.r.SteerQueue; q != nil {
+		// After the fence: every steer Node queued before it is here.
+		sq := q(p.ThreadID)
+		if sq == nil {
+			sq = []string{}
+		}
+		req.SteerQueue = &sq
+	}
+	t.mu.Lock()
+	req.SentImages = t.sentImages
+	req.ThinkingDisabled = t.thinkingDisabled
+	lastSent := t.lastSent
+	req.Rearview = t.rearview
+	t.rearview = nil
+	t.mu.Unlock()
+	if outcome != nil {
+		req.CapturedError = capturedErr
+	}
+	// Only an error path reads turn.lastSentModelMessages
+	// (thinkingBindingRejectionError).
+	if (terr != nil || req.CapturedError != nil) && lastSent != nil {
+		if b, err := json.Marshal(lastSent); err == nil {
+			req.LastSentModelMessages = b
+		}
+	}
+	if terr != nil && terr.Name == "StreamInactivityTimeoutError" {
+		// withInactivityTimeout's abortReasonRef.
+		req.AbortReason = "inactivity_timeout"
+		if terr.DuringTool != nil && *terr.DuringTool {
+			req.AbortReason = "tool_execution_timeout"
+		}
+	}
+	resp, err := t.r.Bridge.TurnFinish(ctx, req)
+	switch {
+	case err != nil:
+		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)
+	case resp.Adopted:
+		log.Printf("[turns] go turn %s finished: Node's retry shell adopted it", p.TurnID)
+	case terr != nil:
+		log.Printf("[turns] go turn %s finished with error: %s", p.TurnID, terr.Message)
+	default:
+		log.Printf("[turns] go turn %s finished", p.TurnID)
+	}
+}
+
+// stream is streamTurn's loop: it returns the outcome or the attempt's error.
+func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
+	p := t.p
+	sink, _ := t.r.Threads.(SSEDebugSink)
+	fetch := withSSE(t.r.pluginBaseFetch(p), t.onTransport, sink)
+	var acpHost ACPHost
+	if p.ACP != nil {
+		if t.r.ACP != nil {
+			acpHost = t.r.ACP()
+		}
+		if acpHost == nil {
+			return nil, &nodebridge.TurnError{Message: "ACP turn without the Go ACP host", Name: "Error"}
+		}
+		acpHost.SetTimerReset(p.ThreadID, t.resetWatchdog)
+		defer func() {
+			acpHost.SetTimerReset(p.ThreadID, nil)
+			acpHost.ClearDenial(p.ThreadID)
+		}()
+	}
+	tools := t.toolSet()
+	var model provider.LanguageModel
+	var err error
+	if acpHost != nil {
+		// getAIModel's 'acp' case; the agent sees Alma's tools through its
+		// MCP proxy, plus the dynamic tool its own tool calls arrive as.
+		tools = acp.AcpTools(tools)
+		model, err = acpHost.Model(acpsession.WithTurn(t.ctx, p.ThreadID, t.storageID), p, tools)
+		if err == nil {
+			model = withUniversalMultimodalInput(model)
+		}
+	} else {
+		model, err = t.r.Model(p, fetch)
+	}
+	if err != nil {
+		return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
+	}
+	var current []ai.ModelMessage
+	if len(p.ModelMessages) > 0 {
+		if err := json.Unmarshal(p.ModelMessages, &current); err != nil {
+			return nil, &nodebridge.TurnError{Message: "bad modelMessages: " + err.Error(), Name: "Error"}
+		}
+	}
+	instructions := ai.InstructionsText(p.SystemPrompt)
+	if len(p.SystemWithCache) > 0 && string(p.SystemWithCache) != "null" {
+		var sys []ai.ModelMessage
+		if err := json.Unmarshal(p.SystemWithCache, &sys); err == nil && len(sys) > 0 {
+			instructions = ai.InstructionsMessages(sys...)
+		}
+	}
+	var providerOptions provider.ProviderOptions
+	if len(p.ProviderOptions) > 0 && string(p.ProviderOptions) != "null" {
+		if err := json.Unmarshal(p.ProviderOptions, &providerOptions); err != nil {
+			providerOptions = nil
+		}
+	}
+	var activeTools []string
+	if p.InitialActiveTools != nil {
+		activeTools = append([]string{}, (*p.InitialActiveTools)...)
+		if activeTools == nil {
+			activeTools = []string{}
+		}
+	}
+	var maxOut *int
+	if p.MaxOutputTokens != nil && *p.MaxOutputTokens > 0 {
+		n := int(*p.MaxOutputTokens)
+		maxOut = &n
+	}
+
+	var (
+		tr            *tracker
+		seed          *ai.UIMessage
+		latest        *ai.UIMessage
+		hasVisible    bool
+		firstTok      *float64
+		lastStr       *float64
+		notification  string
+		autoContinues int
+		maxAutoCont   = maxAutoContinue()
+		prevReasoning bool
+		acpDenials    int
+	)
+
+	// sanitizeStatelessResponseMessages: Node strips the prepared messages;
+	// each streamText call and step input is stripped again here.
+	statelessKeys := statelessResponseProviderKeys(providerOptions)
+	staleThinking := map[string]bool{}
+	for _, sig := range p.StaleThinkingSignatures {
+		staleThinking[sig] = true
+	}
+	isStaleThinking := func(sig string) bool { return staleThinking[sig] }
+	// B6: streamTurn's Gemini AttemptCompletion handling (gemini.go).
+	geminiCompletion := false
+	if p.IsGeminiTextModel {
+		for _, tl := range p.Tools {
+			if tl.Name == attemptCompletionTool {
+				geminiCompletion = true
+				break
+			}
+		}
+	}
+	recovery := newCompletionRecovery(p.HasCalledOtherToolsInSession)
+	// B6: prepareStep's mid-turn compaction (compaction.go).
+	compaction := newMidTurnCompaction(t.r.Bridge, p)
+	for {
+		compaction.startCall()
+		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
+		iterCtx, iterCancel := context.WithCancel(t.ctx)
+		wd := newWatchdog(p, iterCancel, func() bool { t.mu.Lock(); defer t.mu.Unlock(); return t.sawTransport })
+		t.mu.Lock()
+		t.wd = wd
+		t.mu.Unlock()
+		wd.reset()
+
+		var stepMu sync.Mutex
+		turnMessages := current
+		stopWhen := stopConditions(
+			func(steps []*ai.StepResult) bool { return len(steps) >= maxSteps+compaction.extraStep() },
+			geminiCompletion,
+			func([]*ai.StepResult) bool { return t.steeringPending() },
+		)
+		streamCtx := iterCtx
+		if acpHost != nil {
+			// A fresh agent session gets the whole history flattened into one
+			// prompt: keep the replay within budget (acp-replay-budget.ts).
+			window := 0
+			if p.ContextWindow != nil {
+				window = int(*p.ContextWindow)
+			}
+			if replay := acpsession.BoundReplayMessages(current, acpsession.ReplayBudgetTokens(window), 0); replay.Changed {
+				log.Printf("[ACP] Bounded the history replay: %d oldest messages left out, %d parts clipped", replay.OmittedMessages, replay.ClippedParts)
+				turnMessages = replay.Messages
+			}
+			// One step: the agent runs its own tool loop.
+			stopWhen = []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= 1 }}
+			streamCtx = acpsession.WithTurn(iterCtx, p.ThreadID, t.storageID)
+		}
+		result := ai.StreamText(streamCtx, ai.StreamTextOptions{
+			Model: model,
+			PromptOptions: ai.PromptOptions{
+				Instructions:          instructions,
+				Messages:              turnMessages,
+				AllowSystemInMessages: true,
+			},
+			CallSettings:    ai.CallSettings{MaxOutputTokens: maxOut},
+			Tools:           tools,
+			ActiveTools:     activeTools,
+			Headers:         turnHeaders(p),
+			ProviderOptions: providerOptions,
+			StopWhen:        stopWhen,
+			PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
+				wd.reset()
+				var res *ai.PrepareStepResult
+				if sanitized := stripUnpersistedResponseItemIDs(o.Messages, statelessKeys); len(o.Messages) > 0 && &sanitized[0] != &o.Messages[0] {
+					res = &ai.PrepareStepResult{Messages: sanitized}
+				}
+				at, loaded := t.widenActiveTools(o)
+				if len(loaded) > 0 {
+					base := o.Messages
+					if res != nil && res.Messages != nil {
+						base = res.Messages
+					}
+					if noted, changed := noteDeferredToolsLoaded(base, loaded); changed {
+						if res == nil {
+							res = &ai.PrepareStepResult{}
+						}
+						res.Messages = noted
+					}
+				}
+				if at != nil {
+					if res == nil {
+						res = &ai.PrepareStepResult{}
+					}
+					res.ActiveTools = at
+				}
+				// Gemini: remind the model to finish the tool loop (step > 0
+				// only, after ToolSearch widening, from the step's own messages).
+				if geminiCompletion && o.StepNumber > 0 {
+					if calledOther, calledCompletion := recovery.observe(o.Steps); calledOther && !calledCompletion && recovery.takeStepReminder() {
+						log.Printf("[AttemptCompletion:prepareStep] Reminding Gemini to finish the tool loop")
+						withReminder := append(append([]ai.ModelMessage{}, o.Messages...), attemptCompletionReminderMessage())
+						if res == nil {
+							res = &ai.PrepareStepResult{}
+						}
+						res.Messages = stripUnpersistedResponseItemIDs(withReminder, statelessKeys)
+					}
+				}
+				// The prepareStep wrapper: this step's tool results were built
+				// after the turn-start vision strip; later steps move the cache
+				// breakpoints to the tail.
+				stepMessages := o.Messages
+				if res != nil && res.Messages != nil {
+					stepMessages = res.Messages
+				}
+				setMessages := func(m []ai.ModelMessage) {
+					if res == nil {
+						res = &ai.PrepareStepResult{}
+					}
+					res.Messages = m
+					stepMessages = m
+				}
+				// Mid-turn compaction (Node's prepareStepCompaction), on the
+				// step's messages before the wrapper, as streamTurn orders it.
+				if compaction.due(o.StepNumber) {
+					names := activeTools
+					if res != nil && res.ActiveTools != nil {
+						names = res.ActiveTools
+					}
+					if compacted, stale := compaction.step(iterCtx, o, stepMessages, names, wd.reset); compacted != nil {
+						for _, sig := range stale {
+							staleThinking[sig] = true
+						}
+						setMessages(compacted)
+					}
+				}
+				if safe := stripImagesForNonVisionModel(stepMessages, p.TurnVisionInput); len(safe) > 0 && &safe[0] != &stepMessages[0] {
+					setMessages(safe)
+				}
+				t.mu.Lock()
+				if !t.sentImages {
+					t.sentImages = messagesContainImages(stepMessages)
+				}
+				t.mu.Unlock()
+				if o.StepNumber > 0 {
+					setMessages(refreshCacheMarkers(stepMessages, p.EffectiveProviderType))
+				}
+				// Replayed thinking whose prefix changed would 400 the whole
+				// request. Node's ledger named the stale signatures at handoff;
+				// what this turn records is bound to its own system prompt.
+				if bound, dropped, disable := dropUnboundThinking(stepMessages, isStaleThinking); dropped > 0 {
+					setMessages(bound)
+					suffix := ""
+					if disable {
+						suffix = "; thinking off for the rest of this turn"
+					}
+					log.Printf("[ThinkingBinding] Step %d: dropped %d thinking block(s) bound to an older prefix%s", o.StepNumber, dropped, suffix)
+					if disable {
+						t.mu.Lock()
+						t.thinkingDisabled = true
+						t.mu.Unlock()
+					}
+				}
+				// latestStepInputMessages = turn.lastSentModelMessages = stepResult.messages ?? stepArgs.messages
+				stepMu.Lock()
+				t.latestStepInput = stepMessages
+				stepMu.Unlock()
+				t.mu.Lock()
+				t.lastSent = stepMessages
+				thinkingOff := t.thinkingDisabled
+				t.mu.Unlock()
+				if thinkingOff {
+					if res == nil {
+						res = &ai.PrepareStepResult{}
+					}
+					res.ProviderOptions = thinkingDisabledProviderOptions()
+				}
+				return res, nil
+			},
+			RepairToolCall: repairToolCall,
+			OnError:        t.onStreamError,
+			OnStepFinish: func(s *ai.StepResult) {
+				t.recordTraceStep(s)
+				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
+					log.Printf("[AttemptCompletion] Model called AttemptCompletion, marking as complete")
+				}
+			},
+		})
+
+		iterations := 0
+		var lastRaw []ai.UIMessagePart
+		// No coalesceLatest: Node's loop body is synchronous, so its parked
+		// consumer takes every snapshot before the pump reads on, and Go's
+		// ReadUIMessageStream is pull-based (no unbounded queue to bound).
+		var snapshots iter.Seq2[ai.UIMessage, error]
+		if acpHost != nil {
+			// processACPFullStream: text and tool parts in the agent's order.
+			deps := acpHost.StreamDeps(func(err error) {
+				log.Printf("ACP stream error: %v", err)
+				t.setCaptured(err, true)
+			})
+			snapshots = func(yield func(ai.UIMessage, error) bool) {
+				_ = acpsession.ProcessFullStream(result.Stream(), deps, func(m ai.UIMessage) bool { return yield(m, nil) })
+			}
+		} else {
+			snapshots = ai.ReadUIMessageStream(ai.ReadUIMessageStreamOptions{
+				Message: seed,
+				Stream: repairUIMessageChunks(ai.ToUIMessageStream(result.Stream(), ai.UIMessageStreamOptions{
+					Tools:   tools,
+					OnError: uiErrorText,
+				})),
+				OnError:          func(err error) { t.setCaptured(err, true) },
+				TerminateOnError: false,
+			})
+		}
+		for msg := range snapshots {
+			iterations++
+			if t.isAborted() || wd.hasFired() {
+				break
+			}
+			parts := msg.Parts
+			lastRaw = parts
+			if acpHost != nil {
+				wd.setInTool(toolPausedExcept(parts, func(id string) bool { return acpHost.Denied(p.ThreadID, id) }))
+			} else {
+				wd.setInTool(toolPaused(parts))
+			}
+			wd.reset()
+			msg.ID = t.uiMessageID
+			if n := stripNotificationFromParts(parts); n != "" {
+				notification = n
+			}
+			eff := mergeInjectedParts(parts, t.getInjected())
+			if tr != nil && t.inActivePath() {
+				if deltas := tr.deltas(t.storageID, p.ThreadID, eff); len(deltas) > 0 {
+					types := make([]string, len(eff))
+					for i := range eff {
+						types[i] = eff[i].Type
+					}
+					bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
+					if err := t.r.Threads.Broadcast(bctx, "message_delta",
+						jsjson.Obj("messageId", t.storageID, "threadId", p.ThreadID, "deltas", deltas), types); err != nil {
+						log.Printf("[turns] turn %s: delta broadcast: %v", p.TurnID, err)
+					}
+					bcancel()
+				}
+			}
+			t.applyApprovals(eff)
+			t.annotateToolDurations(eff)
+			t.annotateReasoningDurations(eff)
+			store := ai.UIMessage{ID: t.uiMessageID, Role: msg.Role, Metadata: msg.Metadata, Parts: eff}
+			if hasUserVisibleOutput(eff) {
+				hasVisible = true
+			}
+			latest = &store
+			now := epochMs(time.Now())
+			if msg.Role == "assistant" && firstTok == nil && hasUserVisibleOutput(eff) {
+				firstTok = &now
+			}
+			nowCopy := now
+			lastStr = &nowCopy
+
+			isReasoning := partsInReasoning(eff)
+			ended := !isReasoning && prevReasoning
+			prevReasoning = isReasoning
+			body, err := json.Marshal(store)
+			if err != nil {
+				log.Printf("[turns] turn %s: marshal row: %v", p.TurnID, err)
+				continue
+			}
+			if tr != nil {
+				t.writeStream(body, ended)
+				continue
+			}
+			t.r.fence()
+			resp, err := t.row(nodebridge.RowFirst, body, ended)
+			if err != nil {
+				iterCancel()
+				t.stopTimer()
+				wd.stop()
+				return nil, &nodebridge.TurnError{Message: "assistant row insert failed: " + err.Error(), Name: "Error"}
+			}
+			if resp.Aborted {
+				t.abort()
+				break
+			}
+			var stored []ai.UIMessagePart
+			if len(resp.Parts) > 0 {
+				if err := json.Unmarshal(resp.Parts, &stored); err != nil {
+					stored = eff
+				}
+			}
+			tr = &tracker{}
+			tr.init(stored)
+		}
+		wd.stop()
+		t.stopTimer()
+
+		if fired, e := wd.result(); fired {
+			iterCancel()
+			return nil, e
+		}
+		aborted := t.isAborted()
+		if !aborted {
+			t.flushPending()
+		} else {
+			t.waitStopGate()
+		}
+		if aborted && latest != nil && iterations > 0 {
+			if body, err := json.Marshal(latest); err == nil {
+				t.r.fence()
+				if _, err := t.row(nodebridge.RowStopped, body, false); err != nil {
+					log.Printf("[turns] turn %s: stopped row: %v", p.TurnID, err)
+				}
+			}
+		}
+		if _, err := t.row(nodebridge.RowReindex, nil, false); err != nil {
+			log.Printf("[turns] turn %s: reindex: %v", p.TurnID, err)
+		}
+		if iterations == 0 && !aborted {
+			iterCancel()
+			t.mu.Lock()
+			captured := t.captured
+			t.mu.Unlock()
+			if captured != nil {
+				t.setCaptured(nil, false)
+				return nil, toTurnError(captured)
+			}
+			return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+		}
+		if aborted {
+			iterCancel()
+			return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+		}
+
+		steps := awaitSteps(result)
+		compaction.endCall(len(steps))
+
+		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
+		if t.steeringPending() {
+			t.r.fence()
+			sctx, scancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+			take := nodebridge.TurnSteeringRequest{TurnID: p.TurnID, Take: true}
+			if sb := t.r.SteerBodies; sb != nil {
+				take.Queue, take.Bodies = sb(p.ThreadID)
+			} else if q := t.r.SteerQueue; q != nil {
+				take.Queue = q(p.ThreadID)
+			}
+			sr, err := t.r.Bridge.TurnSteering(sctx, take)
+			scancel()
+			switch {
+			case err != nil:
+				log.Printf("[turns] turn %s: steering take: %v", p.TurnID, err)
+			case sr.Aborted:
+				t.abort()
+				iterCancel()
+				return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+			case len(sr.Steers) > 0 && string(sr.Steers) != "null":
+				var steers []ai.ModelMessage
+				if err := json.Unmarshal(sr.Steers, &steers); err != nil {
+					log.Printf("[turns] turn %s: bad steers: %v", p.TurnID, err)
+					break
+				}
+				if acpHost != nil {
+					// steeredPrompt for ACP: the agent keeps its own history.
+					current = append(append([]ai.ModelMessage{}, current...), steers...)
+				} else {
+					end := result.End()
+					next := append(append([]ai.ModelMessage{}, current...), end.ResponseMessages...)
+					current = append(next, steers...)
+				}
+				if sr.MessageStorageID != "" {
+					t.storageID, t.uiMessageID = sr.MessageStorageID, sr.UIMessageID
+				}
+				tr, seed, latest = nil, nil, nil
+				prevReasoning = false
+				t.mu.Lock()
+				t.injected = nil
+				t.captured = nil
+				t.mu.Unlock()
+				t.resetTimings()
+				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
+				iterCancel()
+				continue
+			}
+		}
+
+		// ACP: a denied tool can end the agent's turn with nothing to say;
+		// continue so it can acknowledge the denial (at most 3 times).
+		if acpHost != nil {
+			if acpDenials < maxACPDenialContinuations && !t.isAborted() && acpHost.TakeDenial(p.ThreadID) {
+				acpDenials++
+				log.Printf("[ACP] Auto-continuing after permission denial (attempt %d/%d)", acpDenials, maxACPDenialContinuations)
+				t.r.fence()
+				cr, err := t.acpContinue()
+				switch {
+				case err != nil:
+					log.Printf("[turns] turn %s: ACP continuation: %v", p.TurnID, err)
+				case cr.Aborted:
+					t.abort()
+					iterCancel()
+					return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+				default:
+					t.storageID, t.uiMessageID = cr.MessageStorageID, cr.UIMessageID
+					tr, seed, latest = nil, nil, nil
+					prevReasoning = false
+					t.mu.Lock()
+					t.injected = nil
+					t.mu.Unlock()
+					current = append(append([]ai.ModelMessage{}, current...), ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "continue"}}})
+					t.setCaptured(nil, false)
+					iterCancel()
+					continue
+				}
+			}
+		}
+
+		// Gemini stopped without AttemptCompletion: retry in the same bubble.
+		if acpHost == nil && geminiCompletion && len(steps) > 0 {
+			calledOther, calledCompletion := recovery.observe(steps)
+			lastStep := steps[len(steps)-1]
+			final := hasFinalAnswer(lastStep)
+			if recovery.shouldRetry(t.isAborted(), lastStep.FinishReason, calledOther, calledCompletion, final) {
+				n := recovery.startRetry()
+				log.Printf("[AttemptCompletion] Gemini stopped mid-task, starting recovery #%d", n)
+				if end := result.End(); end != nil {
+					resp := end.ResponseMessages
+					current = append(append(append([]ai.ModelMessage{}, current...), resp...), attemptCompletionReminderMessage())
+					log.Printf("[AttemptCompletion] Retrying with %d messages (added %d response messages + 1 reminder)", len(current), len(resp))
+					t.setCaptured(nil, false)
+					seed = t.sameBubbleSeed()
+					iterCancel()
+					continue
+				}
+				log.Printf("[AttemptCompletion] Failed to get response messages for retry")
+			} else if calledOther && !calledCompletion && !final && !t.isAborted() {
+				log.Printf("[AttemptCompletion] Gemini stopped without final output (recovery attempts: %d)", recovery.retryCount())
+			}
+		}
+
+		// Same-bubble auto-continue (off for the Gemini AttemptCompletion config).
+		var last *ai.StepResult
+		if len(steps) > 0 {
+			last = steps[len(steps)-1]
+		}
+		cut := findCutOffToolInput(lastRaw)
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && shouldAutoContinue(last, cut) {
+			autoContinues++
+			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
+			switch {
+			case cut != "":
+				nudge = "Your previous " + cut + " tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls."
+			case last.FinishReason == "length":
+				nudge = "Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote."
+			}
+			stepMu.Lock()
+			stepInput := t.latestStepInput
+			stepMu.Unlock()
+			var base []ai.ModelMessage
+			if stepInput != nil && last.Response.Messages != nil {
+				base = append(append([]ai.ModelMessage{}, stepInput...), last.Response.Messages...)
+			} else {
+				base = append(append([]ai.ModelMessage{}, current...), result.End().ResponseMessages...)
+			}
+			current = append(base, ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "<system-reminder>" + nudge + "</system-reminder>"}}})
+			t.setCaptured(nil, false)
+			seed = t.sameBubbleSeed()
+			log.Printf("[turns] turn %s: auto-continue %d/%d (finish %s)", p.TurnID, autoContinues, maxAutoCont, last.FinishReason)
+			iterCancel()
+			continue
+		}
+		iterCancel()
+
+		if latest != nil {
+			executed := hasExecutedToolWork(latest.Parts)
+			if !hasVisible && !executed {
+				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+			}
+			if hasVisible && !executed && isToolSelectionPayloadText(assistantResponseText(latest.Parts)) {
+				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+			}
+		} else if !hasVisible {
+			return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+		}
+
+		out := &nodebridge.TurnOutcome{
+			MessageStorageID: t.storageID,
+			UIMessageID:      t.uiMessageID,
+			FirstTokenAtMs:   firstTok,
+			LastStreamAtMs:   lastStr,
+			LiveCompaction:   compaction.liveCompaction(),
+		}
+		t.mu.Lock()
+		out.ToolTimingTracker = nodebridge.TurnToolTiming{StartTimestamps: copyMap(t.toolStartTS), Durations: copyMap(t.toolDur)}
+		t.mu.Unlock()
+		if notification != "" {
+			n := notification
+			out.AlmaNotificationOverview = &n
+		}
+		// streamTurn reads this iteration's result only: the last step's
+		// usage (else result.usage), and result.providerMetadata (the final
+		// step's) for Anthropic's cache-write tokens.
+		if len(steps) > 0 {
+			if b, err := json.Marshal(steps[len(steps)-1].Usage); err == nil {
+				out.TotalUsage = b
+			}
+			out.CacheWriteInputTokens = cacheWriteTokens(steps[len(steps)-1].ProviderMetadata)
+			all := make([]*jsjson.Object, 0, len(steps))
+			for _, s := range steps {
+				o := jsjson.Obj("finishReason", s.FinishReason)
+				if s.RawFinishReason != "" {
+					o.Set("rawFinishReason", s.RawFinishReason)
+				}
+				o.Set("usage", s.Usage)
+				all = append(all, o)
+			}
+			if b, err := jsjson.Marshal(all); err == nil {
+				out.AllSteps = b
+			}
+		} else if u, ok := awaitUsage(result); ok {
+			if b, err := json.Marshal(u); err == nil {
+				out.TotalUsage = b
+			}
+		}
+		return out, nil
+	}
+}
+
+// sameBubbleSeed is captureSameBubbleContinuation: the stored assistant row
+// seeds the next call's snapshots (nil restarts from empty parts).
+func (t *turn) sameBubbleSeed() *ai.UIMessage {
+	resp, err := t.row(nodebridge.RowRead, nil, false)
+	if err != nil || len(resp.Message) == 0 || string(resp.Message) == "null" {
+		return nil
+	}
+	var m ai.UIMessage
+	if json.Unmarshal(resp.Message, &m) == nil && m.Role == "assistant" {
+		return &m
+	}
+	return nil
+}
+
+// stopConditions is streamTurn's stopWhen: the step limit, then (Gemini
+// with AttemptCompletion) hasToolCall('AttemptCompletion'), then steering.
+func stopConditions(stepLimit ai.StopCondition, geminiCompletion bool, steering ai.StopCondition) []ai.StopCondition {
+	if geminiCompletion {
+		return []ai.StopCondition{stepLimit, ai.HasToolCall(attemptCompletionTool), steering}
+	}
+	return []ai.StopCondition{stepLimit, steering}
+}
+
+func copyMap[K comparable](m map[K]float64) map[K]float64 {
+	out := make(map[K]float64, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// shouldAutoContinue is streamTurn's same-bubble continuation trigger.
+func shouldAutoContinue(last *ai.StepResult, cut string) bool {
+	if cut != "" {
+		return true
+	}
+	calls, results := len(last.ToolCalls()), len(last.ToolResults())
+	switch last.FinishReason {
+	case "tool-calls", "length":
+		return true
+	case "stop", "error":
+	default: // a reason the SDK did not recognise, with calls = still working
+		if calls > 0 {
+			return true
+		}
+	}
+	return calls > results
+}
+
+func awaitSteps(result *ai.StreamTextResult) []*ai.StepResult {
+	type res struct {
+		steps []*ai.StepResult
+		err   error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		s, err := result.Steps()
+		ch <- res{s, err}
+	}()
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			log.Printf("[turns] steps: %v", r.err)
+		}
+		return r.steps
+	case <-time.After(stepsTimeout):
+		log.Printf("[turns] steps: timed out")
+		return nil
+	}
+}
+
+// awaitUsage is result.usage under streamTurn's 5 s metrics timeout.
+func awaitUsage(result *ai.StreamTextResult) (ai.Usage, bool) {
+	type res struct {
+		u   ai.Usage
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		u, err := result.TotalUsage()
+		ch <- res{u, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.u, r.err == nil && result.End() != nil
+	case <-time.After(stepsTimeout):
+		return ai.Usage{}, false
+	}
+}
+
+// cacheWriteTokens is providerMetadata.anthropic.cacheCreationInputTokens
+// when truthy.
+func cacheWriteTokens(md provider.ProviderMetadata) *float64 {
+	a := md["anthropic"]
+	if a == nil {
+		return nil
+	}
+	v, _ := a.Get("cacheCreationInputTokens")
+	if f, ok := v.(float64); ok && f != 0 && !math.IsNaN(f) {
+		return &f
+	}
+	return nil
+}
+
+func uiErrorText(err any) string {
+	switch e := err.(type) {
+	case nil:
+		return "unknown error"
+	case error:
+		return e.Error()
+	case string:
+		return e
+	}
+	b, err2 := jsjson.Marshal(err)
+	if err2 != nil {
+		return fmt.Sprint(err)
+	}
+	return string(b)
+}
+
+func (t *turn) steeringPending() bool {
+	if q := t.r.SteerQueue; q != nil {
+		// B28: the registry's queue, after a fence (every steer Node queued
+		// before it has reached Go).
+		t.r.fence()
+		return len(q(t.p.ThreadID)) > 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepsTimeout)
+	defer cancel()
+	resp, err := t.r.Bridge.TurnSteering(ctx, nodebridge.TurnSteeringRequest{TurnID: t.p.TurnID})
+	if err != nil {
+		return false
+	}
+	return resp.Pending > 0
+}
+
+// row runs one /turn/row op and applies its injected parts / abort flag.
+func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodebridge.TurnRowResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	resp, err := t.r.Bridge.TurnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: op, Message: body, ReasoningEnded: reasoningEnded})
+	if err != nil {
+		return nil, err
+	}
+	t.setInjected(resp.InjectedParts)
+	if resp.Aborted && op != nodebridge.RowFirst {
+		t.abort()
+	}
+	return resp, nil
+}
+
+// writeStream is the throttled streaming upsert: at once when reasoning just
+// ended or a second has passed since the last write, else deferred to the
+// end of that second (the latest snapshot wins).
+func (t *turn) writeStream(body json.RawMessage, ended bool) {
+	t.rowMu.Lock()
+	defer t.rowMu.Unlock()
+	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
+		if t.pendingTimer != nil {
+			t.pendingTimer.Stop()
+			t.pendingTimer = nil
+		}
+		t.pending = nil
+		t.writeLocked(body, ended)
+		return
+	}
+	t.pending = body
+	if t.pendingTimer == nil {
+		remaining := rowWriteInterval - time.Since(t.lastWrite)
+		t.pendingTimer = time.AfterFunc(remaining, func() {
+			t.rowMu.Lock()
+			defer t.rowMu.Unlock()
+			t.pendingTimer = nil
+			if t.pending != nil && !t.isAborted() {
+				b := t.pending
+				t.pending = nil
+				t.writeLocked(b, false)
+			}
+		})
+	}
+}
+
+func (t *turn) writeLocked(body json.RawMessage, ended bool) {
+	t.r.fence()
+	if _, err := t.row(nodebridge.RowStream, body, ended); err != nil {
+		log.Printf("[turns] turn %s: stream row: %v", t.p.TurnID, err)
+	}
+	t.lastWrite = time.Now()
+}
+
+func (t *turn) stopTimer() {
+	t.rowMu.Lock()
+	defer t.rowMu.Unlock()
+	if t.pendingTimer != nil {
+		t.pendingTimer.Stop()
+		t.pendingTimer = nil
+	}
+}
+
+func (t *turn) flushPending() {
+	t.rowMu.Lock()
+	defer t.rowMu.Unlock()
+	if t.pending != nil {
+		b := t.pending
+		t.pending = nil
+		t.writeLocked(b, false)
+	}
+}
+
+// inActivePath is the delta gate: the row is on the thread's active path
+// (an empty path means every row is). The path is re-read every 2 s.
+func (t *turn) inActivePath() bool {
+	if time.Since(t.pathAt) >= activePathRefresh {
+		t.pathAt = time.Now()
+		t.path = nil
+		if db := t.r.DB(); db != nil {
+			var meta sql.NullString
+			if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id=?`, t.p.ThreadID).Scan(&meta); err == nil && meta.Valid {
+				var m struct {
+					ActivePath []any `json:"activePath"`
+				}
+				if json.Unmarshal([]byte(meta.String), &m) == nil {
+					for _, v := range m.ActivePath {
+						if s, ok := v.(string); ok {
+							t.path = append(t.path, s)
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(t.path) == 0 {
+		return true
+	}
+	for _, id := range t.path {
+		if id == t.storageID {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *turn) resetTimings() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.reasonStart = map[int]float64{}
+	t.reasonDur = map[int]float64{}
+}
+
+func setExtra(p *ai.UIMessagePart, k string, v any) {
+	if p.Extra == nil {
+		p.Extra = jsjson.NewObject()
+	}
+	p.Extra.Set(k, v)
+}
+
+func toFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+func (t *turn) applyApprovals(parts []ai.UIMessagePart) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.approvals) == 0 {
+		return
+	}
+	for i := range parts {
+		if d, ok := t.approvals[parts[i].ToolCallID]; ok && parts[i].ToolCallID != "" {
+			setExtra(&parts[i], "approvalDecision", d.Clone())
+		}
+	}
+}
+
+// annotateToolDurations is annotateToolCallDurations.
+func (t *turn) annotateToolDurations(parts []ai.UIMessagePart) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	for i := range parts {
+		p := &parts[i]
+		if !isToolType(p.Type) || p.ToolCallID == "" {
+			continue
+		}
+		id := p.ToolCallID
+		if _, ok := t.toolStart[id]; !ok {
+			if ts, ok := toFloat(extraValue(p, "executionStartedAt")); ok {
+				t.toolStartTS[id] = ts
+				t.toolStart[id] = time.UnixMilli(int64(ts))
+			} else {
+				t.toolStart[id] = now
+				t.toolStartTS[id] = epochMs(now)
+			}
+		}
+		setExtra(p, "executionStartedAt", t.toolStartTS[id])
+		if p.State == ai.ToolStateOutputAvailable || p.State == ai.ToolStateOutputError {
+			if _, ok := t.toolDur[id]; !ok {
+				d := now.Sub(t.toolStart[id]).Milliseconds()
+				t.toolDur[id] = float64(max(0, d))
+			}
+		}
+		if d, ok := t.toolDur[id]; ok {
+			setExtra(p, "executionDurationMs", d)
+		}
+	}
+}
+
+// annotateReasoningDurations is annotateReasoningDurations (by part index).
+func (t *turn) annotateReasoningDurations(parts []ai.UIMessagePart) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := epochMs(time.Now())
+	for i := range parts {
+		p := &parts[i]
+		if p.Type != "reasoning" {
+			continue
+		}
+		if _, ok := t.reasonStart[i]; !ok {
+			if ts, ok := toFloat(extraValue(p, "reasoningStartedAt")); ok {
+				t.reasonStart[i] = ts
+			} else {
+				t.reasonStart[i] = now
+			}
+		}
+		started := t.reasonStart[i]
+		setExtra(p, "reasoningStartedAt", started)
+		if p.State != "streaming" {
+			if _, ok := t.reasonDur[i]; !ok {
+				if d, ok := toFloat(extraValue(p, "reasoningDurationMs")); ok {
+					t.reasonDur[i] = d
+				} else {
+					t.reasonDur[i] = max(0, now-started)
+				}
+			}
+		}
+		if d, ok := t.reasonDur[i]; ok {
+			setExtra(p, "reasoningDurationMs", d)
+		}
+	}
+}
+
+// toolSet is the prepared tools, each executed in Node.
+func (t *turn) toolSet() *ai.ToolSet {
+	if len(t.p.Tools) == 0 {
+		return nil
+	}
+	ts := &ai.ToolSet{}
+	for _, def := range t.p.Tools {
+		ts.Add(def.Name, t.tool(def))
+	}
+	return ts
+}
+
+func decodeOrNil(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	v, err := jsjson.Decode(raw)
+	if err != nil {
+		return nil
+	}
+	return v
+}
+
+func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
+	tool := &ai.Tool{Description: def.Description, Strict: def.Strict}
+	switch def.Type {
+	case "dynamic":
+		tool.Type = "dynamic"
+	case "provider":
+		tool.Type = "provider"
+		tool.ID = def.ID
+		if o, ok := decodeOrNil(def.Args).(*jsjson.Object); ok {
+			tool.Args = o
+		}
+	}
+	schema := decodeOrNil(def.InputSchema)
+	if schema == nil {
+		schema = jsjson.Obj("type", "object", "properties", jsjson.NewObject())
+	}
+	name := def.Name
+	// The AI SDK validates a call's input when it parses it (and repairs it
+	// on failure); the validator is the tool's real schema in Node.
+	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) { return t.validate(name, v) }}
+	if len(def.ProviderOptions) > 0 && string(def.ProviderOptions) != "null" {
+		var po provider.ProviderOptions
+		if json.Unmarshal(def.ProviderOptions, &po) == nil {
+			tool.ProviderOptions = po
+		}
+	}
+	tool.Execute = func(input any, opts ai.ToolExecutionOptions) (any, error) {
+		if def.MCP != nil {
+			if out, handled, err := t.execMCP(def, input, opts); handled {
+				return out, err
+			}
+		}
+		ctx := opts.Ctx
+		if ctx == nil {
+			ctx = t.ctx
+		}
+		in, err := jsjson.Marshal(input)
+		if err != nil || jsjson.IsUndefined(input) || input == nil {
+			in = json.RawMessage("{}")
+		}
+		msgs, _ := json.Marshal(opts.Messages)
+		resp, err := t.r.Bridge.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
+		if err != nil {
+			return nil, err
+		}
+		if resp.Aborted {
+			t.abort()
+			return nil, errors.New("Generation stopped")
+		}
+		t.setInjected(resp.InjectedParts)
+		t.mu.Lock()
+		if len(resp.ModelOutput) > 0 && string(resp.ModelOutput) != "null" {
+			var mo provider.ToolResultOutput
+			if json.Unmarshal(resp.ModelOutput, &mo) == nil {
+				t.modelOutputs[opts.ToolCallID] = &mo
+			}
+		}
+		if d, ok := decodeOrNil(resp.ApprovalDecision).(*jsjson.Object); ok && d != nil {
+			t.approvals[opts.ToolCallID] = d
+		}
+		t.mu.Unlock()
+		if resp.Error != "" {
+			return nil, errors.New(resp.Error)
+		}
+		return decodeOrNil(resp.Output), nil
+	}
+	tool.ToModelOutput = func(o ai.ToModelOutputOptions) (provider.ToolResultOutput, error) {
+		t.mu.Lock()
+		mo := t.modelOutputs[o.ToolCallID]
+		t.mu.Unlock()
+		if mo != nil {
+			return *mo, nil
+		}
+		if s, ok := o.Output.(string); ok {
+			return provider.ToolResultOutput{Type: "text", Value: s}, nil
+		}
+		return provider.ToolResultOutput{Type: "json", Value: o.Output}, nil
+	}
+	return tool
+}
+
+// validate runs safeValidateTypes against the tool's schema in Node.
+func (t *turn) validate(toolName string, v any) (any, error) {
+	in, err := jsjson.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, bridgeCallTimeout)
+	defer cancel()
+	resp, err := t.r.Bridge.TurnValidate(ctx, nodebridge.TurnValidateRequest{TurnID: t.p.TurnID, ToolName: toolName, Input: in})
+	if err != nil {
+		return nil, err
+	}
+	if !resp.Success {
+		return nil, errors.New(resp.Cause)
+	}
+	if len(resp.Value) == 0 {
+		return jsjson.NewObject(), nil
+	}
+	return jsjson.Decode(resp.Value)
+}
+
+// toTurnError maps a stream error onto what Node's error classification reads.
+func toTurnError(err any) *nodebridge.TurnError {
+	switch e := err.(type) {
+	case nil:
+		return &nodebridge.TurnError{Message: "unknown error", Name: "Error"}
+	case *provider.APICallError:
+		retryable := e.IsRetryable
+		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name(), StatusCode: e.StatusCode, ResponseBody: e.ResponseBody, URL: e.URL, IsRetryable: &retryable}
+		if e.Cause != nil {
+			out.Cause = toTurnError(e.Cause)
+		}
+		return out
+	case *ai.RetryError:
+		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name()}
+		if e.LastError != nil {
+			out.LastError = toTurnError(e.LastError)
+		}
+		return out
+	case error:
+		name := "Error"
+		if n, ok := e.(interface{ Name() string }); ok {
+			name = n.Name()
+		}
+		if errors.Is(e, context.Canceled) {
+			name = "AbortError"
+		}
+		return &nodebridge.TurnError{Message: e.Error(), Name: name}
+	case string:
+		return &nodebridge.TurnError{Message: e, Name: "Error"}
+	}
+	return &nodebridge.TurnError{Message: uiErrorText(err), Name: "Error"}
+}
+
+// toolCompanions is activeToolSet.ts TOOL_COMPANIONS (in its key order): a
+// parent tool is never exposed without the tools that finish or cancel it.
+var toolCompanions = []struct {
+	parent     string
+	companions []string
+}{
+	{"Bash", []string{"BashOutput", "KillShell"}},
+	{"Task", []string{"TaskOutput"}},
+}
+
+func expandActiveToolCompanions(active []string, available map[string]bool) []string {
+	out := append([]string{}, active...)
+	has := map[string]bool{}
+	for _, n := range out {
+		has[n] = true
+	}
+	for _, c := range toolCompanions {
+		if !has[c.parent] {
+			continue
+		}
+		for _, n := range c.companions {
+			if available[n] && !has[n] {
+				has[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// mentionsOverflowArchive is activeToolSet.ts mentionsOverflowArchive: a
+// tool result in context names the overflow archive directory.
+func mentionsOverflowArchive(msgs []ai.ModelMessage, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	esc, _ := json.Marshal(dir)
+	escaped := string(esc[1 : len(esc)-1])
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		for _, part := range m.Parts {
+			if part.Output == nil {
+				continue
+			}
+			b, err := jsjson.Marshal(part.Output)
+			if err != nil {
+				continue
+			}
+			if s := string(b); strings.Contains(s, dir) || strings.Contains(s, escaped) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// deferredCall is a call to a catalog tool this turn left out, by call id.
+type deferredCall struct{ id, name string }
+
+// deferredToolsCalled is activeToolSet.ts deferredToolsCalled: the last
+// step's invalid calls (the SDK's NoSuchToolError) to tools of the catalog
+// that are not active. Such a call is as good as a ToolSearch for that tool.
+func deferredToolsCalled(calls []ai.StreamPart, catalog map[string]bool, active func(string) bool) []deferredCall {
+	var out []deferredCall
+	for _, call := range calls {
+		if !call.Invalid || call.ToolCallID == "" {
+			continue
+		}
+		name := call.ToolName
+		switch e := call.Error.(type) {
+		case *ai.NoSuchToolError:
+			name = e.ToolName
+		case *ai.InvalidToolInputError:
+			name = e.ToolName
+		}
+		if !catalog[name] || active(name) {
+			continue
+		}
+		replaced := false
+		for i := range out { // a Map: a repeated id keeps its first place
+			if out[i].id == call.ToolCallID {
+				out[i].name, replaced = name, true
+			}
+		}
+		if !replaced {
+			out = append(out, deferredCall{call.ToolCallID, name})
+		}
+	}
+	return out
+}
+
+// noteDeferredToolsLoaded is activeToolSet.ts noteDeferredToolsLoaded: the
+// tool-error results of those calls, reworded so the model calls the tool
+// again rather than reading "unavailable" as final.
+func noteDeferredToolsLoaded(msgs []ai.ModelMessage, loaded []deferredCall) ([]ai.ModelMessage, bool) {
+	if len(loaded) == 0 {
+		return msgs, false
+	}
+	nameOf := func(id string) string {
+		for _, l := range loaded {
+			if l.id == id {
+				return l.name
+			}
+		}
+		return ""
+	}
+	var out []ai.ModelMessage
+	for i, m := range msgs {
+		if m.Role != "tool" || !m.HasParts() {
+			continue
+		}
+		var parts []ai.ModelPart
+		for j, part := range m.Parts {
+			name := ""
+			if part.ToolCallID != "" {
+				name = nameOf(part.ToolCallID)
+			}
+			if part.Type != "tool-result" || name == "" {
+				continue
+			}
+			if parts == nil {
+				parts = append([]ai.ModelPart{}, m.Parts...)
+			}
+			parts[j].Output = &provider.ToolResultOutput{Type: "error-text", Value: "Tool '" + name + "' was not loaded yet; it is loaded now. Call it again with the same input."}
+		}
+		if parts == nil {
+			continue
+		}
+		if out == nil {
+			out = append([]ai.ModelMessage{}, msgs...)
+		}
+		m.Parts = parts
+		out[i] = m
+	}
+	if out == nil {
+		return msgs, false
+	}
+	return out, true
+}
+
+// widenActiveTools is the activeTools half of streamTurn's prepareStep: an
+// overflow-archive pointer activates Read, a direct call to a tool the turn
+// left out loads it (returned, so its error result is reworded), and the
+// tools a ToolSearch of the last step found are activated (with their
+// companions). nil = keep the initial set.
+func (t *turn) widenActiveTools(o ai.PrepareStepOptions) ([]string, []deferredCall) {
+	p := t.p
+	if p.InitialActiveTools == nil || len(p.Tools) == 0 {
+		return nil, nil
+	}
+	initial := *p.InitialActiveTools
+	available := map[string]bool{}
+	for _, d := range p.Tools {
+		available[d.Name] = true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	isActivated := func(n string) bool {
+		for _, a := range t.activated {
+			if a == n {
+				return true
+			}
+		}
+		return false
+	}
+	add := func(n string) {
+		if !isActivated(n) {
+			t.activated = append(t.activated, n)
+		}
+	}
+	if available["Read"] && !slices.Contains(initial, "Read") && !isActivated("Read") && mentionsOverflowArchive(o.Messages, p.OverflowDir) {
+		add("Read")
+	}
+	var loaded []deferredCall
+	if n := len(o.Steps); n > 0 && o.Steps[n-1] != nil {
+		active := func(name string) bool { return slices.Contains(initial, name) || isActivated(name) }
+		if loaded = deferredToolsCalled(o.Steps[n-1].ToolCalls(), available, active); len(loaded) > 0 {
+			names := make([]string, 0, len(loaded))
+			for _, l := range loaded {
+				add(l.name)
+				names = append(names, l.name)
+			}
+			log.Printf("[ToolSearch:prepareStep] Loaded tools the model called directly: %v", names)
+		}
+	}
+	if n := len(o.Steps); n > 0 && o.Steps[n-1] != nil {
+		last := o.Steps[n-1]
+		results := last.ToolResults()
+		for _, call := range last.ToolCalls() {
+			if call.ToolName != "ToolSearch" {
+				continue
+			}
+			for _, r := range results {
+				if r.ToolCallID != call.ToolCallID {
+					continue
+				}
+				out, _ := r.Output.(*jsjson.Object)
+				if out == nil {
+					break
+				}
+				found, _ := out.Get("tools")
+				list, _ := found.([]any)
+				for _, item := range list {
+					obj, _ := item.(*jsjson.Object)
+					if obj == nil {
+						continue
+					}
+					id, _ := obj.Get("id")
+					if s, ok := id.(string); ok && s != "" && available[s] {
+						add(s)
+					}
+				}
+				break
+			}
+		}
+	}
+	if len(t.activated) == 0 {
+		return nil, loaded
+	}
+	set := append([]string{}, initial...)
+	for _, a := range t.activated {
+		if !slices.Contains(set, a) {
+			set = append(set, a)
+		}
+	}
+	log.Printf("[turns] turn %s: ToolSearch activated %v", p.TurnID, t.activated)
+	return expandActiveToolCompanions(set, available), loaded
+}
+
+// recordTraceStep is streamTurn's onStepEnd -> agentTracingService.recordStep:
+// the fields recordStep reads, sent to Node with /turn/finish.
+func (t *turn) recordTraceStep(s *ai.StepResult) {
+	if s == nil {
+		return
+	}
+	calls := []any{}
+	for _, c := range s.ToolCalls() {
+		calls = append(calls, jsjson.Obj("toolCallId", c.ToolCallID, "toolName", c.ToolName))
+	}
+	o := jsjson.Obj("stepNumber", s.StepNumber, "finishReason", s.FinishReason, "usage", s.Usage,
+		"toolCalls", calls, "text", s.Text())
+	if s.RawFinishReason != "" {
+		o.Set("rawFinishReason", s.RawFinishReason)
+	}
+	if s.Response.ID != "" {
+		o.Set("response", jsjson.Obj("id", s.Response.ID))
+	}
+	if len(s.Warnings) > 0 {
+		o.Set("warnings", s.Warnings)
+	}
+	if s.ProviderMetadata != nil {
+		o.Set("providerMetadata", s.ProviderMetadata)
+	}
+	// streamTurn's onStepEnd runs inside the stream: record the step now, so
+	// a stopped or timed-out turn keeps it, then bind its thinking blocks.
+	step, err := jsjson.Marshal(o)
+	if err != nil {
+		return
+	}
+	var sigs []string
+	for _, c := range s.Content {
+		if sig := thinkingSignatureOf(c); sig != "" {
+			sigs = append(sigs, sig)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
+	defer cancel()
+	if err := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, Step: step, MessageStorageID: t.storageID, Signatures: sigs}); err != nil {
+		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
+	}
+}
+
+// onStreamError is streamTurn's onError: the captured error, then Node's
+// bookkeeping (context-window rejection, the trace's error record).
+func (t *turn) onStreamError(err any) {
+	t.setCaptured(err, false)
+	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
+	defer cancel()
+	if e := t.r.Bridge.TurnTrace(ctx, nodebridge.TurnTraceRequest{TurnID: t.p.TurnID, MessageStorageID: t.storageID, Error: toTurnError(err)}); e != nil {
+		log.Printf("[turns] turn %s: trace error: %v", t.p.TurnID, e)
+	}
+}
+
+// thinkingSignatureOf is thinkingBinding.ts's: the Anthropic signature (or
+// redacted payload) a reasoning part replays as.
+func thinkingSignatureOf(c ai.StreamPart) string {
+	if c.Type != "reasoning" {
+		return ""
+	}
+	a := c.ProviderMetadata["anthropic"]
+	if a == nil {
+		return ""
+	}
+	if v, ok := a.Get("signature"); ok {
+		if s, ok := v.(string); ok && s != "" {
+			return s
+		}
+	}
+	if v, ok := a.Get("redactedData"); ok {
+		if s, ok := v.(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// ctFinishHold (contract tests only, B28): ALMA_CT_FINISH_HOLD_MS holds a turn
+// whose model messages carry ctFinishMarker between its last steering check
+// and its finish, so a test's steer lands in that window (settleTurnEnd's
+// late follow-up).
+func ctFinishHold(p *nodebridge.TurnPrepareResponse) {
+	ms, err := strconv.Atoi(os.Getenv("ALMA_CT_FINISH_HOLD_MS"))
+	if err != nil || ms <= 0 || !bytes.Contains(p.ModelMessages, []byte(ctFinishMarker)) {
+		return
+	}
+	log.Printf("[turns] go turn %s: finish held %d ms (contract)", p.TurnID, ms)
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+}
+
+const ctFinishMarker = "ct-hold-finish"
+
+// turnHeaders is the turn's streamText headers past the x-alma hints
+// (those steer Node's fetch wrapper): 'x-session-id': threadId, which names
+// the conversation for gateways that group calls by session (Magpie), then
+// prepare's service-tier header.
+func turnHeaders(p *nodebridge.TurnPrepareResponse) map[string]string {
+	h := map[string]string{}
+	if p.ThreadID != "" {
+		h["x-session-id"] = p.ThreadID
+	}
+	for k, v := range p.RequestHeaders {
+		h[k] = v
+	}
+	return h
+}

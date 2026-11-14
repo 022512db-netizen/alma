@@ -1,0 +1,28 @@
+{
+  "prompt": "x",
+  "maxRetries": 2,
+  "responses": [
+    {
+      "status": 429,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after-ms": "1"
+      },
+      "json": {
+        "error": {
+          "message": "slow down",
+          "type": "rate_limit"
+        }
+      }
+    },
+    {
+      "chunks": [
+        "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1711357598, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1711357598, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"ok\"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1711357598, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}\n\n",
+        "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1711357598, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5, \"total_tokens\": 15}}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.some_future_event\",\"foo\":1}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"delta\":\"no item id\"}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"brand_new_item\",\"id\":\"x_1\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_bad\"}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_x\",\"summary_index\":\"zero\",\"delta\":\"x\"}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"msg_u\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_u\",\"output_index\":1,\"content_index\":0,\"delta\":\"after\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"msg_u\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"after\",\"annotations\":[]}]}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

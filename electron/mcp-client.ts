@@ -12,6 +12,9 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
 import { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { McpError } from '@modelcontextprotocol/sdk/types.js'; // go-bridge(mcp)
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js'; // go-bridge(mcp)
+import * as http from 'http'; // go-bridge(mcp)
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { healToolInput } from './tools/toolCallRepair';
@@ -129,6 +132,12 @@ export function buildMCPToolId(server: string, tool: string): string {
     return `${toDnsFormat(server)}__${sanitizeMCPToolName(tool)}`;
 }
 
+// go-bridge(turns) B7: marks the tools getMCPToolSet / getMCPResourceToolSet
+// build (wrapToolsWithHooks' spread keeps it), so a Go turn can admit them and
+// run the call itself on the connection the Go server already owns.
+export const MCP_TOOL_META = Symbol.for('alma.mcpTool');
+export type MCPToolMeta = { server: string; tool: string } | { resource: 'list' | 'read' };
+
 /**
  * Bring a tool call's arguments in line with the server's own inputSchema
  * before it goes out. Some callers reach callTool without AI SDK validation
@@ -168,6 +177,117 @@ class MCPClientManager extends EventEmitter {
         super();
         this.configPath = path.join(app.getPath('home'), '.config', 'alma', 'mcp.json');
     }
+
+    // go-bridge(mcp): when the Go server (server-go/internal/mcpclient) owns
+    // the MCP connections, this process never connects a server itself.
+    // `servers` is then a read-only copy of the Go server's state (pushed to
+    // /__alma_go/mcp-state, newest seq wins), and every operation that needs
+    // a live connection goes to the Go server's /__alma_go/mcp. Config
+    // read/save stay here (same file, same bytes).
+    private goMCP: { url: string; secret: string } | null = null;
+    private goSeq = 0;
+
+    useGoServer(url: string, secret: string): void {
+        this.goMCP = { url, secret };
+    }
+
+    /** go-bridge(turns) B7: the Go server owns the connections (a Go turn may call it directly). */
+    usesGoServer(): boolean {
+        return this.goMCP !== null;
+    }
+
+    applyGoState(state: any): void {
+        if (!this.goMCP || !state || typeof state.seq !== 'number' || state.seq <= this.goSeq) return;
+        this.goSeq = state.seq;
+        const next = new Map<string, MCPServerInstance>();
+        for (const s of Array.isArray(state.servers) ? state.servers : []) {
+            next.set(s.name, {
+                name: s.name,
+                config: undefined as unknown as MCPServerConfig,
+                client: undefined as unknown as Client,
+                transport: undefined as unknown as Transport,
+                tools: s.tools ?? [],
+                resources: s.resources ?? [],
+                resourceTemplates: s.resourceTemplates ?? [],
+                subscribedResources: new Set(),
+                supportsResourceSubscription: s.supportsResourceSubscription === true,
+                initialized: s.initialized === true,
+                ...(typeof s.lastError === 'string' ? { lastError: s.lastError } : {}),
+            });
+        }
+        this.servers = next;
+    }
+
+    private goCall(op: string, body: Record<string, unknown> = {}): Promise<any> {
+        const bridge = this.goMCP!;
+        const payload = JSON.stringify({ op, ...body });
+        return new Promise((resolve, reject) => {
+            const req = http.request(
+                new URL('/__alma_go/mcp', bridge.url),
+                {
+                    method: 'POST',
+                    agent: false,
+                    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), 'X-Alma-Go-Secret': bridge.secret },
+                },
+                res => {
+                    const chunks: Buffer[] = [];
+                    res.on('data', c => chunks.push(c));
+                    res.on('error', reject);
+                    res.on('end', () => {
+                        const text = Buffer.concat(chunks).toString('utf-8');
+                        if (res.statusCode !== 200) return reject(new Error(`MCP bridge ${op}: HTTP ${res.statusCode} ${text}`));
+                        let r: any;
+                        try {
+                            r = JSON.parse(text);
+                        } catch (e) {
+                            return reject(e);
+                        }
+                        this.applyGoState(r.state);
+                        const err = r.error;
+                        if (err && typeof err === 'object') {
+                            return reject(typeof err.code === 'number' ? new McpError(err.code, err.message, err.data) : new Error(err.message));
+                        }
+                        resolve(r);
+                    });
+                }
+            );
+            req.on('error', reject);
+            req.end(payload);
+        });
+    }
+
+    /** The Go server's calls into the OAuth provider (tokens and PKCE state live here). */
+    async handleGoOAuth(body: any): Promise<Record<string, unknown>> {
+        const name = String(body?.name ?? '');
+        const url = String(body?.url ?? '');
+        switch (body?.op) {
+            case 'prepare': {
+                const r = await mcpOAuthManager.refreshTokenIfNeeded(name, url);
+                if (r === 'needs_reauth') {
+                    console.log(`[MCP:${name}] OAuth token needs re-authorization, notifying UI`);
+                    mcpOAuthManager.notifyNeedsReauth(name, name);
+                }
+                return { result: r };
+            }
+            case 'tokens': {
+                const tokens = await mcpOAuthManager.getProviderForServer(name, url).tokens();
+                return tokens?.access_token ? { token: tokens.access_token } : {};
+            }
+            case 'auth': {
+                const headers = body?.headers && typeof body.headers === 'object' ? body.headers : {};
+                const result = await auth(mcpOAuthManager.getProviderForServer(name, url), {
+                    serverUrl: new URL(url),
+                    resourceMetadataUrl: typeof body?.resourceMetadataUrl === 'string' ? new URL(body.resourceMetadataUrl) : undefined,
+                    scope: typeof body?.scope === 'string' ? body.scope : undefined,
+                    fetchFn: (u: string | URL, init?: RequestInit) =>
+                        fetch(u, { ...init, headers: { ...headers, ...Object.fromEntries(new Headers(init?.headers).entries()) } }),
+                });
+                return { result };
+            }
+        }
+        throw new Error(`unknown op ${String(body?.op)}`);
+    }
+    // end go-bridge(mcp)
 
     private formatErrorMessage(error: unknown, serverName?: string): string {
         if (!(error instanceof Error)) {
@@ -231,6 +351,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async initialize(): Promise<void> {
+        if (this.goMCP) return void (await this.goCall('initialize')); // go-bridge(mcp)
         if (this.initialized) return;
 
         const config = this.readConfig();
@@ -245,6 +366,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async refresh(): Promise<void> {
+        if (this.goMCP) return void (await this.goCall('refresh')); // go-bridge(mcp)
         // Stop all existing servers
         await this.stopAll();
         this.initialized = false;
@@ -549,6 +671,11 @@ class MCPClientManager extends EventEmitter {
     }
 
     async callTool(serverName: string, toolName: string, args: any): Promise<any> {
+        // go-bridge(mcp): the arguments are healed here, the call runs in Go.
+        if (this.goMCP) {
+            const schema = this.servers.get(serverName)?.tools.find(t => t.name === toolName)?.inputSchema;
+            return (await this.goCall('callTool', { serverName, toolName, args: normalizeMCPToolArgs(schema, args) })).result;
+        }
         const instance = this.servers.get(serverName);
         if (!instance || !instance.initialized) {
             throw new Error(`MCP server not available: ${serverName}`);
@@ -584,6 +711,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async stopAll(): Promise<void> {
+        if (this.goMCP) return; // go-bridge(mcp): the Go server stops its own connections
         const stopPromises = Array.from(this.servers.keys()).map(name => this.stopServer(name));
         await Promise.all(stopPromises);
         this.servers.clear();
@@ -720,6 +848,7 @@ class MCPClientManager extends EventEmitter {
                         return { type: 'content' as const, value: parts };
                     },
                 });
+                (toolSet[toolId] as any)[MCP_TOOL_META] = { server: serverName, tool: mcpTool.name } satisfies MCPToolMeta; // go-bridge(turns) B7
             }
         }
 
@@ -787,6 +916,11 @@ class MCPClientManager extends EventEmitter {
     }
 
     async reconnectServer(name: string): Promise<{ success: boolean; error?: string }> {
+        if (this.goMCP) {
+            // go-bridge(mcp)
+            const r = await this.goCall('reconnect', { name });
+            return r.success ? { success: true } : { success: false, error: r.error };
+        }
         const config = this.readConfig();
         const serverConfig = config.mcpServers[name];
 
@@ -850,6 +984,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async refreshServerResources(serverName: string): Promise<void> {
+        if (this.goMCP) return; // go-bridge(mcp): the Go server refreshes on its own notifications
         const instance = this.servers.get(serverName);
         if (!instance?.initialized) return;
 
@@ -871,6 +1006,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async readResource(serverName: string, uri: string): Promise<MCPResourceContent> {
+        if (this.goMCP) return (await this.goCall('readResource', { serverName, uri })).result; // go-bridge(mcp)
         const instance = this.servers.get(serverName);
         if (!instance?.initialized) {
             throw new Error(`MCP server not available: ${serverName}`);
@@ -900,6 +1036,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async subscribeResource(serverName: string, uri: string): Promise<void> {
+        if (this.goMCP) return void (await this.goCall('subscribe', { serverName, uri })); // go-bridge(mcp)
         const instance = this.servers.get(serverName);
         if (!instance?.initialized) {
             throw new Error(`MCP server not available: ${serverName}`);
@@ -915,6 +1052,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     async unsubscribeResource(serverName: string, uri: string): Promise<void> {
+        if (this.goMCP) return void (await this.goCall('unsubscribe', { serverName, uri })); // go-bridge(mcp)
         const instance = this.servers.get(serverName);
         if (!instance?.initialized) return;
 
@@ -1045,6 +1183,8 @@ class MCPClientManager extends EventEmitter {
             },
         });
 
+        (toolSet['mcp_list_resources'] as any)[MCP_TOOL_META] = { resource: 'list' } satisfies MCPToolMeta; // go-bridge(turns) B7
+        (toolSet['mcp_read_resource'] as any)[MCP_TOOL_META] = { resource: 'read' } satisfies MCPToolMeta; // go-bridge(turns) B7
         return toolSet;
     }
 }

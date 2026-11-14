@@ -1,0 +1,134 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_cu_1",
+      "toolName": "computer"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_cu_1",
+      "delta": "{\"actions\":[{\"type\":\"click\",\"button\":\"left\",\"x\":1,\"y\":2,\"keys\":[\"SHIFT\"]},{\"type\":\"double_click\",\"x\":3,\"y\":4},{\"type\":\"drag\",\"path\":[{\"x\":1,\"y\":1},{\"x\":2,\"y\":2}]},{\"type\":\"keypress\",\"keys\":[\"CTRL\",\"C\"]},{\"type\":\"move\",\"x\":5,\"y\":6},{\"type\":\"screenshot\"},{\"type\":\"scroll\",\"x\":7,\"y\":8,\"scrollX\":0,\"scrollY\":-40},{\"type\":\"type\",\"text\":\"hello\"},{\"type\":\"wait\"}],\"pendingSafetyChecks\":[{\"id\":\"sc_1\",\"code\":\"malicious_instructions\",\"message\":\"careful\"},{\"id\":\"sc_2\"}],\"status\":\"completed\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_cu_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_cu_1",
+      "toolName": "computer",
+      "input": "{\"actions\":[{\"type\":\"click\",\"button\":\"left\",\"x\":1,\"y\":2,\"keys\":[\"SHIFT\"]},{\"type\":\"double_click\",\"x\":3,\"y\":4},{\"type\":\"drag\",\"path\":[{\"x\":1,\"y\":1},{\"x\":2,\"y\":2}]},{\"type\":\"keypress\",\"keys\":[\"CTRL\",\"C\"]},{\"type\":\"move\",\"x\":5,\"y\":6},{\"type\":\"screenshot\"},{\"type\":\"scroll\",\"x\":7,\"y\":8,\"scrollX\":0,\"scrollY\":-40},{\"type\":\"type\",\"text\":\"hello\"},{\"type\":\"wait\"}],\"pendingSafetyChecks\":[{\"id\":\"sc_1\",\"code\":\"malicious_instructions\",\"message\":\"careful\"},{\"id\":\"sc_2\"}],\"status\":\"completed\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "cu_1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "cu_2",
+      "toolName": "computer"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "cu_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "cu_2",
+      "toolName": "computer_use",
+      "input": "",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "cu_2",
+      "toolName": "computer_use",
+      "result": {
+        "type": "computer_use_tool_result",
+        "status": "completed"
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_cu_3",
+      "toolName": "computer"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_cu_3",
+      "delta": "{\"actions\":[{\"type\":\"type\",\"text\":\"x\"}],\"pendingSafetyChecks\":[],\"status\":\"in_progress\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_cu_3"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_cu_3",
+      "toolName": "computer",
+      "input": "{\"actions\":[{\"type\":\"type\",\"text\":\"x\"}],\"pendingSafetyChecks\":[],\"status\":\"in_progress\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "cu_3"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

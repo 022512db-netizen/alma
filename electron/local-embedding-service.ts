@@ -480,11 +480,7 @@ export class LocalEmbeddingService {
         if (!info || !this.cacheDir) return false;
         const hfId = info.huggingfaceId;
 
-        // Unload if currently resident
-        if (this.resident.has(hfId)) {
-            void this.unloadResident(hfId, 'deleted');
-            this.updateProgress({ status: 'idle', modelId: null, progress: 0 });
-        }
+        this.releaseForDelete(hfId);
 
         const directDir = path.join(this.cacheDir, hfId);
         const dashedDir = path.join(this.cacheDir, `models--${hfId.replace('/', '--')}`);
@@ -497,6 +493,33 @@ export class LocalEmbeddingService {
             }
         }
         return true;
+    }
+
+    /**
+     * Unload a model whose cache is about to be deleted (deleteModel, and the
+     * Go server's delete, which removes the directories itself).
+     */
+    releaseForDelete(hfId: string): void {
+        if (this.resident.has(hfId)) {
+            void this.unloadResident(hfId, 'deleted');
+            this.updateProgress({ status: 'idle', modelId: null, progress: 0 });
+        }
+    }
+
+    /**
+     * Start loading a model in the background and send its progress to
+     * broadcast until it is ready or fails (POST /api/local-embeddings/download).
+     */
+    startDownload(modelId: string, broadcast: (progress: DownloadProgress) => void): void {
+        this.loadModel(modelId).catch(err => {
+            console.error(`[LocalEmbedding] Background download failed for ${modelId}:`, err);
+        });
+        const unsubscribe = this.onProgress(progress => {
+            broadcast(progress);
+            if (progress.status === 'ready' || progress.status === 'error') {
+                unsubscribe();
+            }
+        });
     }
 
     /**

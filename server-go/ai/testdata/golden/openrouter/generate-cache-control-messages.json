@@ -1,0 +1,54 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "plain reasoning"
+      },
+      {
+        "type": "text",
+        "text": "Yes."
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 0
+      },
+      "outputTokens": {
+        "total": 0
+      }
+    },
+    "providerMetadata": {
+      "openrouter": {
+        "provider": "",
+        "reasoning_details": [],
+        "usage": {
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "totalTokens": 0
+        }
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "gen-3",
+      "modelId": "anthropic/claude-sonnet-4"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer or-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openrouter/3.0.0 ai-sdk/provider-utils/5.0.0"
+      },
+      "body": "{\"model\":\"anthropic/claude-sonnet-4\",\"max_tokens\":77,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"System A\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"System B\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"single\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"first\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}},{\"type\":\"file\",\"file\":{\"filename\":\"a.pdf\",\"file_data\":\"https://example.com/a.pdf\"}},{\"type\":\"file\",\"file\":{\"filename\":\"data.csv\",\"file_data\":\"data:text/csv;base64,YSxi\"}},{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"UklGRg==\",\"format\":\"wav\"}},{\"type\":\"video_url\",\"video_url\":{\"url\":\"https://example.com/v.mp4\"}},{\"type\":\"text\",\"text\":\"last\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"assistant\",\"content\":\"Calling.\",\"tool_calls\":[{\"id\":\"t1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"Alpha\\\":{\\\"a\\\":1,\\\"b\\\":2},\\\"beta\\\":[{\\\"x\\\":2,\\\"y\\\":1}],\\\"zeta\\\":1}\"}}],\"reasoning\":\"thinking...\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"thought A\",\"signature\":\"sA\",\"format\":\"anthropic-claude-v1\"},{\"type\":\"reasoning.text\",\"text\":\"openai text\",\"format\":\"openai-responses-v1\"},{\"type\":\"reasoning.encrypted\",\"data\":\"blob\",\"id\":\"r1\"}],\"annotations\":[{\"type\":\"file\",\"file\":{\"hash\":\"h\",\"name\":\"n\",\"extra\":true}}]},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"{\\\"hits\\\":2}\",\"name\":\"search\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"role\":\"tool\",\"tool_call_id\":\"t2\",\"content\":\"Tool execution denied\",\"name\":\"search\"},{\"role\":\"tool\",\"tool_call_id\":\"t3\",\"content\":[{\"type\":\"text\",\"text\":\"see image\"},{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"custom\\\",\\\"kind\\\":\\\"openrouter.marker\\\"}\"}],\"name\":\"search\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"t9\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}],\"reasoning\":\"again\",\"reasoning_details\":[{\"type\":\"reasoning.summary\",\"summary\":\"new summary\"}]},{\"role\":\"assistant\",\"content\":null},{\"role\":\"user\",\"content\":\"done?\"}],\"cache_control\":{\"type\":\"ephemeral\"},\"transforms\":[]}"
+    }
+  ]
+}

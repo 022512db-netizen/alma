@@ -1,0 +1,470 @@
+// Package acphost runs ACP turns' agents in the Go server (B102): the
+// acpsession.Manager that owns the agent processes, the session-update hooks
+// server.ts installs (handleACPToolExecutionResult, the compaction
+// broadcasts, the approval and question dialogs), and the per-thread state a
+// turn reads (the denied tool calls and the permission-denial continuation).
+package acphost
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// Hooks is the part of Node an ACP turn still needs (nodebridge.Client).
+type Hooks interface {
+	ACPHook(ctx context.Context, op string, body any, out any) error
+}
+
+// Broadcaster sends thread-sync broadcasts (threads.Service).
+type Broadcaster interface {
+	Broadcast(ctx context.Context, typ string, data any, partTypes []string) error
+}
+
+// Deps are the host's collaborators.
+type Deps struct {
+	Hooks   Hooks
+	Threads Broadcaster
+	DB      func() *sql.DB
+	// APIPort is the local API port the agents' env points at.
+	APIPort string
+	// Spawn overrides the agent process launch (tests).
+	Spawn  acp.SpawnFunc
+	Stderr io.Writer
+	// Manager overrides the session manager's deps (tests): Host, TurnDir,
+	// ListProcesses and the like. Spawn, TurnContext, OnPendingCleanup and
+	// APIPort are always the host's.
+	Manager acpsession.ManagerDeps
+	Log     func(format string, a ...any)
+}
+
+// Host is the server's ACP host; one per server.
+type Host struct {
+	d    Deps
+	mgr  *acpsession.Manager
+	side *acpsession.SideChannel
+
+	mu            sync.Mutex
+	deniedThreads map[string]bool
+	deniedIDs     map[string]map[string]bool
+	resets        map[string]func()
+	sources       map[string]string
+	pins          map[*acp.Model]*acpsession.ModelPin
+}
+
+const hookTimeout = 30 * time.Second
+
+// New returns the host.
+func New(d Deps) *Host {
+	if d.Log == nil {
+		d.Log = log.Printf
+	}
+	h := &Host{d: d, side: acpsession.NewSideChannel(),
+		deniedThreads: map[string]bool{}, deniedIDs: map[string]map[string]bool{},
+		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{}}
+	md := d.Manager
+	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
+	md.TurnContext = acpsession.TurnFromContext
+	md.APIPort = d.APIPort
+	md.OnPendingCleanup = func(threadID string) {
+		ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+		defer cancel()
+		if err := d.Hooks.ACPHook(ctx, "cancel-questions", map[string]string{"threadId": threadID}, nil); err != nil {
+			d.Log("[ACP] cancel pending questions for %s: %v", threadID, err)
+		}
+	}
+	if md.Log == nil {
+		md.Log = d.Log
+	}
+	h.mgr = acpsession.NewManager(md)
+	return h
+}
+
+// Manager is the session manager (the slash-command and cleanup routes).
+func (h *Host) Manager() *acpsession.Manager { return h.mgr }
+
+// Model is getAIModel's 'acp' case for a Go turn: the thread's session (one
+// agent per thread and provider), its update hooks, and the selected model
+// pushed to the agent. tools are the turn's tools (the agent's MCP proxy).
+func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, tools *ai.ToolSet) (provider.LanguageModel, error) {
+	if p.ThreadID == "" {
+		return nil, fmt.Errorf("Thread ID is required for ACP provider")
+	}
+	if p.ACP == nil {
+		return nil, fmt.Errorf("ACP turn without a session config")
+	}
+	m, err := h.session(p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source)
+	if err != nil {
+		return nil, err
+	}
+	h.mgr.SetSessionModel(p.ThreadID, p.ProviderID, p.ModelID)
+	if _, err := m.InitSession(ctx, tools); err != nil {
+		h.d.Log("[ACP] Error initializing session: %v", err)
+	}
+	normalized := acpsession.NormalizeModelID(p.ACP.AcpCommand, p.ModelID)
+	if normalized != p.ModelID {
+		h.d.Log("[ACP] Normalized model ID: %q -> %q", p.ModelID, normalized)
+	}
+	target := acpsession.ModelTargetOf(m)
+	if p.ACP.AcpCommand == "agy-acp" {
+		if normalized != "default" {
+			if err := acpsession.SetConfigOption(ctx, target, "model", normalized); err != nil {
+				h.d.Log("[ACP] Could not set agy-acp model %q: %v", normalized, err)
+			} else {
+				h.d.Log("[ACP] Applied agy-acp model config option: %s", normalized)
+			}
+		}
+		return m, nil
+	}
+	h.mu.Lock()
+	pin := h.pins[m]
+	if pin == nil {
+		pin = &acpsession.ModelPin{}
+		h.pins[m] = pin
+	}
+	h.mu.Unlock()
+	if method, err := pin.Sync(ctx, target, normalized); err != nil {
+		h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
+	} else {
+		cur := m.CurrentModelID()
+		if cur == "" {
+			cur = "unknown"
+		}
+		h.d.Log("[ACP] Session model: requested %q via %s; agent reports %q", normalized, method, cur)
+	}
+	return m, nil
+}
+
+// session is getOrCreateSession + cleanupOtherProvidersForThread +
+// setupSessionUpdateHandler: the thread's agent for the provider, the
+// thread's other agents stopped, its update hooks wired.
+func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string) (*acp.Model, error) {
+	s, err := h.mgr.GetOrCreate(threadID, providerID, acpsession.SessionConfig{
+		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
+		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
+		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.mgr.CleanupOtherProviders(threadID, providerID)
+	h.mu.Lock()
+	h.sources[threadID] = source
+	h.mu.Unlock()
+	m := h.mgr.Wire(s, acpsession.UpdateHooks{
+		OnCompaction:         h.onCompaction,
+		OnToolResult:         h.onToolResult,
+		RequestApproval:      h.requestApproval,
+		RequestUserQuestion:  h.requestQuestion,
+		RecordReportedWindow: h.recordWindow,
+		HookContext: func() (string, bool) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.sources[threadID], false
+		},
+	})
+	if m == nil {
+		return nil, fmt.Errorf("ACP session for %s has no model", s.Key)
+	}
+	return m, nil
+}
+
+// StreamDeps are processACPFullStream's lookups for a turn.
+func (h *Host) StreamDeps(onError func(error)) acpsession.StreamDeps {
+	return acpsession.StreamDeps{
+		ToolParent:    h.mgr.ToolParent,
+		IsAsyncLaunch: h.mgr.IsAsyncLaunch,
+		TaskSession:   h.mgr.TaskSession,
+		SideChannel:   h.side,
+		OnError:       onError,
+		Log:           h.d.Log,
+	}
+}
+
+var dupSuffixRE = regexp.MustCompile(`_dup_\d+$`)
+
+// Denied is shouldPauseTimer's denied check: the tool call (its _dup_N
+// suffix stripped) was denied in this thread.
+func (h *Host) Denied(threadID, toolCallID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ids := h.deniedIDs[threadID]
+	return ids != nil && ids[dupSuffixRE.ReplaceAllString(toolCallID, "")]
+}
+
+// TakeDenial reports whether the thread had a permission denial since the
+// last take and clears the thread's denied state.
+func (h *Host) TakeDenial(threadID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	had := h.deniedThreads[threadID]
+	delete(h.deniedThreads, threadID)
+	delete(h.deniedIDs, threadID)
+	return had
+}
+
+// ClearDenial forgets the thread's denied state (the turn ended).
+func (h *Host) ClearDenial(threadID string) { h.TakeDenial(threadID) }
+
+// SetTimerReset is generationTimerResetRefs: a permission denial resets the
+// turn's inactivity timer (nil unbinds).
+func (h *Host) SetTimerReset(threadID string, reset func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if reset == nil {
+		delete(h.resets, threadID)
+		return
+	}
+	h.resets[threadID] = reset
+}
+
+func (h *Host) resetTimer(threadID string) {
+	h.mu.Lock()
+	f := h.resets[threadID]
+	h.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+func (h *Host) broadcast(typ string, data any) {
+	if h.d.Threads == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+	defer cancel()
+	if err := h.d.Threads.Broadcast(ctx, typ, data, nil); err != nil {
+		h.d.Log("[ACP] broadcast %s: %v", typ, err)
+	}
+}
+
+// onCompaction is the agent's own context compaction, shown as Alma's.
+func (h *Host) onCompaction(threadID string, s acpsession.CompactionStatus) {
+	if threadID == "" {
+		return
+	}
+	if s.Kind == acpsession.CompactionStarted {
+		h.broadcast("context_compaction_started", jsjson.Obj("threadId", threadID, "messageCount", 0, "byAgent", true))
+		return
+	}
+	h.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "originalTokens", 0, "compactedTokens", 0,
+		"compactedMessageCount", 0, "success", s.Kind == acpsession.CompactionCompleted, "byAgent", true))
+}
+
+func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest) (acpsession.Approval, error) {
+	var out acpsession.Approval
+	err := h.d.Hooks.ACPHook(ctx, "approval", r, &out)
+	return out, err
+}
+
+func (h *Host) requestQuestion(ctx context.Context, r acpsession.QuestionRequest) (acpsession.QuestionResult, error) {
+	var out acpsession.QuestionResult
+	err := h.d.Hooks.ACPHook(ctx, "question", r, &out)
+	return out, err
+}
+
+func (h *Host) recordWindow(key string, window int) {
+	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+	defer cancel()
+	if err := h.d.Hooks.ACPHook(ctx, "reported-window", map[string]any{"key": key, "window": window}, nil); err != nil {
+		h.d.Log("[ACP] record reported window: %v", err)
+	}
+}
+
+// onToolResult is handleACPToolExecutionResult.
+func (h *Host) onToolResult(r acpsession.ToolExecutionResult) {
+	if r.Status == "permission-denied" {
+		h.mu.Lock()
+		h.deniedThreads[r.ThreadID] = true
+		if h.deniedIDs[r.ThreadID] == nil {
+			h.deniedIDs[r.ThreadID] = map[string]bool{}
+		}
+		h.deniedIDs[r.ThreadID][r.ToolCallID] = true
+		h.mu.Unlock()
+	}
+	if r.Status == "completed" || r.Status == "failed" {
+		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: r.Output, IsError: r.IsError})
+	}
+	found, err := h.updateToolPart(r)
+	if err != nil {
+		h.d.Log("[ACP] Error handling tool call update: %v", err)
+	}
+	if !found && err == nil {
+		h.d.Log("[ACP] Tool part not found for toolCallId: %s", r.ToolCallID)
+	}
+	if r.Status == "permission-denied" {
+		h.resetTimer(r.ThreadID)
+	}
+}
+
+// updateToolPart finds the thread's stored part for the tool call and sets
+// its state; Node saves the row and broadcasts it. A status with no stored
+// state reports found without writing.
+func (h *Host) updateToolPart(r acpsession.ToolExecutionResult) (bool, error) {
+	if h.d.DB == nil {
+		return false, nil
+	}
+	db := h.d.DB()
+	if db == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+	defer cancel()
+	rows, err := db.QueryContext(ctx, `SELECT id, message FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, r.ThreadID)
+	if err != nil {
+		return false, err
+	}
+	type row struct{ id, msg string }
+	var all []row
+	for rows.Next() {
+		var x row
+		if err := rows.Scan(&x.id, &x.msg); err != nil {
+			rows.Close()
+			return false, err
+		}
+		all = append(all, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, x := range all {
+		updated, state, ok := applyToolResult(x.msg, r)
+		if !ok {
+			continue
+		}
+		if updated == nil {
+			return true, nil
+		}
+		if err := h.d.Hooks.ACPHook(ctx, "message-content", map[string]any{"messageId": x.id, "message": updated}, nil); err != nil {
+			return true, err
+		}
+		h.d.Log("[ACP] Updated tool state for %s to %s", r.ToolCallID, state)
+		return true, nil
+	}
+	return false, nil
+}
+
+// applyToolResult is the part update of handleACPToolExecutionResult on one
+// stored message: ok when the message holds the tool call; updated nil when
+// the status sets nothing.
+func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsjson.Object, state string, ok bool) {
+	v, err := jsjson.DecodeString(raw)
+	if err != nil {
+		return nil, "", false
+	}
+	msg, isObj := v.(*jsjson.Object)
+	if !isObj {
+		return nil, "", false
+	}
+	pv, _ := msg.Get("parts")
+	parts, _ := pv.([]any)
+	idx := -1
+	for i, pa := range parts {
+		po, isPO := pa.(*jsjson.Object)
+		if !isPO {
+			continue
+		}
+		idv, has := po.Get("toolCallId")
+		if !has {
+			continue
+		}
+		id, _ := idv.(string)
+		if id == r.ToolCallID || dupSuffixRE.ReplaceAllString(id, "") == r.ToolCallID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil, "", false
+	}
+	part := parts[idx].(*jsjson.Object)
+	if r.ParentToolCallID != "" && !truthy(part, "parentToolCallId") {
+		part.Set("parentToolCallId", r.ParentToolCallID)
+	}
+	decision := func() {
+		if r.ApprovalDecision != nil {
+			part.Set("approvalDecision", decisionObj(r.ApprovalDecision))
+		}
+	}
+	switch r.Status {
+	case "completed", "failed":
+		part.Set("output", plainToJS(r.Output))
+		if r.IsError {
+			part.Set("state", "output-error")
+		} else {
+			part.Set("state", "output-available")
+		}
+	case "permission-requested", "approval-requested":
+		part.Set("state", "approval-requested")
+	case "approval-responded":
+		part.Set("state", "approval-responded")
+		decision()
+	case "permission-denied":
+		part.Set("state", "permission-denied")
+		reason, isStr := r.Output.(string)
+		if !isStr {
+			reason = "Permission denied"
+		}
+		part.Set("errorText", "Permission denied ("+reason+")")
+		decision()
+	default:
+		return nil, "", true
+	}
+	msg.Set("parts", parts)
+	st, _ := part.Get("state")
+	s, _ := st.(string)
+	return msg, s, true
+}
+
+func truthy(o *jsjson.Object, k string) bool {
+	v, ok := o.Get(k)
+	if !ok || v == nil {
+		return false
+	}
+	if s, isStr := v.(string); isStr {
+		return s != ""
+	}
+	return true
+}
+
+func decisionObj(d *acpsession.ApprovalDecision) *jsjson.Object {
+	o := jsjson.Obj("action", d.Action)
+	if d.Reason != "" {
+		o.Set("reason", d.Reason)
+	}
+	o.Set("decidedAt", d.DecidedAt)
+	return o
+}
+
+// plainToJS turns a decoded tool output (plain maps) into jsjson values.
+func plainToJS(v any) any {
+	if v == nil {
+		return nil
+	}
+	if _, ok := v.(string); ok {
+		return v
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	out, err := jsjson.Decode(b)
+	if err != nil {
+		return v
+	}
+	return out
+}

@@ -1,0 +1,137 @@
+package herdrtranscript
+
+// parsePi reads a pi session file: a `message` line per user, assistant and
+// tool-result message, tool calls inside the assistant's content, with pi's
+// tools given the names and inputs of Claude Code's matching tools.
+func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
+	p := t.newParser(tools)
+	lines(buf, func(line []byte) {
+		e, ok := parseJSON(line)
+		if !ok {
+			return
+		}
+		uuid := func() string { return lineID(e, "id") }
+		time := func() string { return timeOf(e) }
+		if get(e, "type") == "compaction" {
+			p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: "Context compacted"})
+			return
+		}
+		var m any
+		if get(e, "type") == "message" {
+			m = get(e, "message")
+		}
+		if !truthy(m) || !isObj(m) {
+			return
+		}
+		blocks := blocksOf(get(m, "content"))
+		texts := func(push func(*Image)) []string {
+			var out []string
+			for _, b := range blocks {
+				switch get(b, "type") {
+				case "text":
+					out = append(out, nz(get(b, "text"), ""))
+				case "image":
+					if push != nil {
+						if img := t.storePiImage(b); img != nil {
+							push(img)
+						}
+					}
+				}
+			}
+			return out
+		}
+		role, _ := get(m, "role").(string)
+		switch role {
+		case "user":
+			var images []Image
+			text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")
+			if item := userItem(uuid(), time(), text, images); item != nil {
+				p.push(item)
+			}
+		case "assistant":
+			for i, b := range blocks {
+				if !isObj(b) {
+					continue
+				}
+				id := func() string { return blockID(uuid(), i) }
+				switch get(b, "type") {
+				case "text":
+					if text := trim(nz(get(b, "text"), "")); text != "" {
+						p.push(&Item{ID: id(), Kind: "assistant", Time: time(), Text: text})
+					}
+				case "thinking":
+					if truthy(get(b, "redacted")) {
+						continue
+					}
+					if text := trim(nz(get(b, "thinking"), "")); text != "" {
+						p.push(&Item{ID: id(), Kind: "thinking", Time: time(), Text: truncate(text, 8000)})
+					}
+				case "toolCall":
+					name, input := PiTool(nz(get(b, "name"), ""), get(b, "arguments"))
+					callID := nz(get(b, "id"), "")
+					item := &Item{ID: id(), Kind: "tool", Time: time(), Tool: newTool(
+						"id", callID, "name", name, "summary", summaryOrUndef(name, input),
+						"input", trimInput(input), "done", false)}
+					p.local[callID] = item
+					p.push(item)
+				}
+			}
+			if get(m, "stopReason") == "error" && truthy(get(m, "errorMessage")) {
+				msg, ok := get(m, "errorMessage").(string)
+				if !ok {
+					unsure()
+				}
+				p.push(&Item{ID: uuid() + ":error", Kind: "notice", Time: time(), Text: truncate(msg, 2000)})
+			} else if get(m, "stopReason") == "aborted" {
+				p.push(&Item{ID: uuid() + ":aborted", Kind: "notice", Time: time(), Text: "Interrupted"})
+			}
+		case "toolResult":
+			item := p.call(nz(get(m, "toolCallId"), ""))
+			if item == nil || item.Tool == nil {
+				return
+			}
+			var images []Image
+			text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")
+			setResult(item.Tool, text, images, orFalsy(get(m, "isError")))
+		case "bashExecution":
+			// A command the user ran with `!`.
+			command := orDefault(getU(m, "command"), "")
+			cmd, ok := command.(string)
+			if !ok {
+				unsure()
+			}
+			output, ok := orDefault(getU(m, "output"), "").(string)
+			if !ok {
+				unsure()
+			}
+			var isError any = undef
+			ec := getU(m, "exitCode")
+			if _, absent := ec.(undefT); !absent && ec != 0.0 {
+				isError = true
+			} else {
+				isError = orFalsy(get(m, "cancelled"))
+			}
+			p.push(&Item{ID: uuid(), Kind: "tool", Time: time(), Tool: newTool(
+				"id", uuid(), "name", "Bash", "summary", orUndef(ToolSummary("Bash", obj("command", cmd))),
+				"input", obj("command", cmd),
+				"result", orUndef(truncate(stripANSI(output), 6000)),
+				"is_error", isError, "done", true)})
+		case "custom":
+			if truthy(get(m, "display")) {
+				if text := trim(join(texts(nil), "\n")); text != "" {
+					p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: truncate(text, 2000)})
+				}
+			}
+		case "compactionSummary":
+			p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: "Context compacted"})
+		}
+	})
+	return p.done()
+}
+
+func (t *Transcript) storePiImage(b any) *Image {
+	if !truthy(get(b, "data")) || !truthy(get(b, "mimeType")) || t.Images == nil {
+		return nil
+	}
+	return t.Images.image(get(b, "data"), get(b, "mimeType"))
+}

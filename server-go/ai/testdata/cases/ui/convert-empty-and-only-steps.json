@@ -1,0 +1,32 @@
+{
+  "mode": "convert",
+  "messages": [
+    {
+      "id": "u",
+      "role": "user",
+      "parts": []
+    },
+    {
+      "id": "a",
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "b",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "step-start"
+        }
+      ]
+    },
+    {
+      "id": "s",
+      "role": "system",
+      "parts": []
+    }
+  ]
+}

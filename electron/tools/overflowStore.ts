@@ -29,6 +29,8 @@ const MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100MB
 
 // Opt-out hatch for headless / constrained environments.
 const ENABLED = process.env.ALMA_TOOL_OVERFLOW !== '0';
+/** go-bridge(turns) B7: a Go turn's cleaner spills only when this process would. */
+export const OVERFLOW_ENABLED = ENABLED;
 
 /**
  * The local archive file a compaction marker points at, or null. Archives live on

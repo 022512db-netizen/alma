@@ -184,6 +184,11 @@ export class FeishuBridge {
 
     // ── Public send methods ──
 
+    /** go-bridge(b95): the bot behind the /api/feishu/* sends the Go server makes. */
+    getBotForGo(): FeishuBot | null {
+        return this.bot;
+    }
+
     async sendMessage(chatId: string, text: string): Promise<string | null> {
         return this.bot?.sendMessage(chatId, text) ?? null;
     }

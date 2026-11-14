@@ -1,0 +1,12 @@
+{
+  "result": [
+    {
+      "role": "user",
+      "content": []
+    },
+    {
+      "role": "system",
+      "content": ""
+    }
+  ]
+}

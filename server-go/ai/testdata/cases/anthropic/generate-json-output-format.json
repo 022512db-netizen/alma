@@ -1,0 +1,85 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-sonnet-4-5",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "JSON"
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "format": "email"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "msg_g3",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-sonnet-4-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"name\":\"a@b.co\"}"
+        }
+      ],
+      "stop_reason": "refusal",
+      "stop_sequence": null,
+      "stop_details": {
+        "type": "refusal",
+        "category": "cyber",
+        "explanation": null
+      },
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 6
+      }
+    }
+  }
+}

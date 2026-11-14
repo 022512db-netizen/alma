@@ -1,0 +1,59 @@
+{
+  "api": "responses",
+  "mode": "generate",
+  "modelId": "gpt-5",
+  "settings": {
+    "name": "copilot",
+    "baseURL": "https://api.githubcopilot.com/",
+    "apiKey": "test-key",
+    "headers": {
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "copilot": {
+        "serviceTier": "turbo"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "resp_1",
+      "object": "response",
+      "created_at": 1700001000,
+      "model": "gpt-5",
+      "status": "completed",
+      "output": [
+        {
+          "type": "message",
+          "id": "msg_z",
+          "role": "assistant",
+          "status": "completed",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 2
+      }
+    }
+  }
+}

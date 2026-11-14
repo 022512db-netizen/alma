@@ -1,0 +1,37 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "error",
+      "error": {
+        "name": "AI_RetryError",
+        "message": "Failed after 2 attempts. Last error: AI_APICallError: oops"
+      }
+    }
+  ],
+  "steps": [],
+  "errors": [
+    {
+      "name": "AI_RetryError",
+      "message": "Failed after 2 attempts. Last error: AI_APICallError: oops"
+    }
+  ],
+  "rejection": {
+    "name": "AI_NoOutputGeneratedError",
+    "message": "No output generated. Check the stream for errors."
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

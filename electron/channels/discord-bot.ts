@@ -9,6 +9,7 @@
 import { createRequire } from 'node:module';
 import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
+import { wireDiscordClient } from './discord-wire';
 import { BoundedSeenSet } from './inbound-dedupe';
 import { splitDiscordMessage } from './discord-chunks';
 import { getOpenAIApiKey } from './tts-utils';
@@ -24,7 +25,7 @@ type TextChannel = TextChannelType;
 // Must use createRequire since the bundle output is ESM where bare require() is unavailable.
 const require_ = createRequire(import.meta.url);
 let _discordJs: typeof import('discord.js') | null = null;
-function getDiscordJs(): typeof import('discord.js') {
+export function getDiscordJs(): typeof import('discord.js') {
     if (!_discordJs) {
         _discordJs = require_('discord.js');
     }
@@ -726,6 +727,23 @@ export class DiscordBot {
         return this.client;
     }
 
+    /**
+     * go-bridge(b91): the history a send made through Go leaves, as the send
+     * methods below record it (sendMessageParts, sendSticker, sendPhoto,
+     * sendFile, sendDM).
+     */
+    recordGoSend(kind: 'send' | 'sticker' | 'photo' | 'file' | 'dm', channelId: string, text: string, firstId?: string): void {
+        if (kind === 'send') {
+            this.addToGroupHistory(channelId, 'Alma', text.substring(0, 200), true, undefined, this.botId || undefined, firstId);
+            this.lastBotReplyTime.set(channelId, Date.now());
+            this.saveState();
+        } else if (kind === 'dm') {
+            this.addToGroupHistory(channelId, 'Alma', text.substring(0, 500), true);
+        } else {
+            this.addToGroupHistory(channelId, 'Alma', text, true);
+        }
+    }
+
     async listServers(): Promise<Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }>> {
         const results: Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }> = [];
         const fetchedGuilds = await this.client.guilds.fetch();
@@ -1057,6 +1075,8 @@ export class DiscordBot {
         if (this.running) return;
         this.running = true;
         console.log('[DiscordBot] Starting...');
+        // go-bridge(discord, B20): the gateway and REST run in Go when it says so.
+        wireDiscordClient(this.client, getDiscordJs());
         await this.client.login(this.token);
     }
 

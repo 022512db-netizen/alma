@@ -1,0 +1,41 @@
+{
+  "snapshots": [
+    {
+      "id": "m3",
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "m3",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m3",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "a",
+          "state": "streaming"
+        }
+      ]
+    }
+  ],
+  "readErrors": [
+    {
+      "name": "Error",
+      "message": "upstream broke"
+    }
+  ],
+  "readError": {
+    "name": "Error",
+    "message": "upstream broke"
+  }
+}

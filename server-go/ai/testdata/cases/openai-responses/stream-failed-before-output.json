@@ -1,0 +1,21 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_s\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-4o-2024-08-06\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.failed\",\"sequence_number\":2,\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"The server failed\"},\"incomplete_details\":null,\"usage\":null}}\n\n"
+    ]
+  }
+}

@@ -1,0 +1,243 @@
+package providers
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The fetch a chat turn's provider uses (B4): Node's networkFetch with
+// streamTurn's llmRequestHints — the header timer is network.llmTimeout
+// (0 = none) and there is no transport retry — plus the request log.
+
+const (
+	defaultLLMTimeoutMs = 300_000   // DEFAULT_LLM_TIMEOUT_MS
+	maxLLMTimerMs       = 3_600_000 // MAX_LLM_TIMER_MS
+	requestLogFile      = "network-requests.log"
+	requestLogMaxBytes  = 5 * 1024 * 1024
+)
+
+// normalizeLlmTimer: 0 stays 0, anything else is clamped into [10s, 1h]; NaN falls back.
+func normalizeLLMTimer(n, fallback float64) float64 {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return fallback
+	}
+	if n <= 0 {
+		return 0
+	}
+	return jsClamp(n, 10_000, maxLLMTimerMs)
+}
+
+// LLMFetchOptions configures LLMFetch.
+type LLMFetchOptions struct {
+	DB func() *sql.DB
+	// DataDir holds network-requests.log ("" = console and debug stream only).
+	DataDir string
+	// Debug, when set, receives each request-log line for the SSE debug
+	// stream (emitSSEDebug(stamped, 'api')).
+	Debug func(line string)
+	// ResolveSystemProxy (B10) answers network.proxy type "system": the
+	// proxy URL Node's SystemProxyDispatcher uses for target, or "" for
+	// direct (nodebridge.Client.ResolveProxy). Nil, or an error, is direct,
+	// as Node goes direct when Chromium's lookup fails.
+	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
+}
+
+// systemProxy is SystemProxyDispatcher's choice for req: the proxy Node
+// resolved for its origin, or a disabled proxy (direct, keeping the IPv4 pin
+// and the custom CA like Node's `direct` agent).
+func (o LLMFetchOptions) systemProxy(req *http.Request) proxySettings {
+	if o.ResolveSystemProxy == nil {
+		return proxySettings{}
+	}
+	uri, err := o.ResolveSystemProxy(req.Context(), req.URL.Scheme+"://"+req.URL.Host)
+	if err != nil || uri == "" {
+		return proxySettings{}
+	}
+	if p, ok := proxySettingsFromURI(uri); ok {
+		return p
+	}
+	return proxySettings{}
+}
+
+// proxySettingsFromURI is network.ts proxySettingsFromUri.
+func proxySettingsFromURI(uri string) (proxySettings, bool) {
+	u, err := url.Parse(uri)
+	if err != nil || u.Hostname() == "" {
+		return proxySettings{}, false
+	}
+	p := proxySettings{Enabled: true, Type: "http", Host: u.Hostname()}
+	switch u.Scheme {
+	case "socks5":
+		p.Type = "socks5"
+	case "https":
+		p.Type = "https"
+	}
+	if n, err := strconv.Atoi(u.Port()); err == nil && n > 0 {
+		p.Port = n
+	} else if p.Type == "https" {
+		p.Port = 443
+	} else {
+		p.Port = 80
+	}
+	if u.User != nil {
+		p.Username = u.User.Username()
+		p.Password, _ = u.User.Password()
+	}
+	return p, true
+}
+
+// LLMFetch is networkFetch(url, { headers: llmRequestHints() }) as a fetch
+// for the AI SDK port.
+func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
+	return func(req *http.Request) (*http.Response, error) {
+		s := defaultNetSettings()
+		if o.DB != nil {
+			if db := o.DB(); db != nil {
+				s = loadNetSettings(req.Context(), db)
+			}
+		}
+		loopback := isLoopbackHost(req.URL.Hostname())
+		if s.UserAgent != "" && !loopback {
+			req.Header.Set("User-Agent", s.UserAgent)
+		}
+		if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
+			s.Proxy = o.systemProxy(req)
+		}
+		var rt http.RoundTripper = envTransport
+		if tr, err := transportFor(s, loopback); err == nil {
+			rt = tr
+		}
+		client := &http.Client{Transport: rt, CheckRedirect: checkRedirect}
+		// The hint's timeout: <= 0 is no header timer, else clamp(1s, 1h).
+		timeoutMs := s.LLMTimeoutMs
+		if timeoutMs <= 0 {
+			timeoutMs = 0
+		} else {
+			timeoutMs = jsClamp(timeoutMs, 1_000, maxLLMTimerMs)
+		}
+		var logPrefix string
+		if s.RequestLog {
+			logPrefix = fmt.Sprintf("%s %s%s", strings.ToUpper(orGET(req.Method)), req.URL.Host, req.URL.Path)
+		}
+
+		ctx, cancel := context.WithCancel(req.Context())
+		var mu sync.Mutex
+		done, fired := false, false
+		var timer *time.Timer
+		if timeoutMs > 0 {
+			timer = time.AfterFunc(time.Duration(timeoutMs*float64(time.Millisecond)), func() {
+				mu.Lock()
+				if !done {
+					fired = true
+					cancel()
+				}
+				mu.Unlock()
+			})
+		}
+		started := time.Now()
+		resp, err := client.Do(req.WithContext(ctx))
+		mu.Lock()
+		done = true
+		timedOut := fired
+		mu.Unlock()
+		if timer != nil {
+			timer.Stop()
+		}
+		elapsed := time.Since(started).Milliseconds()
+		if timedOut {
+			if err == nil {
+				resp.Body.Close()
+			}
+			cancel()
+			o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> FAILED after %dms: header timeout", fmtMs(timeoutMs), elapsed))
+			// createAbortController's reason, which fetch rejects with.
+			return nil, errors.New(llmTimeoutMessage(timeoutMs))
+		}
+		if err != nil {
+			cancel()
+			why := err.Error()
+			if req.Context().Err() != nil {
+				why = "aborted by caller"
+			}
+			o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> FAILED after %dms: %s", fmtMs(timeoutMs), elapsed, why))
+			return nil, err
+		}
+		o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> HTTP %d headers in %dms", fmtMs(timeoutMs), resp.StatusCode, elapsed))
+		resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+		return resp, nil
+	}
+}
+
+func orGET(m string) string {
+	if m == "" {
+		return "GET"
+	}
+	return m
+}
+
+func fmtMs(ms float64) string { return fmt.Sprint(ms) }
+
+// llmTimeoutMessage is the header-timeout error under a per-request timeout
+// (describeTimeoutSource with almaTimeoutMs set).
+func llmTimeoutMessage(ms float64) string {
+	return fmt.Sprintf("Request timeout: no response headers within %ds (per-request timeout; AI generation uses network.llmTimeout — Settings → Network → AI Generation Timeouts, 10s–%dh, 0 = no limit)",
+		int(math.Floor(ms/1000+0.5)), maxLLMTimerMs/3_600_000)
+}
+
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+var requestLogMu sync.Mutex
+
+// logRequest is network.ts logRequest: console, debug stream, and the log
+// file, rotated once (.1) past 5 MB.
+func (o LLMFetchOptions) logRequest(prefix, rest string) {
+	if prefix == "" {
+		return
+	}
+	line := prefix + " " + rest
+	stamped := time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " " + line
+	log.Printf("[net] %s", line)
+	if o.Debug != nil {
+		o.Debug(stamped)
+	}
+	if o.DataDir == "" {
+		return
+	}
+	file := filepath.Join(o.DataDir, requestLogFile)
+	requestLogMu.Lock()
+	defer requestLogMu.Unlock()
+	if st, err := os.Stat(file); err == nil && st.Size() > requestLogMaxBytes {
+		_ = os.Rename(file, file+".1")
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		log.Printf("[net] request log write failed: %v", err)
+		return
+	}
+	defer f.Close()
+	if _, err := f.WriteString(stamped + "\n"); err != nil {
+		log.Printf("[net] request log write failed: %v", err)
+	}
+}

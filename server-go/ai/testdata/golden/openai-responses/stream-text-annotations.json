@@ -1,0 +1,308 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.created",
+        "sequence_number": 0,
+        "response": {
+          "id": "resp_s",
+          "object": "response",
+          "created_at": 1741269019,
+          "status": "in_progress",
+          "model": "gpt-4o-2024-08-06",
+          "service_tier": null
+        }
+      }
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_s",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.in_progress",
+        "sequence_number": 1,
+        "response": {
+          "id": "resp_s"
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_item.added",
+        "output_index": 0,
+        "item": {
+          "id": "msg_s",
+          "type": "message",
+          "status": "in_progress",
+          "role": "assistant",
+          "content": []
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "msg_s",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_s"
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.content_part.added",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "part": {
+          "type": "output_text",
+          "text": "",
+          "annotations": []
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_text.delta",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "delta": "Hello",
+        "logprobs": [
+          {
+            "token": "Hello",
+            "logprob": -0.01,
+            "top_logprobs": [
+              {
+                "token": "Hello",
+                "logprob": -0.01
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_s",
+      "delta": "Hello"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_text.delta",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "delta": " world"
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_s",
+      "delta": " world"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_text.annotation.added",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "annotation_index": 0,
+        "annotation": {
+          "type": "url_citation",
+          "start_index": 0,
+          "end_index": 5,
+          "url": "https://example.com/s",
+          "title": "S"
+        }
+      }
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "id-0",
+      "url": "https://example.com/s",
+      "title": "S"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_text.annotation.added",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "annotation_index": 1,
+        "annotation": {
+          "type": "file_citation",
+          "file_id": "file-9",
+          "filename": "f.txt",
+          "index": 1
+        }
+      }
+    },
+    {
+      "type": "source",
+      "sourceType": "document",
+      "id": "id-1",
+      "mediaType": "text/plain",
+      "title": "f.txt",
+      "filename": "f.txt",
+      "providerMetadata": {
+        "openai": {
+          "type": "file_citation",
+          "fileId": "file-9",
+          "index": 1
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_text.done",
+        "item_id": "msg_s",
+        "output_index": 0,
+        "content_index": 0,
+        "text": "Hello world"
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.output_item.done",
+        "output_index": 0,
+        "item": {
+          "id": "msg_s",
+          "type": "message",
+          "status": "completed",
+          "role": "assistant",
+          "phase": "final_answer",
+          "content": []
+        }
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "msg_s",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_s",
+          "phase": "final_answer",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "start_index": 0,
+              "end_index": 5,
+              "url": "https://example.com/s",
+              "title": "S"
+            },
+            {
+              "type": "file_citation",
+              "file_id": "file-9",
+              "filename": "f.txt",
+              "index": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "type": "response.completed",
+        "sequence_number": 9,
+        "response": {
+          "id": "resp_s",
+          "created_at": 1741269019,
+          "model": "gpt-4o",
+          "incomplete_details": null,
+          "usage": {
+            "input_tokens": 10,
+            "input_tokens_details": {
+              "cached_tokens": 2
+            },
+            "output_tokens": 8,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 18
+          },
+          "service_tier": "default"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 8,
+          "text": 8,
+          "reasoning": 0
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 8,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_s",
+          "logprobs": [
+            [
+              {
+                "token": "Hello",
+                "logprob": -0.01,
+                "top_logprobs": [
+                  {
+                    "token": "Hello",
+                    "logprob": -0.01
+                  }
+                ]
+              }
+            ]
+          ],
+          "serviceTier": "default"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"include\":[\"message.output_text.logprobs\"],\"top_logprobs\":2,\"stream\":true}"
+    }
+  ]
+}

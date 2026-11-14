@@ -1,0 +1,38 @@
+{
+  "mode": "stream",
+  "settings": {
+    "baseURL": "https://proxy.example.com/v1beta/",
+    "headers": {
+      "x-custom": "1"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "headers": {
+      "x-call": "2"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"r",
+      "ole\": \"model\", \"parts\": [{\"text\": \"Hello\"}]}, \"index\": 0}], \"usageMetadata\": {\"prom",
+      "p",
+      "tTokenCount\": 5, \"candidatesTokenCount\": 1, \"totalTokenCount\": 6}, \"modelVersion\": \"gemini-2.5-flash\", \"responseId\": \"r1\"}\n\ndata:",
+      " {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \", w\\u00f6rld \\u4f60\\u597d\"}]}, \"index\": 0}]}\n\ndata: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"!\"}]}, \"finishReason\": \"STOP\", \"index\": 0}], \"usageMetadata\": {\"promptTokenCount\": 5, \"candidatesTokenCount\": 4, \"totalTokenCount\": 9, \"promptTokensDetails\": [{\"modality\": \"TEXT\", \"tokenCount\": 5}]}}\n\n"
+    ]
+  }
+}

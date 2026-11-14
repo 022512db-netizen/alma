@@ -1,0 +1,12 @@
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg","name":"Agent","input":{"description":"Dig","prompt":"p","run_in_background":true}}]}}
+{"type":"user","uuid":"u1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"toolUseResult":{"isAsync":true,"status":"async_launched"}}
+{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fg","name":"Agent","input":{"description":"Look","prompt":"p"}}]}}
+{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fg","content":[{"type":"text","text":"found it"}]}]}}
+{"type":"assistant","uuid":"a3","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fresh","name":"Task","input":{"description":"Fresh","prompt":"p","run_in_background":true}}]}}
+{"type":"user","uuid":"u3","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fresh","content":"launched"}]},"toolUseResult":{"isAsync":true}}
+{"type":"assistant","uuid":"a4","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_stale","name":"Agent","input":{"description":"Stale","prompt":"p","run_in_background":true}}]}}
+{"type":"user","uuid":"u4","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_stale","content":"launched"}]},"toolUseResult":{"isAsync":true}}
+{"type":"assistant","uuid":"a5","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_nometa","name":"Agent","input":{"description":"No meta","prompt":"p","run_in_background":true}}]}}
+{"type":"user","uuid":"u5","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_nometa","content":"launched"}]},"toolUseResult":{"isAsync":true}}
+{"type":"assistant","uuid":"a6","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_nofile","name":"Agent","input":{"description":"No file","prompt":"p","run_in_background":true}}]}}
+{"type":"user","uuid":"u6","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_nofile","content":"launched"}]},"toolUseResult":{"isAsync":true}}

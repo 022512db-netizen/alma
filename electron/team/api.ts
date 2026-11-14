@@ -84,6 +84,224 @@ function lanAddresses(): string[] {
     return out.sort((a, b) => rank(a) - rank(b));
 }
 
+/**
+ * go-bridge(team): the Go server answers the loopback GET routes below from
+ * the team state this process keeps (TeamCore, TeamClient, the team tables)
+ * — POST /__alma_go/team-read in electron/server.ts. Every answer carries the
+ * scope at the moment of the read (`hosting`, `member`); the hosting-only
+ * views are filled in only while hosting, so the Go side can tell a 409
+ * (no team) from a member relay, which it leaves to the routes here. A
+ * thrown view (404 for an unknown channel) comes back as `error`, in the
+ * shape `fail` would send it.
+ */
+export function readTeamForGo(deps: TeamApiDeps, body: { what?: unknown; id?: unknown; name?: unknown; q?: unknown }): Record<string, unknown> {
+    const { core, client } = deps;
+    const membership = svc.getMembership();
+    const hosting = core.isHosting;
+    const out: Record<string, unknown> = { hosting, member: !!membership };
+    try {
+        switch (body.what) {
+            case 'status':
+                out.hostSettings = deps.readHostSettings();
+                out.hostStatus = core.hostStatus();
+                out.lanAddresses = lanAddresses();
+                out.relay = deps.relayStatus();
+                out.client = client.status();
+                out.hostName = core.hostName();
+                out.membership = membership
+                    ? { memberId: membership.memberId, name: membership.name, email: membership.email, avatar: membership.avatar }
+                    : null;
+                break;
+            case 'channels':
+                if (hosting) out.value = core.channelsView();
+                break;
+            case 'messages':
+                if (hosting) out.value = core.messagesView(String(body.id));
+                break;
+            case 'file':
+                if (hosting) out.value = core.teamFilePath(String(body.name));
+                break;
+            case 'search':
+                if (hosting) out.value = core.search(String(body.q));
+                break;
+            case 'drafts':
+                out.value = core.currentDraft();
+                break;
+            case 'policy':
+                if (hosting) out.value = core.policy();
+                break;
+            case 'members':
+                if (hosting) out.value = core.membersView();
+                break;
+            case 'host-invites':
+                out.value = svc.listInvites();
+                break;
+            case 'host-members':
+                out.value = svc.listMembers();
+                out.connected = core.hostStatus().connectedMembers;
+                break;
+            default:
+                throw Object.assign(new Error(`unknown read ${String(body.what)}`), { status: 400, bridge: true });
+        }
+    } catch (err) {
+        if ((err as { bridge?: boolean }).bridge) throw err;
+        const e = err as { message?: string; status?: number };
+        out.error = { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) };
+    }
+    return out;
+}
+
+/**
+ * go-bridge(team, B38): the Go server answers the loopback team write routes.
+ * It reads the body, runs the checks that come before any state (a missing
+ * `name`, a bad `enabled`, the policy's field types) and builds the answer;
+ * this process stays the only writer of everything the routes change
+ * (TeamCore, TeamClient, the team tables, settings.team.host, the threads a
+ * channel lives in) — POST /__alma_go/team-write in electron/server.ts. Each
+ * op runs what the route does after Go's part, in the route's order: a
+ * scope check, then the 4xx Go found (`invalid`), then the write. The
+ * answer is `{value}` or a thrown error as `{error:{status,message}}`, the
+ * shape `fail` sends; the composite answers come back as their parts.
+ */
+export async function writeTeamForGo(deps: TeamApiDeps, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { core, client } = deps;
+    const invalid = (): void => {
+        const v = body.invalid as { status?: unknown; message?: unknown } | undefined;
+        if (v && typeof v === 'object') throw Object.assign(new Error(String(v.message)), { status: Number(v.status) });
+    };
+    const hostParts = (relay: boolean): Record<string, unknown> => ({
+        hostSettings: deps.readHostSettings(),
+        hostStatus: core.hostStatus(),
+        ...(relay ? { lanAddresses: lanAddresses(), relay: deps.relayStatus() } : {}),
+    });
+    const id = typeof body.id === 'string' ? body.id : '';
+    try {
+        switch (body.op) {
+            case 'me': {
+                const patch = (body.patch ?? {}) as { name?: string; email?: string };
+                if (core.isHosting || !svc.getMembership()) {
+                    await deps.writeHostSettings(patch);
+                    if (core.isHosting) core.membersChanged();
+                    const h = deps.readHostSettings();
+                    return { value: { id: svc.ORGANIZER_ID, name: h.name, email: h.email, avatar: h.avatar } };
+                }
+                const st = await client.updateProfile(patch);
+                return { value: { id: st.memberId, name: st.name, email: st.email, avatar: st.avatar } };
+            }
+            case 'submit': {
+                const b = (body.body ?? {}) as Record<string, any>;
+                const { text, replyToSlotId, quote, askTeamAlma, files } = b as {
+                    text?: string;
+                    replyToSlotId?: string | null;
+                    quote?: string | null;
+                    askTeamAlma?: boolean;
+                    files?: TeamSubmitFile[];
+                };
+                const timeZone = typeof b?.timeZone === 'string' && b.timeZone ? b.timeZone : localTimeZone();
+                if (core.isHosting) {
+                    return {
+                        value: await core.submit(
+                            id,
+                            { memberId: svc.ORGANIZER_ID, name: core.hostName(), avatar: deps.readHostSettings().avatar },
+                            { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files, timeZone }
+                        ),
+                    };
+                }
+                const inline = Array.isArray(files)
+                    ? await Promise.all(
+                          files.map(async f => {
+                              const name = f && typeof f.url === 'string' ? deps.galleryFileName(f.url) : null;
+                              return name ? { ...f, url: await deps.readGalleryFileAsDataUrl(name) } : f;
+                          })
+                      )
+                    : undefined;
+                return {
+                    value: await client.request('POST', `/api/team/channels/${encodeURIComponent(id)}/submit`, {
+                        text,
+                        replyToSlotId,
+                        quote,
+                        askTeamAlma,
+                        files: inline,
+                        timeZone,
+                    }),
+                };
+            }
+            case 'draft': {
+                const threadId = String(body.threadId);
+                if (core.isHosting) {
+                    core.assertChannel(threadId);
+                } else {
+                    const r = (await client.request('GET', '/api/team/channels')) as { channels?: Array<{ threadId: string }> };
+                    if (!r.channels?.some(c => c.threadId === threadId)) throw Object.assign(new Error('Not a team channel'), { status: 404 });
+                }
+                const { text, replyToSlotId } = body as { text?: string; replyToSlotId?: string | null };
+                return { value: core.proposeDraft({ threadId, text: text ?? '', replyToSlotId: replyToSlotId ?? null }) };
+            }
+            case 'draft-clear':
+                core.clearDraft();
+                return { value: null };
+            case 'policy':
+                if (!core.isHosting) throw Object.assign(new Error('Only the organizer sets the policy'), { status: 409 });
+                invalid();
+                return { value: core.setPolicy((body.patch ?? {}) as Partial<Pick<svc.TeamPolicy, 'mode' | 'topics' | 'rate'>>) };
+            case 'join': {
+                if (core.isHosting) throw Object.assign(new Error('This instance is hosting a team; disable hosting to join another'), { status: 409 });
+                invalid();
+                const name = typeof body.name === 'string' ? body.name : os.userInfo().username;
+                return {
+                    value: await client.join(
+                        String(body.hostUrl),
+                        String(body.code),
+                        name.trim(),
+                        typeof body.email === 'string' ? body.email : '',
+                        Array.isArray(body.lan) ? (body.lan as string[]) : []
+                    ),
+                };
+            }
+            case 'leave':
+                client.leave();
+                return { value: client.status() };
+            case 'enable':
+                if (svc.getMembership()) throw Object.assign(new Error('This instance is a member of another team; leave it first'), { status: 409 });
+                await deps.writeHostSettings((body.patch ?? {}) as Partial<TeamHostSettings>);
+                return { value: hostParts(true) };
+            case 'disable':
+                await deps.writeHostSettings({ enabled: false });
+                return { value: hostParts(false) };
+            case 'relay':
+                await deps.writeHostSettings({ relay: body.enabled === true });
+                return { value: hostParts(true) };
+            case 'invite': {
+                if (!core.isHosting) throw Object.assign(new Error('Enable hosting first'), { status: 409 });
+                const invite = svc.createInvite(typeof body.name === 'string' ? body.name : undefined);
+                return { value: { invite, port: core.hostStatus().port, relay: deps.relayStatus(), lanAddresses: lanAddresses() } };
+            }
+            case 'sign-in':
+                return { value: deps.beginRelaySignIn() };
+            case 'revoke': {
+                const member = core.revokeMember(id);
+                if (!member) throw Object.assign(new Error('No such member'), { status: 404 });
+                return { value: member };
+            }
+            case 'channel':
+                return { value: core.createChannel(String(body.name), typeof body.workspaceId === 'string' ? body.workspaceId : undefined) };
+            case 'share':
+                return { value: core.shareThread(String(body.threadId)) };
+            case 'archive':
+                if (!core.isHosting) throw Object.assign(new Error('Enable hosting first'), { status: 409 });
+                invalid();
+                return { value: core.setChannelArchived(id, body.archived === true) };
+            case 'unshare':
+                core.unshareThread(id);
+                return { value: true };
+        }
+    } catch (err) {
+        const e = err as { message?: string; status?: number };
+        return { error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
+    }
+    throw Object.assign(new Error(`unknown op ${String(body.op)}`), { bridge: true });
+}
+
 export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     const { core, client } = deps;
     const mode = (): 'host' | 'member' | 'none' => (core.isHosting ? 'host' : svc.getMembership() ? 'member' : 'none');

@@ -1,0 +1,85 @@
+{
+  "mode": "stream",
+  "modelId": "openai/o3",
+  "settings": {
+    "apiKey": "or-test"
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Think."
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"gen-6\", \"provid",
+      "er\": \"OpenAI\", \"model\": \"open",
+      "ai/o3\", \"object\": \"chat.compl",
+      "etion.chunk\", \"created\": 1700",
+      "000600, \"choices\": [{\"index\":",
+      " 0, \"delta\": {\"role\": \"assist",
+      "ant\", \"reasoning_details\": [{",
+      "\"type\": \"reasoning.summary\", ",
+      "\"summary\": \"Step one\", \"forma",
+      "t\": \"openai-responses-v1\", \"i",
+      "ndex\": 0}, {\"type\": \"reasonin",
+      "g.summary\", \"summary\": \"\"}]},",
+      " \"finish_reason\": null}]}\n\nda",
+      "ta: {\"id\": \"gen-6\", \"provider",
+      "\": \"OpenAI\", \"model\": \"openai",
+      "/o3\", \"object\": \"chat.complet",
+      "ion.chunk\", \"created\": 170000",
+      "0600, \"choices\": [{\"index\": 0",
+      ", \"delta\": {\"reasoning\": \"pla",
+      "in reasoning\"}, \"finish_reaso",
+      "n\": null}]}\n\ndata: {\"id\": \"ge",
+      "n-6\", \"provider\": \"OpenAI\", \"",
+      "model\": \"openai/o3\", \"object\"",
+      ": \"chat.completion.chunk\", \"c",
+      "reated\": 1700000600, \"choices",
+      "\": [{\"index\": 0, \"delta\": {\"a",
+      "nnotations\": [{\"type\": \"url_c",
+      "itation\", \"url_citation\": {\"u",
+      "rl\": \"https://a.example.com\",",
+      " \"title\": \"A\", \"start_index\":",
+      " 1, \"end_index\": 2}}, {\"type\"",
+      ": \"file\", \"file\": {\"hash\": \"f",
+      "h\", \"name\": \"f.txt\"}}], \"imag",
+      "es\": [{\"type\": \"image_url\", \"",
+      "image_url\": {\"url\": \"data:ima",
+      "ge/webp;base64,UklGRg==\"}}]},",
+      " \"finish_reason\": null}]}\n\nda",
+      "ta: {\"id\": \"gen-6\", \"provider",
+      "\": \"OpenAI\", \"model\": \"openai",
+      "/o3\", \"object\": \"chat.complet",
+      "ion.chunk\", \"created\": 170000",
+      "0600, \"choices\": [{\"index\": 0",
+      ", \"delta\": {\"tool_calls\": [{\"",
+      "index\": 0, \"id\": \"tc-x\", \"typ",
+      "e\": \"function\", \"function\": {",
+      "\"name\": \"calc\", \"arguments\": ",
+      "\"{\\\"a\\\":\"}}]}, \"finish_reason",
+      "\": null}]}\n\ndata: {\"id\": \"gen",
+      "-6\", \"provider\": \"OpenAI\", \"m",
+      "odel\": \"openai/o3\", \"object\":",
+      " \"chat.completion.chunk\", \"cr",
+      "eated\": 1700000600, \"choices\"",
+      ": [{\"index\": 0, \"delta\": {}, ",
+      "\"finish_reason\": \"length\"}], ",
+      "\"usage\": {\"prompt_tokens\": 5,",
+      " \"completion_tokens\": 7, \"tot",
+      "al_tokens\": 12}}\n\ndata: {\"err",
+      "or\": {\"message\": \"upstream ti",
+      "meout\", \"code\": 502, \"metadat",
+      "a\": {\"provider_name\": \"OpenAI",
+      "\"}}}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

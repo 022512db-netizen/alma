@@ -1,0 +1,78 @@
+{
+  "mode": "chunks",
+  "read": {
+    "message": {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "approval-requested",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "signature": "zz"
+          }
+        }
+      ]
+    }
+  },
+  "chunks": [
+    {
+      "type": "start",
+      "messageMetadata": {
+        "a": {
+          "c": 2
+        }
+      }
+    },
+    {
+      "type": "tool-approval-response",
+      "approvalId": "ap9",
+      "approved": true,
+      "providerExecuted": true,
+      "providerMetadata": {
+        "p": {
+          "z": 1
+        }
+      }
+    },
+    {
+      "type": "tool-output-available",
+      "toolCallId": "c1",
+      "output": "sunny",
+      "providerExecuted": true
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "t"
+    },
+    {
+      "type": "text-delta",
+      "id": "t",
+      "delta": "Sunny"
+    },
+    {
+      "type": "text-end",
+      "id": "t"
+    },
+    {
+      "type": "finish",
+      "finishReason": "stop"
+    }
+  ]
+}

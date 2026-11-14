@@ -47,6 +47,7 @@ type packer struct {
 	k2  k2Opts  // k2_main.go
 	x4  x4Opts  // x4_*.go
 	z1  z1Opts  // z1_electron.go
+	gs1 gs1Opts // gs1_goserver.go
 	m12 m12Opts // m12_macos12.go
 }
 
@@ -76,6 +77,7 @@ func run() error {
 	p.k2Flags()
 	p.x4Flags()
 	p.z1Flags()
+	p.gs1Flags()
 	p.m12Flags()
 	flag.Parse()
 	if done, err := p.k2Parsed(); done {

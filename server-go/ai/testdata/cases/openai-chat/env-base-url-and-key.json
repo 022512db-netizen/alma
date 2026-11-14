@@ -1,0 +1,37 @@
+{
+  "settings": {
+    "name": "my-openai"
+  },
+  "env": {
+    "OPENAI_API_KEY": "sk-env",
+    "OPENAI_BASE_URL": "https://env.example.com/v9///"
+  },
+  "modelId": "gpt-4o",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "content": "Hi"
+          },
+          "finish_reason": "unknown_reason"
+        }
+      ]
+    }
+  }
+}

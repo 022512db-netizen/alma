@@ -1,0 +1,68 @@
+{
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    },
+    "includeUsage": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "maxOutputTokens": 100,
+    "temperature": 0.5,
+    "stopSequences": [
+      "END"
+    ],
+    "seed": 7,
+    "headers": {
+      "X-Call": "1"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"c1\", \"created\": 1700000",
+      "000, \"model\": \"m-1\", \"choices\": [{\"in",
+      "dex\": 0, \"delta\": {\"role\": \"assistant",
+      "\", \"content\": \"\"}, \"finish_reason\": n",
+      "ull}]}\n\ndata: {\"id\": \"c1\", \"created\":",
+      " 1700000000, \"model\": \"m-1\", \"choices",
+      "\": [{\"index\": 0, \"delta\": {\"content\":",
+      " \"Hel\"}, \"finish_reason\": null}]}\n\nda",
+      "ta: {\"id\": \"c1\", \"created\": 170000000",
+      "0, \"model\": \"m-1\", \"choices\": [{\"inde",
+      "x\": 0, \"delta\": {\"content\": \"lo, w\\u0",
+      "0f6rld\"}, \"finish_reason\": null}]}\n\nd",
+      "ata: {\"id\": \"c1\", \"created\": 17000000",
+      "00, \"model\": \"m-1\", \"choices\": [{\"ind",
+      "ex\": 0, \"delta\": {}, \"finish_reason\":",
+      " \"stop\"}]}\n\ndata: {\"id\": \"c1\", \"creat",
+      "ed\": 1700000000, \"model\": \"m-1\", \"cho",
+      "ices\": [], \"usage\": {\"prompt_tokens\":",
+      " 12, \"completion_tokens\": 5, \"total_t",
+      "okens\": 17, \"prompt_tokens_details\": ",
+      "{\"cached_tokens\": 4, \"audio_tokens\": ",
+      "0}, \"completion_tokens_details\": {\"re",
+      "asoning_tokens\": 0, \"accepted_predict",
+      "ion_tokens\": 2, \"rejected_prediction_",
+      "tokens\": 1}, \"extra_field\": \"x\"}}\n\nda",
+      "ta: [DONE]\n\n"
+    ]
+  }
+}

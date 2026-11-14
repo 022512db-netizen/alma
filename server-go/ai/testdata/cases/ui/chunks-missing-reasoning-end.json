@@ -1,0 +1,9 @@
+{
+  "mode": "chunks",
+  "chunks": [
+    {
+      "type": "reasoning-end",
+      "id": "r"
+    }
+  ]
+}

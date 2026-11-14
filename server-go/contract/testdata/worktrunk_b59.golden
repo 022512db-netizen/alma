@@ -1,0 +1,15 @@
+none: 200 {"isInstalled":false,"installing":false}
+managed: 200 {"isInstalled":true,"installing":false,"version":"0.14.2","path":"<home>/.alma/bin/wt"}
+no semver: 200 {"isInstalled":true,"installing":false,"version":"custom-build","path":"<home>/.alma/bin/wt"}
+failing: 200 {"isInstalled":true,"installing":false,"path":"<home>/.alma/bin/wt"}
+silent: 200 {"isInstalled":true,"installing":false,"path":"<home>/.alma/bin/wt"}
+install, found: 200 {"isInstalled":true,"installing":false,"version":"10.20.30","path":"<home>/.alma/bin/wt"}
+install, found, version: 200 {"isInstalled":true,"installing":false,"version":"10.20.30","path":"<home>/.alma/bin/wt"}
+install, found, null: 200 {"isInstalled":true,"installing":false,"version":"10.20.30","path":"<home>/.alma/bin/wt"}
+install, array body: 200 {"isInstalled":true,"installing":false,"version":"10.20.30","path":"<home>/.alma/bin/wt"}
+install, no body: 200 {"isInstalled":true,"installing":false,"version":"10.20.30","path":"<home>/.alma/bin/wt"}
+cargo: 200 {"isInstalled":true,"installing":false,"version":"0.9.0","path":"<home>/.cargo/bin/wt"}
+install, cargo: 200 {"isInstalled":true,"installing":false,"version":"0.9.0","path":"<home>/.cargo/bin/wt"}
+cached cargo wins: 200 {"isInstalled":true,"installing":false,"version":"0.9.0","path":"<home>/.cargo/bin/wt"}
+back to managed: 200 {"isInstalled":true,"installing":false,"version":"0.14.2","path":"<home>/.alma/bin/wt"}
+gone: 200 {"isInstalled":false,"installing":false}

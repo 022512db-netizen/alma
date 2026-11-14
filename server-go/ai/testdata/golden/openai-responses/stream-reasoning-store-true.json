@@ -1,0 +1,152 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_s",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "o4-mini"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_s:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s",
+          "reasoningEncryptedContent": "enc-0"
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_s:0",
+      "delta": "Step one.",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_s:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s"
+        }
+      }
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_s:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s",
+          "reasoningEncryptedContent": "enc-0"
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_s:1",
+      "delta": "Step two.",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_s:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_s"
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "msg_r",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_r",
+          "phase": "commentary"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_r",
+      "delta": "Done"
+    },
+    {
+      "type": "text-end",
+      "id": "msg_r",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_r",
+          "phase": "commentary"
+        }
+      }
+    },
+    {
+      "type": "custom",
+      "kind": "openai.compaction",
+      "providerMetadata": {
+        "openai": {
+          "type": "compaction",
+          "itemId": "cmp_1",
+          "encryptedContent": "cmp-enc"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 10,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 30,
+          "text": 10,
+          "reasoning": 20
+        },
+        "raw": {
+          "input_tokens": 10,
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 20
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_s",
+          "serviceTier": "flex",
+          "reasoningContext": "rctx"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"o4-mini\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"store\":true,\"stream\":true}"
+    }
+  ]
+}

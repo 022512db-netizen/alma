@@ -1,0 +1,90 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "error",
+      "error": {
+        "name": "AI_APICallError",
+        "message": "Received a Chat Completions stream while using the OpenAI Responses API. The default OpenAI provider model uses the Responses API. If your custom baseURL targets a Chat Completions-compatible endpoint, use openai.chat('model-id') or createOpenAI(...).chat('model-id') instead. You can also use @ai-sdk/openai-compatible for OpenAI-compatible providers.",
+        "isRetryable": false
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "msg_c",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_c"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_c",
+      "delta": "x"
+    },
+    {
+      "type": "text-end",
+      "id": "msg_c",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_c"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"store\":false,\"stream\":true}"
+    }
+  ]
+}

@@ -1086,6 +1086,34 @@ class SkillsManager {
     }
 
     // Cache methods removed — skills always loaded fresh from disk
+
+    // go-bridge(skills): the Go server serves /api/skills and writes the
+    // skills table; these are its views into what only this process knows,
+    // and how its writes reach this cache (read by generation and tools).
+    /** Where the bundled skills live (null: none), after the one-time legacy cleanup. */
+    async goSkillsEnv(): Promise<{ bundledDir: string | null }> {
+        const bundledDir = await this.resolveBundledSkillsDir();
+        await this.cleanupLegacyBundledSkills(bundledDir ? await this.scanSkillsDirectory(bundledDir, 'bundled') : []);
+        return { bundledDir };
+    }
+
+    /** A remote workspace's project skills, scanned through the host's daemon. */
+    goScanRemoteProjectSkills(hostId: string, workspacePath: string): Promise<FileSystemSkill[]> {
+        return this.scanRemoteProjectSkills(hostId, workspacePath);
+    }
+
+    /** Mirror a Go write into the cache: a skill's new state, or a deleted skill. */
+    applyGoWrite(write: { patch?: { id: string; enabled: boolean; sortOrder: number; updatedAt: string }; remove?: string }): void {
+        const p = write.patch;
+        const skill = p ? this.skills.get(p.id) : undefined;
+        if (p && skill) {
+            skill.enabled = p.enabled;
+            skill.sortOrder = p.sortOrder;
+            skill.updatedAt = p.updatedAt;
+        }
+        if (write.remove) this.skills.delete(write.remove);
+    }
+    // end go-bridge(skills)
 }
 // Singleton instance
 export const skillsManager = new SkillsManager();

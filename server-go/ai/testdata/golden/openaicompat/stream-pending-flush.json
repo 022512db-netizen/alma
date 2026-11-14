@@ -1,0 +1,61 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "c4",
+      "modelId": "m-1",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_n",
+      "toolName": "get_weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_n",
+      "delta": "{\"city\":\"Rome\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_n"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_n",
+      "toolName": "get_weather",
+      "input": "{\"city\":\"Rome\"}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "function_call"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "example": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"description\":\"Weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":true}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}},\"stream\":true}"
+    }
+  ]
+}

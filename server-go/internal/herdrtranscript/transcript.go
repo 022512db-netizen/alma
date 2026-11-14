@@ -1,0 +1,433 @@
+// Package herdrtranscript is the Go port of electron/herdr/transcript.ts
+// (B83): the chat a phone draws for an agent pane, read from the agent's
+// session file (Claude Code's, pi's or Codex's), the messages still in
+// Claude Code's queue, the model and effort the session runs on, the
+// subagent transcripts beside it, and (models.go) the models the Claude
+// process is configured with. Its JSON is written in the key order the
+// TypeScript objects are built in.
+//
+// What it does not reproduce comes back as ErrUnsure (see items.go), and a
+// file system error as itself; the routes leave both to Node.
+package herdrtranscript
+
+import (
+	"bytes"
+	"io"
+	"os"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+const (
+	mb = 1 << 20
+	// queueTail is how much of the file's end PendingQueue replays.
+	queueTail = 512 * 1024
+	// settingsTail is how much of the file's end AgentSettings reads.
+	settingsTail = 2 * mb
+)
+
+// Formats of session file.
+const (
+	Claude = "claude"
+	Pi     = "pi"
+	Codex  = "codex"
+)
+
+// Transcript is HerdrTranscript: one session file.
+type Transcript struct {
+	Path string
+	// Format is Claude, Pi or Codex; "" is Claude.
+	Format string
+	// Sidechain: a subagent's own file, where every line is a sidechain line.
+	Sidechain bool
+	Images    *ImageStore // nil stores no images
+}
+
+func (t *Transcript) format() string {
+	if t.Format == "" {
+		return Claude
+	}
+	return t.Format
+}
+
+// Page is HerdrChatPage.
+type Page struct {
+	Items      []*Item
+	Start, End int64
+}
+
+// JS is the page as res.json writes it.
+func (p *Page) JS() *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("items", ItemsJS(p.Items))
+	o.Set("start", p.Start)
+	o.Set("end", p.End)
+	return o
+}
+
+func readAt(f *os.File, pos, n int64) ([]byte, error) {
+	buf := make([]byte, n)
+	read := 0
+	for int64(read) < n {
+		k, err := f.ReadAt(buf[read:], pos+int64(read))
+		read += k
+		if err == io.EOF || (err == nil && k == 0) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return buf[:read], nil
+}
+
+func size(f *os.File) (int64, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return st.Size(), nil
+}
+
+// completeLinesEnd moves end back to just after the last newline.
+func completeLinesEnd(f *os.File, end int64) (int64, error) {
+	const step = 64 * 1024
+	hi := end
+	for hi > 0 && end-hi < 64*mb {
+		lo := max(0, hi-step)
+		buf, err := readAt(f, lo, hi-lo)
+		if err != nil {
+			return 0, err
+		}
+		if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+			return lo + int64(i) + 1, nil
+		}
+		hi = lo
+	}
+	return end, nil
+}
+
+// ReadBefore is readBefore: at least want items (when the file has them)
+// from the lines ending at or before end; end < 0 is the end of the file.
+func (t *Transcript) ReadBefore(end int64, want int) (page *Page, err error) {
+	defer guard(&err)
+	return t.readBefore(end, want)
+}
+
+// firstChunk is readBefore's first read, sized to what was asked for and
+// then grown: a fixed 2 MB made a one-item read (the activity times, for
+// every pane of a computer watched through the relay) send up to 2 MB of
+// history each.
+func firstChunk(want int) int64 {
+	if want >= 256 {
+		return 2 * mb
+	}
+	return min(2*mb, max(64*1024, int64(want)*8*1024))
+}
+
+func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sz, err := size(f)
+	if err != nil {
+		return nil, err
+	}
+	if end < 0 || end > sz {
+		end = sz
+	}
+	if end, err = completeLinesEnd(f, end); err != nil {
+		return nil, err
+	}
+	chunk := firstChunk(want)
+	for {
+		start := max(0, end-chunk)
+		buf, err := readAt(f, start, end-start)
+		if err != nil {
+			return nil, err
+		}
+		if start > 0 {
+			if i := bytes.IndexByte(buf, '\n'); i < 0 {
+				buf = nil
+				start = end
+			} else {
+				buf = buf[i+1:]
+				start += int64(i) + 1
+			}
+		}
+		items := t.parse(buf, nil)
+		if len(items) >= want || start == 0 || chunk >= 256*mb {
+			return &Page{Items: items, Start: start, End: end}, nil
+		}
+		chunk *= 4
+	}
+}
+
+// ReadFrom is readFrom: the items in complete lines after offset, and the
+// offset to continue from; tools carries the calls seen earlier.
+func (t *Transcript) ReadFrom(offset int64, tools map[string]*Item) (items []*Item, next int64, err error) {
+	defer guard(&err)
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	sz, err := size(f)
+	if err != nil {
+		return nil, 0, err
+	}
+	if sz < offset {
+		offset = 0
+	}
+	if sz == offset {
+		return []*Item{}, offset, nil
+	}
+	buf, err := readAt(f, offset, sz-offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	i := bytes.LastIndexByte(buf, '\n')
+	if i < 0 {
+		return []*Item{}, offset, nil
+	}
+	complete := buf[:i+1]
+	return t.parse(complete, tools), offset + int64(len(complete)), nil
+}
+
+// ReadSince is readSince: everything after since up to the end of the
+// file's complete lines; nil when since is not a line start here or more
+// than maxItems/maxBytes came meanwhile.
+func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page *Page, err error) {
+	defer guard(&err)
+	if since < 0 {
+		return nil, nil
+	}
+	buf, end, ok, err := func() ([]byte, int64, bool, error) {
+		f, err := os.Open(t.Path)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		defer f.Close()
+		sz, err := size(f)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if since > sz {
+			return nil, 0, false, nil
+		}
+		if since > 0 {
+			b, err := readAt(f, since-1, 1)
+			if err != nil {
+				return nil, 0, false, err
+			}
+			if len(b) == 0 || b[0] != '\n' {
+				return nil, 0, false, nil
+			}
+		}
+		end, err := completeLinesEnd(f, sz)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if end < since || end-since > maxBytes {
+			return nil, 0, false, nil
+		}
+		buf, err := readAt(f, since, end-since)
+		return buf, end, err == nil, err
+	}()
+	if err != nil || !ok {
+		return nil, err
+	}
+	tools := map[string]*Item{}
+	if since > 0 {
+		before, err := t.readBefore(since, 40)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range before.Items {
+			if item.Tool != nil && !item.Tool.Done() {
+				tools[item.Tool.ID()] = item
+			}
+		}
+	}
+	items := t.parse(buf, tools)
+	if len(items) > maxItems {
+		return nil, nil
+	}
+	return &Page{Items: items, Start: since, End: end}, nil
+}
+
+// tail is the file's last n bytes from a line start.
+func (t *Transcript) tail(n int64) ([]byte, error) {
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sz, err := size(f)
+	if err != nil {
+		return nil, err
+	}
+	start := max(0, sz-n)
+	buf, err := readAt(f, start, sz-start)
+	if err != nil {
+		return nil, err
+	}
+	if start > 0 {
+		if i := bytes.IndexByte(buf, '\n'); i < 0 {
+			buf = nil
+		} else {
+			buf = buf[i+1:]
+		}
+	}
+	return buf, nil
+}
+
+// PendingQueue is pendingQueue: the messages still waiting in Claude
+// Code's queue, oldest first.
+func (t *Transcript) PendingQueue() (q []QueuedMessage, err error) {
+	defer guard(&err)
+	if t.format() != Claude {
+		return []QueuedMessage{}, nil
+	}
+	buf, err := t.tail(queueTail)
+	if err != nil {
+		return nil, err
+	}
+	return replayQueue(buf), nil
+}
+
+// AgentSettings is agentSettings: what the session runs on now.
+func (t *Transcript) AgentSettings() (s *Settings, err error) {
+	defer guard(&err)
+	if t.format() != Claude {
+		return &Settings{}, nil
+	}
+	buf, err := t.tail(settingsTail)
+	if err != nil {
+		return nil, err
+	}
+	return readAgentSettings(buf), nil
+}
+
+// Parse is parse, for tests: the items of buf.
+func (t *Transcript) Parse(buf []byte, tools map[string]*Item) (items []*Item, err error) {
+	defer guard(&err)
+	return t.parse(buf, tools), nil
+}
+
+func (t *Transcript) parse(buf []byte, tools map[string]*Item) []*Item {
+	switch t.format() {
+	case Pi:
+		return t.parsePi(buf, tools)
+	case Codex:
+		return t.parseCodex(buf, tools)
+	}
+	return t.parseClaude(buf, tools)
+}
+
+// lines is the parsers' loop: every line up to each newline, and the last
+// one when the buffer does not end in one.
+func lines(buf []byte, fn func(line []byte)) {
+	pos := 0
+	for pos < len(buf) {
+		nl := bytes.IndexByte(buf[pos:], '\n')
+		if nl < 0 {
+			nl = len(buf)
+		} else {
+			nl += pos
+		}
+		fn(buf[pos:nl])
+		pos = nl + 1
+	}
+}
+
+// parser holds one parse's state: the items so far, the tool calls seen in
+// this buffer, and the earlier calls whose results came here.
+type parser struct {
+	t       *Transcript
+	out     []*Item
+	local   map[string]*Item
+	emitted map[string]bool
+	tools   map[string]*Item
+}
+
+func (t *Transcript) newParser(tools map[string]*Item) *parser {
+	return &parser{t: t, local: map[string]*Item{}, emitted: map[string]bool{}, tools: tools}
+}
+
+func (p *parser) push(items ...*Item) { p.out = append(p.out, items...) }
+
+// call is the tool call a result names: this buffer's, else an earlier
+// read's, which is emitted again (once) with the result.
+func (p *parser) call(key string) *Item {
+	item := p.local[key]
+	if item == nil && p.tools != nil {
+		item = p.tools[key]
+		if item != nil && !p.emitted[item.ID] {
+			p.emitted[item.ID] = true
+			p.out = append(p.out, item)
+		}
+	}
+	return item
+}
+
+// done hands the calls on and returns copies, so later results don't
+// change items already sent.
+func (p *parser) done() []*Item {
+	if p.tools != nil {
+		for k, v := range p.local {
+			p.tools[k] = v
+		}
+	}
+	out := make([]*Item, len(p.out))
+	for i, it := range p.out {
+		out[i] = it.clone()
+	}
+	return out
+}
+
+// setResult writes a call's result the way all three parsers do.
+func setResult(tool *Tool, text string, images []Image, isError any) {
+	tool.set("result", orUndef(truncate(text, 6000)))
+	if len(images) > 0 {
+		tool.set("result_images", images)
+	} else {
+		tool.set("result_images", undef)
+	}
+	tool.set("is_error", isError)
+	tool.set("done", true)
+}
+
+// orFalsy is `v || undefined` for a value passed on as is.
+func orFalsy(v any) any {
+	if jsonx.Truthy(v) {
+		return v
+	}
+	return undef
+}
+
+func truthy(v any) bool { return jsonx.Truthy(v) }
+
+// blocksOf is `typeof c === 'string' ? [{type:'text', text:c}] : Array.isArray(c) ? c : []`.
+func blocksOf(c any) []any {
+	switch x := c.(type) {
+	case string:
+		return []any{obj("type", "text", "text", x)}
+	case []any:
+		return x
+	}
+	return nil
+}
+
+func join(parts []string, sep string) string {
+	var b bytes.Buffer
+	for i, s := range parts {
+		if i > 0 {
+			b.WriteString(sep)
+		}
+		b.WriteString(s)
+	}
+	return b.String()
+}

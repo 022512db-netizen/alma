@@ -1,0 +1,86 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "Need weather",
+        "providerMetadata": {
+          "anthropic": {
+            "signature": "sig1"
+          }
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "",
+        "providerMetadata": {
+          "anthropic": {
+            "redactedData": "abc"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "toolu_9",
+        "toolName": "weather",
+        "input": "{\"city\":\"Rome\",\"z\":1,\"a\":[1,2]}"
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "tool_use"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 50,
+        "noCache": 50,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "outputTokens": {
+        "total": 40
+      },
+      "raw": {
+        "input_tokens": 50,
+        "output_tokens": 40
+      }
+    },
+    "providerMetadata": {
+      "anthropic": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 40
+        },
+        "stopSequence": null,
+        "iterations": null,
+        "container": null,
+        "contextManagement": null
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "maxOutputTokens",
+        "details": "34000 (maxOutputTokens + thinkingBudget) is greater than claude-opus-4-1 32000 max output tokens. The max output tokens have been limited to 32000."
+      }
+    ],
+    "response": {
+      "id": "msg_g2",
+      "modelId": "claude-opus-4-1"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.anthropic.com/v1/messages",
+      "headers": {
+        "anthropic-beta": "structured-outputs-2025-11-13",
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-api-key": "sk-ant-test"
+      },
+      "body": "{\"model\":\"claude-opus-4-1\",\"max_tokens\":32000,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":4000},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Weather?\"}]}],\"tools\":[{\"name\":\"weather\",\"description\":\"Get weather\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"tool\",\"name\":\"weather\"}}"
+    }
+  ]
+}

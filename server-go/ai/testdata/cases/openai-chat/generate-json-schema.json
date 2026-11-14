@@ -1,0 +1,105 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Give me a person"
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "name": "person",
+      "description": "A person"
+    },
+    "providerOptions": {
+      "openai": {
+        "logitBias": {
+          "15": 2,
+          "50256": -100
+        },
+        "user": "user-1",
+        "parallelToolCalls": false,
+        "store": true,
+        "metadata": {
+          "b": "2",
+          "a": "1"
+        },
+        "prediction": {
+          "type": "content",
+          "content": "{\"name\":"
+        },
+        "serviceTier": "priority",
+        "strictJsonSchema": false,
+        "textVerbosity": "low",
+        "promptCacheKey": "cache-1",
+        "promptCacheOptions": {
+          "ttl": "30m",
+          "mode": "explicit"
+        },
+        "promptCacheRetention": "24h",
+        "safetyIdentifier": "safe-1",
+        "maxCompletionTokens": 300
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-gen1",
+      "object": "chat.completion",
+      "created": 1711357600,
+      "model": "gpt-4o-2024-08-06",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "{\"name\":\"Ada\",\"age\":36}",
+            "refusal": null,
+            "annotations": []
+          },
+          "logprobs": null,
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 50,
+        "completion_tokens": 10,
+        "total_tokens": 60,
+        "prompt_tokens_details": {
+          "cached_tokens": 40,
+          "cache_write_tokens": 5
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "accepted_prediction_tokens": 3,
+          "rejected_prediction_tokens": 1
+        }
+      },
+      "service_tier": "priority"
+    }
+  }
+}

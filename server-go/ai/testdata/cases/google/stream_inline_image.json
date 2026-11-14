@@ -1,0 +1,40 @@
+{
+  "mode": "stream",
+  "modelId": "gemini-2.5-flash-image",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Draw"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "google": {
+        "responseModalities": [
+          "TEXT",
+          "IMAGE"
+        ],
+        "imageConfig": {
+          "personGeneration": "ALLOW_ALL",
+          "aspectRatio": "16:9",
+          "imageOutputOptions": {
+            "mimeType": "image/png"
+          }
+        },
+        "mediaResolution": "MEDIA_RESOLUTION_LOW",
+        "audioTimestamp": true
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Here\", \"thought\": true}, {\"inlineData\": {\"mimeType\": \"image/png\", \"data\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}, \"thought\": true, \"thoughtSignature\": \"s1\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Image:\"}, {\"inlineData\": {\"mimeType\": \"image/png\", \"data\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}}, {\"text\": \"done\"}]}, \"finishReason\": \"STOP\"}]}\n\n"
+    ]
+  }
+}

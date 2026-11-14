@@ -1,0 +1,108 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "rs_1",
+            "reasoningEncryptedContent": "enc-abc"
+          }
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "first",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "rs_2",
+            "reasoningEncryptedContent": null
+          }
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "second",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "rs_2",
+            "reasoningEncryptedContent": null
+          }
+        }
+      },
+      {
+        "type": "text",
+        "text": "4",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_2",
+            "phase": "final_answer"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 20,
+        "noCache": 17,
+        "cacheRead": 0,
+        "cacheWrite": 3
+      },
+      "outputTokens": {
+        "total": 40,
+        "text": 8,
+        "reasoning": 32
+      },
+      "raw": {
+        "input_tokens": 20,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 3
+        },
+        "output_tokens": 40,
+        "output_tokens_details": {
+          "reasoning_tokens": 32
+        }
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_r",
+        "reasoningContext": "ctx-123"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "temperature",
+        "details": "temperature is not supported for reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "topP",
+        "details": "topP is not supported for reasoning models"
+      }
+    ],
+    "response": {
+      "id": "resp_r",
+      "timestamp": "2025-03-06T10:42:11.000Z",
+      "modelId": "gpt-5-2025"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"developer\",\"content\":\"Think.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"2+2?\"}]}],\"store\":false,\"include\":[\"file_search_call.results\",\"reasoning.encrypted_content\"],\"reasoning\":{\"effort\":\"low\",\"summary\":\"detailed\"}}"
+    }
+  ]
+}

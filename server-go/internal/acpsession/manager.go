@@ -1,0 +1,616 @@
+package acpsession
+
+// acp-session-manager.ts's lifecycle: one agent per (thread, provider), the
+// Stop guard and idle clock around each prompt, the turn file the agent's
+// commands read, the idle reaper, and cleanup. The ACP connection itself is
+// behind Agent, which the ai/acp provider implements.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"sort"
+	"sync"
+	"time"
+)
+
+const (
+	// AcpIdleTTL: an agent with no prompt in flight this long is killed;
+	// the next turn starts a fresh one and replays the bounded history.
+	AcpIdleTTL = 10 * time.Minute
+	// AcpMaxIdleSessions idle agents are kept warm; older idle ones go first.
+	AcpMaxIdleSessions = 4
+	// AcpMinIdleForCap: the cap never takes an agent idle this briefly (its
+	// first prompt may still be starting — an npx cold start takes 90s).
+	AcpMinIdleForCap  = 2 * time.Minute
+	acpReapInterval   = time.Minute
+	acpSessionKeySepr = ":"
+)
+
+// Agent is a running ACP agent.
+type Agent interface {
+	// Pid of the spawned agent process, 0 when unknown.
+	Pid() int
+	// SessionCancel sends session/cancel for sessionID.
+	SessionCancel(sessionID string)
+	// Close disconnects without killing the tree (Dispose does that).
+	Close()
+}
+
+// SessionConfig is ACPSessionConfig; MCPServers are the session/new
+// mcpServers (ConvertMCPServers) and do not decide whether a session is
+// reused.
+type SessionConfig struct {
+	Command             string
+	Args                []string
+	Cwd                 string
+	RequestThreadID     string
+	AuthMethodID        string
+	APIProviderEnv      map[string]*string
+	LinkedProviderID    string
+	TargetModelID       string
+	PassthroughModelIDs []string
+	MCPServers          []any
+}
+
+// AvailableCommand is an ACP slash command the agent advertises.
+type AvailableCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Input       any    `json:"input,omitempty"`
+}
+
+// Session is one live agent.
+type Session struct {
+	Key, ThreadID, ProviderID string
+	Agent                     Agent
+	CreatedAt                 time.Time
+	Config                    SessionConfig
+	AlmaThreadID, TurnFile    string
+	Guard                     *TurnGuard
+
+	mu                sync.Mutex
+	availableCommands []AvailableCommand
+	currentModelID    string
+	activePrompts     int
+	lastActiveAt      time.Time
+	baseline          chan map[int]bool // closed once read; nil value = unknown
+	baselineSet       map[int]bool
+	turnThread        string // the in-flight Alma turn's thread and message
+	turnMessage       string
+}
+
+// CurrentModelID is Alma's id of the model the session runs.
+func (s *Session) CurrentModelID() string { s.mu.Lock(); defer s.mu.Unlock(); return s.currentModelID }
+
+// AvailableCommands is the agent's last advertised command list.
+func (s *Session) AvailableCommands() []AvailableCommand {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]AvailableCommand{}, s.availableCommands...)
+}
+
+// SpawnRequest is what a new agent is launched with.
+type SpawnRequest struct {
+	Key     string
+	Command string
+	Args    []string
+	Cwd     string
+	Env     map[string]string
+	Config  SessionConfig
+}
+
+// ManagerDeps are the manager's effects; tests fake them.
+type ManagerDeps struct {
+	Host  Host
+	Now   func() time.Time
+	Spawn func(SpawnRequest) (Agent, error)
+	// Dispose kills the agent's tree (DisposeAgent); immediate on quit.
+	Dispose func(s *Session, immediate bool)
+	// ClaudeExecutableEnv is ClaudeCodeExecutableOverrides (nil = the real one).
+	ClaudeExecutableEnv func(command string, args []string, env map[string]*string) map[string]string
+	ListProcesses       func() []ProcessInfo
+	KillTurnCommands    func(plan TurnCommandPlan) int
+	WriteTurnState      func(file string, st TurnState)
+	RemoveTurnFile      func(file string)
+	TurnDir             string
+	APIPort             string
+	OwnPid              int
+	// TurnContext is the in-flight Alma turn (toolHooksContext): thread and message id.
+	TurnContext       func(ctx context.Context) (threadID, messageID string)
+	CancelGrace       time.Duration
+	OnPendingCleanup  func(threadID string) // cancelPendingQuestionsForThread
+	Log               func(format string, a ...any)
+	DisableAutoReaper bool
+}
+
+// Manager is ACPSessionManager's lifecycle half.
+type Manager struct {
+	d ManagerDeps
+
+	mu          sync.Mutex
+	sessions    map[string]*Session
+	listeners   map[string]map[int]func([]AvailableCommand)
+	nextListen  int
+	linkedModel map[string]string
+	passthrough map[string][]string
+	reapStop    chan struct{}
+	tracked     *tracking
+}
+
+// NewManager fills unset deps with the real ones.
+func NewManager(d ManagerDeps) *Manager {
+	if d.Host.GOOS == "" {
+		d.Host = DefaultHost()
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = log.Printf
+	}
+	if d.ListProcesses == nil {
+		d.ListProcesses = ListProcessesDetailed
+	}
+	if d.KillTurnCommands == nil {
+		d.KillTurnCommands = func(p TurnCommandPlan) int { return KillTurnCommands(p, KillDeps{}) }
+	}
+	if d.WriteTurnState == nil {
+		d.WriteTurnState = func(f string, st TurnState) { WriteTurnState(f, st) }
+	}
+	if d.RemoveTurnFile == nil {
+		d.RemoveTurnFile = RemoveTurnFile
+	}
+	if d.TurnDir == "" {
+		d.TurnDir = DefaultTurnDir()
+	}
+	if d.OwnPid == 0 {
+		d.OwnPid = os.Getpid()
+	}
+	if d.Dispose == nil {
+		d.Dispose = func(s *Session, immediate bool) {
+			DisposeAgent(s.Agent.Pid(), s.Agent.Close, DisposeDeps{Immediate: immediate, KillDeps: KillDeps{Log: func(m string) { d.Log("%s (session %s)", m, s.Key) }}})
+		}
+	}
+	if d.ClaudeExecutableEnv == nil {
+		d.ClaudeExecutableEnv = func(c string, a []string, env map[string]*string) map[string]string {
+			plain := map[string]string{}
+			for k, v := range env {
+				if v != nil {
+					plain[k] = *v
+				}
+			}
+			return d.Host.ClaudeCodeExecutableOverrides(c, a, ClaudeExecutableOptions{Env: plain})
+		}
+	}
+	return &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
+		linkedModel: map[string]string{}, passthrough: map[string][]string{}}
+}
+
+// SessionKey is getSessionKey.
+func SessionKey(threadID, providerID string) string { return threadID + acpSessionKeySepr + providerID }
+
+func envJSON(m map[string]*string) string {
+	if m == nil {
+		m = map[string]*string{}
+	}
+	b, _ := json.Marshal(m) // sorted keys: equal maps compare equal
+	return string(b)
+}
+
+func (c SessionConfig) sameAgent(o SessionConfig) bool {
+	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv)
+}
+
+// GetOrCreate is getOrCreateSession: the thread's agent for providerID,
+// reused unless its cwd or API-provider env changed.
+func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*Session, error) {
+	key := SessionKey(threadID, providerID)
+	m.mu.Lock()
+	pre := m.sessions[key]
+	m.mu.Unlock()
+	var claudeEnv map[string]string
+	if pre == nil || !pre.Config.sameAgent(cfg) {
+		claudeEnv = m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv)
+	}
+
+	m.mu.Lock()
+	if ex := m.sessions[key]; ex != nil {
+		if ex.Config.sameAgent(cfg) {
+			ex.mu.Lock()
+			ex.lastActiveAt = m.d.Now()
+			ex.mu.Unlock()
+			m.mu.Unlock()
+			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
+			return ex, nil
+		}
+		m.d.Log("[ACP] CWD or API provider env changed, recreating session (%s)", key)
+		m.dropLocked(key, ex)
+		m.mu.Unlock()
+		m.d.Dispose(ex, false)
+		m.d.RemoveTurnFile(ex.TurnFile)
+	} else {
+		m.mu.Unlock()
+	}
+
+	env := m.d.Host.BuildAcpEnv(cfg.Command, cfg.APIProviderEnv, cfg.Args)
+	for k, v := range claudeEnv {
+		env[k] = v
+	}
+	alma := cfg.RequestThreadID
+	if alma == "" {
+		alma = threadID
+	}
+	turnFile := TurnFilePath(key, m.d.TurnDir)
+	m.d.WriteTurnState(turnFile, TurnState{ThreadID: alma})
+	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
+		env[k] = v
+	}
+	m.d.Log("[ACP] Creating new session for thread %s, provider %s (command %s)", threadID, providerID, cfg.Command)
+	agent, err := m.d.Spawn(SpawnRequest{Key: key, Command: cfg.Command, Args: cfg.Args, Cwd: cfg.Cwd, Env: env, Config: cfg})
+	if err != nil {
+		m.d.RemoveTurnFile(turnFile)
+		return nil, err
+	}
+	now := m.d.Now()
+	s := &Session{Key: key, ThreadID: threadID, ProviderID: providerID, Agent: agent, CreatedAt: now, Config: cfg,
+		AlmaThreadID: alma, TurnFile: turnFile, lastActiveAt: now, availableCommands: []AvailableCommand{}}
+	s.Guard = NewTurnGuard(m.hooks(s), m.d.CancelGrace)
+
+	m.mu.Lock()
+	m.sessions[key] = s
+	if cfg.LinkedProviderID != "" {
+		if cfg.TargetModelID != "" {
+			m.linkedModel[cfg.LinkedProviderID] = cfg.TargetModelID
+		}
+		m.passthrough[cfg.LinkedProviderID] = append([]string{}, cfg.PassthroughModelIDs...)
+	}
+	m.mu.Unlock()
+	m.ensureReaper()
+	return s, nil
+}
+
+// Prompt runs one prompt turn under the Stop guard (guardAcpModel).
+func (m *Manager) Prompt(ctx context.Context, s *Session, sessionID string, prompt func() (any, error)) (any, error) {
+	var tid, mid string
+	if m.d.TurnContext != nil {
+		tid, mid = m.d.TurnContext(ctx)
+	}
+	s.mu.Lock()
+	s.turnThread, s.turnMessage = tid, mid
+	s.mu.Unlock()
+	return s.Guard.Prompt(ctx, sessionID, s.Agent.SessionCancel, prompt)
+}
+
+func (m *Manager) hooks(s *Session) TurnHooks {
+	return TurnHooks{
+		OnPromptStart: func() {
+			s.mu.Lock()
+			s.activePrompts++
+			s.lastActiveAt = m.d.Now()
+			tid, mid := s.turnThread, s.turnMessage
+			ch := make(chan map[int]bool, 1)
+			s.baseline = ch
+			s.mu.Unlock()
+			m.d.WriteTurnState(s.TurnFile, TurnStateFor(s.AlmaThreadID, tid, mid))
+			go func() { ch <- m.readAgentTree(s) }()
+		},
+		OnPromptSettled: func() {
+			s.mu.Lock()
+			s.activePrompts = max(0, s.activePrompts-1)
+			s.lastActiveAt = m.d.Now()
+			done := s.activePrompts == 0
+			if done {
+				s.baseline, s.baselineSet = nil, nil
+			}
+			s.mu.Unlock()
+			if done {
+				m.d.WriteTurnState(s.TurnFile, TurnState{ThreadID: s.AlmaThreadID})
+			}
+			m.ReapIdle(m.d.Now())
+		},
+		OnCancel: func() { go m.killTurnCommands(s) },
+		OnCancelIgnored: func() {
+			m.mu.Lock()
+			cur := m.sessions[s.Key] == s
+			m.mu.Unlock()
+			if !cur {
+				return
+			}
+			m.d.Log("[ACP] Agent kept running after session/cancel — killing it (%s)", s.Key)
+			m.dispose(s, false)
+		},
+		Log: func(msg string) { m.d.Log("%s (%s)", msg, s.Key) },
+	}
+}
+
+func (m *Manager) readAgentTree(s *Session) map[int]bool {
+	pid := s.Agent.Pid()
+	if pid == 0 {
+		return nil
+	}
+	table := m.d.ListProcesses()
+	if len(table) == 0 {
+		return nil
+	}
+	return AgentTree(pid, table)
+}
+
+// baselineOf waits for the prompt-start tree read.
+func (s *Session) baselineOf() map[int]bool {
+	s.mu.Lock()
+	if s.baselineSet != nil || s.baseline == nil {
+		b := s.baselineSet
+		s.mu.Unlock()
+		return b
+	}
+	ch := s.baseline
+	s.mu.Unlock()
+	b := <-ch
+	s.mu.Lock()
+	if s.baseline == ch {
+		s.baselineSet = b
+	}
+	s.mu.Unlock()
+	return b
+}
+
+// killTurnCommands is Stop's kill of the shells the agent started this turn.
+func (m *Manager) killTurnCommands(s *Session) int {
+	base := s.baselineOf()
+	pid := s.Agent.Pid()
+	if base == nil || pid == 0 {
+		return 0
+	}
+	table := m.d.ListProcesses()
+	own := -1
+	for _, p := range table {
+		if p.Pid == m.d.OwnPid {
+			own = p.Pgid
+		}
+	}
+	return m.d.KillTurnCommands(TurnCommands(pid, base, table, own))
+}
+
+func (m *Manager) dropLocked(key string, s *Session) {
+	if m.sessions[key] == s {
+		delete(m.sessions, key)
+	}
+	delete(m.listeners, key)
+}
+
+func (m *Manager) dispose(s *Session, immediate bool) {
+	m.mu.Lock()
+	m.dropLocked(s.Key, s)
+	m.mu.Unlock()
+	m.d.Dispose(s, immediate)
+	m.d.RemoveTurnFile(s.TurnFile)
+}
+
+func (m *Manager) ensureReaper() {
+	if m.d.DisableAutoReaper {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reapStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	m.reapStop = stop
+	go func() {
+		t := time.NewTicker(acpReapInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				m.ReapIdle(m.d.Now())
+			}
+		}
+	}()
+}
+
+// ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
+// oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
+// flight. Returns the keys reaped.
+func (m *Manager) ReapIdle(now time.Time) []string {
+	type entry struct {
+		s    *Session
+		last time.Time
+	}
+	m.mu.Lock()
+	var idle []entry
+	for _, s := range m.sessions {
+		s.mu.Lock()
+		if s.activePrompts == 0 {
+			idle = append(idle, entry{s, s.lastActiveAt})
+		}
+		s.mu.Unlock()
+	}
+	m.mu.Unlock()
+	sort.SliceStable(idle, func(i, j int) bool {
+		if idle[i].last.Equal(idle[j].last) {
+			return idle[i].s.CreatedAt.Before(idle[j].s.CreatedAt) || idle[i].s.Key < idle[j].s.Key
+		}
+		return idle[i].last.Before(idle[j].last)
+	})
+	reaped := []string{}
+	for i, e := range idle {
+		idleFor := now.Sub(e.last)
+		overCap := len(idle)-i > AcpMaxIdleSessions && idleFor >= AcpMinIdleForCap
+		if !overCap && idleFor < AcpIdleTTL {
+			continue
+		}
+		note := ""
+		if overCap {
+			note = ", over idle cap"
+		}
+		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
+		m.dispose(e.s, false)
+		reaped = append(reaped, e.s.Key)
+	}
+	return reaped
+}
+
+func (m *Manager) take(match func(*Session) bool) []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Session
+	for k, s := range m.sessions {
+		if match(s) {
+			out = append(out, s)
+			m.dropLocked(k, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+func (m *Manager) disposeAll(ss []*Session, immediate bool) {
+	for _, s := range ss {
+		m.d.Dispose(s, immediate)
+		m.d.RemoveTurnFile(s.TurnFile)
+	}
+}
+
+// CleanupThread is cleanupSession: a deleted thread's agents and pending
+// question cards.
+func (m *Manager) CleanupThread(threadID string) {
+	if m.d.OnPendingCleanup != nil {
+		m.d.OnPendingCleanup(threadID)
+	}
+	m.disposeAll(m.take(func(s *Session) bool { return s.ThreadID == threadID }), false)
+}
+
+// CleanupForProvider is cleanupSessionForProvider.
+func (m *Manager) CleanupForProvider(threadID, providerID string) {
+	key := SessionKey(threadID, providerID)
+	m.disposeAll(m.take(func(s *Session) bool { return s.Key == key }), false)
+}
+
+// CleanupOtherProviders is cleanupOtherProvidersForThread.
+func (m *Manager) CleanupOtherProviders(threadID, keepProviderID string) int {
+	ss := m.take(func(s *Session) bool { return s.ThreadID == threadID && s.ProviderID != keepProviderID })
+	m.disposeAll(ss, false)
+	return len(ss)
+}
+
+// CleanupAll is cleanupAllSessions: quit, so every tree is SIGKILLed now.
+func (m *Manager) CleanupAll() {
+	m.disposeAll(m.take(func(*Session) bool { return true }), true)
+	m.mu.Lock()
+	if m.reapStop != nil {
+		close(m.reapStop)
+		m.reapStop = nil
+	}
+	m.mu.Unlock()
+}
+
+// SessionInfo is getSessionInfo.
+type SessionInfo struct {
+	ThreadID   string    `json:"threadId"`
+	ProviderID string    `json:"providerId"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// Info lists live sessions, oldest first.
+func (m *Manager) Info() []SessionInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []SessionInfo{}
+	for _, s := range m.sessions {
+		out = append(out, SessionInfo{s.ThreadID, s.ProviderID, s.CreatedAt})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+// Get is getSession.
+func (m *Manager) Get(threadID, providerID string) *Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[SessionKey(threadID, providerID)]
+}
+
+// Has is hasSession.
+func (m *Manager) Has(threadID, providerID string) bool { return m.Get(threadID, providerID) != nil }
+
+// SetSessionModel is setSessionModel.
+func (m *Manager) SetSessionModel(threadID, providerID, modelID string) {
+	if s := m.Get(threadID, providerID); s != nil {
+		s.mu.Lock()
+		s.currentModelID = modelID
+		s.mu.Unlock()
+	}
+}
+
+// AvailableCommands is getAvailableCommands.
+func (m *Manager) AvailableCommands(threadID, providerID string) []AvailableCommand {
+	if s := m.Get(threadID, providerID); s != nil {
+		return s.AvailableCommands()
+	}
+	return []AvailableCommand{}
+}
+
+// SetAvailableCommands records an available_commands_update and tells the
+// subscribers.
+func (m *Manager) SetAvailableCommands(s *Session, cmds []AvailableCommand) {
+	s.mu.Lock()
+	s.availableCommands = append([]AvailableCommand{}, cmds...)
+	s.mu.Unlock()
+	m.mu.Lock()
+	var fs []func([]AvailableCommand)
+	for _, f := range m.listeners[s.Key] {
+		fs = append(fs, f)
+	}
+	m.mu.Unlock()
+	for _, f := range fs {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					m.d.Log("[ACP] command listener: %v", fmt.Sprint(r))
+				}
+			}()
+			f(cmds)
+		}()
+	}
+}
+
+// SubscribeCommands is subscribeToCommandUpdates; it returns unsubscribe.
+func (m *Manager) SubscribeCommands(threadID, providerID string, f func([]AvailableCommand)) func() {
+	key := SessionKey(threadID, providerID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.listeners[key] == nil {
+		m.listeners[key] = map[int]func([]AvailableCommand){}
+	}
+	id := m.nextListen
+	m.nextListen++
+	m.listeners[key][id] = f
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		delete(m.listeners[key], id)
+		if len(m.listeners[key]) == 0 {
+			delete(m.listeners, key)
+		}
+	}
+}
+
+// TargetModelForLinkedProvider is getTargetModelForLinkedProvider.
+func (m *Manager) TargetModelForLinkedProvider(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.linkedModel[id]
+}
+
+// PassthroughModelsForLinkedProvider is getPassthroughModelsForLinkedProvider.
+func (m *Manager) PassthroughModelsForLinkedProvider(id string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string{}, m.passthrough[id]...)
+}

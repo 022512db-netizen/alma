@@ -1,0 +1,52 @@
+{
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "strict": true
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "get_weather"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"c4\", \"created\": 1700000000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"id\": \"call_n\", \"function\": {\"name\": \"get_weather\", \"arguments\": \"{\\\"city\\\":\\\"Rome\\\"}\"}}]}, \"finish_reason\": null}]}\n\ndata: {\"id\": \"c4\", \"created\": 1700000000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"function_call\"}]}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

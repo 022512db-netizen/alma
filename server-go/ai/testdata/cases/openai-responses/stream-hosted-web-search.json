@@ -1,0 +1,34 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"query\":\"weather sf\",\"queries\":[\"weather sf\",\"sf forecast\"],\"sources\":[{\"type\":\"url\",\"url\":\"https://w.example/sf\"},{\"type\":\"api\",\"name\":\"oai-weather\"}]}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_2\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_2\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"query\":null}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_3\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_3\",\"status\":\"completed\",\"action\":{\"type\":\"open_page\",\"url\":\"https://w.example/sf\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":3,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_4\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":3,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_4\",\"status\":\"completed\",\"action\":{\"type\":\"find_in_page\",\"url\":\"https://w.example/sf\",\"pattern\":\"rain\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":4,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_5\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":4,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_5\",\"status\":\"completed\"}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":5,\"item\":{\"type\":\"message\",\"id\":\"msg_ws\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_ws\",\"output_index\":5,\"content_index\":0,\"delta\":\"Sunny.\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":5,\"item\":{\"type\":\"message\",\"id\":\"msg_ws\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Sunny.\",\"annotations\":[]}]}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

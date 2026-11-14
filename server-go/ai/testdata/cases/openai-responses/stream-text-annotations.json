@@ -1,0 +1,37 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "includeRawChunks": true,
+    "providerOptions": {
+      "openai": {
+        "logprobs": 2
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_s\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-4o-2024-08-06\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_s\"}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"msg_s\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.content_part.added\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[]}}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hello\",\"logprobs\":[{\"token\":\"Hello\",\"logprob\":-0.01,\"top_logprobs\":[{\"token\":\"Hello\",\"logprob\":-0.01}]}]}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"delta\":\" world\"}\n\n",
+      "data: {\"type\":\"response.output_text.annotation.added\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"annotation_index\":0,\"annotation\":{\"type\":\"url_citation\",\"start_index\":0,\"end_index\":5,\"url\":\"https://example.com/s\",\"title\":\"S\"}}\n\n",
+      "data: {\"type\":\"response.output_text.annotation.added\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"annotation_index\":1,\"annotation\":{\"type\":\"file_citation\",\"file_id\":\"file-9\",\"filename\":\"f.txt\",\"index\":1}}\n\n",
+      "data: {\"type\":\"response.output_text.done\",\"item_id\":\"msg_s\",\"output_index\":0,\"content_index\":0,\"text\":\"Hello world\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"msg_s\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.completed\",\"sequence_number\":9,\"response\":{\"id\":\"resp_s\",\"created_at\":1741269019,\"model\":\"gpt-4o\",\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens\":8,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":18},\"service_tier\":\"default\"}}\n\n",
+      "data: [DONE]\n\n"
+    ]
+  }
+}

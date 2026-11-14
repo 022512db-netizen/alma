@@ -1,0 +1,88 @@
+{
+  "api": "chat",
+  "mode": "generate",
+  "modelId": "claude-sonnet-4",
+  "settings": {
+    "name": "copilot",
+    "baseURL": "https://api.githubcopilot.com/",
+    "apiKey": "test-key",
+    "headers": {
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather?"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "auto"
+    }
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-2",
+      "object": "chat.completion",
+      "created": 1700000100,
+      "model": "claude-sonnet-4",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "tool_calls",
+          "message": {
+            "role": "assistant",
+            "content": "Let me check.",
+            "reasoning_text": "User wants weather.",
+            "reasoning_opaque": "opaque-xyz",
+            "tool_calls": [
+              {
+                "id": "call_2",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 30,
+        "total_tokens": 42,
+        "prompt_tokens_details": {
+          "cached_tokens": 2
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 10
+        }
+      }
+    }
+  }
+}

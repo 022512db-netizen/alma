@@ -1,0 +1,54 @@
+status none -> 200 {"isAuthorized":false,"needsReauth":false}
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+  as POST /as/register [Content-Type: application/json] [Accept: */*] {"redirect_uris":["http://127.0.0.1:<PORT>/mcp/oauth/callback"],"client_name":"Alma Desktop","client_uri":"https://github.com/user/alma","token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
+start -> 200 {"status":"redirect","authUrl":"<AS>/as/authorize?tenant=t1&response_type=code&client_id=ct-b74-client&code_challenge=<CHALLENGE>&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&state=<STATE>&scope=read+offline_access&prompt=consent&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp"}
+flow pending -> 200 {"status":"pending"}
+status registered -> 200 {"isAuthorized":false,"needsReauth":true}
+callback -> 200 text/html; charset=utf-8 <title>Alma - OAuth Success</title> <h1>Authorization Successful</h1> <p>Authorization successful! You can close this window.</p>
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+  as POST /as/token [Content-Type: application/x-www-form-urlencoded] [Accept: application/json] grant_type=authorization_code&code=c-1&code_verifier=<VERIFIER>&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp&client_id=ct-b74-client&client_secret=ct-b74-secret
+flow signed in -> 200 {"status":"done","success":true}
+status signed in -> 200 {"isAuthorized":true,"needsReauth":false,"expiresAt":<NOW+3600s>,"scope":"read"}
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+  as POST /as/token [Content-Type: application/x-www-form-urlencoded] [Accept: application/json] grant_type=refresh_token&refresh_token=rt-1&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp&client_id=ct-b74-client&client_secret=ct-b74-secret
+start again (refresh) -> 200 {"status":"done","success":true}
+flow refreshed -> 200 {"status":"done","success":true}
+status refreshed -> 200 {"isAuthorized":true,"needsReauth":false,"expiresAt":<NOW+7200s>}
+revoke -> 200 {"success":true}
+status revoked -> 200 {"isAuthorized":false,"needsReauth":false}
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+  as POST /as/register [Content-Type: application/json] [Accept: */*] {"redirect_uris":["http://127.0.0.1:<PORT>/mcp/oauth/callback"],"client_name":"Alma Desktop","client_uri":"https://github.com/user/alma","token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
+start (deny) -> 200 {"status":"redirect","authUrl":"<AS>/as/authorize?tenant=t1&response_type=code&client_id=ct-b74-client&code_challenge=<CHALLENGE>&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&state=<STATE>&scope=read+offline_access&prompt=consent&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp"}
+callback denied -> 200 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Authorization failed: access_denied</p>
+flow denied -> 200 {"status":"done","success":false,"error":"access_denied"}
+status denied -> 200 {"isAuthorized":false,"needsReauth":true,"error":"access_denied"}
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+start (bad code) -> 200 {"status":"redirect","authUrl":"<AS>/as/authorize?tenant=t1&response_type=code&client_id=ct-b74-client&code_challenge=<CHALLENGE>&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&state=<STATE>&scope=read+offline_access&prompt=consent&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp"}
+callback bad code -> 200 text/html; charset=utf-8 <title>Alma - OAuth Success</title> <h1>Authorization Successful</h1> <p>Authorization successful! You can close this window.</p>
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+  as POST /as/token [Content-Type: application/x-www-form-urlencoded] [Accept: application/json] grant_type=authorization_code&code=bad-code&code_verifier=<VERIFIER>&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp&client_id=ct-b74-client&client_secret=ct-b74-secret
+flow bad code -> 200 {"status":"done","success":false,"error":"code rejected"}
+status bad code -> 200 {"isAuthorized":false,"needsReauth":true,"error":"code rejected"}
+  as GET /.well-known/oauth-protected-resource/mcp [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server/as [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+start (cancel) -> 200 {"status":"redirect","authUrl":"<AS>/as/authorize?tenant=t1&response_type=code&client_id=ct-b74-client&code_challenge=<CHALLENGE>&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp%2Foauth%2Fcallback&state=<STATE>&scope=read+offline_access&prompt=consent&resource=http%3A%2F%2F127.0.0.1%3A<PORT>%2Fmcp"}
+cancel -> 200 {"success":true}
+flow cancelled -> 200 {"status":"done","success":false,"error":"Authorization cancelled"}
+cancel again -> 200 {"success":false}
+callback after cancel -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Unknown authorization request</p>
+revoke 2 -> 200 {"success":true}
+callback no state -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Missing state parameter</p>
+callback empty state -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Missing state parameter</p>
+callback unknown state -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Unknown authorization request</p>
+  as GET /.well-known/oauth-protected-resource/nodcr [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-protected-resource [Accept: */*] [Mcp-Protocol-Version: 2025-11-25]
+  as GET /.well-known/oauth-authorization-server [Accept: application/json] [Mcp-Protocol-Version: 2025-11-25]
+start (no registration) -> 200 {"status":"done","success":false,"error":"This server does not support automatic OAuth client registration. Configure an access token in the server headers instead (e.g. \"Authorization: Bearer <token>\")."}
+flow (no registration) -> 200 {"status":"done","success":false,"error":"This server does not support automatic OAuth client registration. Configure an access token in the server headers instead (e.g. \"Authorization: Bearer <token>\")."}
+status (no registration) -> 200 {"isAuthorized":false,"needsReauth":false}

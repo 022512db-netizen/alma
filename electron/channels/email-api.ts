@@ -8,9 +8,10 @@
  * `alma mail send` refuses under ALMA_TOOL_CALL_ID (same collar as workspace
  * pins), so a conversation cannot mail people on its own.
  */
+import fs from 'fs';
 import type { Application, Request, Response } from 'express';
 import { databaseService } from '../database-sqlite';
-import { emailChannelManager, parseInboxAttachments, parseInboxDraft, type MailDraft } from './email-manager';
+import { emailChannelManager, notifyNewMail, parseInboxAttachments, parseInboxDraft, parseMailForGo, type MailDraft, type NewMail } from './email-manager';
 
 function accountPublic(a: ReturnType<typeof databaseService.getAllEmailAccounts>[number]) {
     // Never ship the password back to any client.
@@ -43,6 +44,51 @@ function draftFromBody(body: Record<string, unknown>): MailDraft | { error: stri
         body: text,
         inReplyTo: typeof body.inReplyTo === 'string' ? body.inReplyTo : null,
     };
+}
+
+export interface EmailGoBridgeDeps {
+    parse: (source: Buffer) => Promise<Record<string, unknown>>;
+    notify: (account: { name: string }, mails: NewMail[]) => void;
+}
+
+/**
+ * go-bridge(email): the Go server wrote an email account row (POST/PUT/DELETE
+ * /api/email/accounts); start and stop the IMAP runners as after this
+ * process's own write (server-go/PLAN.md "B13"). When Go runs the runners
+ * ("B15"), /__alma_go/email parses the mail Go's parser leaves to mailparser
+ * and shows the new-mail notification.
+ */
+export function registerEmailGoBridge(
+    app: Application,
+    authorized: (req: Request) => boolean,
+    manager: Pick<typeof emailChannelManager, 'syncRunners'> = emailChannelManager,
+    deps: EmailGoBridgeDeps = { parse: parseMailForGo, notify: notifyNewMail }
+): void {
+    app.post('/__alma_go/email', async (req: Request, res: Response) => {
+        if (!authorized(req)) return res.status(403).end();
+        const b = req.body ?? {};
+        try {
+            if (b.op === 'parse' && typeof b.path === 'string') {
+                return res.json(await deps.parse(await fs.promises.readFile(b.path)));
+            }
+            if (b.op === 'notify' && typeof b.accountName === 'string' && Array.isArray(b.mails)) {
+                deps.notify({ name: b.accountName }, b.mails);
+                return res.json({ ok: true });
+            }
+            res.status(400).json({ error: 'unknown op' });
+        } catch (e) {
+            res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+        }
+    });
+    app.post('/__alma_go/email-sync', (req: Request, res: Response) => {
+        if (!authorized(req)) return res.status(403).end();
+        try {
+            manager.syncRunners();
+            res.json({ ok: true });
+        } catch (e) {
+            res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+        }
+    });
 }
 
 export function registerEmailRoutes(app: Application, broadcast: (type: string, data: unknown) => void): void {

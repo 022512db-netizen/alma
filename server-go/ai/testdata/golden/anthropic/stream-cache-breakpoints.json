@@ -1,0 +1,70 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "cacheControl breakpoint limit",
+          "details": "Maximum 4 cache breakpoints exceeded (found 5). This breakpoint will be ignored."
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "msg_1",
+      "modelId": "claude-sonnet-4-5-20250929"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "length",
+        "raw": "max_tokens"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 130,
+          "noCache": 30,
+          "cacheRead": 0,
+          "cacheWrite": 100
+        },
+        "outputTokens": {
+          "total": 3
+        },
+        "raw": {
+          "input_tokens": 30,
+          "cache_creation_input_tokens": 100,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 3
+        }
+      },
+      "providerMetadata": {
+        "anthropic": {
+          "usage": {
+            "input_tokens": 30,
+            "cache_creation_input_tokens": 100,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 3
+          },
+          "stopSequence": null,
+          "iterations": null,
+          "container": null,
+          "contextManagement": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.anthropic.com/v1/messages",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-api-key": "sk-ant-test"
+      },
+      "body": "{\"model\":\"claude-sonnet-4-5\",\"max_tokens\":64000,\"system\":[{\"type\":\"text\",\"text\":\"S1\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"c\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"d\"}]}],\"stream\":true}"
+    }
+  ]
+}

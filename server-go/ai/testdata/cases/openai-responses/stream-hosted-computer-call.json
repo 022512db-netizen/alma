@@ -1,0 +1,27 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_1\",\"call_id\":\"call_cu_1\",\"status\":\"in_progress\",\"actions\":[{\"type\":\"click\",\"button\":\"left\",\"x\":1,\"y\":2,\"keys\":[\"SHIFT\"]},{\"type\":\"double_click\",\"x\":3,\"y\":4},{\"type\":\"drag\",\"path\":[{\"x\":1,\"y\":1},{\"x\":2,\"y\":2}]},{\"type\":\"keypress\",\"keys\":[\"CTRL\",\"C\"]},{\"type\":\"move\",\"x\":5,\"y\":6,\"keys\":null},{\"type\":\"screenshot\"},{\"type\":\"scroll\",\"x\":7,\"y\":8,\"scroll_x\":0,\"scroll_y\":-40},{\"type\":\"type\",\"text\":\"hello\"},{\"type\":\"wait\"}],\"pending_safety_checks\":[{\"id\":\"sc_1\",\"code\":\"malicious_instructions\",\"message\":\"careful\"},{\"id\":\"sc_2\",\"code\":null}]}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_1\",\"call_id\":\"call_cu_1\",\"status\":\"completed\",\"actions\":[{\"type\":\"click\",\"button\":\"left\",\"x\":1,\"y\":2,\"keys\":[\"SHIFT\"]},{\"type\":\"double_click\",\"x\":3,\"y\":4},{\"type\":\"drag\",\"path\":[{\"x\":1,\"y\":1},{\"x\":2,\"y\":2}]},{\"type\":\"keypress\",\"keys\":[\"CTRL\",\"C\"]},{\"type\":\"move\",\"x\":5,\"y\":6,\"keys\":null},{\"type\":\"screenshot\"},{\"type\":\"scroll\",\"x\":7,\"y\":8,\"scroll_x\":0,\"scroll_y\":-40},{\"type\":\"type\",\"text\":\"hello\"},{\"type\":\"wait\"}],\"pending_safety_checks\":[{\"id\":\"sc_1\",\"code\":\"malicious_instructions\",\"message\":\"careful\"},{\"id\":\"sc_2\",\"code\":null}]}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_2\",\"status\":\"in_progress\",\"action\":{\"type\":\"screenshot\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_2\",\"status\":\"completed\",\"action\":{\"type\":\"screenshot\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_3\",\"call_id\":\"call_cu_3\",\"status\":\"in_progress\",\"action\":{\"type\":\"type\",\"text\":\"x\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"computer_call\",\"id\":\"cu_3\",\"call_id\":\"call_cu_3\",\"status\":\"in_progress\",\"action\":{\"type\":\"type\",\"text\":\"x\"}}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "prompt": "hi",
+  "ui": {
+    "messageMetadata": true,
+    "generateMessageId": true
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"chatcmpl-u\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\"}, \"finish_reason\": null}]}\n\n",
+      "data: {\"id\": \"chatcmpl-u\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Hi\"}, \"finish_reason\": null}]}\n\n",
+      "data: {\"id\": \"chatcmpl-u\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}\n\n",
+      "data: {\"id\": \"chatcmpl-u\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [], \"usage\": {\"prompt_tokens\": 4, \"completion_tokens\": 2, \"total_tokens\": 6}}\n\n",
+      "data: [DONE]\n\n"
+    ]
+  }
+}

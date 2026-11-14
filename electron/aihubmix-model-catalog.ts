@@ -2,6 +2,7 @@ import { fetchJsonWithDeadline } from './fetch-json-deadline';
 import { networkFetch } from './network';
 import type { StoredModelCapabilities } from './database-schema';
 import { AIHUBMIX_REQUEST_ROOT_URL } from '../src/lib/aihubmix';
+import { authEndpoint } from './auth-endpoint';
 
 export const AIHUBMIX_MODEL_CATALOG_URL = `${AIHUBMIX_REQUEST_ROOT_URL}/api/v1/models`;
 
@@ -112,7 +113,8 @@ async function refreshCatalog(fetchImpl: typeof fetch): Promise<CatalogCache | n
         // headers must not leave this refresh (and everyone awaiting it) pending.
         const json = await fetchJsonWithDeadline(
             fetchImpl,
-            AIHUBMIX_MODEL_CATALOG_URL,
+            // The contract suite's mock serves it (ALMA_TEST_AUTH_BASE); never the real host in tests.
+            authEndpoint(AIHUBMIX_MODEL_CATALOG_URL),
             { headers: { 'Content-Type': 'application/json', 'APP-Code': 'OJQA1051' } },
             FETCH_TIMEOUT_MS,
             'AIHubMix model catalog'

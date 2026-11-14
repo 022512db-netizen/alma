@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_UnsupportedFunctionalityError",
+    "message": "'file part media type text/csv' functionality not supported."
+  },
+  "requests": []
+}

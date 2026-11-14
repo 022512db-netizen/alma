@@ -1,0 +1,8 @@
+{
+  "mode": "generate",
+  "options": {"prompt": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]},
+  "response": {
+    "status": 400,
+    "json": {"error": {"message": "Invalid value for 'input'.", "type": "invalid_request_error", "param": "input", "code": null}}
+  }
+}

@@ -1,0 +1,298 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "output-available",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "fin",
+          "state": "done"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "dynamic-tool",
+            "toolName": "dyn",
+            "toolCallId": "call_1",
+            "state": "output-available",
+            "input": {
+              "a": 1
+            },
+            "output": {
+              "ok": true
+            }
+          },
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "fin",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "finishReason": "stop"
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"tool-input-start\",\"toolCallId\":\"call_1\",\"toolName\":\"dyn\",\"dynamic\":true}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_1\",\"inputTextDelta\":\"{\\\"a\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_1\",\"inputTextDelta\":\"\\\":1}\"}\n\ndata: {\"type\":\"tool-input-available\",\"toolCallId\":\"call_1\",\"toolName\":\"dyn\",\"input\":{\"a\":1},\"dynamic\":true}\n\ndata: {\"type\":\"tool-output-available\",\"toolCallId\":\"call_1\",\"output\":{\"ok\":true},\"dynamic\":true}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"0\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"0\",\"delta\":\"fin\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"0\"}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"stop\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "input-streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "input-streaming",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "input-streaming",
+          "input": {
+            "a": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "input-available",
+          "input": {
+            "a": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "output-available",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "output-available",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "output-available",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "fin",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "call_1",
+          "state": "output-available",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          }
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "fin",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "dyn",
+          "input": {
+            "a": 1
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool-result",
+          "toolCallId": "call_1",
+          "toolName": "dyn",
+          "output": {
+            "type": "json",
+            "value": {
+              "ok": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "fin"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"arguments\":\"{\\\"a\\\":1}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"{\\\"ok\\\":true}\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-sonnet-4-5",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "S1",
+        "providerOptions": {
+          "anthropic": {
+            "cacheControl": {
+              "type": "ephemeral",
+              "ttl": "1h"
+            }
+          }
+        }
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "a",
+            "providerOptions": {
+              "anthropic": {
+                "cacheControl": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "b",
+            "providerOptions": {
+              "anthropic": {
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          }
+        ],
+        "providerOptions": {
+          "anthropic": {
+            "cacheControl": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "c"
+          }
+        ],
+        "providerOptions": {
+          "anthropic": {
+            "cacheControl": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "d",
+            "providerOptions": {
+              "anthropic": {
+                "cacheControl": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5-20250929\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":3,\"input_tokens\":30,\"cache_creation_input_tokens\":100}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    ]
+  }
+}

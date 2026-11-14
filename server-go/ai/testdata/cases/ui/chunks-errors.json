@@ -1,0 +1,37 @@
+{
+  "mode": "chunks",
+  "chunks": [
+    {
+      "type": "start",
+      "messageId": "m2"
+    },
+    {
+      "type": "error",
+      "errorText": "first"
+    },
+    {
+      "type": "text-start",
+      "id": "t1"
+    },
+    {
+      "type": "text-delta",
+      "id": "t1",
+      "delta": "x"
+    },
+    {
+      "type": "error",
+      "errorText": "second"
+    },
+    {
+      "type": "text-end",
+      "id": "t1"
+    },
+    {
+      "type": "abort",
+      "reason": "user"
+    },
+    {
+      "type": "finish"
+    }
+  ]
+}

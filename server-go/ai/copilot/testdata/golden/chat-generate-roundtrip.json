@@ -1,0 +1,49 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "You're welcome!"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 40
+      },
+      "outputTokens": {
+        "total": 4
+      },
+      "raw": {
+        "prompt_tokens": 40,
+        "completion_tokens": 4,
+        "total_tokens": 44
+      }
+    },
+    "providerMetadata": {
+      "copilot": {}
+    },
+    "warnings": [],
+    "response": {
+      "id": "chatcmpl-3",
+      "timestamp": "2023-11-14T22:16:40.000Z",
+      "modelId": "claude-sonnet-4"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"claude-sonnet-4\",\"user\":\"u-1\",\"max_tokens\":256,\"temperature\":0.2,\"reasoning_effort\":\"high\",\"verbosity\":\"low\",\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"Weather?\"},{\"role\":\"assistant\",\"content\":\"Let me check.\",\"tool_calls\":[{\"id\":\"call_2\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}],\"reasoning_text\":\"User wants weather.\",\"reasoning_opaque\":\"opaque-xyz\"},{\"role\":\"tool\",\"tool_call_id\":\"call_2\",\"content\":\"{\\\"temp\\\":21}\"},{\"role\":\"assistant\",\"content\":\"It is 21C.\"},{\"role\":\"user\",\"content\":\"Thanks\"}],\"thinking_budget\":2048}"
+    }
+  ]
+}

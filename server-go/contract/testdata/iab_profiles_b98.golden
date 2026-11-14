@@ -1,0 +1,9 @@
+profiles none: 200 {"profiles":[]}
+profiles: 200 {"profiles":[{"id":"chrome:Profile 3","source":"chrome","appName":"Google Chrome","profileName":"Work","profileDirectoryName":"Profile 3","profilePath":"<home>/Library/Application Support/Google/Chrome/Profile 3","rootPath":"<home>/Library/Application Support/Google/Chrome","hasCookies":true,"gaiaName":"G","userName":"u@example.invalid"},{"id":"chrome:Default","source":"chrome","appName":"Google Chrome","profileName":"Default","profileDirectoryName":"Default","profilePath":"<home>/Library/Application Support/Google/Chrome/Default","rootPath":"<home>/Library/Application Support/Google/Chrome","hasCookies":true},{"id":"chrome:Profile 1","source":"chrome","appName":"Google Chrome","profileName":"Profile 1","profileDirectoryName":"Profile 1","profilePath":"<home>/Library/Application Support/Google/Chrome/Profile 1","rootPath":"<home>/Library/Application Support/Google/Chrome","hasCookies":true},{"id":"brave:Default","source":"brave","appName":"Brave","profileName":"Default","profileDirectoryName":"Default","profilePath":"<home>/Library/Application Support/BraveSoftware/Brave-Browser/Default","rootPath":"<home>/Library/Application Support/BraveSoftware/Brave-Browser","hasCookies":true}]}
+history no body: 200 {"success":false,"error":"Unknown browser source: undefined","entries":[]}
+history bad source: 200 {"success":false,"error":"Unknown browser source: safari","entries":[]}
+history source array: 200 {"success":false,"error":"Unknown browser source: chrome,1","entries":[]}
+history no path: 200 {"success":false,"error":"profilePath is required","entries":[]}
+history no db: 200 {"success":false,"error":"This profile has no History database.","entries":[]}
+history not a db: 200 {"success":false,"error":"Failed to read history: file is not a database","entries":[]}
+history no table: 200 {"success":false,"error":"Failed to read history: no such table: urls","entries":[]}

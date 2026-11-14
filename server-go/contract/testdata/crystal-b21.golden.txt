@@ -1,0 +1,65 @@
+turn 1: crystal_material_added {"id":"\u003cseed\u003e","source":"auto"}
+turn 2: crystal_contour_changed {"contourCount":"\u003cn\u003e"}
+turn 2: crystal_nucleus_formed {"id":"\u003cnucleus\u003e","name":"\u003cterm\u003e"}
+GET nucleus: {
+  "checklist": {},
+  "checklistSpec": null,
+  "created_at": "<ts>",
+  "dormant": 0,
+  "formal_at": null,
+  "id": "<nucleus>",
+  "materials": [
+    {
+      "created_at": "<ts>",
+      "crystal_id": "<nucleus>",
+      "id": <n>,
+      "kind": "turn",
+      "ref": {
+        "anchorId": "<anchor1>",
+        "threadId": "<thread>"
+      },
+      "source": "auto"
+    },
+    {
+      "created_at": "<ts>",
+      "crystal_id": "<nucleus>",
+      "id": <n>,
+      "kind": "turn",
+      "ref": {
+        "anchorId": "<anchor2>",
+        "threadId": "<thread>"
+      },
+      "source": "auto"
+    }
+  ],
+  "name": "<term>",
+  "notified": 0,
+  "origin": "nucleus",
+  "related": [
+    {
+      "id": "<seed>",
+      "name": "<seed name>",
+      "origin": "seed",
+      "shared": 1,
+      "stage": "candidate"
+    }
+  ],
+  "slot": null,
+  "stage": "candidate",
+  "termStats": {
+    "count": 2,
+    "days": 1,
+    "threads": 1,
+    "turns": 2
+  },
+  "term_id": "<term_id>",
+  "type": null,
+  "updated_at": "<ts>",
+  "validation": {
+    "conflicted": [],
+    "missing": [
+      "type"
+    ],
+    "ready": false
+  }
+}

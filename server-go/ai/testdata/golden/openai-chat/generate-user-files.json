@@ -1,0 +1,57 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Seen."
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 900,
+        "noCache": 900,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 2,
+        "text": 2,
+        "reasoning": 0
+      },
+      "raw": {
+        "prompt_tokens": 900,
+        "completion_tokens": 2,
+        "total_tokens": 902
+      }
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "topK"
+      }
+    ],
+    "response": {
+      "id": "chatcmpl-gen3",
+      "timestamp": "2024-03-25T09:06:42.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Cached system\",\"prompt_cache_breakpoint\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Look:\",\"prompt_cache_breakpoint\":true},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\",\"detail\":\"low\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://example.com/a%20b.png\"}},{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"UklGRiQAAABXQVZFZm10IA==\",\"format\":\"wav\"}},{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"UklGRiQAAABXQVZFZm10IA==\",\"format\":\"mp3\"}},{\"type\":\"file\",\"file\":{\"filename\":\"part-5.pdf\",\"file_data\":\"data:application/pdf;base64,JVBERi0xLjQKJWZha2UK\"}},{\"type\":\"file\",\"file\":{\"filename\":\"doc.pdf\",\"file_data\":\"data:application/pdf;base64,JVBERi0xLjQKJWZha2UK\"}},{\"type\":\"file\",\"file\":{\"file_id\":\"file-abc\"}}]},{\"role\":\"user\",\"content\":\"Only text\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"single with breakpoint\",\"prompt_cache_breakpoint\":true}]}]}"
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "other",
+          "message": "'imageConfig.personGeneration', 'imageConfig.imageOutputOptions' are Vertex AI options and are ignored with the current Google provider (google.generative-ai)."
+        }
+      ]
+    },
+    {
+      "type": "reasoning-start",
+      "id": "0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "0",
+      "delta": "Here"
+    },
+    {
+      "type": "reasoning-end",
+      "id": "0"
+    },
+    {
+      "type": "reasoning-file",
+      "mediaType": "image/png",
+      "data": {
+        "type": "data",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      },
+      "providerMetadata": {
+        "google": {
+          "thoughtSignature": "s1"
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "1"
+    },
+    {
+      "type": "text-delta",
+      "id": "1",
+      "delta": "Image:"
+    },
+    {
+      "type": "text-end",
+      "id": "1"
+    },
+    {
+      "type": "file",
+      "mediaType": "image/png",
+      "data": {
+        "type": "data",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "2"
+    },
+    {
+      "type": "text-delta",
+      "id": "2",
+      "delta": "done"
+    },
+    {
+      "type": "text-end",
+      "id": "2"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "STOP"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "google": {
+          "promptFeedback": null,
+          "groundingMetadata": null,
+          "urlContextMetadata": null,
+          "safetyRatings": null,
+          "usageMetadata": null,
+          "finishMessage": null,
+          "serviceTier": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"audioTimestamp\":true,\"responseModalities\":[\"TEXT\",\"IMAGE\"],\"mediaResolution\":\"MEDIA_RESOLUTION_LOW\",\"imageConfig\":{\"aspectRatio\":\"16:9\"}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Draw\"}]}]}"
+    }
+  ]
+}

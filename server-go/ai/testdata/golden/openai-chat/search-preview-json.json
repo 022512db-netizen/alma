@@ -1,0 +1,54 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{}"
+      }
+    ],
+    "finishReason": {
+      "unified": "length",
+      "raw": "length"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "warnings": [
+      {
+        "type": "other",
+        "message": "system messages are removed for this model"
+      },
+      {
+        "type": "unsupported",
+        "feature": "temperature",
+        "details": "temperature is not supported for the search preview models and has been removed."
+      },
+      {
+        "type": "unsupported",
+        "feature": "serviceTier",
+        "details": "flex processing is only available for o3, o4-mini, and gpt-5 models"
+      }
+    ],
+    "response": {
+      "id": "chatcmpl-gen4",
+      "timestamp": "2024-03-25T09:06:43.000Z",
+      "modelId": "gpt-4o-search-preview"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o-search-preview\",\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"user\",\"content\":\"News?\"}]}"
+    }
+  ]
+}

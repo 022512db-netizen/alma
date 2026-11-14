@@ -1,0 +1,80 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_1",
+      "timestamp": "2023-11-14T22:30:00.000Z",
+      "modelId": "gpt-4.1"
+    },
+    {
+      "type": "text-start",
+      "id": "msg_2",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_2"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_2",
+      "delta": "Hi"
+    },
+    {
+      "type": "error",
+      "error": {
+        "type": "error",
+        "code": "server_error",
+        "message": "boom",
+        "param": null,
+        "sequence_number": 2
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "msg_2"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "length",
+        "raw": "max_output_tokens"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 3
+        },
+        "outputTokens": {
+          "total": 9
+        },
+        "raw": {
+          "input_tokens": 3,
+          "output_tokens": 9,
+          "total_tokens": 12
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_1"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4.1\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

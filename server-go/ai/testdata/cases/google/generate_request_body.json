@@ -1,0 +1,346 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "You are helpful."
+      },
+      {
+        "role": "system",
+        "content": "Second system."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Look"
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/doc.pdf"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "data",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "text/markdown",
+            "data": {
+              "type": "text",
+              "text": "# hi ü"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "reference",
+              "reference": {
+                "google": "https://generativelanguage.googleapis.com/v1beta/files/abc"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "thinking",
+            "providerOptions": {
+              "google": {
+                "thoughtSignature": "rs"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "Calling",
+            "providerOptions": {
+              "google": {
+                "thoughtSignature": "ts"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": ""
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "c1",
+            "toolName": "get_weather",
+            "input": {
+              "city": "Paris"
+            },
+            "providerOptions": {
+              "google": {
+                "thoughtSignature": "fs"
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "c2",
+            "toolName": "now",
+            "input": {}
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "c3",
+            "toolName": "now",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "c1",
+            "toolName": "get_weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 20,
+                "ok": true
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "c2",
+            "toolName": "now",
+            "output": {
+              "type": "text",
+              "value": "noon"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "c3",
+            "toolName": "now",
+            "output": {
+              "type": "execution-denied",
+              "reason": "nope"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "c4",
+            "toolName": "shot",
+            "output": {
+              "type": "content",
+              "value": [
+                {
+                  "type": "text",
+                  "text": "see"
+                },
+                {
+                  "type": "file",
+                  "data": {
+                    "type": "data",
+                    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+                  },
+                  "mediaType": "image/png"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks"
+          }
+        ]
+      }
+    ],
+    "maxOutputTokens": 512,
+    "temperature": 0.7,
+    "topP": 0.9,
+    "topK": 40,
+    "frequencyPenalty": 0.1,
+    "presencePenalty": -0.2,
+    "stopSequences": [
+      "END"
+    ],
+    "seed": 42,
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "all": {
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 2
+              }
+            ]
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "description": "City"
+            },
+            "units": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "c",
+                "f"
+              ]
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "opt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "nested": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "c": {
+              "const": "x"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        }
+      },
+      {
+        "type": "function",
+        "name": "now",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "get_weather"
+    },
+    "providerOptions": {
+      "google": {
+        "cachedContent": "cachedContents/xyz",
+        "labels": {
+          "team": "alma",
+          "env": "test"
+        },
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "threshold": "OFF"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"answer\":\"x\"}"
+              }
+            ]
+          },
+          "finishReason": "STOP"
+        }
+      ],
+      "usageMetadata": {
+        "promptTokenCount": 100,
+        "candidatesTokenCount": 5,
+        "totalTokenCount": 105
+      },
+      "modelVersion": "gemini-2.5-flash"
+    }
+  }
+}

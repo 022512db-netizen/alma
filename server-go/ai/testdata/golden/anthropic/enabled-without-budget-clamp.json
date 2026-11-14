@@ -1,0 +1,70 @@
+{
+  "result": {
+    "content": [],
+    "finishReason": {
+      "unified": "length",
+      "raw": "model_context_window_exceeded"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "outputTokens": {
+        "total": 0
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 0
+      }
+    },
+    "providerMetadata": {
+      "anthropic": {
+        "usage": {
+          "input_tokens": 1,
+          "output_tokens": 0
+        },
+        "stopSequence": null,
+        "iterations": null,
+        "container": null,
+        "contextManagement": null
+      }
+    },
+    "warnings": [
+      {
+        "type": "compatibility",
+        "feature": "extended thinking",
+        "details": "thinking budget is required when thinking is enabled. using default budget of 1024 tokens."
+      },
+      {
+        "type": "unsupported",
+        "feature": "topK",
+        "details": "topK is not supported when thinking is enabled"
+      },
+      {
+        "type": "unsupported",
+        "feature": "maxOutputTokens",
+        "details": "33024 (maxOutputTokens + thinkingBudget) is greater than claude-opus-4-20250514 32000 max output tokens. The max output tokens have been limited to 32000."
+      }
+    ],
+    "response": {
+      "id": "msg_g6",
+      "modelId": "claude-opus-4"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.anthropic.com/v1/messages",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-api-key": "sk-ant-test"
+      },
+      "body": "{\"model\":\"claude-opus-4-20250514\",\"max_tokens\":32000,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":1024},\"output_config\":{\"effort\":\"high\"},\"metadata\":{\"user_id\":\"u1\"},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}]}"
+    }
+  ]
+}

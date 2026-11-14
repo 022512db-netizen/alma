@@ -37,6 +37,15 @@ export class HerdrMutes {
         return this.toggle(this.tabs, tabId, muted);
     }
 
+    /**
+     * go-bridge(b77): the list the Go server just wrote to the file; Node
+     * keeps deciding each alert from it.
+     */
+    replace(list: HerdrMuteList): void {
+        this.workspaces = new Set(list.workspaces);
+        this.tabs = new Set(list.tabs);
+    }
+
     private toggle(ids: Set<string>, id: string, muted: boolean): HerdrMuteList {
         if (muted) ids.add(id);
         else ids.delete(id);

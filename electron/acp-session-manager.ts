@@ -939,14 +939,7 @@ class ACPSessionManager {
         this.guardSession(sessionKey, session);
         this.ensureReaper();
 
-        // Store linkedProviderId -> targetModelId mapping for Codex ACP Responses API proxy
-        if (config.linkedProviderId && config.targetModelId) {
-            this.linkedProviderModelMap.set(config.linkedProviderId, config.targetModelId);
-            console.log(`[ACP] Stored model mapping: ${config.linkedProviderId} -> ${config.targetModelId}`);
-        }
-        if (config.linkedProviderId) {
-            this.linkedProviderPassthroughModels.set(config.linkedProviderId, config.passthroughModelIds ?? []);
-        }
+        this.recordLinkedProviderModels(config);
 
         // Note: setupSessionUpdateHandler() must be called AFTER initSession() is called
         // from server.ts, as the internal client is only available after connection
@@ -1052,15 +1045,71 @@ class ACPSessionManager {
     }
 
     /**
+     * go-bridge(turns) B102: the session config's linked-provider models, for the
+     * Anthropic / Responses proxies (getOrCreateSession records them; a Go-owned
+     * ACP turn records them here, as its agent runs in the Go server).
+     */
+    recordLinkedProviderModels(config: Pick<ACPSessionConfig, 'linkedProviderId' | 'targetModelId' | 'passthroughModelIds'>): void {
+        // Store linkedProviderId -> targetModelId mapping for Codex ACP Responses API proxy
+        if (config.linkedProviderId && config.targetModelId) {
+            this.linkedProviderModelMap.set(config.linkedProviderId, config.targetModelId);
+            console.log(`[ACP] Stored model mapping: ${config.linkedProviderId} -> ${config.targetModelId}`);
+        }
+        if (config.linkedProviderId) {
+            this.linkedProviderPassthroughModels.set(config.linkedProviderId, config.passthroughModelIds ?? []);
+        }
+    }
+
+    /**
+     * go-bridge(turns) B102: the Go server owns the chat turns' agents
+     * (ALMA_GO_ACP_URL); a thread's or the app's cleanup reaches them too.
+     * Node keeps its own sessions (subagents, a turn Node ran itself).
+     */
+    useGoServer(post: (body: Record<string, unknown>) => Promise<any>): void {
+        this.goPost = post;
+    }
+
+    private goPost: ((body: Record<string, unknown>) => Promise<any>) | null = null;
+
+    /** The Go server's agents (the slash-commands endpoint); null when Node owns them. */
+    goSessions(): ((body: Record<string, unknown>) => Promise<any>) | null {
+        return this.goPost;
+    }
+
+    /** The thread's agents in the Go server (none while Node owns them). */
+    cleanupGoSessions(threadId: string): Promise<void> {
+        return this.goCleanup({ op: 'cleanup-thread', threadId });
+    }
+
+    private goCleanup(body: Record<string, unknown>): Promise<void> {
+        if (!this.goPost) return Promise.resolve();
+        return this.goPost(body).then(
+            res => {
+                if (res && typeof res.error === 'string') console.warn(`[ACP] Go ${String(body.op)}: ${res.error}`);
+            },
+            error => console.warn(`[ACP] Go ${String(body.op)} failed:`, error)
+        );
+    }
+
+    /**
      * Clean up a specific session by threadId
      * Called when a chat thread is deleted
      */
     async cleanupSession(threadId: string): Promise<void> {
-        const keysToDelete: string[] = [];
-
+        const goDone = this.goCleanup({ op: 'cleanup-thread', threadId });
         // Dismiss any pending question card for this thread so it can't outlive the session.
         cancelPendingQuestionsForThread(threadId);
+        await this.cleanupLocalSessions(threadId);
+        await goDone;
+    }
 
+    /**
+     * The thread's sessions in this process only (go-bridge(turns) B102: a
+     * Go-driven ACP turn's agent runs in the Go server, so one Node opened for
+     * the thread — a retry it ran itself — gives way).
+     */
+    async cleanupLocalSessions(threadId: string): Promise<void> {
+        const keysToDelete: string[] = [];
         for (const [key, session] of this.sessions.entries()) {
             if (session.threadId === threadId) {
                 console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${session.providerId}`);
@@ -1124,6 +1173,7 @@ class ACPSessionManager {
      */
     async cleanupAllSessions(): Promise<void> {
         console.log(`[ACP] Cleaning up all ${this.sessions.size} sessions`);
+        const goDone = this.goCleanup({ op: 'cleanup-all' });
 
         // Quit: there is no later tick to escalate SIGTERM, so the trees are SIGKILLed now.
         for (const [key, session] of [...this.sessions.entries()]) {
@@ -1135,6 +1185,7 @@ class ACPSessionManager {
             clearInterval(this.reapTimer);
             this.reapTimer = null;
         }
+        await goDone;
     }
 
     /**

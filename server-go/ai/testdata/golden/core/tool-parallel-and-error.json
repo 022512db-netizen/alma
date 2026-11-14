@@ -1,0 +1,875 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_a",
+      "toolName": "weather",
+      "dynamic": false
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_a",
+      "delta": "{\"city"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_a",
+      "delta": "\":\"A\"}"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_b",
+      "toolName": "broken",
+      "dynamic": false
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_b",
+      "delta": "{\"city"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_b",
+      "delta": "\":\"B\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_a"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_a",
+      "toolName": "weather",
+      "input": {
+        "city": "A"
+      }
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_b"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_b",
+      "toolName": "broken",
+      "input": {
+        "city": "B"
+      }
+    },
+    {
+      "type": "tool-error",
+      "toolCallId": "call_b",
+      "toolName": "broken",
+      "input": {
+        "city": "B"
+      },
+      "error": {
+        "name": "Error",
+        "message": "kaboom"
+      },
+      "dynamic": false
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_a",
+      "toolName": "weather",
+      "input": {
+        "city": "A"
+      },
+      "output": {
+        "temp": 1
+      },
+      "dynamic": false
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "text": "done"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "totalUsage": {
+        "inputTokens": 30,
+        "inputTokenDetails": {
+          "noCacheTokens": 30,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 13,
+        "outputTokenDetails": {
+          "textTokens": 13,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 43
+      }
+    }
+  ],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_a",
+          "toolName": "weather",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_b",
+          "toolName": "broken",
+          "input": {
+            "city": "B"
+          }
+        },
+        {
+          "type": "tool-error",
+          "toolCallId": "call_b",
+          "toolName": "broken",
+          "input": {
+            "city": "B"
+          },
+          "error": {
+            "name": "Error",
+            "message": "kaboom"
+          },
+          "dynamic": false
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_a",
+          "toolName": "weather",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          },
+          "dynamic": false
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call_a",
+                "toolName": "weather",
+                "input": {
+                  "city": "A"
+                }
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_b",
+                "toolName": "broken",
+                "input": {
+                  "city": "B"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_a",
+                "toolName": "weather",
+                "output": {
+                  "type": "json",
+                  "value": {
+                    "temp": 1
+                  }
+                }
+              },
+              {
+                "type": "tool-result",
+                "toolCallId": "call_b",
+                "toolName": "broken",
+                "output": {
+                  "type": "error-text",
+                  "value": "Error: kaboom"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    },
+    {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "toolsContext": {},
+    "stepNumber": 1,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "stop",
+    "rawFinishReason": "stop",
+    "usage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "totalUsage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_b",
+        "toolName": "broken",
+        "input": {
+          "city": "B"
+        }
+      },
+      {
+        "type": "tool-error",
+        "toolCallId": "call_b",
+        "toolName": "broken",
+        "input": {
+          "city": "B"
+        },
+        "error": {
+          "name": "Error",
+          "message": "kaboom"
+        },
+        "dynamic": false
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        },
+        "output": {
+          "temp": 1
+        },
+        "dynamic": false
+      },
+      {
+        "type": "text",
+        "text": "done"
+      }
+    ],
+    "text": "done",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_b",
+        "toolName": "broken",
+        "input": {
+          "city": "B"
+        }
+      }
+    ],
+    "staticToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_b",
+        "toolName": "broken",
+        "input": {
+          "city": "B"
+        }
+      }
+    ],
+    "dynamicToolCalls": [],
+    "toolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        },
+        "output": {
+          "temp": 1
+        },
+        "dynamic": false
+      }
+    ],
+    "staticToolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_a",
+        "toolName": "weather",
+        "input": {
+          "city": "A"
+        },
+        "output": {
+          "temp": 1
+        },
+        "dynamic": false
+      }
+    ],
+    "dynamicToolResults": [],
+    "responseMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "input": {
+              "city": "A"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_b",
+            "toolName": "broken",
+            "input": {
+              "city": "B"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 1
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_b",
+            "toolName": "broken",
+            "output": {
+              "type": "error-text",
+              "value": "Error: kaboom"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-2",
+      "timestamp": "2024-03-25T09:06:38.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "done"
+            }
+          ]
+        }
+      ]
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "input": {
+              "city": "A"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_b",
+            "toolName": "broken",
+            "input": {
+              "city": "B"
+            }
+          },
+          {
+            "type": "tool-error",
+            "toolCallId": "call_b",
+            "toolName": "broken",
+            "input": {
+              "city": "B"
+            },
+            "error": {
+              "name": "Error",
+              "message": "kaboom"
+            },
+            "dynamic": false
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "input": {
+              "city": "A"
+            },
+            "output": {
+              "temp": 1
+            },
+            "dynamic": false
+          }
+        ],
+        "finishReason": "tool-calls",
+        "rawFinishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "inputTokenDetails": {
+            "noCacheTokens": 20,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 8,
+          "outputTokenDetails": {
+            "textTokens": 8,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 28,
+          "raw": {
+            "prompt_tokens": 20,
+            "completion_tokens": 8,
+            "total_tokens": 28
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-t",
+          "timestamp": "2024-03-25T09:06:39.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_a",
+                  "toolName": "weather",
+                  "input": {
+                    "city": "A"
+                  }
+                },
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_b",
+                  "toolName": "broken",
+                  "input": {
+                    "city": "B"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": [
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_a",
+                  "toolName": "weather",
+                  "output": {
+                    "type": "json",
+                    "value": {
+                      "temp": 1
+                    }
+                  }
+                },
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_b",
+                  "toolName": "broken",
+                  "output": {
+                    "type": "error-text",
+                    "value": "Error: kaboom"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      },
+      {
+        "callId": "call-test",
+        "stepNumber": 1,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "finishReason": "stop",
+        "rawFinishReason": "stop",
+        "usage": {
+          "inputTokens": 10,
+          "inputTokenDetails": {
+            "noCacheTokens": 10,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 5,
+          "outputTokenDetails": {
+            "textTokens": 5,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 15,
+          "raw": {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-2",
+          "timestamp": "2024-03-25T09:06:38.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "done"
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  },
+  "text": "done",
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Two cities\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Two cities\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"A\\\"}\"}},{\"id\":\"call_b\",\"type\":\"function\",\"function\":{\"name\":\"broken\",\"arguments\":\"{\\\"city\\\":\\\"B\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_a\",\"content\":\"{\\\"temp\\\":1}\"},{\"role\":\"tool\",\"tool_call_id\":\"call_b\",\"content\":\"Error: kaboom\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "c1",
+            "toolName": "tool_search",
+            "input": "{not json"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "openai": {
+        "store": false
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "id": "msg_g",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    }
+  }
+}

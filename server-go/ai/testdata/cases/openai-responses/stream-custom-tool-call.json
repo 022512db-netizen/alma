@@ -1,0 +1,26 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ct_1\",\"call_id\":\"call_ct_1\",\"name\":\"grammar_tool\",\"input\":\"\"}}\n\n",
+      "data: {\"type\":\"response.custom_tool_call_input.delta\",\"item_id\":\"ct_1\",\"output_index\":0,\"delta\":\"SELECT \\\"a\\\"\"}\n\n",
+      "data: {\"type\":\"response.custom_tool_call_input.delta\",\"item_id\":\"ct_1\",\"output_index\":0,\"delta\":\" FROM t\\n\"}\n\n",
+      "data: {\"type\":\"response.custom_tool_call_input.delta\",\"item_id\":\"ct_x\",\"output_index\":4,\"delta\":\"ignored\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ct_1\",\"call_id\":\"call_ct_1\",\"name\":\"grammar_tool\",\"input\":\"SELECT \\\"a\\\" FROM t\\n\",\"status\":\"completed\"}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

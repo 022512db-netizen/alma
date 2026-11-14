@@ -1,0 +1,343 @@
+genui {} -> 400 {"error":"html is required"}
+genui {"html":null} -> 400 {"error":"html is required"}
+genui {"html":5} -> 400 {"error":"html is required"}
+genui [] -> 400 {"error":"html is required"}
+genui {"html":"\u003cp\u003elight\u003c/p\u003e"} -> 200 len=11468 sha256=a2eb32808c9f9df7a76fba4f0f468677c7eaf84b082f180c16ca19a1076c6c3f
+  access-control-allow-origin: *
+  content-length: 11468
+  content-type: application/json; charset=utf-8
+  etag: W/"2ccc-sbLrc6hhl+c/fx92KMt+ux2OfOE"
+  x-powered-by: Express
+genui {"html":"\u003cp\u003edark é \u2028\u003c/p\u003e","isDark":true} -> 200 len=11488 sha256=9d38461eaf1f9b30c4ab6492bf9ba38c94fe8b5eca8fa2f4385498ed560ffe83
+  access-control-allow-origin: *
+  content-length: 11488
+  content-type: application/json; charset=utf-8
+  etag: W/"2ce0-efmHrV/8te6hJSgHHyQKP5RcN94"
+  x-powered-by: Express
+genui {"html":"","isDark":"true"} -> 200 len=11456 sha256=c526ca36d228cc06eb0fb7a6fdbd96ce42969eea0437dedd10527ed954a864be
+  access-control-allow-origin: *
+  content-length: 11456
+  content-type: application/json; charset=utf-8
+  etag: W/"2cc0-9GaCvuQq5Y4vDCyVePzHa3w7OBc"
+  x-powered-by: Express
+gallery GET a.png -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 70
+  content-type: image/png
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET a.png?v=1 -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 70
+  content-type: image/png
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET b.webp -> 200 WEBP
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 4
+  content-type: image/webp
+  etag: W/"4-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET c.JPG -> 200 J
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 1
+  content-type: image/jpeg
+  etag: W/"1-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET d.txt -> 200 T
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 1
+  content-type: text/plain; charset=utf-8
+  etag: W/"1-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET .h.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/.h.png"}
+  access-control-allow-origin: *
+  content-length: 69
+  content-type: application/json; charset=utf-8
+  etag: W/"45-ddiE5RjTJWa/c0NzKh46FgHRZfw"
+  x-powered-by: Express
+gallery GET e.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/e.png/"}
+  access-control-allow-origin: *
+  content-length: 69
+  content-type: application/json; charset=utf-8
+  etag: W/"45-aGfwcuyPX1nD0MXP9PVkPGpyx4g"
+  x-powered-by: Express
+gallery GET missing.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/missing.png"}
+  access-control-allow-origin: *
+  content-length: 74
+  content-type: application/json; charset=utf-8
+  etag: W/"4a-ZPOHbNvSiFSuB+KotEgWoRp2rwc"
+  x-powered-by: Express
+gallery GET a%2epng -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 70
+  content-type: image/png
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery HEAD a.png -> 200 
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 70
+  content-type: image/png
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET a.png If-None-Match -> 304 
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET a.png Range -> 206 <4 bytes, 89504e47>
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  content-length: 4
+  content-range: bytes 0-3/70
+  content-type: image/png
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+gallery GET a.png If-Modified-Since -> 304 
+  accept-ranges: bytes
+  access-control-allow-origin: *
+  cache-control: public, max-age=86400
+  etag: W/"46-19b7ca98f2e"
+  last-modified: Fri, 02 Jan 2026 03:04:05 GMT
+  x-powered-by: Express
+image models no google -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+image models google key="ok" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=true
+  {"label":"gemini-b32-flash-image","provider":"Gemini","value":"gemini-b32-flash-image"}
+  {"label":"nano-banana-b32","provider":"Gemini","value":"nano-banana-b32"}
+  {"label":"gemini-b32-bare-image","provider":"Gemini","value":"gemini-b32-bare-image"}
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=ok
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="ok" base=http://<FAKE>/v1beta// enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=true
+  {"label":"gemini-b32-flash-image","provider":"Gemini","value":"gemini-b32-flash-image"}
+  {"label":"nano-banana-b32","provider":"Gemini","value":"nano-banana-b32"}
+  {"label":"gemini-b32-bare-image","provider":"Gemini","value":"gemini-b32-bare-image"}
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=ok
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="ok" base=http://<FAKE> enabled=false -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+image models google key="" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+image models google key="bom" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=true
+  {"label":"gemini-b32-flash-image","provider":"Gemini","value":"gemini-b32-flash-image"}
+  {"label":"nano-banana-b32","provider":"Gemini","value":"nano-banana-b32"}
+  {"label":"gemini-b32-bare-image","provider":"Gemini","value":"gemini-b32-bare-image"}
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=bom
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="500" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=500
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="badjson" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=badjson
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="empty" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=empty
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="throws" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=throws
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="throws2" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=throws2
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="nullroot" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=nullroot
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="missing" base=http://<FAKE> enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+  fake GET /v1beta/models?key=missing
+    accept: */*
+    accept-encoding: gzip, deflate
+    accept-language: *
+    sec-fetch-mode: cors
+    user-agent: node
+image models google key="ok" base=http://127.0.0.1:9 enabled=true -> 200 keys=[models best hasGoogle] best=<P>:zz-gpt-image-2.5-ct hasGoogle=false
+  {"label":"ct-painter · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-painter"}
+  {"label":"ct-auto · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:ct-auto"}
+  {"label":"Black-Forest/FLUX.1 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:Black-Forest/FLUX.1"}
+  {"label":"dall e 3 · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:dall e 3"}
+  {"label":"x-imagen-y · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:x-imagen-y"}
+  {"label":"grok-2-imagine · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:grok-2-imagine"}
+  {"label":"zz-gpt-image-2.5-ct · CT b32 <P>","provider":"CT b32 <P>","value":"<P>:zz-gpt-image-2.5-ct"}
+image generate {} -> 400 {"error":"model is required"}
+image generate ["x"] -> 400 {"error":"model is required"}
+image generate {"model":"","prompt":"p"} -> 400 {"error":"model is required"}
+image generate {"model":"a:b"} -> 400 {"error":"prompt is required"}
+image generate {"model":"a:b","prompt":1} -> 400 {"error":"prompt is required"}
+image generate {"model":"a:b","prompt":"p"} -> 400 {"error":"This endpoint serves plugin providers only (model format: plugin:<pluginId>:<providerId>:<modelId>)"}
+image generate {"model":"plugin:x:y","prompt":"p"} -> 400 {"error":"This endpoint serves plugin providers only (model format: plugin:<pluginId>:<providerId>:<modelId>)"}
+image generate {"model":"plugin:x:y:","prompt":"p"} -> 400 {"error":"This endpoint serves plugin providers only (model format: plugin:<pluginId>:<providerId>:<modelId>)"}
+image generate {"aspectRatio":"auto","images":["data:x",1],"model":"plugin:ct-none:prov:m:n","prompt":"p"} -> 404 {"error":"Provider 'plugin:ct-none:prov' not found"}
+presentation model {} -> 400 {"error":"workspaceId is required"}
+presentation model {"filePath":"deck.pptx","workspaceId":7} -> 400 {"error":"workspaceId is required"}
+presentation model {"workspaceId":"<W>"} -> 400 {"error":"filePath is required"}
+presentation model {"filePath":"deck.pptx","workspaceId":"nope"} -> 404 {"error":"Workspace not found"}
+presentation model {"filePath":"deck.pptx","workspaceId":"<R>"} -> 200 {"presentation":null}
+presentation model {"filePath":"../deck.pptx","workspaceId":"<W>"} -> 403 {"error":"Access denied"}
+presentation model {"filePath":"..deck.pptx","workspaceId":"<W>"} -> 403 {"error":"Access denied"}
+presentation model {"filePath":"deck.pptx","isExternal":1,"workspaceId":"<W>"} -> 400 {"error":"External presentation path must be absolute"}
+presentation model {"filePath":"deck.pptx","workspaceId":"<W>"} -> 200 {"presentation":null}
+presentation model {"filePath":"sub/../deck.pptx","presentationId":"nope","workspaceId":"<W>"} -> 200 {"presentation":null}
+presentation model {"filePath":"<ROOT>/deck.pptx","isExternal":true,"workspaceId":"<W>"} -> 200 {"presentation":null}
+presentation preview {} -> 400 {"error":"filePath is required"}
+presentation preview {"filePath":"deck.pptx","slideIndex":null} -> 400 {"error":"slideIndex must be a non-negative integer"}
+presentation preview {"filePath":"deck.pptx","slideIndex":2.5} -> 400 {"error":"slideIndex must be a non-negative integer"}
+presentation preview {"filePath":"deck.pptx","previewSessionId":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"} -> 400 {"error":"workspaceId is required"}
+presentation preview {"filePath":"deck.pptx","previewSessionId":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀x"} -> 400 {"error":"previewSessionId must be a string no longer than 200 characters"}
+presentation preview {"filePath":"deck.pptx","isExternal":"y"} -> 400 {"error":"External presentation path must be absolute"}
+presentation preview {"filePath":"deck.pptx"} -> 400 {"error":"workspaceId is required"}
+presentation preview {"filePath":"deck.pptx","workspaceId":"nope"} -> 404 {"error":"Workspace not found"}
+presentation preview {"filePath":"deck.pptx","workspaceId":"<R>"} -> 422 {"error":"Authoritative PowerPoint preview is not available for remote workspaces yet"}
+presentation preview {"filePath":"/etc/deck.pptx","workspaceId":"<W>"} -> 403 {"error":"Access denied"}
+presentation preview {"filePath":"notes.txt","workspaceId":"<W>"} -> 400 {"error":"Only .pptx files can be previewed"}
+presentation preview {"filePath":".pptx","workspaceId":"<W>"} -> 400 {"error":"Only .pptx files can be previewed"}
+presentation preview {"filePath":"gone.PPTX","workspaceId":"<W>"} -> 404 {"error":"File not found"}
+presentation preview {"filePath":"deck.pptx","previewSessionId":"ct","slideIndex":0,"workspaceId":"<W>"} -> 500 {"error":"Failed to render presentation preview: ALMA_PRESENTATION_RENDERER_PATH points at <SANDBOX>/no-renderer, which is not an executable file"}
+presentation preview {"filePath":"<ROOT>/deck.pptx","isExternal":true} -> 500 {"error":"Failed to render presentation preview: ALMA_PRESENTATION_RENDERER_PATH points at <SANDBOX>/no-renderer, which is not an executable file"}

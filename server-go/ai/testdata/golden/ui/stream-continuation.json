@@ -1,0 +1,254 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": true,
+    "responseMessage": {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "finish",
+        "reason": "stop"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "More.",
+          "state": "done"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "u1",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      },
+      {
+        "id": "asst-1",
+        "role": "assistant",
+        "metadata": {
+          "kind": "finish",
+          "reason": "stop"
+        },
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "Earlier.",
+            "state": "done"
+          },
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "More.",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "finishReason": "stop"
+  },
+  "sse": "data: {\"type\":\"start\",\"messageMetadata\":{\"kind\":\"start\"},\"messageId\":\"asst-1\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"0\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"0\",\"delta\":\"More.\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"0\"}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"message-metadata\",\"messageMetadata\":{\"kind\":\"step\"}}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"stop\",\"messageMetadata\":{\"kind\":\"finish\",\"reason\":\"stop\"}}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "start"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "start"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "start"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "More.",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "start"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "More.",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "step"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "More.",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "asst-1",
+      "role": "assistant",
+      "metadata": {
+        "kind": "finish",
+        "reason": "stop"
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Earlier.",
+          "state": "done"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "More.",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Earlier."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "More."
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"go on\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

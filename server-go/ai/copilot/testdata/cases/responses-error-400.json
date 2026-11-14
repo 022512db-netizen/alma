@@ -1,0 +1,33 @@
+{
+  "api": "responses",
+  "mode": "generate",
+  "modelId": "gpt-5",
+  "settings": {
+    "name": "gh",
+    "baseURL": "https://proxy.example.com/v1"
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "error": {
+        "message": "bad input",
+        "type": "invalid_request_error",
+        "param": null,
+        "code": null
+      }
+    }
+  }
+}

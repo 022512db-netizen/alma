@@ -1,0 +1,39 @@
+{
+  "result": {
+    "content": [],
+    "finishReason": {
+      "unified": "other"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "example": {}
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "provider-defined tool example.web_search"
+      }
+    ],
+    "response": {
+      "id": "g3",
+      "timestamp": "2023-11-14T22:18:20.000Z",
+      "modelId": "m-1"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"messages\":[{\"role\":\"system\",\"content\":\"sys\",\"cache\":true},{\"role\":\"user\",\"content\":\"only\",\"name\":\"alice\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"look\",\"detail\":\"x\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://example.com/cat.jpg\"}},{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"UklGRiQAAABXQVZF\",\"format\":\"wav\"}},{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"SUQzBAAAAAAAAA==\",\"format\":\"mp3\"}},{\"type\":\"file\",\"file\":{\"filename\":\"a.pdf\",\"file_data\":\"data:application/pdf;base64,JVBERi0xLjQ=\"}},{\"type\":\"file\",\"file\":{\"filename\":\"document.pdf\",\"file_data\":\"data:application/pdf;base64,JVBERi0xLjQ=\"}},{\"type\":\"text\",\"text\":\"hello world\"},{\"type\":\"text\",\"text\":\"https://example.com/a.csv\"}],\"tag\":1},{\"role\":\"assistant\",\"content\":\"Calling\",\"reasoning_content\":\"hmm\",\"tool_calls\":[{\"id\":\"t1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\",\\\"units\\\":null}\"},\"x\":1,\"extra_content\":{\"google\":{\"thought_signature\":\"abc\"}}},{\"id\":\"t2\",\"type\":\"function\",\"function\":{\"name\":\"noop\",\"arguments\":\"{}\"}}]},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"t3\",\"type\":\"function\",\"function\":{\"name\":\"noop\",\"arguments\":\"{}\"}}]},{\"role\":\"assistant\",\"content\":\"\"},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"{\\\"temp\\\":21.5,\\\"sky\\\":\\\"clear\\\"}\"},{\"role\":\"tool\",\"tool_call_id\":\"t2\",\"content\":\"done\",\"z\":true},{\"role\":\"tool\",\"tool_call_id\":\"t3\",\"content\":\"Tool call execution denied.\"},{\"role\":\"tool\",\"tool_call_id\":\"t4\",\"content\":\"no\"},{\"role\":\"tool\",\"tool_call_id\":\"t5\",\"content\":\"boom\"},{\"role\":\"tool\",\"tool_call_id\":\"t6\",\"content\":\"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"hi\\\"}]\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"description\":\"Weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":true}},{\"type\":\"function\",\"function\":{\"name\":\"noop\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}}}"
+    }
+  ]
+}

@@ -157,6 +157,15 @@ New-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -Direction Inbou
 `;
 }
 
+/** The unelevated PowerShell that runs the allow script through a UAC prompt. */
+export function windowsFirewallUacScript(exe: string, port: number): string {
+    const inner = encodePowerShell(windowsFirewallAllowScript(exe, port));
+    // Declining UAC throws in Start-Process; its message is localized, so mark it ourselves.
+    return `try { $p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${inner}' } catch { 'ALMA_UAC_DECLINED'; exit 2 }
+exit $p.ExitCode
+`;
+}
+
 function encodePowerShell(script: string): string {
     return Buffer.from(script, 'utf16le').toString('base64');
 }
@@ -181,12 +190,7 @@ export async function detectWindowsFirewall(exe: string, port: number): Promise<
 /** Shows the UAC prompt; rejects when the user declines it or the rule fails. */
 export async function allowThroughWindowsFirewall(exe: string, port: number): Promise<void> {
     if (process.platform !== 'win32') throw new Error('Windows only');
-    const inner = encodePowerShell(windowsFirewallAllowScript(exe, port));
-    // Declining UAC throws in Start-Process; its message is localized, so mark it ourselves.
-    const outer = `try { $p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${inner}' } catch { 'ALMA_UAC_DECLINED'; exit 2 }
-exit $p.ExitCode
-`;
-    const result = await runPowerShell(outer, 5 * 60_000);
+    const result = await runPowerShell(windowsFirewallUacScript(exe, port), 5 * 60_000);
     if (result.stdout.includes('ALMA_UAC_DECLINED')) throw new Error('cancelled');
     if (!result.ok) throw new Error('Could not add the Windows Firewall rule');
 }
@@ -207,6 +211,8 @@ export class LanDirectServer {
     private alive = new WeakSet<WebSocket>();
     private listeningPort: number | null = null;
     private firewallFound: LanFirewall | null = null;
+    /** Counts started servers: which one a go-bridge(b96) recheck was for. */
+    private serverSeq = 0;
 
     constructor(opts: { code: string; localPort: number }) {
         this.code = opts.code;
@@ -244,6 +250,7 @@ export class LanDirectServer {
         });
         this.server = server;
         this.wss = wss;
+        this.serverSeq += 1;
 
         try {
             await this.listen(server, LAN_DIRECT_PREFERRED_PORT);
@@ -286,6 +293,23 @@ export class LanDirectServer {
         this.firewallFound = found;
         if (found) console.warn(`[LanDirect] ${found} firewall is on; the phone reaches tcp/${port} only if it is allowed`);
         return found;
+    }
+
+    /**
+     * go-bridge(b96): what the Go server's lan-firewall/allow needs to run
+     * allowThroughFirewall itself — the port and which server it is for.
+     */
+    firewallTarget(): { port: number; instance: number } | null {
+        if (!this.server || this.listeningPort === null) return null;
+        return { port: this.listeningPort, instance: this.serverSeq };
+    }
+
+    /** go-bridge(b96): recheckFirewall's store, for the server Go checked. */
+    storeFirewall(instance: number, found: LanFirewall | null): boolean {
+        if (!this.server || this.listeningPort === null || instance !== this.serverSeq) return false;
+        this.firewallFound = found;
+        if (found) console.warn(`[LanDirect] ${found} firewall is on; the phone reaches tcp/${this.listeningPort} only if it is allowed`);
+        return true;
     }
 
     /** Windows: add the Allow rule (UAC prompt), then look again. */

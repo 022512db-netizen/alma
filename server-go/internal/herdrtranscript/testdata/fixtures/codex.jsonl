@@ -1,0 +1,32 @@
+{"timestamp":"2026-10-29T00:00:00Z","type":"session_meta","payload":{"id":"abc"}}
+{"timestamp":"2026-10-29T00:00:01Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"You are Codex"}]}}
+{"timestamp":"2026-10-29T00:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n<cwd>/x</cwd>\n</environment_context>"}]}}
+{"timestamp":"2026-10-29T00:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /x\n\n<INSTRUCTIONS>…"}]}}
+{"timestamp":"2026-10-29T00:00:04Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"The following is the Codex agent history whose request action you are assessing.\n…"}]}}
+{"timestamp":"2026-10-29T00:00:05Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Host notice: x\n>>> RETAINED USER INSTRUCTIONS START\nRetained source order: 1"}]}}
+{"timestamp":"2026-10-29T00:00:06Z","type":"response_item","payload":{"type":"message","id":"u1","role":"user","content":[{"type":"input_text","text":"list the files"},{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}]}}
+{"timestamp":"2026-10-29T00:00:07Z","type":"event_msg","payload":{"type":"user_message","message":"list the files"}}
+{"timestamp":"2026-10-29T00:00:08Z","type":"response_item","payload":{"type":"reasoning","id":"r1","summary":[{"type":"summary_text","text":"**Listing**"}],"encrypted_content":"x"}}
+{"timestamp":"2026-10-29T00:00:09Z","type":"response_item","payload":{"type":"reasoning","id":"r2","summary":[],"content":[{"type":"reasoning_text","text":"raw"}]}}
+{"timestamp":"2026-10-29T00:00:10Z","type":"response_item","payload":{"type":"function_call","id":"f1","name":"exec_command","arguments":"{\"cmd\":\"ls -la\",\"workdir\":\"/x\"}","call_id":"c1"}}
+{"timestamp":"2026-10-29T00:00:11Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Exit code: 0\nREADME.md"}}
+{"timestamp":"2026-10-29T00:00:12Z","type":"response_item","payload":{"type":"function_call","id":"f2","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"false\"]}","call_id":"c2"}}
+{"timestamp":"2026-10-29T00:00:13Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"{\"output\":\"\",\"metadata\":{\"exit_code\":1}}"}}
+{"timestamp":"2026-10-29T00:00:14Z","type":"response_item","payload":{"type":"custom_tool_call","id":"t1","name":"apply_patch","input":"*** Begin Patch\n*** Update File: a.go\n*** End Patch","call_id":"c3"}}
+{"timestamp":"2026-10-29T00:00:15Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c3","output":"Success"}}
+{"timestamp":"2026-10-29T00:00:16Z","type":"response_item","payload":{"type":"local_shell_call","id":"l1","call_id":"c4","status":"completed","action":{"type":"exec","command":["zsh","-lc","git status"],"workdir":"/r"}}}
+{"timestamp":"2026-10-29T00:00:17Z","type":"response_item","payload":{"type":"function_call","id":"f5","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"a\",\"status\":\"completed\"}]}","call_id":"c5"}}
+{"timestamp":"2026-10-29T00:00:18Z","type":"response_item","payload":{"type":"function_call","id":"f6","name":"view_image","arguments":"{\"path\":\"/x.png\"}","call_id":"c6"}}
+{"timestamp":"2026-10-29T00:00:19Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c6","output":[{"type":"input_image","image_url":"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"},{"type":"input_text","text":"img"}]}}
+{"timestamp":"2026-10-29T00:00:20Z","type":"response_item","payload":{"type":"function_call","name":"mcp__s__t","arguments":"not json","call_id":"c7"}}
+{"timestamp":"2026-10-29T00:00:21Z","type":"response_item","payload":{"type":"web_search_call","id":"w1","status":"completed","action":{"type":"search","query":"go"}}}
+{"timestamp":"2026-10-29T00:00:22Z","type":"response_item","payload":{"type":"function_call_output","call_id":"nope","output":"orphan"}}
+{"timestamp":"2026-10-29T00:00:23Z","type":"response_item","payload":{"type":"message","id":"a1","role":"assistant","content":[{"type":"output_text","text":"There is a README."}]}}
+{"timestamp":"2026-10-29T00:00:24Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"risk_level\":\"low\",\"user_authorization\":\"high\",\"outcome\":\"allow\",\"rationale\":\"ok\"}"}]}}
+{"timestamp":"2026-10-29T00:00:25Z","type":"response_item","payload":{"type":"message","id":"a2","role":"assistant","content":[{"type":"output_text","text":"The config is `{\"risk_level\":\"low\"}` now."}]}}
+{"timestamp":"2026-10-29T00:00:26Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no id → hashed"}]}}
+{"timestamp":"2026-10-29T00:00:27Z","type":"compacted","payload":{"message":"summary"}}
+{"timestamp":"2026-10-29T00:00:28Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}
+{"timestamp":"2026-10-29T00:00:29Z","type":"event_msg","payload":{"type":"agent_message","message":"dup"}}
+{"type":"response_item","payload":"string"}
+{"timestamp":"x","type":"response_item"}

@@ -1,0 +1,314 @@
+{
+  "mode": "generate",
+  "modelId": "anthropic/claude-sonnet-4",
+  "settings": {
+    "apiKey": "or-test"
+  },
+  "chatSettings": {
+    "cache_control": {
+      "type": "ephemeral",
+      "ttl": "5m"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "System A",
+        "providerOptions": {
+          "anthropic": {
+            "cacheControl": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      },
+      {
+        "role": "system",
+        "content": "System B"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "single",
+            "providerOptions": {
+              "openrouter": {
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "providerOptions": {
+          "openrouter": {
+            "cacheControl": {
+              "type": "ephemeral"
+            }
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "first"
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "data",
+              "data": "iVBORw0KGgo="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "filename": "a.pdf",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/a.pdf"
+            },
+            "providerOptions": {
+              "openrouter": {
+                "cacheControl": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "text/csv",
+            "data": {
+              "type": "text",
+              "text": "a,b"
+            },
+            "providerOptions": {
+              "openrouter": {
+                "filename": "data.csv"
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "audio/wav",
+            "data": {
+              "type": "data",
+              "data": "UklGRg=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "video/mp4",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/v.mp4"
+            }
+          },
+          {
+            "type": "text",
+            "text": "last"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "providerOptions": {
+          "openrouter": {
+            "reasoning_details": [
+              {
+                "type": "reasoning.text",
+                "text": "thought A",
+                "signature": "sA",
+                "format": "anthropic-claude-v1"
+              },
+              {
+                "type": "reasoning.text",
+                "text": "unsigned"
+              },
+              {
+                "type": "reasoning.text",
+                "text": "openai text",
+                "format": "openai-responses-v1"
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "blob",
+                "id": "r1"
+              },
+              {
+                "type": "weird"
+              }
+            ],
+            "annotations": [
+              {
+                "type": "file",
+                "file": {
+                  "hash": "h",
+                  "name": "n",
+                  "extra": true
+                }
+              }
+            ]
+          }
+        },
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "thinking..."
+          },
+          {
+            "type": "text",
+            "text": "Calling."
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t1",
+            "toolName": "search",
+            "input": {
+              "zeta": 1,
+              "Alpha": {
+                "b": 2,
+                "a": 1
+              },
+              "beta": [
+                {
+                  "y": 1,
+                  "x": 2
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "t1",
+            "toolName": "search",
+            "output": {
+              "type": "json",
+              "value": {
+                "hits": 2
+              }
+            },
+            "providerOptions": {
+              "anthropic": {
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t2",
+            "toolName": "search",
+            "output": {
+              "type": "execution-denied"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t3",
+            "toolName": "search",
+            "output": {
+              "type": "content",
+              "value": [
+                {
+                  "type": "text",
+                  "text": "see image"
+                },
+                {
+                  "type": "custom",
+                  "kind": "openrouter.marker"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "again",
+            "providerOptions": {
+              "openrouter": {
+                "reasoning_details": [
+                  {
+                    "type": "reasoning.text",
+                    "text": "thought A",
+                    "signature": "sA"
+                  },
+                  {
+                    "type": "reasoning.summary",
+                    "summary": "new summary"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t9",
+            "toolName": "search",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "done?"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "openrouter": {
+        "cacheControl": {
+          "type": "ephemeral"
+        },
+        "transforms": [],
+        "max_tokens": 77
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "gen-3",
+      "model": "anthropic/claude-sonnet-4",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "stop",
+          "message": {
+            "role": "assistant",
+            "content": "Yes.",
+            "reasoning": "plain reasoning"
+          }
+        }
+      ]
+    }
+  }
+}

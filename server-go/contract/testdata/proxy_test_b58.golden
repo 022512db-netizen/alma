@@ -1,0 +1,18 @@
+empty body: 200 {"ok":false,"error":"Proxy disabled"} | 
+disabled: 200 {"ok":false,"error":"Proxy disabled"} | 
+not an object: 200 {"ok":false,"error":"Proxy disabled"} | 
+no host: 200 {"ok":false,"error":"Proxy host/port required"} | 
+ok: 200 {"ok":true,"status":200,"latencyMs":<n>,"ip":"198.51.100.4"} | <target-host> api.country.is:443
+ok string port: 200 {"ok":true,"status":200,"latencyMs":<n>,"ip":"198.51.100.5"} | <target-host> api.country.is:443
+redirect: 200 {"ok":true,"status":200,"latencyMs":<n>,"ip":"198.51.100.4"} | <target-host> <target-host> api.country.is:443
+empty ip: 200 {"ok":true,"status":200,"latencyMs":<n>,"ip":""} | <target-host>
+204: 200 {"ok":true,"status":204,"latencyMs":<n>,"ip":""} | <target-host>
+503: 200 {"ok":false,"status":503,"latencyMs":<n>,"error":"HTTP 503"} | <target-host>
+404: 200 {"ok":false,"status":404,"latencyMs":<n>,"error":"HTTP 404"} | <target-host>
+timeout: 200 {"ok":false,"error":"Proxy test timeout"} | <target-host>
+default url (refused): 200 {"ok":false,"error":"fetch failed"} | icanhazip.com:443
+closed proxy: 200 {"ok":false,"error":"fetch failed"} | 
+https proxy, plain server: 200 {"ok":false,"error":"fetch failed"} | 
+socks5, http server: 200 {"ok":false,"error":"Proxy test timeout"} | 
+with auth: 200 {"ok":true,"status":200,"latencyMs":<n>,"ip":"198.51.100.4"} | <target-host> api.country.is:443
+https target via proxy: 200 {"ok":false,"error":"fetch failed"} | <target-host>

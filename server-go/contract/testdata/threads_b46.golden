@@ -1,0 +1,24 @@
+delete 204 
+delete ws thread_deleted
+delete rows 0
+delete get 404 {"error":"Thread not found"}
+delete again 404 {"error":"Thread not found"}
+delete missing 404 {"error":"Thread not found"}
+delete generating 204 
+delete generating ws thread_deleted
+delete generating rows 0
+delete bad 500 1
+delete bad rows 1
+switch target missing 404 {"error":"Target thread not found"}
+switch no body 400 {"error":"sourceThreadId is required"}
+switch empty 400 {"error":"sourceThreadId is required"}
+switch no mapping 404 {"error":"No channel mapping found for source thread"}
+switch 200 {"success":true,"switched":2,"targetThread":{"id":"ct-b46-dst","title":"B46 ct-b46-dst"}}
+switch again 200 {"success":true,"switched":0,"targetThread":{"id":"ct-b46-dst","title":"B46 ct-b46-dst"}}
+mapping ct-b46-src discord ct-b46-c2 active=0 untouched=1 seeded=1
+mapping ct-b46-dst feishu ct-b46-c3 active=1 untouched=0 seeded=0
+mapping ct-b46-src feishu ct-b46-c3 active=0 untouched=0 seeded=1
+mapping ct-b46-dst telegram ct-b46-c1 active=1 untouched=0 seeded=1
+mapping ct-b46-old telegram ct-b46-c1 active=0 untouched=0 seeded=1
+mapping ct-b46-src telegram ct-b46-c1 active=0 untouched=0 seeded=1
+mapping ct-b46-old telegram ct-b46-c9 active=1 untouched=1 seeded=1

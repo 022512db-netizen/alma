@@ -1,0 +1,444 @@
+package acpsession
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+)
+
+// setupSessionUpdateHandler and its permission and elicitation bridges
+// (acp-session-manager.ts): what a session's notifications and requests
+// mean to Alma.
+
+// ApprovalDecision is PersistedApprovalDecision.
+type ApprovalDecision struct {
+	Action    string `json:"action"`
+	Reason    string `json:"reason,omitempty"`
+	DecidedAt int64  `json:"decidedAt"`
+}
+
+// ToolExecutionResult is ACPToolExecutionResult.
+type ToolExecutionResult struct {
+	ToolCallID, ToolName string
+	Output               any
+	IsError              bool
+	Status               string
+	ThreadID, ProviderID string
+	ApprovalDecision     *ApprovalDecision
+	ParentToolCallID     string
+}
+
+// ApprovalRequest is requestToolApproval's request.
+type ApprovalRequest struct {
+	Source       string         `json:"source"`
+	Title        string         `json:"title"`
+	Message      string         `json:"message"`
+	ConfirmLabel string         `json:"confirmLabel"`
+	CancelLabel  string         `json:"cancelLabel"`
+	Type         string         `json:"type"`
+	ThreadID     string         `json:"threadId"`
+	Metadata     *jsjson.Object `json:"metadata"`
+}
+
+// Approval is requestToolApproval's answer.
+type Approval struct {
+	Approved   bool   `json:"approved"`
+	Action     string `json:"action"` // allow_once | allow_always | deny | deny_with_reason
+	Reason     string `json:"reason,omitempty"`
+	DenyReason string `json:"denyReason,omitempty"`
+}
+
+// QuestionRequest is requestUserQuestion's request.
+type QuestionRequest struct {
+	Source    string         `json:"source"`
+	Questions []QuestionItem `json:"questions"`
+	ThreadID  string         `json:"threadId"`
+	Metadata  *jsjson.Object `json:"metadata"`
+}
+
+// QuestionResult is requestUserQuestion's answer.
+type QuestionResult struct {
+	Action  string           `json:"action"` // accept | decline | cancel
+	Answers []QuestionAnswer `json:"answers,omitempty"`
+}
+
+// UpdateHooks are what the session's notifications and requests reach.
+type UpdateHooks struct {
+	OnCompaction         func(threadID string, s CompactionStatus)
+	OnToolResult         func(ToolExecutionResult)
+	RequestApproval      func(ctx context.Context, r ApprovalRequest) (Approval, error)
+	RequestUserQuestion  func(ctx context.Context, r QuestionRequest) (QuestionResult, error)
+	RecordReportedWindow func(key string, window int)
+	// HookContext is toolHooksContext.getContext(): the calling source and
+	// whether a subagent is running ("", false for a chat turn).
+	HookContext func() (source string, subagent bool)
+}
+
+const maxTracked = 5000
+
+type tracking struct {
+	parents     map[string]string
+	taskSession map[string]string
+	async       map[string]bool
+}
+
+func (m *Manager) track() *tracking {
+	if m.tracked == nil {
+		m.tracked = &tracking{parents: map[string]string{}, taskSession: map[string]string{}, async: map[string]bool{}}
+	}
+	return m.tracked
+}
+
+// ToolParent is getAcpToolParent.
+func (m *Manager) ToolParent(toolCallID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.track().parents[toolCallID]
+}
+
+// TaskSession is getAcpTaskSession.
+func (m *Manager) TaskSession(taskToolCallID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.track().taskSession[taskToolCallID]
+}
+
+// IsAsyncLaunch is isAcpAsyncLaunch.
+func (m *Manager) IsAsyncLaunch(toolCallID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.track().async[toolCallID]
+}
+
+func toPlain(o *jsjson.Object) map[string]any {
+	var out map[string]any
+	_ = json.Unmarshal(jsjson.MustMarshal(o), &out)
+	return out
+}
+
+func fromPlain(v any) *jsjson.Object {
+	b, _ := json.Marshal(v)
+	d, _ := jsjson.Decode(b)
+	o, _ := d.(*jsjson.Object)
+	return o
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+func dig(v any, keys ...string) any {
+	for _, k := range keys {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[k]
+	}
+	return v
+}
+
+// requestThread is session.config.requestThreadId || session.threadId.
+func (s *Session) requestThread() string {
+	if s.Config.RequestThreadID != "" {
+		return s.Config.RequestThreadID
+	}
+	return s.ThreadID
+}
+
+// Observe is setupSessionUpdateHandler: it installs the notification
+// observer and the permission and elicitation handlers on model.
+func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
+	if h.HookContext == nil {
+		h.HookContext = func() (string, bool) { return "", false }
+	}
+	model.SetSessionUpdateObserver(func(n *jsjson.Object) *jsjson.Object { return m.observeUpdate(s, h, n) })
+	model.SetElicitationHandler(func(ctx context.Context, _ string, params any) (any, error) {
+		return m.elicitation(ctx, s, h, params)
+	})
+	model.SetPermissionRequestHandler(func(ctx context.Context, params *jsjson.Object) (any, error) {
+		return m.permission(ctx, s, h, toPlain(params))
+	})
+}
+
+func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
+	plain := toPlain(n)
+	update, _ := plain["update"].(map[string]any)
+	changed := false
+	// The patched client.sessionUpdate: compaction status, then parentage.
+	if c := CompactionStatusOf(update); c != nil {
+		if h.OnCompaction != nil {
+			h.OnCompaction(s.requestThread(), *c)
+		}
+		if IsCompactionStatusOnly(c) {
+			return nil
+		}
+		if c.Kind == CompactionFailed {
+			nu := make(map[string]any, len(update))
+			for k, v := range update {
+				nu[k] = v
+			}
+			content := map[string]any{}
+			if cm, ok := update["content"].(map[string]any); ok {
+				for k, v := range cm {
+					content[k] = v
+				}
+			}
+			content["text"] = "\n\n" + c.Text
+			nu["content"] = content
+			update = nu
+			plain["update"] = nu
+			changed = true
+		}
+	}
+	toolCallID := str(dig(update, "toolCallId"))
+	parent := str(dig(update, "_meta", "claudeCode", "parentToolUseId"))
+	isAsync, _ := dig(update, "_meta", "claudeCode", "toolResponse", "isAsync").(bool)
+	m.mu.Lock()
+	t := m.track()
+	if parent != "" && toolCallID != "" {
+		if len(t.parents) > maxTracked {
+			t.parents = map[string]string{}
+		}
+		t.parents[toolCallID] = parent
+		if sid := str(plain["sessionId"]); sid != "" {
+			if len(t.taskSession) > maxTracked {
+				t.taskSession = map[string]string{}
+			}
+			t.taskSession[parent] = sid
+		}
+	}
+	if isAsync && toolCallID != "" {
+		if len(t.async) > maxTracked {
+			t.async = map[string]bool{}
+		}
+		t.async[toolCallID] = true
+	}
+	parentOf := t.parents[toolCallID]
+	m.mu.Unlock()
+	if w, ok := ReportedWindowFromSessionUpdate(update); ok && h.RecordReportedWindow != nil {
+		if mid := s.CurrentModelID(); mid != "" {
+			h.RecordReportedWindow(ContextWindowKey(s.ProviderID, mid), w)
+		}
+	}
+
+	// The wrapped stream handler: commands, tool results, readable errors.
+	switch str(update["sessionUpdate"]) {
+	case "available_commands_update":
+		var cmds []AvailableCommand
+		if raw, err := json.Marshal(update["availableCommands"]); err == nil {
+			_ = json.Unmarshal(raw, &cmds)
+		}
+		if cmds == nil {
+			cmds = []AvailableCommand{}
+		}
+		m.SetAvailableCommands(s, cmds)
+	case "tool_call_update":
+		name := str(update["title"])
+		if name == "" {
+			name = toolCallID
+		}
+		output := update["rawOutput"]
+		if output == nil {
+			output = update["content"]
+		}
+		status := str(update["status"])
+		if status == "" {
+			status = "completed"
+		}
+		if h.OnToolResult != nil {
+			h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
+				Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf})
+		}
+	}
+	if out := WithReadableToolError(plain); changed || !sameMap(out, plain) {
+		return fromPlain(out)
+	}
+	return n
+}
+
+func sameMap(a, b map[string]any) bool {
+	return len(a) == len(b) && a["update"] != nil && b["update"] != nil &&
+		jsjson.MarshalString(a["update"]) == jsjson.MarshalString(b["update"])
+}
+
+// formatRawInput is formatRawInputForDisplay.
+func formatRawInput(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func findOption(options []any, kinds ...string) map[string]any {
+	for _, k := range kinds {
+		for _, o := range options {
+			if om, ok := o.(map[string]any); ok && om["kind"] == k {
+				return om
+			}
+		}
+	}
+	return nil
+}
+
+func selected(optionID any, meta *jsjson.Object) *jsjson.Object {
+	o := jsjson.Obj("outcome", "selected", "optionId", optionID)
+	if meta != nil && meta.Len() > 0 {
+		o.Set("_meta", meta)
+	}
+	return jsjson.Obj("outcome", o)
+}
+
+var cancelled = func() *jsjson.Object { return jsjson.Obj("outcome", jsjson.Obj("outcome", "cancelled")) }
+
+func metadata(kv ...any) *jsjson.Object {
+	o := jsjson.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		if s, isStr := kv[i+1].(string); isStr && s == "" && kv[i] == "source" {
+			continue
+		}
+		if kv[i+1] == nil {
+			continue
+		}
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}
+
+func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, params map[string]any) (any, error) {
+	tc, _ := params["toolCall"].(map[string]any)
+	toolCallID := str(tc["toolCallId"])
+	toolName := str(tc["title"])
+	if toolName == "" {
+		toolName = str(tc["kind"])
+	}
+	if toolName == "" {
+		toolName = "Unknown Tool"
+	}
+	source, subagent := h.HookContext()
+	thread := s.requestThread()
+	options, _ := params["options"].([]any)
+	result := func(r ToolExecutionResult) {
+		if h.OnToolResult != nil {
+			r.ToolCallID, r.ThreadID, r.ProviderID = toolCallID, thread, s.ProviderID
+			h.OnToolResult(r)
+		}
+	}
+
+	if q := ParsePermissionMeta(params["_meta"]); q != nil {
+		name := str(tc["title"])
+		if name == "" {
+			name = "AskUserQuestion"
+		}
+		result(ToolExecutionResult{ToolName: name, Status: "permission-requested"})
+		if h.RequestUserQuestion == nil {
+			return cancelled(), nil
+		}
+		res, err := h.RequestUserQuestion(ctx, QuestionRequest{Source: q.Source, Questions: q.Questions, ThreadID: thread,
+			Metadata: metadata("providerId", s.ProviderID, "toolCallId", toolCallID, "source", source, "isSubagent", subagent)})
+		if err != nil {
+			return nil, err
+		}
+		if res.Action == "cancel" {
+			return cancelled(), nil
+		}
+		allow := findOption(options, "allow_once", "allow_always")
+		if allow == nil && len(options) > 0 {
+			allow, _ = options[0].(map[string]any)
+		}
+		if allow == nil {
+			return cancelled(), nil
+		}
+		var meta *jsjson.Object
+		if res.Action == "accept" {
+			meta = PermissionOutcomeMeta(q, res.Answers)
+		}
+		return selected(allow["optionId"], meta), nil
+	}
+
+	result(ToolExecutionResult{ToolName: toolName, Status: "permission-requested"})
+	raw := formatRawInput(tc["rawInput"])
+	lines := []string{"ACP requested permission for tool: " + toolName}
+	if k := str(tc["kind"]); k != "" {
+		lines = append(lines, "Kind: "+k)
+	}
+	if raw != "" {
+		// filter(Boolean) drops the '' separator.
+		lines = append(lines, "Input:", raw)
+	}
+	md := metadata("providerId", s.ProviderID, "toolCallId", toolCallID, "toolName", toolName, "kind", tc["kind"], "isSubagent", subagent, "source", source)
+	if h.RequestApproval == nil {
+		return cancelled(), nil
+	}
+	ap, err := h.RequestApproval(ctx, ApprovalRequest{Source: "acp", Title: "Allow ACP Tool Permission?", Message: strings.Join(lines, "\n"),
+		ConfirmLabel: "Allow", CancelLabel: "Deny", Type: "warning", ThreadID: thread, Metadata: md})
+	if err != nil {
+		return nil, err
+	}
+	prefer, fallback := "allow_once", "allow_always"
+	if ap.Action == "allow_always" {
+		prefer, fallback = fallback, prefer
+	}
+	allow := findOption(options, prefer, fallback)
+	reject := findOption(options, "reject_once", "reject_always")
+	decision := &ApprovalDecision{Action: ap.Action, Reason: ap.DenyReason, DecidedAt: m.d.Now().UnixMilli()}
+	switch {
+	case ap.Approved && allow != nil:
+		result(ToolExecutionResult{ToolName: toolName, Status: "approval-responded", ApprovalDecision: decision})
+		m.d.Log("[ACP] Permission approved for %s: %s %s", s.Key, toolName, str(allow["kind"]))
+		return selected(allow["optionId"], nil), nil
+	case !ap.Approved && reject != nil:
+		out := ap.DenyReason
+		if out == "" {
+			out = ap.Reason
+		}
+		result(ToolExecutionResult{ToolName: toolName, Output: nilIfEmpty(out), IsError: true, Status: "permission-denied", ApprovalDecision: decision})
+		m.d.Log("[ACP] Permission denied for %s: %s %s", s.Key, toolName, ap.Reason)
+		return selected(reject["optionId"], nil), nil
+	}
+	out := ap.Reason
+	if ap.Approved {
+		out = "missing-allow-option"
+	}
+	result(ToolExecutionResult{ToolName: toolName, Output: nilIfEmpty(out), IsError: true, Status: "permission-denied", ApprovalDecision: decision})
+	return cancelled(), nil
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func (m *Manager) elicitation(ctx context.Context, s *Session, h UpdateHooks, params any) (any, error) {
+	q := ParseElicitation(params)
+	if q == nil || h.RequestUserQuestion == nil {
+		return jsjson.Obj("action", "decline"), nil
+	}
+	source, subagent := h.HookContext()
+	var toolCallID any
+	if r, ok := asRec(params); ok {
+		if id, _ := r.get("toolCallId").(string); id != "" {
+			toolCallID = id
+		}
+	}
+	res, err := h.RequestUserQuestion(ctx, QuestionRequest{Source: q.Source, Questions: q.Questions, ThreadID: s.requestThread(),
+		Metadata: metadata("providerId", s.ProviderID, "toolCallId", toolCallID, "source", source, "isSubagent", subagent)})
+	if err != nil {
+		return nil, err
+	}
+	switch res.Action {
+	case "cancel", "decline":
+		return jsjson.Obj("action", res.Action), nil
+	}
+	return jsjson.Obj("action", "accept", "content", ElicitationResponseContent(q, res.Answers)), nil
+}

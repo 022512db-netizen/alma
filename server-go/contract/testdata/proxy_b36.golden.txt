@@ -1,0 +1,603 @@
+== responses unknown provider -> 404
+  access-control-allow-origin: *
+  content-length: 123
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"error":{"message":"Provider not found: <MISSING>","type":"invalid_request_error","code":"provider_not_found"}}
+== responses no key -> 401
+  access-control-allow-origin: *
+  content-length: 136
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"error":{"message":"API key is required. Provide it via Authorization header.","type":"authentication_error","code":"missing_api_key"}}
+== responses bad temperature -> 400
+  access-control-allow-origin: *
+  content-length: 192
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"error":{"message":"Invalid request body","details":[{"origin":"number","code":"too_big","maximum":2,"inclusive":true,"path":["temperature"],"message":"Too big: expected number to be <=2"}]}}
+== responses bad input -> 400
+  access-control-allow-origin: *
+  content-length: 365
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"error":{"message":"Invalid request body","details":[{"code":"invalid_union","errors":[[{"expected":"string","code":"invalid_type","path":[],"message":"Invalid input: expected string, received number"}],[{"expected":"array","code":"invalid_type","path":[],"message":"Invalid input: expected array, received number"}]],"path":["input"],"message":"Invalid input"}]}}
+== anthropic unknown provider -> 404
+  access-control-allow-origin: *
+  content-length: 110
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"invalid_request_error","message":"Provider not found: <MISSING>"}}
+== anthropic bad max_tokens -> 400
+  access-control-allow-origin: *
+  content-length: 241
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"origin":"number","code":"too_small","minimum":1,"inclusive":true,"path":["max_tokens"],"message":"Too small: expected number to be >=1"}]}}
+== anthropic bad messages -> 400
+  access-control-allow-origin: *
+  content-length: 253
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"code":"invalid_value","values":["user","assistant"],"path":["messages",0,"role"],"message":"Invalid option: expected one of \"user\"|\"assistant\""}]}}
+== responses stream reasoning+text -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":"be brief","max_output_tokens":300,"metadata":{"k":"v"},"model":"mock-custom","object":"response","output":[],"status":"in_progress","text":{"format":{"type":"json_schema","name":"out","schema":{"type":"object"},"strict":false}},"tool_choice":"auto","tools":[{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"},"opts":{"type":"object"}}},"type":"function","description":"wx"},{"type":"web_search"}],"temperature":0.5,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":"be brief","max_output_tokens":300,"metadata":{"k":"v"},"model":"mock-custom","object":"response","output":[],"status":"in_progress","text":{"format":{"type":"json_schema","name":"out","schema":{"type":"object"},"strict":false}},"tool_choice":"auto","tools":[{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"},"opts":{"type":"object"}}},"type":"function","description":"wx"},{"type":"web_search"}],"temperature":0.5,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_<2>","type":"reasoning","status":"in_progress","content":[],"summary":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"rs_<2>","output_index":0,"content_index":0,"part":{"type":"reasoning_text","text":""},"sequence_number":3}
+  | data: {"type":"response.reasoning_text.delta","item_id":"rs_<2>","output_index":0,"content_index":0,"delta":"think ","sequence_number":4}
+  | data: {"type":"response.reasoning_text.delta","item_id":"rs_<2>","output_index":0,"content_index":0,"delta":"first","sequence_number":5}
+  | data: {"type":"response.reasoning_text.done","item_id":"rs_<2>","output_index":0,"content_index":0,"text":"think first","sequence_number":6}
+  | data: {"type":"response.content_part.done","item_id":"rs_<2>","output_index":0,"content_index":0,"part":{"type":"reasoning_text","text":"think first"},"sequence_number":7}
+  | data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_<2>","type":"reasoning","status":"completed","content":[{"type":"reasoning_text","text":"think first"}],"summary":[]},"sequence_number":8}
+  | data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_<3>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":9}
+  | data: {"type":"response.content_part.added","item_id":"msg_<3>","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":10}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<3>","output_index":1,"content_index":0,"delta":"Paris ","sequence_number":11}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<3>","output_index":1,"content_index":0,"delta":"is ","sequence_number":12}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<3>","output_index":1,"content_index":0,"delta":"cloudy","sequence_number":13}
+  | data: {"type":"response.output_text.done","item_id":"msg_<3>","output_index":1,"content_index":0,"text":"Paris is cloudy","sequence_number":14}
+  | data: {"type":"response.content_part.done","item_id":"msg_<3>","output_index":1,"content_index":0,"part":{"type":"output_text","text":"Paris is cloudy","annotations":[]},"sequence_number":15}
+  | data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_<3>","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Paris is cloudy","annotations":[]}]},"sequence_number":16}
+  | data: {"type":"response.completed","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":"be brief","max_output_tokens":300,"metadata":{"k":"v"},"model":"mock-custom","object":"response","output":[{"id":"rs_<2>","type":"reasoning","status":"completed","content":[{"type":"reasoning_text","text":"think first"}],"summary":[]},{"id":"msg_<3>","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Paris is cloudy","annotations":[]}]}],"status":"completed","text":{"format":{"type":"json_schema","name":"out","schema":{"type":"object"},"strict":false}},"tool_choice":"auto","tools":[{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"},"opts":{"type":"object"}}},"type":"function","description":"wx"},{"type":"web_search"}],"temperature":0.5,"top_p":1,"usage":{"input_tokens":251,"input_tokens_details":{"cached_tokens":0},"output_tokens":7,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":258}},"sequence_number":17}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"system","content":"be brief\n\ndev note"},{"role":"user","content":[{"type":"text","text":"weather?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},{"role":"assistant","content":null,"tool_calls":[{"id":"call_prev","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Rome\"}"}}]},{"role":"tool","content":"sunny","tool_call_id":"call_prev"},{"role":"assistant","content":"It is sunny."},{"role":"user","content":"and Paris?"}],"stream":true,"stream_options":{"include_usage":true},"max_tokens":300,"response_format":{"type":"json_schema","json_schema":{"name":"out","schema":{"type":"object"},"strict":false}},"reasoning_effort":"low","temperature":0.5,"tool_choice":"auto","tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"},"opts":{"type":"object","properties":{},"required":[]}},"required":[]},"description":"wx"}}],"top_p":1}
+== responses stream tool call -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":{"type":"function","name":"get_weather"},"tools":[{"name":"get_weather","strict":true,"type":"function"}],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":{"type":"function","name":"get_weather"},"tools":[{"name":"get_weather","strict":true,"type":"function"}],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"checking","sequence_number":4}
+  | data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_<3>","call_id":"call_3","name":"get_weather","arguments":""},"sequence_number":5}
+  | data: {"type":"response.function_call_arguments.delta","item_id":"fc_<3>","output_index":1,"delta":"{\"city\":","sequence_number":6}
+  | data: {"type":"response.function_call_arguments.delta","item_id":"fc_<3>","output_index":1,"delta":"\"Paris\"}","sequence_number":7}
+  | data: {"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","id":"fc_<4>","call_id":"call_4","name":"get_time","arguments":""},"sequence_number":8}
+  | data: {"type":"response.function_call_arguments.delta","item_id":"fc_<4>","output_index":2,"delta":"{\"tz\":","sequence_number":9}
+  | data: {"type":"response.function_call_arguments.delta","item_id":"fc_<4>","output_index":2,"delta":"\"CET\"}","sequence_number":10}
+  | data: {"type":"response.function_call_arguments.done","item_id":"fc_<4>","output_index":2,"arguments":"{\"tz\":\"CET\"}","sequence_number":11}
+  | data: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","id":"fc_<4>","call_id":"call_4","name":"get_time","arguments":"{\"tz\":\"CET\"}","status":"completed"},"sequence_number":12}
+  | data: {"type":"response.completed","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"checking","annotations":[]}]},{"type":"function_call","id":"fc_<3>","call_id":"call_3","name":"get_weather","arguments":"{\"city\":\"Paris\"}"},{"type":"function_call","id":"fc_<4>","call_id":"call_4","name":"get_time","arguments":"{\"tz\":\"CET\"}","status":"completed"}],"status":"completed","tool_choice":{"type":"function","name":"get_weather"},"tools":[{"name":"get_weather","strict":true,"type":"function"}],"temperature":1,"top_p":1,"usage":{"input_tokens":79,"input_tokens_details":{"cached_tokens":0},"output_tokens":11,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":90}},"sequence_number":13}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"call it"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"tool_choice":{"type":"function","function":{"name":"get_weather"}},"tools":[{"type":"function","function":{"name":"get_weather","parameters":{},"strict":true}}],"top_p":1}
+== responses non-stream -> 200
+  access-control-allow-origin: *
+  content-length: 616
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"plain answer","annotations":[]}]}],"status":"completed","tool_choice":"auto","tools":[],"temperature":1,"top_p":0.5,"usage":{"input_tokens":7,"input_tokens_details":{"cached_tokens":0},"output_tokens":3,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":10}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"no model given"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":0.5}
+== responses stream in-stream error -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"half ","sequence_number":4}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"way","sequence_number":5}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"upstream blew up mid-stream"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"half way","annotations":[]}]}],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":6}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream cut -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"half ","sequence_number":4}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"way","sequence_number":5}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"terminated"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"half way","annotations":[]}]}],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":6}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream truncated -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"half ","sequence_number":4}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"way","sequence_number":5}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"Upstream stream ended before a finish reason"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"half way","annotations":[]}]}],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":6}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses non-stream truncated -> 200
+  access-control-allow-origin: *
+  content-length: 684
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"created_at":<T>,"error":{"code":"server_error","message":"Upstream stream ended before a finish reason"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"half way","annotations":[]}]}],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream malformed -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"half ","sequence_number":4}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"way","sequence_number":5}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"Unexpected token 'o', \"{\"this is\": not json\" is not valid JSON"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"half way","annotations":[]}]}],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":6}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream upstream 400 -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"400 bad request upstream"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":2}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses non-stream upstream 404 text -> 200
+  access-control-allow-origin: *
+  content-length: 479
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"created_at":<T>,"error":{"code":"server_error","message":"404 no such thing"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream upstream 500 retried -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"in_progress","content":[]},"sequence_number":2}
+  | data: {"type":"response.content_part.added","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":3}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"third ","sequence_number":4}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"time ","sequence_number":5}
+  | data: {"type":"response.output_text.delta","item_id":"msg_<2>","output_index":0,"content_index":0,"delta":"lucky","sequence_number":6}
+  | data: {"type":"response.output_text.done","item_id":"msg_<2>","output_index":0,"content_index":0,"text":"third time lucky","sequence_number":7}
+  | data: {"type":"response.content_part.done","item_id":"msg_<2>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"third time lucky","annotations":[]},"sequence_number":8}
+  | data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_<2>","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"third time lucky","annotations":[]}]},"sequence_number":9}
+  | data: {"type":"response.completed","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[{"id":"msg_<2>","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"third time lucky","annotations":[]}]}],"status":"completed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":37,"input_tokens_details":{"cached_tokens":0},"output_tokens":4,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":41}},"sequence_number":10}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+  upstream[1] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=1
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+  upstream[2] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=2
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== responses stream upstream 429 exhausted -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | data: {"type":"response.created","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":0}
+  | data: {"type":"response.in_progress","response":{"created_at":<T>,"error":null,"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"in_progress","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":1}
+  | data: {"type":"response.failed","response":{"created_at":<T>,"error":{"code":"server_error","message":"429 still"},"id":"resp_<1>","instructions":null,"max_output_tokens":null,"metadata":null,"model":"mock-custom","object":"response","output":[],"status":"failed","tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}},"sequence_number":2}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+  upstream[1] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=1
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+  upstream[2] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=2
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
+== anthropic stream rich -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\"city\":\"Paris\"}"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":205,"output_tokens":4}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"system","content":"sys one\nsys two\n\nIMPORTANT: Your response must start with \"{\" and be valid JSON."},{"role":"user","content":[{"type":"text","text":"weather?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},{"role":"assistant","content":"checking","tool_calls":[{"id":"toolu_prev","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Rome\"}"}}]},{"role":"tool","tool_call_id":"toolu_prev","content":"sunny"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":16384,"temperature":0.2,"top_p":0.9,"stop":["END"],"tools":[{"type":"function","function":{"name":"get_weather","description":"wx","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}],"tool_choice":"required"}
+== anthropic stream tool calls -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"on "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"it"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call_14","name":"get_weather","input":{}}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\":"}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"Paris\"}"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":1}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"call_15","name":"get_time","input":{}}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"}"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":2}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"tool_use","stop_sequence":null},"usage":{"input_tokens":78,"output_tokens":8}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"go"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object"}}}],"tool_choice":{"type":"function","function":{"name":"get_weather"}}}
+== anthropic non-stream -> 200
+  access-control-allow-origin: *
+  content-length: 303
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"id":"msg_<1>","type":"message","role":"assistant","content":[{"type":"text","text":"hello"},{"type":"tool_use","id":"call_17","name":"f","input":{"a":1}}],"model":"mock-custom","stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":4,"output_tokens":2}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":64}
+== anthropic stream reasoning only -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"max_tokens","stop_sequence":null},"usage":{"input_tokens":37,"output_tokens":1}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic stream in-stream error -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"way"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"upstream blew up mid-stream"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic stream cut -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"way"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"terminated"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic stream truncated -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"way"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"Upstream stream ended before a finish reason"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic non-stream truncated -> 200
+  access-control-allow-origin: *
+  content-length: 245
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"id":"msg_<1>","type":"message","role":"assistant","content":[{"type":"text","text":"half way"}],"model":"mock-custom","stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":24,"output_tokens":2}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"max_completion_tokens":64}
+== anthropic stream malformed -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"way"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"Unexpected token 'o', \"{\"this is\": not json\" is not valid JSON"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic stream upstream 401 -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"401 bad key"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic non-stream upstream 422 -> 500
+  access-control-allow-origin: *
+  content-length: 83
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"api_error","message":"422 status code (no body)"}}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"max_completion_tokens":64}
+== anthropic stream upstream 500 retried -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-custom","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"second "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"time"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":37,"output_tokens":3}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+  upstream[1] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=1
+    {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+== anthropic not-chat fallback -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<2>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"via "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"responses"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":43,"output_tokens":4}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
+    {"model":"mock-resp-only","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
+  upstream[1] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== anthropic cached responses route -> 200
+  access-control-allow-origin: *
+  content-length: 252
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"id":"msg_<1>","type":"message","role":"assistant","content":[{"type":"text","text":"cached route"}],"model":"mock-resp-only","stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":43,"output_tokens":3}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":false}
+== via responses stream tool calls -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"on "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"it"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call_28","name":"get_weather","input":{}}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\":"}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"Paris\"}"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":1}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":5,"output_tokens":3}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream failed -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"words"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"upstream fell over"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream truncated -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"words"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"Upstream stream ended before response.completed"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream cut -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"words"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"terminated"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream malformed -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"words"}}
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"Upstream stream ended before response.completed"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream upstream 400 -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: error
+  | data: {"type":"error","error":{"type":"api_error","message":"Responses API error: 400 {\"error\":{\"code\":null,\"message\":\"bad request upstream\",\"type\":\"invalid_request_error\"}}\n"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses stream upstream 500 retried -> 200
+  access-control-allow-origin: *
+  cache-control: no-cache
+  content-type: text/event-stream
+  x-powered-by: Express
+  | event: message_start
+  | data: {"type":"message_start","message":{"id":"msg_<1>","type":"message","role":"assistant","content":[],"model":"mock-resp-only","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+  | event: content_block_start
+  | data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"second "}}
+  | event: content_block_delta
+  | data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"time"}}
+  | event: content_block_stop
+  | data: {"type":"content_block_stop","index":0}
+  | event: message_delta
+  | data: {"type":"message_delta","delta":{"type":"message_delta","stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":43,"output_tokens":3}}
+  | event: message_stop
+  | data: {"type":"message_stop"}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+  upstream[1] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
+== via responses non-stream upstream 404 -> 500
+  access-control-allow-origin: *
+  content-length: 96
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"api_error","message":"Responses API error: 404 no such thing"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":false}
+== via responses non-stream malformed -> 500
+  access-control-allow-origin: *
+  content-length: 115
+  content-type: application/json; charset=utf-8
+  etag: <etag>
+  x-powered-by: Express
+  {"type":"error","error":{"type":"api_error","message":"Unexpected token '<', \"<html>defi\"... is not valid JSON"}}
+  upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
+    {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":false}

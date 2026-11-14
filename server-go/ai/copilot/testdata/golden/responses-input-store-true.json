@@ -1,0 +1,74 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_z"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 9
+      },
+      "outputTokens": {
+        "total": 2
+      },
+      "raw": {
+        "input_tokens": 9,
+        "output_tokens": 2
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_1"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "stopSequences"
+      },
+      {
+        "type": "unsupported",
+        "feature": "reasoningEffort",
+        "details": "reasoningEffort is not supported for non-reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "reasoningSummary",
+        "details": "reasoningSummary is not supported for non-reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "serviceTier",
+        "details": "flex processing is only available for o3, o4-mini, and gpt-5 models"
+      }
+    ],
+    "response": {
+      "id": "resp_1",
+      "timestamp": "2023-11-14T22:30:00.000Z",
+      "modelId": "gpt-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q1\"}]},{\"type\":\"item_reference\",\"id\":\"rs_a\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Answer.\"}],\"id\":\"msg_a\"},{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\",\"id\":\"fc_a\"},{\"type\":\"function_call_output\",\"call_id\":\"call_a\",\"output\":\"cold\"},{\"type\":\"function_call_output\",\"call_id\":\"call_b\",\"output\":\"no\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q2\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,aGVsbG8=\",\"detail\":\"low\"},{\"type\":\"input_file\",\"file_url\":\"https://example.com/doc.pdf\"}]}],\"text\":{\"format\":{\"type\":\"json_object\"}},\"max_tool_calls\":3,\"metadata\":{\"k\":\"v\"},\"user\":\"u-2\"}"
+    }
+  ]
+}

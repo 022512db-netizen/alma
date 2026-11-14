@@ -1,0 +1,52 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello from Azure"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 4,
+        "noCache": 4,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 3,
+        "text": 3,
+        "reasoning": 0
+      },
+      "raw": {
+        "prompt_tokens": 4,
+        "completion_tokens": 3,
+        "total_tokens": 7
+      }
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "warnings": [],
+    "response": {
+      "id": "chatcmpl-az",
+      "timestamp": "2024-03-25T09:06:44.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://myres.openai.azure.com/openai/deployments/gpt-4o-deploy/chat/completions?api-version=2025-03-01-preview",
+      "headers": {
+        "api-key": "az-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/azure/4.0.16 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o-deploy\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}]}"
+    }
+  ]
+}

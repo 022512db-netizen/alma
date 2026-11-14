@@ -1,0 +1,175 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_1",
+      "timestamp": "2023-11-14T22:30:00.000Z",
+      "modelId": "gpt-5"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_1:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": "enc-1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_1:0",
+      "delta": "First.",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_1:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": "enc-1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_1:1",
+      "delta": "Second.",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_1:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": "enc-1-final"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_1:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": "enc-1-final"
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "msg_1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_1"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_1",
+      "delta": "Checking "
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_1",
+      "delta": "SF."
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "0000000000000000",
+      "url": "https://example.com/w",
+      "title": "Weather"
+    },
+    {
+      "type": "text-end",
+      "id": "msg_1"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_r1",
+      "toolName": "get_weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_r1",
+      "delta": "{\"city\":"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_r1",
+      "delta": "\"SF\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_r1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_r1",
+      "toolName": "get_weather",
+      "input": "{\"city\":\"SF\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_1"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 20,
+          "noCache": 16,
+          "cacheRead": 4
+        },
+        "outputTokens": {
+          "total": 50,
+          "reasoning": 30
+        },
+        "raw": {
+          "input_tokens": 20,
+          "output_tokens": 50,
+          "total_tokens": 70
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_1",
+          "serviceTier": "default"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Weather in SF?\"}]}],\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"reasoning\":{\"effort\":\"medium\",\"summary\":\"auto\"},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":false}],\"stream\":true}"
+    }
+  ]
+}

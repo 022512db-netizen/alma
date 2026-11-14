@@ -1,0 +1,31 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {"role": "system", "content": "Be brief."},
+      {"role": "user", "content": [{"type": "text", "text": "Hello"}]}
+    ],
+    "temperature": 0.5,
+    "topP": 0.9,
+    "maxOutputTokens": 100,
+    "topK": 3,
+    "seed": 7,
+    "presencePenalty": 0.1,
+    "frequencyPenalty": 0.2,
+    "stopSequences": ["END"],
+    "headers": {"x-extra": "1"}
+  },
+  "response": {
+    "headers": {"content-type": "application/json", "x-request-id": "req_1"},
+    "json": {
+      "id": "resp_1", "object": "response", "created_at": 1741257730, "status": "completed",
+      "model": "gpt-4o-2024-08-06", "service_tier": "default",
+      "output": [
+        {"id": "msg_1", "type": "message", "status": "completed", "role": "assistant",
+         "content": [{"type": "output_text", "text": "Hi there!", "annotations": []}]}
+      ],
+      "incomplete_details": null,
+      "usage": {"input_tokens": 12, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 5, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 17}
+    }
+  }
+}

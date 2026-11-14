@@ -1,0 +1,27 @@
+{"type":"user","uuid":"u1","message":{"role":"user","content":"hello"}}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<command-name>/skills</command-name>\n<command-message>skills</command-message>\n<command-args></command-args>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c1","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<local-command-stdout>Skills\n  review · Review a change\n  deploy · Ship it</local-command-stdout>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"o1","isMeta":false,"sessionId":"sess"}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c2","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<local-command-stdout>\u001b[1mContext Usage\u001b[22m\n\u001b[38;2;136;136;136m⛁ ⛀ \u001b[39m 12k/200k tokens\u001b]8;;https://x\u0007link\u001b]8;;\u0007</local-command-stdout>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"o2","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c3","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<local-command-stdout></local-command-stdout>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"o3","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c4","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"<local-command-stderr>boom</local-command-stderr>","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c5","isMeta":false,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":"meta one","level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c6","isMeta":true,"sessionId":"sess"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"local_command","content":42,"level":"info","timestamp":"2026-10-30T09:00:00.000Z","uuid":"c7","isMeta":false,"sessionId":"sess"}
+{"type":"system","subtype":"informational","uuid":"i1","level":"warning","content":"Unknown command: /chat-sse","isMeta":false}
+{"type":"system","subtype":"informational","uuid":"i2","level":"warning","content":"Args from unknown skill: 接口做的很差","isMeta":false}
+{"type":"system","subtype":"informational","uuid":"i3","level":"info","content":"Something routine","isMeta":false}
+{"type":"system","subtype":"informational","uuid":"i4","level":"error","content":"\u001b[31m  failed  \u001b[0m","isMeta":false,"timestamp":"2026-10-30T09:01:00.000Z"}
+{"type":"system","subtype":"informational","uuid":"i5","level":"error","content":"side","isMeta":false,"isSidechain":true}
+{"type":"user","uuid":"u2","message":{"role":"user","content":"<command-name>/cost</command-name>\n<command-args></command-args>"}}
+{"type":"user","uuid":"u3","message":{"role":"user","content":"<local-command-stdout>Total cost: $0.12</local-command-stdout>"}}
+{"type":"system","subtype":"turn_duration","uuid":"d1","durationMs":1000}
+{"type":"system","subtype":"away_summary","uuid":"r1","content":"  Shipped 0.4.257; next I'll check the build. (disable recaps in /config) ","timestamp":"2026-10-30T10:00:00.000Z"}
+{"type":"system","subtype":"away_summary","uuid":"r2","isSidechain":true,"content":"a subagent's"}
+{"type":"system","subtype":"away_summary","uuid":"r3","content":" (disable recaps in /config)"}
+{"type":"user","uuid":"c8","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."}}
+{"type":"user","uuid":"c9","isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"internal"}}
+{"type":"user","uuid":"u4","message":{"role":"user","content":"next"}}
+{"type":"user","uuid":"u5","message":{"role":"user","content":"<task-notification>\n<summary>Background command \"a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;\" completed (exit code 0)</summary>\n</task-notification>"}}

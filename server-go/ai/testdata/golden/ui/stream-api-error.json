@@ -1,0 +1,37 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": []
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": []
+      }
+    ]
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"error\",\"errorText\":\"An error occurred.\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [],
+  "readErrors": [
+    {
+      "name": "Error",
+      "message": "An error occurred."
+    }
+  ],
+  "readError": {
+    "name": "Error",
+    "message": "An error occurred."
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

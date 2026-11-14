@@ -1,0 +1,132 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_1",
+          "state": "input-available",
+          "input": {
+            "city": "SF"
+          }
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "tool-weather",
+            "toolCallId": "call_1",
+            "state": "input-available",
+            "input": {
+              "city": "SF"
+            }
+          }
+        ]
+      }
+    ],
+    "finishReason": "tool-calls"
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"tool-input-start\",\"toolCallId\":\"call_1\",\"toolName\":\"weather\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_1\",\"inputTextDelta\":\"{\\\"city\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_1\",\"inputTextDelta\":\"\\\":\\\"SF\\\"}\"}\n\ndata: {\"type\":\"tool-input-available\",\"toolCallId\":\"call_1\",\"toolName\":\"weather\",\"input\":{\"city\":\"SF\"}}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"tool-calls\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_1",
+          "state": "input-streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_1",
+          "state": "input-streaming",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_1",
+          "state": "input-streaming",
+          "input": {
+            "city": "SF"
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_1",
+          "state": "input-available",
+          "input": {
+            "city": "SF"
+          }
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "weather",
+          "input": {
+            "city": "SF"
+          }
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

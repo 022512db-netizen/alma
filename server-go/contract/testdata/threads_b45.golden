@@ -1,0 +1,35 @@
+clear none 200 {"cleared":null}
+clear none ws {"goal":null,"threadId":"<t>"}
+goal set metadata.goal {"condition":"ct-b45 goal","setAt":<t>,"turnsEvaluated":0}
+goal set metadata.loop null
+goal set metadata.ctKeep true
+clear 200 {"cleared":"ct-b45 goal"}
+clear ws {"goal":null,"threadId":"<t>"}
+goal cleared metadata.goal null
+goal cleared metadata.loop null
+goal cleared metadata.ctKeep true
+goal after 200 {"goal":null,"active":false}
+clear missing 200 {"cleared":null}
+loop blank 400 {"error":"prompt is required"}
+loop null 400 {"error":"prompt is required"}
+loop missing 404 {"error":"thread not found"}
+loop lead 200 {"loop":{"prompt":"ct-b45 check","intervalMs":900000,"startedAt":<t>,"iterations":0},"interval":"15m"}
+loop lead ws {"loop":{"intervalMs":900000,"iterations":0,"prompt":"ct-b45 check","startedAt":<t>},"threadId":"<t>"}
+loop set metadata.goal null
+loop set metadata.loop {"intervalMs":900000,"iterations":0,"prompt":"ct-b45 check","startedAt":<t>}
+loop set metadata.ctKeep true
+loop trail 200 {"loop":{"prompt":"ct-b45 poll","intervalMs":10800000,"startedAt":<t>,"iterations":0},"interval":"3h"}
+loop given 200 {"loop":{"prompt":"ct-b45 poll","intervalMs":180000,"startedAt":<t>,"iterations":0},"interval":"3m"}
+loop number 200 {"loop":{"prompt":"7","intervalMs":60000,"startedAt":<t>,"iterations":0},"interval":"1m"}
+loop bare 200 {"loop":{"prompt":"2d","intervalMs":86400000,"startedAt":<t>,"iterations":0},"interval":"1d"}
+loop huge 200 {"loop":{"prompt":"ct-b45 x","intervalMs":86400000,"startedAt":<t>,"iterations":0},"interval":"1d"}
+loop words 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0},"interval":"1m"}
+loop get 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0},"active":true}
+stop 200 {"stopped":"5mins ct-b45"}
+stop ws {"loop":{"intervalMs":60000,"iterations":0,"prompt":"5mins ct-b45","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"threadId":"<t>"}
+loop stopped metadata.goal null
+loop stopped metadata.loop {"intervalMs":60000,"iterations":0,"prompt":"5mins ct-b45","startedAt":<t>,"stoppedAt":<t>,"stoppedReason":"stopped by user"}
+loop stopped metadata.ctKeep true
+stop again 200 {"stopped":"5mins ct-b45"}
+stop missing 200 {"stopped":null}
+loop after 200 {"loop":{"prompt":"5mins ct-b45","intervalMs":60000,"startedAt":<t>,"iterations":0,"stoppedAt":<t>,"stoppedReason":"stopped by user"},"active":false}

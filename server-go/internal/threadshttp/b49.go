@@ -1,0 +1,686 @@
+package threadshttp
+
+// B49: GET /api/threads/:threadId/context-usage in Go (server.ts
+// getThreadContextUsage): the active path (readThread, getThreadWithMessages'
+// pure read), compaction-view.ts buildEffectiveMessages, token-counter.ts's
+// estimator and the stored-usage scan. The window (resolveModelCapabilities
+// clamped by effectiveContextWindow's observed rejections), the thread's
+// fixed overhead and wire ratio (Node's memory first) and the host time
+// zone come from one threads-rt op, `context-gauge`.
+//
+// Node keeps a read readThread defers, a part or field JavaScript would
+// coerce or throw on, a time zone Go cannot read as ICU does, a reply
+// excerpt replyExcerpt would still clean, and a usage that is not numbers.
+
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	"math"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func registerB49(r *router.Registry, s *Service) {
+	r.Handle(http.MethodGet, "/api/threads/:threadId/context-usage", Group, false, s.contextUsage)
+}
+
+// effMsg is one effective (LLM-facing) message: its parts, or none
+// (parts not an array: the estimator counts 0).
+type effMsg struct {
+	parts    []any
+	hasParts bool
+}
+
+// effRow is the part of a stored row buildEffectiveMessages reads.
+type effRow struct {
+	id, role, createdAt string
+	meta                *jsonx.Object
+	parts               []any
+	hasParts            bool // an array (falsy parts read as none)
+}
+
+func textPart(text string) *jsonx.Object {
+	p := jsonx.NewObject()
+	p.Set("type", "text")
+	p.Set("text", text)
+	return p
+}
+
+// buildEffective is compaction-view.ts buildEffectiveMessages over rows,
+// reduced to what the estimator reads (the parts; order does not change a
+// sum). hostZone is formatSentAtLocal's default zone.
+func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
+	var messages []*effMsg
+	slotOpen := false
+	openCovered := map[string]bool{}
+	var lastSummary *effMsg
+	var lastCovered map[string]bool
+	for _, row := range rows {
+		meta := row.meta
+		if jsonx.Truthy(meta.Val("isCompacted")) {
+			slotOpen = true
+			openCovered[row.id] = true
+			continue
+		}
+		if jsonx.Truthy(meta.Val("isCompactionIndicator")) {
+			summary := summaryOf(meta)
+			covered := openCovered
+			openCovered = map[string]bool{}
+			isRerun := false
+			if ids, ok := meta.Val("compactedMessageIds").([]any); ok && !slotOpen && lastSummary != nil && len(ids) > 0 {
+				isRerun = true
+				for _, v := range ids {
+					if s, ok := v.(string); !ok || !lastCovered[s] {
+						isRerun = false
+						break
+					}
+				}
+			}
+			if isRerun {
+				if summary != nil {
+					*lastSummary = *summary // replaced in place
+				}
+				continue
+			}
+			if summary != nil {
+				messages = append(messages, summary)
+				lastSummary, lastCovered = summary, covered
+			}
+			slotOpen = false
+			continue
+		}
+		before, partial := partialOffset(meta)
+		if !partial {
+			m, err := pushRow(row, row.parts, row.hasParts, hostZone)
+			if err != nil {
+				return nil, err
+			}
+			messages = append(messages, m)
+			continue
+		}
+		slotOpen = true
+		openCovered[row.id] = true
+		if before >= float64(len(row.parts)) {
+			continue
+		}
+		tail := row.parts[int(before):]
+		if row.role == "assistant" && !hasContentParts(tail) {
+			continue
+		}
+		m, err := pushRow(row, tail, true, hostZone)
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, m)
+	}
+	return messages, nil
+}
+
+func summaryOf(meta *jsonx.Object) *effMsg {
+	s, ok := meta.Val("compactionSummary").(string)
+	if !ok || jsonx.TrimJS(s) == "" {
+		return nil
+	}
+	text := "<context_from_earlier_conversation>\n" + s + "\n</context_from_earlier_conversation>"
+	return &effMsg{parts: []any{textPart(text)}, hasParts: true}
+}
+
+// partialOffset is partialCompactionOffset: floor of a positive finite
+// compactedPartsBefore on a non-indicator row (an indicator returned before).
+func partialOffset(meta *jsonx.Object) (float64, bool) {
+	raw, ok := meta.Val("compactedPartsBefore").(float64)
+	if !ok || math.IsInf(raw, 0) || math.IsNaN(raw) || raw <= 0 {
+		return 0, false
+	}
+	return math.Floor(raw), true
+}
+
+// hasContentParts is assistant-content.ts hasAssistantContentParts.
+func hasContentParts(parts []any) bool {
+	for _, p := range parts {
+		o, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		typ, ok := o.Val("type").(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case typ == "text":
+			if t, ok := o.Val("text").(string); ok && jsonx.TrimJS(t) != "" {
+				return true
+			}
+		case typ == "file", typ == "dynamic-tool", strings.HasPrefix(typ, "tool-"):
+			return true
+		}
+	}
+	return false
+}
+
+var dispatchRunID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+const busyNote = "[This message arrived while you were busy with another turn. It was not part of that turn and is handled on its own, outside your turns: it gets a reply of its own and, if it asks for work, a background run whose result is posted in this conversation, quoting it. It is not missed — don't answer it or start it again. Asked about it, say it is being handled; `alma personal runs` lists the runs.]"
+
+// busyDispatch is compaction-view.ts busyDispatchNote.
+func busyDispatch(meta *jsonx.Object) string {
+	runID, ok := meta.Val("personalDispatch").(string)
+	if !ok || !dispatchRunID.MatchString(runID) {
+		if meta.Val("personalBusy") != true {
+			return ""
+		}
+		return busyNote
+	}
+	return "[This message arrived while you were busy with another turn. It was not part of that turn: it was handed to background run " + runID +
+		", which works on it on its own and posts its result in this conversation, quoting this message. It is not missed — don't start it again. Asked about it before that result is in, say it is being worked on; `alma personal run " +
+		runID + "` shows where it is.]"
+}
+
+// replyNote is replyContextText(normalizeReplyTo(v)), "" when there is no
+// valid replyTo. An excerpt replyExcerpt would change is errDefer.
+func replyNote(v any) (string, error) {
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return "", nil // falsy, a primitive; an array has no messageId
+	}
+	str := func(k string) string {
+		s, _ := o.Val(k).(string)
+		return jsonx.TrimJS(s)
+	}
+	messageID, threadID := str("messageId"), str("threadId")
+	if messageID == "" || utf16Len(messageID) > 200 || utf16Len(threadID) > 200 || strings.HasPrefix(messageID, "optimistic-") {
+		return "", nil
+	}
+	excerpt, _ := o.Val("excerpt").(string)
+	if !cleanExcerpt(excerpt) {
+		return "", errDefer
+	}
+	whose := "their own earlier message"
+	if o.Val("role") != "user" {
+		whose = "your (the assistant’s) earlier message"
+	}
+	body := excerpt
+	if body == "" {
+		body = "(no text — an attachment or tool output)"
+	}
+	return "[The user is replying to " + whose + " (message id " + messageID + "). Quoted excerpt:\n> " + body + "\n\"This\"/\"that\" in their message refers to the quoted message.]", nil
+}
+
+// cleanExcerpt: replyExcerpt(s) is s for certain — one line, nothing its
+// patterns strip, single ASCII spaces, at most REPLY_EXCERPT_MAX units.
+func cleanExcerpt(s string) bool {
+	if s == "" {
+		return true
+	}
+	if utf16Len(s) > 280 || strings.ContainsAny(s, "<`") || strings.Contains(s, "@[") {
+		return false
+	}
+	if s[0] == ' ' || s[len(s)-1] == ' ' || strings.Contains(s, "  ") || strings.ContainsAny(s[:1], "#>-*+0123456789") {
+		return false
+	}
+	for _, r := range s {
+		if r != ' ' && jsonx.TrimJS(string(r)) == "" {
+			return false // a JavaScript \s other than a space
+		}
+	}
+	return true
+}
+
+// pushRow is compaction-view.ts pushRow: the dispatch and reply notes and,
+// on a user row, the sent-at line (readThread's rows have a strict-ISO
+// createdAt).
+func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, error) {
+	var notes []any
+	if row.role == "user" {
+		if n := busyDispatch(row.meta); n != "" {
+			notes = append(notes, textPart(n))
+		}
+		n, err := replyNote(row.meta.Val("replyTo"))
+		if err != nil {
+			return nil, err
+		}
+		if n != "" {
+			notes = append(notes, textPart(n))
+		}
+	}
+	if len(notes) > 0 {
+		parts = append(notes, parts...)
+		hasParts = true
+	}
+	if row.role != "user" {
+		return &effMsg{parts: parts, hasParts: hasParts}, nil
+	}
+	zone, _ := row.meta.Val("sentAtTimeZone").(string)
+	local, err := sentAtLocal(row.createdAt, zone, hostZone)
+	if err != nil {
+		return nil, err
+	}
+	line := "[Message sent-at: " + local + " (= " + row.createdAt + "); message time is not event/due/completion time.]"
+	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true}, nil
+}
+
+var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
+
+// localIn is formatSentAtLocal's tryFormat for one zone; ok=false when the
+// zone is not one Go reads as ICU would.
+func localIn(at time.Time, zone string) (string, bool) {
+	if !zoneName.MatchString(zone) || zone == "Local" {
+		return "", false
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return "", false
+	}
+	t := at.In(loc)
+	_, off := t.Zone()
+	if off%60 != 0 || t.Year() < 1000 || t.Year() > 9999 {
+		return "", false // ICU writes seconds; a short or long year
+	}
+	sign := "+"
+	if off < 0 {
+		sign, off = "-", -off
+	}
+	offset := fmt.Sprintf("UTC%s%02d:%02d", sign, off/3600, off%3600/60)
+	return t.Format("2006-01-02 15:04:05 Mon") + " (" + zone + ", " + offset + ")", true
+}
+
+// sentAtLocal is formatSentAtLocal(iso, zone) with the host zone Node
+// reported; a zone Go cannot read as ICU does is errDefer.
+func sentAtLocal(iso, zone, hostZone string) (string, error) {
+	at, err := time.Parse(isoLayout, iso)
+	if err != nil {
+		return "", errDefer
+	}
+	if zone != "" {
+		local, ok := localIn(at, zone)
+		if !ok {
+			return "", errDefer // ICU may still read it
+		}
+		return local + " sender local time", nil
+	}
+	local, ok := localIn(at, hostZone)
+	if !ok {
+		return "", errDefer
+	}
+	return local + " host local time; sender timezone not recorded", nil
+}
+
+// ---- the estimator (token-counter.ts) -------------------------------------
+
+var binaryKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true, "data": true}
+
+var imagePlaceholder = strings.Repeat("I", 1600*4)
+
+func base64ish(s string) bool {
+	if len(s) > 256 {
+		s = s[:256] // ASCII-only class: a non-ASCII byte fails either way
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// withPlaceholders is stringifyWithBinaryPlaceholders' replacer applied to
+// a copy.
+func withPlaceholders(v any, key string) any {
+	switch x := v.(type) {
+	case string:
+		if binaryKeys[key] && utf16Len(x) > 4000 && base64ish(x) {
+			return imagePlaceholder
+		}
+		return x
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = withPlaceholders(e, "")
+		}
+		return out
+	case *jsonx.Object:
+		out := jsonx.NewObject()
+		for _, k := range x.Keys() {
+			out.Set(k, withPlaceholders(x.Val(k), k))
+		}
+		return out
+	}
+	return v
+}
+
+// jsText is `x || ""` for a value that is concatenated: a non-string truthy
+// value is errDefer (String() coercion).
+func jsText(v any) (string, bool, error) {
+	if !jsonx.Truthy(v) {
+		return "", false, nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", false, errDefer
+	}
+	return s, true, nil
+}
+
+func orText(o *jsonx.Object, keys ...string) (string, error) {
+	for _, k := range keys {
+		s, ok, err := jsText(o.Val(k))
+		if err != nil || ok {
+			return s, err
+		}
+	}
+	return "", nil
+}
+
+func nullish(v any, has bool) bool { return !has || v == nil }
+
+// pick is `a ?? b ?? c`.
+func pick(o *jsonx.Object, keys ...string) any {
+	for _, k := range keys {
+		if v, has := o.Get(k); !nullish(v, has) {
+			return v
+		}
+	}
+	return nil
+}
+
+// partText is extractTextFromPart; errDefer where Node throws or coerces.
+func partText(p any) (string, error) {
+	if !jsonx.Truthy(p) {
+		return "", nil
+	}
+	o, ok := jsonx.AsObject(p)
+	if !ok {
+		return "", errDefer // part.type.startsWith throws
+	}
+	typ, ok := o.Val("type").(string)
+	if !ok {
+		return "", errDefer
+	}
+	switch {
+	case typ == "text":
+		return orText(o, "text")
+	case typ == "reasoning":
+		return orText(o, "reasoning", "text")
+	case strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool":
+		callID, err := orText(o, "toolCallId", "toolInvocationId")
+		if err != nil {
+			return "", err
+		}
+		name, err := orText(o, "toolName")
+		if err != nil {
+			return "", err
+		}
+		args, result := "", ""
+		switch a := pick(o, "args", "input", "rawInput").(type) {
+		case nil:
+		case string:
+			args = a
+		default:
+			args = jsonx.MarshalString(a)
+		}
+		switch r := pick(o, "result", "output", "errorText").(type) {
+		case nil:
+		case string:
+			result = r
+		default:
+			result = jsonx.MarshalString(withPlaceholders(r, ""))
+		}
+		return callID + " " + name + " " + args + " " + result, nil
+	case typ == "file":
+		data := o.Val("file")
+		if !jsonx.Truthy(data) {
+			data = o.Val("data")
+		}
+		s, _ := data.(string)
+		return strings.Repeat("F", (utf16Len(s)+3)/4), nil
+	case strings.HasPrefix(typ, "source"):
+		src, ok := jsonx.AsObject(o.Val("source"))
+		if !ok {
+			return "", nil // a primitive's .title is undefined
+		}
+		return orText(src, "title", "url")
+	}
+	return "", nil
+}
+
+func isCJK(r rune) bool {
+	return r >= 0x4e00 && r <= 0x9fff || r >= 0x3400 && r <= 0x4dbf || r >= 0x3040 && r <= 0x309f || r >= 0x30a0 && r <= 0x30ff || r >= 0xac00 && r <= 0xd7af
+}
+
+// textTokens is estimateTokensFromText.
+func textTokens(s string) int {
+	cjk, units := 0, 0
+	for _, r := range s {
+		if isCJK(r) {
+			cjk++
+		}
+		units += utf16.RuneLen(r)
+	}
+	return (cjk+1)/2 + (units-cjk+3)/4
+}
+
+// estimate is estimateTotalContextTokens("", messages).
+func estimate(messages []*effMsg) (int, error) {
+	total := 50
+	for _, m := range messages {
+		if !m.hasParts {
+			continue
+		}
+		var b strings.Builder
+		for _, p := range m.parts {
+			t, err := partText(p)
+			if err != nil {
+				return 0, err
+			}
+			b.WriteString(t)
+			b.WriteByte(' ')
+		}
+		total += textTokens(b.String()) + 10
+	}
+	return total, nil
+}
+
+// usageNum is `v ?? 0` for a number; anything else is errDefer.
+func usageNum(o *jsonx.Object, k string) (float64, error) {
+	v, has := o.Get(k)
+	if nullish(v, has) {
+		return 0, nil
+	}
+	n, ok := v.(float64)
+	if !ok {
+		return 0, errDefer
+	}
+	return n, nil
+}
+
+// storedUsage is the scan for the last assistant row's usage: ok=false
+// when there is none to use (the estimate follows).
+func storedUsage(rows []effRow, msgs []any) (float64, bool, error) {
+	lastIndicator := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if jsonx.Truthy(rows[i].meta.Val("isCompactionIndicator")) {
+			lastIndicator = i
+			break
+		}
+	}
+	var liveTurn any
+	if lastIndicator >= 0 {
+		liveTurn = rows[lastIndicator].meta.Val("liveTurnMessageId")
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		meta := rows[i].meta
+		if jsonx.Truthy(meta.Val("isCompacted")) || jsonx.Truthy(meta.Val("isCompactionIndicator")) {
+			continue
+		}
+		usage, ok := jsonx.AsObject(meta.Val("usage"))
+		if !ok || rows[i].role != "assistant" {
+			continue
+		}
+		in := usage.Val("inputTokens")
+		if !jsonx.Truthy(in) {
+			continue
+		}
+		inN, ok := in.(float64)
+		if !ok {
+			return 0, false, errDefer
+		}
+		out, err := usageNum(usage, "outputTokens")
+		if err != nil {
+			return 0, false, err
+		}
+		cached, err := usageNum(usage, "cachedInputTokens")
+		if err != nil {
+			return 0, false, err
+		}
+		id := msgs[i].(*jsonx.Object).Val("id")
+		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
+			if cached > 0 && cached > inN {
+				return inN + cached + out, true, nil
+			}
+			return inN + out, true, nil
+		}
+		return 0, false, nil
+	}
+	return 0, false, nil
+}
+
+// effRows reads readThread's messages as buildEffectiveMessages does;
+// errDefer where it would throw (a message that is not an object, parts
+// spread that are not an array).
+func effRows(msgs []any) ([]effRow, error) {
+	rows := make([]effRow, len(msgs))
+	for i, v := range msgs {
+		o := v.(*jsonx.Object)
+		msg, ok := jsonx.AsObject(o.Val("message"))
+		if !ok {
+			return nil, errDefer
+		}
+		meta, ok := jsonx.AsObject(o.Val("metadata"))
+		if !ok {
+			return nil, errDefer
+		}
+		at, ok := o.Val("createdAt").(string)
+		if !ok || !strictISO.MatchString(at) {
+			return nil, errDefer
+		}
+		id, _ := o.Val("id").(string)
+		row := effRow{id: id, createdAt: at, meta: meta}
+		row.role, _ = msg.Val("role").(string)
+		if raw := msg.Val("role"); raw != nil {
+			if _, ok := raw.(string); !ok {
+				return nil, errDefer
+			}
+		}
+		switch p := msg.Val("parts").(type) {
+		case []any:
+			row.parts, row.hasParts = p, true
+		default:
+			if jsonx.Truthy(p) {
+				return nil, errDefer
+			}
+		}
+		rows[i] = row
+	}
+	return rows, nil
+}
+
+func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db, err := s.db()
+	if err != nil {
+		return err
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	model := q["model"]
+	if model == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "Model parameter is required")
+		return nil
+	}
+	id := router.Param(r, "threadId")
+	live := s.GoOwned != nil && s.GoOwned(id)
+	var t *jsonx.Object
+	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+		t, err = readThread(tx, id, live)
+		return err
+	}); err != nil {
+		return err
+	}
+	if t == nil {
+		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+		return nil
+	}
+	msgs, _ := t.Val("messages").([]any)
+	reply := func(percent, total, window float64) {
+		out := jsonx.NewObject()
+		out.Set("threadId", id)
+		out.Set("usagePercent", percent)
+		out.Set("totalTokens", total)
+		out.Set("contextWindow", window)
+		httpx.Send(w, r, 200, "application/json; charset=utf-8", jsonx.Marshal(out))
+	}
+	if len(msgs) == 0 {
+		reply(0, 0, 128000)
+		return nil
+	}
+	providerID, modelID, ok := embeddings.ParseModelString(model)
+	if !ok {
+		httpx.Error(w, r, http.StatusBadRequest, "Invalid model format")
+		return nil
+	}
+	rows, err := effRows(msgs)
+	if err != nil {
+		return err
+	}
+	gauge, err := s.threadsRT(r.Context(), "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID)
+	if err != nil || gauge == nil {
+		return errDefer
+	}
+	window, ok1 := gauge.Val("contextWindow").(float64)
+	overhead, ok2 := gauge.Val("fixedOverhead").(float64)
+	ratio, ok3 := gauge.Val("wireRatio").(float64)
+	hostZone, ok4 := gauge.Val("hostZone").(string)
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return errDefer
+	}
+	effective, err := buildEffective(rows, hostZone)
+	if err != nil {
+		return err
+	}
+	total, found, err := storedUsage(rows, msgs)
+	if err != nil {
+		return err
+	}
+	// Node estimates only without usage, but the estimator's throws are
+	// read either way here: deferring more is safe, answering less is not.
+	est, err := estimate(effective)
+	if err != nil {
+		return err
+	}
+	if !found {
+		total = jsRound((float64(est) + overhead) * ratio)
+	}
+	percent := 0.0
+	if window > 0 {
+		percent = jsRound(total/window*100*10) / 10
+	}
+	if _, seen := usageLogged.LoadOrStore(id, true); !seen {
+		log.Printf("[threads-b49] context usage of %s in Go", id) // once per thread: the gauge polls
+	}
+	reply(percent, total, window)
+	return nil
+}
+
+var usageLogged sync.Map

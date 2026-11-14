@@ -96,7 +96,7 @@ export interface CronRunObserver {
     ): void;
 }
 
-const CRON_DIR =
+export const CRON_DIR =
     !app.isPackaged && process.env.ALMA_USER_DATA_DIR ? path.join(process.env.ALMA_USER_DATA_DIR, 'cron') : path.join(os.homedir(), '.config', 'alma', 'cron');
 const JOBS_FILE = path.join(CRON_DIR, 'jobs.json');
 const RUNS_FILE = path.join(CRON_DIR, 'runs.json');
@@ -148,7 +148,7 @@ function setLongTimeout(dueAt: number, callback: () => void): { clear: () => voi
     };
 }
 
-function getLocalTimezone(): string | undefined {
+export function getLocalTimezone(): string | undefined {
     try {
         return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
     } catch {
@@ -308,6 +308,63 @@ export function evaluateActiveGeneration(
     return null;
 }
 
+/** The workspace a cron run's thread is created in. */
+export function defaultCronWorkspaceId(): string | undefined {
+    try {
+        const settingsResult = databaseService.getSettings();
+        if (settingsResult?.settingsData) {
+            const settings = JSON.parse(settingsResult.settingsData);
+            const id = settings?.general?.defaultWorkspaceId;
+            if (id && databaseService.getWorkspaceById(id)) return id;
+        }
+        return databaseService.getOrCreateDefaultWorkspace().id;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * A main-session run's prompt (the routine, its instructions and the
+ * conversation so far) and model. Null when the conversation is gone.
+ */
+export function prepareMainSession(
+    job: CronJobRecord,
+    threadId: string
+): { thread: NonNullable<ReturnType<typeof databaseService.getThreadById>>; messageText: string; model: string | undefined } | null {
+    const thread = databaseService.getThreadById(threadId);
+    if (!thread) return null;
+
+    const rawMessage = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
+    let context = '';
+    let contextFile: string | null = null;
+    try {
+        const messages = databaseService.getActivePathMessages(threadId);
+        contextFile = writeConversationFile(conversationSnapshotDir(), threadId, messages);
+        if (!contextFile) context = recentConversation(messages);
+    } catch {
+        /* context is a courtesy */
+    }
+    // The run works out of sight; only its reply reaches the conversation.
+    const messageText = [
+        rawMessage,
+        '',
+        job.payload.deliverTo
+            ? `[System: This is your scheduled routine "${job.name}". Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
+            : `[System: This is your scheduled routine "${job.name}", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]`,
+        ...(contextFile
+            ? ['', conversationFileNote(contextFile)]
+            : context
+              ? ['', 'The conversation so far (latest last), for context only:', context]
+              : []),
+    ].join('\n');
+
+    // Resolve model for this thread
+    const settingsRow2 = databaseService.getSettings();
+    const settings2 = settingsRow2 ? JSON.parse(settingsRow2.settingsData) : {};
+    const model = job.payload.model || thread.model || settings2?.chat?.defaultModel;
+    return { thread, messageText, model };
+}
+
 export class CronService {
     private activeJobs = new Map<string, Cron | { clear: () => void }>();
     private port: number;
@@ -372,17 +429,7 @@ export class CronService {
     }
 
     private getDefaultWorkspaceId(): string | undefined {
-        try {
-            const settingsResult = databaseService.getSettings();
-            if (settingsResult?.settingsData) {
-                const settings = JSON.parse(settingsResult.settingsData);
-                const id = settings?.general?.defaultWorkspaceId;
-                if (id && databaseService.getWorkspaceById(id)) return id;
-            }
-            return databaseService.getOrCreateDefaultWorkspace().id;
-        } catch {
-            return undefined;
-        }
+        return defaultCronWorkspaceId();
     }
 
     // ── JSON File Storage ──
@@ -1207,39 +1254,11 @@ export class CronService {
             throw new Error('No threadId specified for main session execution and no heartbeat thread found');
         }
 
-        const thread = databaseService.getThreadById(threadId);
-        if (!thread) {
+        const prepared = prepareMainSession(job, threadId);
+        if (!prepared) {
             throw new Error(`Thread ${threadId} not found`);
         }
-
-        const rawMessage = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
-        let context = '';
-        let contextFile: string | null = null;
-        try {
-            const messages = databaseService.getActivePathMessages(threadId);
-            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, messages);
-            if (!contextFile) context = recentConversation(messages);
-        } catch {
-            /* context is a courtesy */
-        }
-        // The run works out of sight; only its reply reaches the conversation.
-        const messageText = [
-            rawMessage,
-            '',
-            job.payload.deliverTo
-                ? `[System: This is your scheduled routine "${job.name}". Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
-                : `[System: This is your scheduled routine "${job.name}", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]`,
-            ...(contextFile
-                ? ['', conversationFileNote(contextFile)]
-                : context
-                  ? ['', 'The conversation so far (latest last), for context only:', context]
-                  : []),
-        ].join('\n');
-
-        // Resolve model for this thread
-        const settingsRow2 = databaseService.getSettings();
-        const settings2 = settingsRow2 ? JSON.parse(settingsRow2.settingsData) : {};
-        const model = job.payload.model || thread.model || settings2?.chat?.defaultModel;
+        const { thread, messageText, model } = prepared;
         if (!model) {
             throw new Error('No model configured for main session cron job');
         }

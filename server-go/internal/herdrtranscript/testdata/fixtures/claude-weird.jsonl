@@ -1,0 +1,13 @@
+{"type":"user","uuid":"u1","message":{"role":"user","content":"before bad bytes"}}
+{"type":"user","uuid":"u2","message":{"role":"user","content":"bad �� bytes � cut"}}
+not json at all "message"
+
+   
+[1,2,"message"]
+null
+"message"
+{"type":"user","uuid":"u3","message":{"role":"user","content":"emoji 😀 and   line sep"}}
+{"type":"user","uuid":"u4","message":{"role":"user","content":"trailing junk"}} x
+{"type":"user","uuid":"u5","message":{"role":"user","content":" 　 wide spaces ﻿"}}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"😀 surrogate pair"}]}}
+{"type":"assistant","uuid":"a3","message":{"role":"assistant","content":[{"type":"text","text":"partial

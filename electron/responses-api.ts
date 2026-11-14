@@ -32,6 +32,29 @@ export interface ProxyOptions {
      * resolveModelCapabilities. Undefined for the legacy (baseUrl, apiKey) signature.
      */
     providerId?: string;
+    /**
+     * Aborted when the client that asked goes away (see clientAbortSignal), so the
+     * upstream request is cancelled with it instead of running to its end.
+     */
+    signal?: AbortSignal;
+}
+
+/** The error a proxy stream throws when its client went away mid-request. */
+export const PROXY_ABORTED_MESSAGE = 'Request was aborted.';
+/** A chat/completions stream that ended (cleanly) before any choice carried a finish_reason. */
+export const PROXY_CHAT_TRUNCATED_MESSAGE = 'Upstream stream ended before a finish reason';
+
+/**
+ * An AbortController aborted when `res` closes before it finished — the client
+ * disconnected. The caller aborts it once more when it is done, which releases
+ * an upstream still being read (a chunk timeout, an error thrown mid-stream).
+ */
+export function clientAbortController(res: ExpressResponse): AbortController {
+    const controller = new AbortController();
+    res.on('close', () => {
+        if (!res.writableFinished) controller.abort();
+    });
+    return controller;
 }
 
 interface ResponseUsage {
@@ -47,7 +70,7 @@ interface ResponseError {
     message: string;
 }
 
-interface ResponseObject {
+export interface ResponseObject {
     created_at: number;
     error: ResponseError | null;
     id: string;
@@ -378,6 +401,15 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
     }
     console.log(`[Responses API] Request body:`, JSON.stringify(body).slice(0, 500));
 
+    const abort = clientAbortController(res);
+    try {
+        await writeResponsesApiEvents(body, res, { ...options, signal: abort.signal }, startTime);
+    } finally {
+        abort.abort();
+    }
+}
+
+async function writeResponsesApiEvents(body: CreateResponseParams, res: ExpressResponse, options: ProxyOptions, startTime: number): Promise<void> {
     // Run all requests as stream internally
     const events = runCreateResponseStream(body, options);
 
@@ -472,11 +504,9 @@ export async function handleResponsesApiPassthrough(req: Request, res: ExpressRe
 // Stream Logic
 // ============================================================================
 
-async function* runCreateResponseStream(body: CreateResponseParams, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
-    let sequenceNumber = 0;
-
-    // Prepare response object
-    const responseObject: ResponseObject = {
+/** The response object a request starts with (in_progress, no output yet). */
+export function buildResponseObject(body: CreateResponseParams): ResponseObject {
+    return {
         created_at: Math.floor(Date.now() / 1000),
         error: null,
         id: generateUniqueId('resp'),
@@ -500,6 +530,13 @@ async function* runCreateResponseStream(body: CreateResponseParams, options: Pro
             total_tokens: 0,
         },
     };
+}
+
+async function* runCreateResponseStream(body: CreateResponseParams, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
+    let sequenceNumber = 0;
+
+    // Prepare response object
+    const responseObject = buildResponseObject(body);
 
     // Response created event
     yield {
@@ -549,6 +586,16 @@ async function* runCreateResponseStream(body: CreateResponseParams, options: Pro
 }
 
 async function* innerRunStream(body: CreateResponseParams, responseObject: ResponseObject, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
+    const payload = buildChatCompletionPayload(body);
+
+    // Call the LLM
+    for await (const event of handleOneTurnStream(payload, responseObject, options)) {
+        yield event;
+    }
+}
+
+/** The Chat Completions request a Responses API request becomes. */
+export function buildChatCompletionPayload(body: CreateResponseParams): ChatCompletionCreateParamsStreaming {
     // Prepare tools for the LLM (only function tools are supported)
     let tools: ChatCompletionTool[] | undefined = [];
     if (body.tools) {
@@ -715,11 +762,7 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
         tools,
         top_p: body.top_p,
     };
-
-    // Call the LLM
-    for await (const event of handleOneTurnStream(payload, responseObject, options)) {
-        yield event;
-    }
+    return payload;
 }
 
 interface DeltaWithReasoning {
@@ -748,13 +791,15 @@ async function* handleOneTurnStream(
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
-    const stream = await client.chat.completions.create(payload);
+    const stream = await client.chat.completions.create(payload, { signal: options.signal });
     const previousInputTokens = responseObject.usage?.input_tokens ?? 0;
     const previousOutputTokens = responseObject.usage?.output_tokens ?? 0;
     const previousTotalTokens = responseObject.usage?.total_tokens ?? 0;
     let currentTextMode: 'text' | 'reasoning' = 'text';
+    let finished = false;
 
     for await (const chunk of withStreamChunkTimeout(stream)) {
+        if (chunk.choices?.[0]?.finish_reason) finished = true;
         if (chunk.usage) {
             responseObject.usage = {
                 input_tokens: previousInputTokens + chunk.usage.prompt_tokens,
@@ -930,6 +975,10 @@ async function* handleOneTurnStream(
             }
         }
     }
+    // The SDK's iterator ends quietly when the request was aborted, and a stream
+    // the upstream closed early ends like a finished one: neither may complete.
+    if (options.signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+    if (!finished) throw new Error(PROXY_CHAT_TRUNCATED_MESSAGE);
 
     // Close the last output item
     for await (const event of closeLastOutputItem(responseObject)) {

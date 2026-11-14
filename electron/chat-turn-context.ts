@@ -1,0 +1,343 @@
+/**
+ * The seams of one chat turn (`APIServer.generateChatResponse`).
+ *
+ * A turn used to be one ~6.6k-line function whose phases shared state through
+ * closure variables. Stage B1 of moving generation to Go (server-go/PLAN.md,
+ * "Design decision: how generation moves" and "B1 result") cuts it into
+ *
+ *   prepareTurn         once per call: admission, user-message persist, history
+ *                       load, workspace, generation registration + the first
+ *                       `thread_generating: true` broadcast        -> TurnContext
+ *   prepareTurnRequest  once per attempt: model/provider resolution, tool/skill/
+ *                       memory analysis, system prompt, pre-send compaction,
+ *                       model messages, provider options, model instance
+ *                                                                  -> PreparedTurnRequest
+ *   streamTurn          once per attempt: the streamText loop (watchdogs, steering,
+ *                       AttemptCompletion / auto-continue / ACP-denial continuations,
+ *                       throttled row writes, deltas, tracing)     -> StreamTurnOutcome
+ *   finalizeTurn        success path: fix-ups + metadata write, usage, notifications,
+ *                       memories/suggestions/skills, the `thread_generating: false`
+ *   finalizeTurnError   failure path of one attempt (rethrows what the retry loop handles)
+ *
+ * with the retry policy (empty stream, retryable errors, token-limit compaction)
+ * and the late-steering / safety-net `finally` staying in generateChatResponse.
+ *
+ * Everything that used to be a closure variable read or written on both sides of a
+ * seam now lives on one of the objects below, so each phase's inputs are explicit.
+ * Values that are fixed once a phase returns cross as plain fields; values that are
+ * still written afterwards are mutable fields of the SAME object (never copies), so
+ * every writer and reader keeps seeing one binding exactly as the closures did.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any -- tool sets and provider options are `any`-typed in server.ts */
+import type { LanguageModel, LanguageModelUsage, ModelMessage, SystemModelMessage, UIMessage } from 'ai';
+import type { WebSocket } from 'ws';
+import type { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
+import type { CompletionRecovery } from './completionRecovery';
+import type { LiveTurnCompaction } from './context-compactor';
+import type { Provider } from './database-sqlite';
+import type { FrontAppContext, TraversalResult } from './services/focusedWindowProbe';
+
+/** The options of one `generateChatResponse` call. */
+export interface GenerateChatResponseOptions {
+    retryOfMessageId?: string | null;
+    replaceMessageId?: string | null;
+    /** Regenerate from the end of the conversation (no message named); supersedes a live turn */
+    regenerate?: boolean;
+    toolKeys?: string[];
+    reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+    /** Fast mode for this turn; undefined = the thread's setting */
+    fastMode?: boolean;
+    enabledMCPServerIds?: string[];
+    sourceClient?: WebSocket;
+    /**
+     * go-bridge(turns) B25: the turn was begun by GoTurnBridge for a frame on the
+     * Go server's bridge socket (`sourceClient`), ALMA_GO_TURNS=1. Its new rows
+     * (the user row, an edit's or a retry's replacement, the assistant row's
+     * first write) are inserted by the Go server in one transaction
+     * (server-go/internal/msgtree); Node keeps every side effect around them.
+     */
+    goRowWrites?: boolean;
+    /**
+     * go-bridge(turns) B27: the Go server already stopped the live Go turn this
+     * retry / edit / regenerate supersedes (tool-context/close supersede);
+     * `inflight` is that turn's in-flight assistant row (regenerateRetryTarget).
+     */
+    goSuperseded?: { turnId: string; inflight: string | null };
+    source?: string;
+    noTools?: boolean;
+    ephemeralModel?: boolean;
+    userMessageMetadata?: Record<string, unknown>;
+    // Ephemeral context from channel bridges (platformHint, groupChatContext, etc.)
+    // Injected only into the current AI request, NOT stored in DB, to prevent
+    // context snowballing that causes Request Entity Too Large errors.
+    ephemeralContext?: string;
+    // QuickChat sets this so we can inject a fresh "what's on screen right now"
+    // block (Hummingbird-style) into the current message only.
+    fromQuickChat?: boolean;
+    // Pre-warmed context captured by the renderer BEFORE QuickChat
+    // stole focus. When present, we use this directly and skip the
+    // server-side probe. Mirrors LittleBird's pattern — the window
+    // knows what was frontmost before it appeared; we trust it.
+    hummingbirdContext?: {
+        frontApp: FrontAppContext | null;
+        traversal: TraversalResult | null;
+    };
+}
+
+/** `[PERF]` phase clock of one call (reset at the start of each attempt). */
+export interface TurnPerf {
+    readonly genStart: number;
+    phaseMark: number;
+}
+
+/**
+ * Per-call state: lives across retry attempts.
+ *
+ * Mutable after prepareTurn (and who writes it):
+ * - `messages`: the UI history the request is built from. Rewritten by the retry
+ *   loop (refreshMessagesForRetry: resume / compaction rebase; token-limit
+ *   recovery: compacted view).
+ * - `abortController`: replaced by the retryable-error backoff path so Stop reaches
+ *   the next attempt; read by every phase.
+ * - `capturedStreamError`: the provider error captured by streamText's onError
+ *   (readUIMessageStream rethrows a simplified one). Reset per attempt; written by
+ *   stream callbacks, the AttemptCompletion / auto-continue / ACP paths, and the
+ *   token-limit recovery; read by finalize and the error path.
+ * - `hasAttemptedTokenLimitCompaction`: token-limit recovery latch (retry loop).
+ * - `systemPromptForRecovery`: the last built system prompt (prepareTurnRequest),
+ *   read by token-limit recovery.
+ * - `thinkingDisabledForGeneration` / `lastSentModelMessages`: thinking-block
+ *   binding (written in streamTurn's request options, read by the rejection check).
+ *
+ * Fixed once prepareTurn returns: `savedUserMessageId`, `workspacePath`,
+ * `workspaceHostId`, `snapshotPromise`.
+ */
+export interface TurnContext {
+    readonly threadId: string;
+    readonly model: string;
+    /** The call's options after prepareTurn's rewrites (captured interactive settings, regenerate target, ...). */
+    readonly opts: GenerateChatResponseOptions | undefined;
+    readonly perf: TurnPerf;
+    /** Logs a `[PERF]` line for the phase since the previous mark. */
+    readonly perfPhase: (label: string) => void;
+    /** Re-reads the thread before a retry (resume / compaction rebase); rewrites `messages`. */
+    readonly refreshMessagesForRetry: (opts: { onlyIfCompacted: boolean }) => { added: number; rebased: boolean };
+    /** Classifies a stale-thinking-block rejection (bounded to two retries per call). */
+    readonly thinkingBindingRejectionError: (error: unknown) => Error | null;
+    savedUserMessageId: string | undefined;
+    messages: UIMessage[];
+    abortController: AbortController;
+    workspacePath: string | null;
+    workspaceHostId: string | null;
+    snapshotPromise: Promise<void> | null;
+    capturedStreamError: unknown;
+    hasAttemptedTokenLimitCompaction: boolean;
+    systemPromptForRecovery: string;
+    thinkingDisabledForGeneration: boolean;
+    lastSentModelMessages: ModelMessage[] | undefined;
+}
+
+/**
+ * Per-attempt state (one executeGeneration run), shared by prepareTurnRequest,
+ * streamTurn, finalizeTurn and finalizeTurnError.
+ * - `sentImages`: whether a request of this attempt carried inline images
+ *   (prepare sets it, a mid-turn rebuild in stream re-sets it; the image-rejection
+ *   check reads it).
+ * - `messageStorageId`: the in-flight assistant row (`threadId--uiMessageId`).
+ *   Set when streaming starts; ACP denial / steering continuations move it to a
+ *   new row; finalize and the error path read it.
+ * - `retryReplacementStorageId`: the row a retry replaces (error path discards it
+ *   on an empty stream).
+ * - `activeProviderId`: for the error path's provider-specific messaging.
+ */
+export interface TurnAttempt {
+    sentImages: boolean;
+    messageStorageId: string | undefined;
+    retryReplacementStorageId: string | null;
+    activeProviderId: string | undefined;
+    /**
+     * go-bridge(turns) B102: the attempt the Go server streams (go-turn-bridge
+     * begin). An ACP provider's prepare then leaves the agent to Go (`acp`);
+     * Node's own retries are fresh attempts and run the agent here.
+     */
+    goDriven?: boolean;
+}
+
+/** Where the attempt's assistant row goes in the message tree. */
+export interface TurnInsertOptions {
+    parentId?: string | null;
+    slotId?: string | null;
+    depth?: number | null;
+    appendToActivePath?: boolean;
+    replaceAtMessageId?: string;
+}
+
+/**
+ * What prepareTurnRequest hands streamTurn / finalizeTurn for one attempt.
+ *
+ * Serializable (B2: `/__alma_go/turn/prepare` can return these as JSON): ids, the
+ * system prompt, model messages, tool keys / active tool names, skill ids, memory
+ * ids, compaction settings and window, insert options, reasoning / service-tier
+ * flags, provider options (plain JSON), timings and booleans.
+ *
+ * Process-local (B2 must re-create or replace them on the Go side):
+ * - `selectedTools`: AI SDK tool objects with `execute` closures -> Go gets the JSON
+ *   schemas and calls back `/__alma_go/turn/tool` to run one.
+ * - `aiModel` / `summaryAiModel`: AI SDK model instances -> Go builds its own client
+ *   from provider + model id (server-go/ai).
+ * - `completionRecovery`: Gemini AttemptCompletion state machine (stream-local).
+ * - `sanitizeStatelessResponseMessages`: closure over the provider's stateless
+ *   response keys (strips unpersisted response item ids before a resend).
+ * - `provider`: the provider row (contains credentials).
+ *
+ * All fields are final when prepareTurnRequest returns except `initialActiveTools`,
+ * `insertOptions` and `hasCalledOtherToolsInSession`, which streamTurn keeps as its
+ * own locals and rewrites (ToolSearch activation, continuation rows, AttemptCompletion).
+ */
+export interface PreparedTurnRequest {
+    providerId: string;
+    modelId: string;
+    provider: Provider | null;
+    /** The SDK family the request is built for (plugin SDK type, or the provider type with format overrides). */
+    effectiveProviderType: string;
+    effectiveToolKeys: string[];
+    selectedTools: Record<string, any> | undefined;
+    initialActiveTools: string[] | undefined;
+    usedMemories: Array<{ id: string; content: string }>;
+    systemPrompt: string;
+    effectiveSkillIds: string[];
+    turnStartedAtMs: number;
+    autoCompactSettings: ReturnType<typeof resolveAutoCompactSettings>;
+    contextWindow: number | undefined;
+    summaryAiModel: LanguageModel | undefined;
+    /** go-bridge(turns) B101: an aihubmix model goes over Responses (getAIModel's useResponsesApi); set by goTurnStreamBlocker. */
+    aihubmixResponses?: boolean;
+    /** UI history the request was built from (after pre-send compaction); mid-turn compaction marks rows of it. */
+    uiMessagesForCompaction: UIMessage[];
+    turnVisionInput: boolean | undefined;
+    modelMessages: ModelMessage[];
+    insertOptions: TurnInsertOptions;
+    modelSupportsReasoning: boolean;
+    modelServiceTiers: string[] | undefined;
+    providerOptions: Record<string, any>;
+    usesNativeContextManagement: boolean;
+    useWireSafeBinaryCompactionEstimate: boolean;
+    sanitizeStatelessResponseMessages: (messages: ModelMessage[]) => ModelMessage[];
+    systemWithCache: SystemModelMessage[];
+    isGeminiTextModel: boolean;
+    completionRecovery: CompletionRecovery;
+    hasCalledOtherToolsInSession: boolean;
+    aiModel: LanguageModel;
+    /** performance.now() just before the first request (time-to-first-token base). */
+    generationRequestedAt: number;
+    isAcpProvider: boolean;
+    maxOutputTokens: number | undefined;
+    /** go-bridge(turns) B6: getAIModel's openrouter parallelToolCalls:false (Go builds its own model). */
+    disableParallelToolCalls?: boolean;
+    /**
+     * go-bridge(turns) B102: a Go-driven ACP attempt's agent: the session
+     * config getAIModel would have spawned it with. `aiModel` is then unset —
+     * the agent runs in the Go server.
+     */
+    acp?: { config: Record<string, unknown>; acpCommand?: string; source?: string };
+    /**
+     * go-bridge(turns) B103: a plugin provider's SDK config for a Go-driven
+     * attempt (Go builds the model; `fetch`: the plugin's own fetch runs here,
+     * through /__alma_go/plugin-fetch).
+     */
+    plugin?: { sdkType: string; apiKey?: string; baseURL?: string; headers?: Record<string, string>; useResponsesAPI?: boolean; fetch: boolean };
+}
+
+/** Per-generation tool-call timing (keyed by toolCallId). */
+export type ToolCallTimingTracker = {
+    startTimes: Map<string, number>;
+    startTimestamps: Map<string, number>; // Wall-clock timestamps for persistence across reconnects
+    durations: Map<string, number>;
+};
+
+/**
+ * What the stream loop hands finalizeTurn once it has settled on a final response
+ * (the values are final: the stream has ended and nothing writes them afterwards).
+ * Everything here is plain data B2's Go stream can report back, except that
+ * `liveCompaction` and `allSteps` are AI SDK shaped (JSON-serializable).
+ */
+export interface StreamTurnOutcome {
+    /** The assistant row streamed into last (`threadId--uiMessageId`; attempt.messageStorageId at stream end). */
+    messageStorageId: string;
+    /** The assistant bubble streamed into last (continuations may have moved it). */
+    uiMessageId: string;
+    /** A mid-turn compaction that could only be applied to this turn's own bubble; persisted at turn end. */
+    liveCompaction: LiveTurnCompaction | null;
+    toolTimingTracker: ToolCallTimingTracker;
+    firstTokenTimestamp: number | null;
+    lastStreamTimestamp: number | null;
+    /** Body of the notification tag the stream stripped from the reply (background-turn notification). */
+    almaNotificationOverview: string | undefined;
+    totalUsage: LanguageModelUsage | undefined;
+    allSteps: any[];
+    /** Anthropic cache-creation tokens from provider metadata. */
+    cacheWriteInputTokens: number | undefined;
+}
+
+/**
+ * go-bridge(turns) B6: streamTurn's mid-turn compaction state, shared by the
+ * Node stream loop and a Go-driven turn (POST /__alma_go/turn/compact).
+ * prepareStepCompaction mutates it in place.
+ */
+export interface StepCompactionState {
+    /** Step number of the last prepareStep compaction (-Infinity: none yet this call). */
+    lastCompactionStep: number;
+    /** A compaction this call grants the stop condition one extra step. */
+    allowOneExtraStep: boolean;
+    /** An earlier compaction this turn already rewrote the model list. */
+    rewroteModelList: boolean;
+    liveCompaction: LiveTurnCompaction | null;
+    /** Steps the bubble accumulated in earlier streamText calls of this turn. */
+    turnStepsBeforeThisCall: number;
+    streamCallIndex: number;
+}
+
+/** What prepareStep knows when it considers compacting. */
+export interface StepCompactionInput {
+    stepNumber: number;
+    /** `steps.length` of this streamText call. */
+    stepCount: number;
+    /** The previous step's usage (undefined/zero input: priced from the messages). */
+    usage: { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number } } | undefined;
+    /** The previous step's tool-role response messages. */
+    lastStepToolMessages: ModelMessage[];
+    /**
+     * The messages this step would be sent with. A Go turn omits them when the
+     * previous usage is known; the answer is then `need-messages` exactly when
+     * compaction triggers, and Go asks again with them (`quiet`).
+     */
+    messages?: ModelMessage[];
+    /** The active tool names (undefined: all of selectedTools). */
+    activeToolNames: string[] | undefined;
+    /** A repeated ask (Go's second phase): skip the per-step measurement log. */
+    quiet?: boolean;
+}
+
+export type StepCompactionResult =
+    | { kind: 'none' }
+    | { kind: 'need-messages' }
+    /** `staleSignatures`: thinking signatures the compaction invalidated. */
+    | { kind: 'compacted'; messages: ModelMessage[]; staleSignatures: string[] };
+
+/**
+ * A turn the Go bridge started (prepareTurn ran, maybe prepareTurnRequest too)
+ * and hands back to Node's own retry shell (B2: `/__alma_go/turn/prepare`
+ * answering `{kind:'node', adopted:true}`, or `/turn/finish` with an error the
+ * retry loop handles). generateChatResponse then skips prepareTurn and resumes
+ * the first attempt where the bridge left it:
+ * - `prepared`: prepareTurnRequest's result (null = the image shortcut ran) —
+ *   the attempt goes straight to streamTurn;
+ * - `error`: prepareTurnRequest threw — the attempt's error path runs;
+ * - `thrown`: finalizeTurnError already ran and rethrew — the retry loop
+ *   handles it as it would its own attempt's rethrow.
+ */
+export interface AdoptedTurn {
+    turn: TurnContext;
+    attempt: TurnAttempt;
+    first: { prepared: PreparedTurnRequest | null } | { error: unknown } | { thrown: unknown };
+}

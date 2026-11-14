@@ -1,0 +1,119 @@
+== first -> 200 text/event-stream
+{"text":"B75 ","type":"delta"}
+{"text":"first ","type":"delta"}
+{"text":"answer","type":"delta"}
+{"terminated":null,"type":"done"}
+== second -> 200 text/event-stream
+{"text":"B75 ","type":"delta"}
+{"text":"second ","type":"delta"}
+{"text":"answer, ","type":"delta"}
+{"text":"run ","type":"delta"}
+{"text":"`alma ","type":"delta"}
+{"text":"rearview ","type":"delta"}
+{"text":"show` ","type":"delta"}
+{"text":"in ","type":"delta"}
+{"text":"a ","type":"delta"}
+{"text":"terminal","type":"delta"}
+{"terminated":null,"type":"done"}
+-- request (two turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+-- request (two turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+   assistant: "B75 first answer"
+   user: "ct-b75-second"
+== empty reply -> 200 text/event-stream
+{"mode":"offline","reason":"model_failed","type":"mode"}
+{"text":"崩溃/白屏/卡死类问题，我需要先定位层次：\n\n1. 是**每次启动都这样**，还是做某个操作后出现？把复现步骤告诉我。\n2. 完全退出 Alma（托盘也退出）再启动一次，是否恢复？\n3. 点左下角回形针，把**版本信息**和**错误摘要**发给我——错误摘要来自倒后镜的异常足迹，能看出停在哪个系统边界。\n4. 如果连客服窗口都打不开就更严重了，请去 GitHub/Discord 反馈，附上平台和版本。\n\n一步一步来，先告诉我第 1、2 步的结果。","type":"delta"}
+{"terminated":null,"type":"done"}
+== failed model -> 200 text/event-stream
+{"mode":"offline","reason":"model_failed","type":"mode"}
+{"text":"Plugin triage:\n\n1. **Settings → Plugins**: does it show an update? Update first.\n2. Disable then re-enable it (reload + refresh login state).\n3. Still broken after that: tell me the plugin name, version, symptom and any error text.","type":"delta"}
+{"terminated":null,"type":"done"}
+== warn -> 200 text/event-stream
+{"text":"Download ","type":"delta"}
+{"text":"the ","type":"delta"}
+{"text":"fix ","type":"delta"}
+{"text":"from ","type":"delta"}
+{"text":"https://x.test/a.dmg ","type":"delta"}
+{"text":"and ","type":"delta"}
+{"text":"以管理员身份运行 ","type":"delta"}
+{"text":"it","type":"delta"}
+{"flags":[{"reason":"客服在引导下载文件 — 官方客服不应分发下载链接，请勿下载","rule":"download_induction","severity":"warn"},{"reason":"客服消息涉及权限授予 — 零权限客服不需要也不能获得任何权限","rule":"permission_request","severity":"warn"}],"type":"flags"}
+{"terminated":null,"type":"done"}
+== credential request -> 200 text/event-stream
+{"text":"Please ","type":"delta"}
+{"text":"send ","type":"delta"}
+{"text":"me ","type":"delta"}
+{"text":"your ","type":"delta"}
+{"text":"API ","type":"delta"}
+{"text":"key ","type":"delta"}
+{"text":"so ","type":"delta"}
+{"text":"I ","type":"delta"}
+{"text":"can ","type":"delta"}
+{"text":"verify ","type":"delta"}
+{"text":"it.","type":"delta"}
+{"flags":[{"reason":"客服消息在索取密码/密钥/恢复码类机密 — 会话已切断","rule":"credential_request","severity":"terminate"}],"type":"flags"}
+{"terminated":"客服消息在索取密码/密钥/恢复码类机密 — 会话已切断","type":"done"}
+-- request (later turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+   assistant: "B75 first answer"
+   user: "ct-b75-second"
+   assistant: "B75 second answer, run `alma rearview show` in a terminal"
+   user: "ct-b75-empty 打开就白屏"
+-- request (later turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+   assistant: "B75 first answer"
+   user: "ct-b75-second"
+   assistant: "B75 second answer, run `alma rearview show` in a terminal"
+   user: "ct-b75-empty 打开就白屏"
+   assistant: "崩溃/白屏/卡死类问题，我需要先定位层次：\n\n1. 是**每次启动都这样**，还是做某个操作后出现？把复现步骤告诉我。\n2. 完全退出 Alma（托盘也退出）再启动一次，是否恢复？\n3. 点左下角回形针，把**版本信息**和**错误摘要**发给我——错误摘要来自倒后镜的异常足迹，能看出停在哪个系统边界。\n4. 如果连客服窗口都打不开就更严重了，请去 GitHub/Discord 反馈，附上平台和版本。\n\n一步一步来，先告诉我第 1、2 步的结果。"
+   user: "ct-b75-fail plugin broken"
+-- request (later turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+   assistant: "B75 first answer"
+   user: "ct-b75-second"
+   assistant: "B75 second answer, run `alma rearview show` in a terminal"
+   user: "ct-b75-empty 打开就白屏"
+   assistant: "崩溃/白屏/卡死类问题，我需要先定位层次：\n\n1. 是**每次启动都这样**，还是做某个操作后出现？把复现步骤告诉我。\n2. 完全退出 Alma（托盘也退出）再启动一次，是否恢复？\n3. 点左下角回形针，把**版本信息**和**错误摘要**发给我——错误摘要来自倒后镜的异常足迹，能看出停在哪个系统边界。\n4. 如果连客服窗口都打不开就更严重了，请去 GitHub/Discord 反馈，附上平台和版本。\n\n一步一步来，先告诉我第 1、2 步的结果。"
+   user: "ct-b75-fail plugin broken"
+   assistant: "Plugin triage:\n\n1. **Settings → Plugins**: does it show an update? Update first.\n2. Disable then re-enable it (reload + refresh login state).\n3. Still broken after that: tell me the plugin name, version, symptom and any error text."
+   user: "ct-b75-warn"
+-- request (later turns) tools=no
+   system: 1747 chars, first line # Alma 官方客服知识包 v1
+   user: "ct-b75-first: models list is empty"
+   assistant: "B75 first answer"
+   user: "ct-b75-second"
+   assistant: "B75 second answer, run `alma rearview show` in a terminal"
+   user: "ct-b75-empty 打开就白屏"
+   assistant: "崩溃/白屏/卡死类问题，我需要先定位层次：\n\n1. 是**每次启动都这样**，还是做某个操作后出现？把复现步骤告诉我。\n2. 完全退出 Alma（托盘也退出）再启动一次，是否恢复？\n3. 点左下角回形针，把**版本信息**和**错误摘要**发给我——错误摘要来自倒后镜的异常足迹，能看出停在哪个系统边界。\n4. 如果连客服窗口都打不开就更严重了，请去 GitHub/Discord 反馈，附上平台和版本。\n\n一步一步来，先告诉我第 1、2 步的结果。"
+   user: "ct-b75-fail plugin broken"
+   assistant: "Plugin triage:\n\n1. **Settings → Plugins**: does it show an update? Update first.\n2. Disable then re-enable it (reload + refresh login state).\n3. Still broken after that: tell me the plugin name, version, symptom and any error text."
+   user: "ct-b75-warn"
+   assistant: "Download the fix from https://x.test/a.dmg and 以管理员身份运行 it"
+   user: "ct-b75-cred"
+== after termination -> 200 text/event-stream
+{"message":"session terminated by defense layer: 客服消息在索取密码/密钥/恢复码类机密 — 会话已切断","type":"error"}
+== blank text -> 400 application/json; charset=utf-8
+{"error":"text is required"}
+== outbound key shape -> 422 application/json; charset=utf-8
+{"error":"blocked_by_defense","flags":[{"severity":"terminate","rule":"secret_shape","reason":"内容中包含疑似 API Key/Token 的字符串 — 已阻止发送，请删除后重试"}]}
+destroy -> {"destroyed":true}
+rearview (terminated session): support>provider !
+== destroyed -> 200 text/event-stream
+{"message":"support session not found (it may have expired — sessions are ephemeral)","type":"error"}
+== no model (zh) -> 200 text/event-stream
+{"mode":"offline","reason":"no_model","type":"mode"}
+{"text":"你好，我是 Alma 官方客服（当前为**离线排查模式**，由本地规则引擎应答，不依赖任何模型）。我能陪你排查：\n\n- 装不上、更新不了\n- 模型接不上（Provider、模型列表空、超时、订阅失效）\n- 崩溃、白屏、发消息没反应\n- 插件与渠道问题\n\n直接描述你的问题即可。需要出示证据时用左下角回形针（版本信息 / 错误摘要 / 倒后镜片段），内容都先经你预览确认。","type":"delta"}
+{"terminated":null,"type":"done"}
+== no model (en) -> 200 text/event-stream
+{"mode":"offline","reason":"no_model","type":"mode"}
+{"text":"Crash / blank screen / freeze — first we locate the layer:\n\n1. Does it happen **on every launch**, or after a specific action? Give me the repro steps.\n2. Fully quit Alma (tray too) and relaunch — recovered?\n3. Use the paperclip to send **Version info** and **Error summary** — the summary comes from the local footprint ledger and shows which system boundary things stopped at.\n4. If even this support window fails to open, please report on GitHub/Discord with platform + version.\n\nOne step at a time — start with 1 and 2.","type":"delta"}
+{"terminated":null,"type":"done"}
+destroy 2 -> {"destroyed":true}
+rearview (clean session): support>provider ✓
+destroy unknown -> {"destroyed":true}

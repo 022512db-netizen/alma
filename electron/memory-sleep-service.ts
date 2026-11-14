@@ -116,6 +116,7 @@ export class MemorySleepService {
     private sleeping = false;
     private currentRunId: string | null = null;
     private scheduleTimer: NodeJS.Timeout | null = null;
+    private goOwned = false;
     private aborted = false;
     // AbortController whose signal is threaded into in-flight LLM calls so
     // cancelCurrent() actually stops them, not just blocks the next layer.
@@ -166,7 +167,7 @@ export class MemorySleepService {
     // Cheap: just compares wall-clock against settings + the latest run
     // record, so we can poll this aggressively without paying anything.
     start(): void {
-        if (this.scheduleTimer) return;
+        if (this.goOwned || this.scheduleTimer) return;
 
         // Heal zombies first. If the previous process crashed mid-cycle the
         // DB still has runs with status='running'; without this they'd
@@ -185,6 +186,15 @@ export class MemorySleepService {
         // (machine was off when dailyTime passed) gets caught right away
         // instead of waiting up to a minute.
         setTimeout(() => this.scheduleTick(), 5_000);
+    }
+
+    /**
+     * B76: the Go server runs the sleep cycle (its routes and the daily
+     * scheduler), so this service never schedules a cycle of its own.
+     */
+    disableForGo(): void {
+        this.goOwned = true;
+        this.stop();
     }
 
     stop(): void {
@@ -218,7 +228,7 @@ export class MemorySleepService {
     private static readonly MAX_CLUSTER_SIZE = 50;
 
     private scheduleTick(): void {
-        if (this.sleeping) return;
+        if (this.goOwned || this.sleeping) return;
         const settings = this.getSettings();
         if (!settings.enabled) return;
 
@@ -821,7 +831,7 @@ export class MemorySleepService {
     }
 }
 
-const LAYER3_MERGE_SYSTEM_PROMPT = `You are a memory consolidation assistant working on a cluster of related memories. Your job is to compress them WITHOUT losing information.
+export const LAYER3_MERGE_SYSTEM_PROMPT = `You are a memory consolidation assistant working on a cluster of related memories. Your job is to compress them WITHOUT losing information.
 
 ${MEMORY_TIME_RULES}
 

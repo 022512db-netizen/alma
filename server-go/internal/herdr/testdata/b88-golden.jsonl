@@ -1,0 +1,129 @@
+{"name":"parse/perm","out":{"question":"Do you want to proceed?","options":[{"number":"1","label":"Yes","selected":true,"checked":null},{"number":"2","label":"Yes, and don't ask again for rm commands in ~/x","selected":false,"checked":null},{"number":"3","label":"No, and tell Claude what to do differently (esc)","selected":false,"checked":null}],"context":{"title":"Bash command","detail":["Remove the build folder"],"command":"rm -rf build","notes":[]},"submit":null,"cursor":0}}
+{"name":"trust/perm","out":null}
+{"name":"parse/side","out":{"question":"Do you want to proceed?","options":[{"number":"1","label":"Yes","selected":true,"checked":null},{"number":"2","label":"No","selected":false,"checked":null}],"context":{"title":"Bash command · from the fork agent","detail":["Clone plugins repo and fetch PR heads"],"command":"cd ~/magpie-wt/ && git clone -q https://github.com/a/plug plugins-rr && git log --oneline -1","notes":["Dangerous rm operation not ruled out"]},"submit":null,"cursor":0}}
+{"name":"trust/side","out":null}
+{"name":"parse/multi","out":{"question":"Which features should ship?","options":[{"number":"1","label":"Search","selected":true,"checked":false},{"number":"2","label":"Sync","selected":false,"checked":true},{"number":"3","label":"Type something","selected":false,"checked":false}],"context":null,"submit":{"label":"Submit","row":3},"cursor":0}}
+{"name":"trust/multi","out":null}
+{"name":"parse/cut","out":{"question":"Do you want to make this edit?","options":[{"number":"1","label":"Yes","selected":true,"checked":null},{"number":"2","label":"Yes, allow all edits","selected":false,"checked":null},{"number":"3","label":"No","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/cut","out":null}
+{"name":"parse/cjk","out":{"question":"你想继续吗？","options":[{"number":"1","label":"是的","selected":true,"checked":null},{"number":"2","label":"不，告诉 Claude 怎么做","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/cjk","out":null}
+{"name":"parse/free","out":{"question":"Which database?","options":[{"number":"1","label":"SQLite","selected":true,"checked":null},{"number":"2","label":"Postgres","selected":false,"checked":null},{"number":"3","label":"Type something.","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/free","out":null}
+{"name":"parse/blind","out":{"question":"Pick one","options":[{"number":"1","label":"A","selected":false,"checked":null},{"number":"2","label":"B","selected":false,"checked":null}],"context":null,"submit":null,"cursor":null}}
+{"name":"trust/blind","out":null}
+{"name":"parse/plain","out":null}
+{"name":"trust/plain","out":null}
+{"name":"parse/cursor3","out":{"question":"Do you want to proceed?","options":[{"number":"1","label":"Yes","selected":false,"checked":null},{"number":"2","label":"Yes, and don't ask again for rm commands in ~/x","selected":false,"checked":null},{"number":"3","label":"No, and tell Claude what to do differently (esc)","selected":true,"checked":null}],"context":{"title":"Bash command","detail":["Remove the build folder"],"command":"rm -rf build","notes":[]},"submit":null,"cursor":2}}
+{"name":"trust/cursor3","out":null}
+{"name":"parse/claude_trust","out":{"question":"source project, or work from your team). If not, take a moment to review what's in this folder first.","options":[{"number":"1","label":"Yes, I trust this folder","selected":true,"checked":null},{"number":"2","label":"No, exit","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/claude_trust","out":"Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open"}
+{"name":"parse/codex_trust","out":{"question":"> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.","options":[{"number":"1","label":"Yes, continue","selected":true,"checked":null},{"number":"2","label":"No, quit","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/codex_trust","out":"> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk."}
+{"name":"parse/ready","out":null}
+{"name":"trust/ready","out":null}
+{"name":"parse/empty","out":null}
+{"name":"trust/empty","out":null}
+{"name":"parse/emoji","out":{"question":"Pick 🍎","options":[{"number":"1","label":"🍎 apple","selected":true,"checked":null},{"number":"2","label":"🇯🇵 flag","selected":false,"checked":null},{"number":"3","label":"✔ done","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
+{"name":"trust/emoji","out":null}
+{"name":"answer/perm/0","out":[{"keys":["enter"]}]}
+{"name":"answer/perm/1","out":[{"keys":["down","enter"]}]}
+{"name":"answer/perm/2","out":[{"keys":["down","down","enter"]}]}
+{"name":"answer/perm/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/perm/4","out":"pick an option from 1 to 3"}
+{"name":"answer/perm/5","out":[{"keys":["down","down","enter"]}]}
+{"name":"answer/perm/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/perm/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/perm/8","out":"pick an option from 1 to 3"}
+{"name":"answer/multi/0","out":[{"keys":["enter"]}]}
+{"name":"answer/multi/1","out":[{"keys":["down","enter"]}]}
+{"name":"answer/multi/2","out":"option 3 takes your own words: pass --text"}
+{"name":"answer/multi/3","out":[{"keys":["down","down","down","enter"]}]}
+{"name":"answer/multi/4","out":"pick an option from 1 to 3"}
+{"name":"answer/multi/5","out":[{"keys":["down","down"]},{"text":"DuckDB"}]}
+{"name":"answer/multi/6","out":[{"keys":["down","down","down","enter"]}]}
+{"name":"answer/multi/7","out":[{"keys":["down","down","down","enter"]}]}
+{"name":"answer/multi/8","out":"pick an option from 1 to 3"}
+{"name":"answer/free/0","out":[{"keys":["enter"]}]}
+{"name":"answer/free/1","out":[{"keys":["down","enter"]}]}
+{"name":"answer/free/2","out":"option 3 takes your own words: pass --text"}
+{"name":"answer/free/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/free/4","out":"pick an option from 1 to 3"}
+{"name":"answer/free/5","out":[{"keys":["down","down"]},{"text":"DuckDB"},{"keys":["enter"]}]}
+{"name":"answer/free/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/free/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/free/8","out":"pick an option from 1 to 3"}
+{"name":"answer/blind/0","out":[{"text":"1"}]}
+{"name":"answer/blind/1","out":[{"text":"2"}]}
+{"name":"answer/blind/2","out":"pick an option from 1 to 2"}
+{"name":"answer/blind/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/blind/4","out":"pick an option from 1 to 2"}
+{"name":"answer/blind/5","out":"pick an option from 1 to 2"}
+{"name":"answer/blind/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/blind/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/blind/8","out":"pick an option from 1 to 2"}
+{"name":"answer/cursor3/0","out":[{"keys":["up","up","enter"]}]}
+{"name":"answer/cursor3/1","out":[{"keys":["up","enter"]}]}
+{"name":"answer/cursor3/2","out":[{"keys":["enter"]}]}
+{"name":"answer/cursor3/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/cursor3/4","out":"pick an option from 1 to 3"}
+{"name":"answer/cursor3/5","out":[{"keys":["enter"]}]}
+{"name":"answer/cursor3/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/cursor3/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/cursor3/8","out":"pick an option from 1 to 3"}
+{"name":"answer/side/0","out":[{"keys":["enter"]}]}
+{"name":"answer/side/1","out":[{"keys":["down","enter"]}]}
+{"name":"answer/side/2","out":"pick an option from 1 to 2"}
+{"name":"answer/side/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/side/4","out":"pick an option from 1 to 2"}
+{"name":"answer/side/5","out":"pick an option from 1 to 2"}
+{"name":"answer/side/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/side/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/side/8","out":"pick an option from 1 to 2"}
+{"name":"answer/emoji/0","out":[{"keys":["enter"]}]}
+{"name":"answer/emoji/1","out":[{"keys":["down","enter"]}]}
+{"name":"answer/emoji/2","out":[{"keys":["down","down","enter"]}]}
+{"name":"answer/emoji/3","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/emoji/4","out":"pick an option from 1 to 3"}
+{"name":"answer/emoji/5","out":[{"keys":["down","down","enter"]}]}
+{"name":"answer/emoji/6","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/emoji/7","out":"this choice has no Submit row; pick an option"}
+{"name":"answer/emoji/8","out":"pick an option from 1 to 3"}
+{"name":"list/full","out":[{"workspace_id":"w1","label":"Alma","folder":"/Users/me/alma","chats":[{"pane_id":"p1","tab_id":"t1","tab":"Main","agent":"claude","status":"idle","title":"Fix it","cwd":"/Users/me/alma"}]},{"workspace_id":"w2","label":"w2","folder":"/tmp/x","chats":[{"pane_id":"p2","tab_id":"t2","tab":"Tab 2","agent":null,"status":"unknown","title":"zsh","cwd":"/tmp/x"},{"pane_id":"p3","tab_id":"t3","tab":"t3","agent":"codex","status":"working","title":"","cwd":"/tmp/x"}]},{"workspace_id":"w3","label":"Blog site","folder":"/home/b","chats":[{"pane_id":"p4","tab_id":"t9","tab":"t9","agent":"pi","status":"done","title":"","cwd":"/"},{"pane_id":"p5","tab_id":"t1","tab":"Main","agent":null,"status":"unknown","title":"","cwd":"/home/b"},{"pane_id":"p6","tab_id":"t1","tab":"Main","agent":null,"status":"unknown","title":"","cwd":"/home/b"}]},{"workspace_id":"w4","label":"blog notes","folder":"/srv/notes","chats":[]}]}
+{"name":"list/null","out":[]}
+{"name":"list/empty","out":[]}
+{"name":"find/w1","out":"w1"}
+{"name":"find/alma","out":"w1"}
+{"name":"find/ALMA","out":"w1"}
+{"name":"find/ Blog site ","out":"w3"}
+{"name":"find/blog","out":null}
+{"name":"find/notes","out":"w4"}
+{"name":"find//Users/me/alma","out":"w1"}
+{"name":"find//Users/me/alma/src/x","out":"w1"}
+{"name":"find/~/alma","out":"w1"}
+{"name":"find/~","out":null}
+{"name":"find/~/alma/","out":"w1"}
+{"name":"find//tmp/x","out":"w2"}
+{"name":"find//srv/notes/a","out":"w4"}
+{"name":"find/nope","out":null}
+{"name":"find/","out":null}
+{"name":"find/w","out":"w2"}
+{"name":"find/B","out":null}
+{"name":"line/p1","out":"Herdr chat continued: p1 [claude] in \"Alma\""}
+{"name":"line/p9","out":"Herdr chat started: p9 [codex] in \"say 'hi'\""}
+{"name":"attach/Fix this","out":"Fix this\n\n[Files the user sent with this request, saved on this Mac; open them with Read:\n- Image: /u/a.png (image/png, 10x20, 2 KB, originally a.png)\n- Video: /u/b.mp4 (video/mp4, 5.1 MB)\n- File: /u/c.pdf (application/pdf, 1 KB, originally c.pdf)\n- File: /u/d.bin (application/octet-stream, 2 KB, originally d)]"}
+{"name":"attach-none/Fix this","out":"Fix this"}
+{"name":"attach/修一下这个","out":"修一下这个\n\n[用户在这条请求里发来的附件，已保存在本机，可直接用 Read 打开：\n- 附图：/u/a.png（image/png, 10x20, 2 KB，原名 a.png）\n- 视频：/u/b.mp4（video/mp4, 5.1 MB）\n- 附件：/u/c.pdf（application/pdf, 1 KB，原名 c.pdf）\n- 附件：/u/d.bin（application/octet-stream, 2 KB，原名 d）]"}
+{"name":"attach-none/修一下这个","out":"修一下这个"}
+{"name":"attach/see /u/a.png please","out":"see /u/a.png please\n\n[Files the user sent with this request, saved on this Mac; open them with Read:\n- Video: /u/b.mp4 (video/mp4, 5.1 MB)\n- File: /u/c.pdf (application/pdf, 1 KB, originally c.pdf)\n- File: /u/d.bin (application/octet-stream, 2 KB, originally d)]"}
+{"name":"attach-none/see /u/a.png please","out":"see /u/a.png please"}
+{"name":"attach/","out":"\n\n[Files the user sent with this request, saved on this Mac; open them with Read:\n- Image: /u/a.png (image/png, 10x20, 2 KB, originally a.png)\n- Video: /u/b.mp4 (video/mp4, 5.1 MB)\n- File: /u/c.pdf (application/pdf, 1 KB, originally c.pdf)\n- File: /u/d.bin (application/octet-stream, 2 KB, originally d)]"}
+{"name":"attach-none/","out":""}
+{"name":"flags/claude/0","out":{"kept":["--model","opus","--dangerously-skip-permissions","--add-dir","/x","hello"],"resume":["--model","opus","--dangerously-skip-permissions","--add-dir","/x","hello","--resume","sess-1"]}}
+{"name":"flags/claude/1","out":{"kept":["--permission-mode=plan"],"resume":["--permission-mode=plan","--resume","sess-1"]}}
+{"name":"flags/claude/2","out":{"kept":[],"resume":["--resume","sess-1"]}}
+{"name":"flags/codex/0","out":{"kept":["-m","gpt-5","--full-auto"],"resume":["-m","gpt-5","--full-auto","resume","sess-1"]}}
+{"name":"flags/codex/1","out":{"kept":["-c","k=v","--sandbox","danger-full-access"],"resume":["-c","k=v","--sandbox","danger-full-access","resume","sess-1"]}}
+{"name":"flags/codex/2","out":{"kept":["--yolo"],"resume":["--yolo","resume","sess-1"]}}
+{"name":"flags/pi/0","out":{"kept":["--model","x"],"resume":["--model","x","--session","sess-1"]}}
+{"name":"flags/pi/1","out":{"kept":["--provider","anthropic"],"resume":["--provider","anthropic","--session","sess-1"]}}

@@ -1,0 +1,120 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "msg_1",
+      "modelId": "claude-sonnet-4-5-20250929"
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "Checking"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "toolu_1",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "toolu_1",
+      "delta": "{\"city\":"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "toolu_1",
+      "delta": "\"Paris\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "toolu_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "toolu_1",
+      "toolName": "weather",
+      "input": "{\"city\":\"Paris\"}"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "toolu_2",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "toolu_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "toolu_2",
+      "toolName": "weather",
+      "input": "{}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "tool_use"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 34,
+          "noCache": 20,
+          "cacheRead": 9,
+          "cacheWrite": 5
+        },
+        "outputTokens": {
+          "total": 30
+        },
+        "raw": {
+          "input_tokens": 20,
+          "cache_creation_input_tokens": 5,
+          "cache_read_input_tokens": 9,
+          "output_tokens": 30,
+          "service_tier": "standard"
+        }
+      },
+      "providerMetadata": {
+        "anthropic": {
+          "usage": {
+            "input_tokens": 20,
+            "cache_creation_input_tokens": 5,
+            "cache_read_input_tokens": 9,
+            "output_tokens": 30,
+            "service_tier": "standard"
+          },
+          "stopSequence": null,
+          "iterations": null,
+          "container": null,
+          "contextManagement": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.anthropic.com/v1/messages",
+      "headers": {
+        "anthropic-beta": "structured-outputs-2025-11-13",
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-api-key": "sk-ant-test"
+      },
+      "body": "{\"model\":\"claude-sonnet-4-5\",\"max_tokens\":64000,\"cache_control\":{\"type\":\"ephemeral\"},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Weather?\"}]}],\"tools\":[{\"name\":\"weather\",\"description\":\"Get weather\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false},\"eager_input_streaming\":true}],\"tool_choice\":{\"type\":\"auto\",\"disable_parallel_tool_use\":true},\"stream\":true}"
+    }
+  ]
+}

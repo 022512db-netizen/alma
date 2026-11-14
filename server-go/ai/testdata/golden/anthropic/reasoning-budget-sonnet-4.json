@@ -1,0 +1,70 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "maxOutputTokens",
+          "details": "98400 (maxOutputTokens + thinkingBudget) is greater than claude-sonnet-4-20250514 64000 max output tokens. The max output tokens have been limited to 64000."
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "msg_1",
+      "modelId": "claude-sonnet-4-5-20250929"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "end_turn"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 12,
+          "noCache": 12,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "outputTokens": {
+          "total": 7
+        },
+        "raw": {
+          "input_tokens": 12,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 7
+        }
+      },
+      "providerMetadata": {
+        "anthropic": {
+          "usage": {
+            "input_tokens": 12,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 7
+          },
+          "stopSequence": null,
+          "iterations": null,
+          "container": null,
+          "contextManagement": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.anthropic.com/v1/messages",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-api-key": "sk-ant-test"
+      },
+      "body": "{\"model\":\"claude-sonnet-4-20250514\",\"max_tokens\":64000,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":38400},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

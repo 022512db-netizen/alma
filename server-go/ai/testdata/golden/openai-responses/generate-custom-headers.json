@@ -1,0 +1,62 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_g"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 4,
+        "noCache": 4,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 6,
+        "text": 6,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_g"
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "resp_g",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "openai-beta": "b",
+        "openai-organization": "org-1",
+        "openai-project": "proj-1",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-call": "2",
+        "x-custom": "override"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}]}"
+    }
+  ]
+}

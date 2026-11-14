@@ -387,6 +387,35 @@ export function bootAndroidEmulator(name: string): Promise<Running> {
     return run;
 }
 
+/**
+ * go-bridge(b96): the Go server boots the AVD itself and shares only this
+ * map with the live view. A boot already in progress is joined; otherwise
+ * the AVD's entry is a promise Go settles (`settle(null)` once Android has
+ * booted, or the reason it did not), so the live view never starts a
+ * second emulator. An entry Go never settles gives up after the longest
+ * boot.
+ */
+export function claimAndroidBoot(name: string): { pending: Promise<Running> } | { settle: (error: string | null) => string | null } {
+    const pending = booting.get(name);
+    if (pending) return { pending };
+    let settle!: (error: string | null) => string | null;
+    const run = new Promise<Running>((resolve, reject) => {
+        const timer = setTimeout(() => settle('Timed out waiting for Android to boot'), DISCOVERY_TIMEOUT_MS + BOOT_TIMEOUT_MS + 30_000);
+        timer.unref?.();
+        settle = error => {
+            clearTimeout(timer);
+            const r = error ? undefined : runningAvd(name);
+            const why = r ? null : error || 'The emulator exited';
+            if (r) resolve(r);
+            else reject(new Error(why!));
+            return why;
+        };
+    });
+    booting.set(name, run);
+    void run.finally(() => booting.delete(name)).catch(() => undefined);
+    return { settle };
+}
+
 export async function shutdownAndroidEmulator(name: string): Promise<void> {
     const r = runningAvd(name);
     const root = androidSdkRoot();

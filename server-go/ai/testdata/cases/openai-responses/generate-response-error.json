@@ -1,0 +1,11 @@
+{
+  "mode": "generate",
+  "options": {"prompt": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]},
+  "response": {
+    "json": {
+      "id": "resp_e", "created_at": 1741257736, "model": "gpt-4o",
+      "error": {"message": "Something broke", "type": "server_error", "param": null, "code": "server_error"},
+      "output": []
+    }
+  }
+}

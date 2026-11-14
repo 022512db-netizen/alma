@@ -511,6 +511,14 @@ export class MemoryService {
         }
     }
 
+    /**
+     * go-bridge(b70): the Go server runs the rebuild and reports each
+     * progress step here, so isReady()/isRebuilding() see it.
+     */
+    setRebuildProgress(progress: RebuildProgress): void {
+        this.rebuildProgress = { ...progress };
+    }
+
     // Reset rebuild progress
     resetRebuildProgress(): void {
         this.rebuildProgress = { status: 'idle', total: 0, current: 0 };

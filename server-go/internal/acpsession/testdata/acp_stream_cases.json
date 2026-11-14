@@ -1,0 +1,365 @@
+[
+ {
+  "name": "text-tool-text",
+  "parts": [
+   {
+    "type": "start-step"
+   },
+   {
+    "type": "text-start",
+    "id": "t0"
+   },
+   {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "Let me "
+   },
+   {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "look."
+   },
+   {
+    "type": "tool-input-start",
+    "id": "tu1",
+    "toolName": "Bash",
+    "providerExecuted": true
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "tu1",
+    "delta": "{\"command\":\"ls -"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "tu1",
+    "delta": "la\"}"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "tu1"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "tu1",
+    "toolName": "Bash",
+    "input": {
+     "command": "ls -la"
+    }
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "tu1",
+    "toolName": "Bash",
+    "output": "a\nb"
+   },
+   {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "Done."
+   },
+   {
+    "type": "finish-step"
+   },
+   {
+    "type": "finish"
+   }
+  ]
+ },
+ {
+  "name": "text-id-mismatch-and-reasoning",
+  "parts": [
+   {
+    "type": "reasoning-start",
+    "id": "r1"
+   },
+   {
+    "type": "reasoning-delta",
+    "id": "r1",
+    "text": "hmm"
+   },
+   {
+    "type": "reasoning-delta",
+    "id": "rX",
+    "text": "ignored"
+   },
+   {
+    "type": "reasoning-end",
+    "id": "r1"
+   },
+   {
+    "type": "text-start",
+    "id": "a"
+   },
+   {
+    "type": "text-delta",
+    "id": "a",
+    "text": "one"
+   },
+   {
+    "type": "text-delta",
+    "id": "b",
+    "text": "two"
+   },
+   {
+    "type": "text-end",
+    "id": "b"
+   },
+   {
+    "type": "text-end",
+    "id": "a"
+   },
+   {
+    "type": "file",
+    "file": {
+     "mediaType": "image/png",
+     "base64": "iVBO"
+    }
+   },
+   {
+    "type": "source"
+   },
+   {
+    "type": "raw"
+   },
+   {
+    "type": "finish"
+   }
+  ]
+ },
+ {
+  "name": "duplicate-ids",
+  "parts": [
+   {
+    "type": "tool-input-start",
+    "id": "dup",
+    "toolName": "Read"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "dup",
+    "toolName": "Read",
+    "input": {
+     "toolCallId": "dup",
+     "toolName": "Read",
+     "args": {
+      "file_path": "/a"
+     }
+    }
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "dup",
+    "output": "A"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "dup",
+    "toolName": "Read"
+   },
+   {
+    "type": "tool-input-delta",
+    "id": "dup",
+    "delta": "{\"args\":{\"file_path\":\"/b"
+   },
+   {
+    "type": "tool-error",
+    "toolCallId": "dup",
+    "error": "denied"
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "dup",
+    "output": "late"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "dup",
+    "toolName": "Read"
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "dup",
+    "output": "B"
+   }
+  ],
+  "sideChannel": {}
+ },
+ {
+  "name": "stuck-settled",
+  "sideChannel": {
+   "s1": {
+    "output": "from update",
+    "isError": false
+   },
+   "s2": {
+    "output": "",
+    "isError": true
+   }
+  },
+  "parts": [
+   {
+    "type": "tool-input-start",
+    "id": "s1",
+    "toolName": "Bash"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "s2",
+    "toolName": "Edit"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "s3",
+    "toolName": "Bash"
+   },
+   {
+    "type": "tool-call",
+    "toolCallId": "s3",
+    "input": {
+     "command": "x"
+    }
+   },
+   {
+    "type": "text-start",
+    "id": "z"
+   },
+   {
+    "type": "text-delta",
+    "id": "z",
+    "text": "tail"
+   }
+  ]
+ },
+ {
+  "name": "subagent",
+  "parents": {
+   "c1": "task1",
+   "c2": "task1"
+  },
+  "async": [
+   "task1"
+  ],
+  "taskSessions": {
+   "task1": "sess-1"
+  },
+  "subagentReads": {
+   "task1": [
+    [
+     {
+      "type": "text",
+      "text": "I will search"
+     }
+    ],
+    [],
+    [
+     {
+      "type": "reasoning",
+      "text": "think"
+     },
+     {
+      "type": "text",
+      "text": "found it"
+     }
+    ],
+    [],
+    [
+     {
+      "type": "text",
+      "text": "bye"
+     }
+    ]
+   ]
+  },
+  "parts": [
+   {
+    "type": "tool-input-start",
+    "id": "task1",
+    "toolName": "Task"
+   },
+   {
+    "type": "tool-input-end",
+    "id": "task1"
+   },
+   {
+    "type": "text-start",
+    "id": "m"
+   },
+   {
+    "type": "text-delta",
+    "id": "m",
+    "text": "waiting"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "c1",
+    "toolName": "Grep"
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "c1",
+    "output": "hit"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "c2",
+    "toolName": "Read"
+   },
+   {
+    "type": "tool-result",
+    "toolCallId": "task1",
+    "output": "launched"
+   }
+  ]
+ },
+ {
+  "name": "error-mid-stream",
+  "parts": [
+   {
+    "type": "text-start",
+    "id": "e"
+   },
+   {
+    "type": "text-delta",
+    "id": "e",
+    "text": "partial"
+   },
+   {
+    "type": "tool-input-start",
+    "id": "q",
+    "toolName": "Bash"
+   },
+   {
+    "type": "error",
+    "error": "boom"
+   },
+   {
+    "type": "text-delta",
+    "id": "e",
+    "text": "never"
+   }
+  ]
+ },
+ {
+  "name": "abort",
+  "parts": [
+   {
+    "type": "text-start",
+    "id": "e"
+   },
+   {
+    "type": "text-delta",
+    "id": "e",
+    "text": "x"
+   },
+   {
+    "type": "abort"
+   },
+   {
+    "type": "text-delta",
+    "id": "e",
+    "text": "y"
+   }
+  ]
+ }
+]

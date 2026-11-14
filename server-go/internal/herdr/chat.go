@@ -1,0 +1,199 @@
+package herdr
+
+import (
+	"context"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/httpx"
+)
+
+// TranscriptFor is herdr's transcriptFor(pane) in Node
+// (nodebridge.Client.HerdrTranscript, B83): the pane's session file, or the
+// lookup's error code; found is false when Node has no herdr service.
+type TranscriptFor func(ctx context.Context, pane string) (path, format, sessionID, code string, found bool, err error)
+
+// chatState is what the chat routes keep across requests, as Node's
+// service does: the image store's seen names and the model reader's caches.
+type chatState struct {
+	once   sync.Once
+	images *herdrtranscript.ImageStore
+	models *herdrtranscript.ModelReader
+}
+
+func (s *Service) chatInit() {
+	s.chat.once.Do(func() {
+		s.chat.images = herdrtranscript.NewImageStore(filepath.Join(s.dir(), "images"))
+		if s.chat.models == nil {
+			s.chat.models = herdrtranscript.NewModelReader()
+		}
+	})
+}
+
+// transcript asks Node for the pane's session file. ok=false defers; an
+// answer with code is sent as the routes' lookup error.
+func (s *Service) transcript(w http.ResponseWriter, r *http.Request) (q map[string]string, t *herdrtranscript.Transcript, sessionID string, ok bool) {
+	q, ok = paneQuery(r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	path, format, sessionID, code, found, err := s.Transcript(r.Context(), q["pane"])
+	if err != nil || !found {
+		return nil, nil, "", false
+	}
+	if code != "" {
+		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", code, "message", "no chat transcript for this pane")))
+		return nil, nil, "", true
+	}
+	if format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex {
+		return nil, nil, "", false
+	}
+	s.chatInit()
+	return q, &herdrtranscript.Transcript{Path: path, Format: format, Images: s.chat.images}, sessionID, true
+}
+
+// queryInt is `q[k] !== undefined ? Number.parseInt(q[k], 10) : NaN`.
+func queryInt(q map[string]string, k string) (float64, bool) {
+	raw, has := q[k]
+	if !has {
+		return 0, false
+	}
+	return herdrtranscript.ParseInt(raw)
+}
+
+// offsetOf is a finite JS number as a file offset: negative stays -1, one
+// past any file stays past it.
+func offsetOf(n float64) int64 {
+	switch {
+	case n < 0:
+		return -1
+	case n > 1<<62:
+		return 1 << 62
+	}
+	return int64(n)
+}
+
+// beforeOf is `before` as the routes read it: -1 when absent or not a
+// finite number.
+func beforeOf(q map[string]string) int64 {
+	n, ok := queryInt(q, "before")
+	if !ok || math.IsInf(n, 0) {
+		return -1
+	}
+	return offsetOf(n)
+}
+
+// clampInt is index.ts's clampInt.
+func clampInt(q map[string]string, k string, fallback, lo, hi int) int {
+	n, ok := herdrtranscript.ParseInt(q[k])
+	if !ok || math.IsInf(n, 0) {
+		return fallback
+	}
+	return int(math.Min(float64(hi), math.Max(float64(lo), n)))
+}
+
+// home is os.homedir(); "" defers.
+func home() string {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
+// chatPage is GET /api/herdr/chat.
+func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.Transcript == nil {
+		return httpx.ErrDefer
+	}
+	q, t, sessionID, ok := s.transcript(w, r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if t == nil {
+		return nil
+	}
+	h := home()
+	if h == "" {
+		return httpx.ErrDefer
+	}
+	// Errors (read_failed in Node, with Node's message) are Node's to send.
+	var page *herdrtranscript.Page
+	var err error
+	if _, hasBefore := q["before"]; !hasBefore {
+		if since, ok := queryInt(q, "since"); ok && !math.IsInf(since, 0) {
+			if page, err = t.ReadSince(offsetOf(since), 2000, 32<<20); err != nil {
+				return httpx.ErrDefer
+			}
+		}
+	}
+	if page == nil {
+		if page, err = t.ReadBefore(beforeOf(q), clampInt(q, "limit", 60, 1, 400)); err != nil {
+			return httpx.ErrDefer
+		}
+	}
+	if t.Format == herdrtranscript.Claude {
+		if _, err := herdrtranscript.SettleBackgroundSubagents(t.Path, page.Items, s.clock()); err != nil {
+			return httpx.ErrDefer
+		}
+	}
+	queued, err := t.PendingQueue()
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	settings, err := t.AgentSettings()
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	var models any
+	if t.Format == herdrtranscript.Claude {
+		m, err := s.chat.models.Get(t.Path, sessionID, settings.Cwd)
+		if err != nil {
+			return httpx.ErrDefer
+		}
+		if m != nil {
+			models = m.JS()
+		}
+	}
+	httpx.JSON(w, r, http.StatusOK, obj(
+		"session_id", sessionID,
+		"page", page.JS(),
+		"queued", herdrtranscript.QueueJS(queued),
+		"settings", settings.JS(models),
+		"home", h,
+	))
+	return nil
+}
+
+// subagentPage is GET /api/herdr/subagent.
+func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.Transcript == nil {
+		return httpx.ErrDefer
+	}
+	q, t, _, ok := s.transcript(w, r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if t == nil {
+		return nil
+	}
+	agent, err := herdrtranscript.FindClaudeSubagent(t.Path, q["tool"])
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if agent == nil {
+		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "subagent_not_found", "message", "no transcript for this subagent")))
+		return nil
+	}
+	sub := &herdrtranscript.Transcript{Path: agent.File, Sidechain: true, Images: s.chat.images}
+	page, err := sub.ReadBefore(beforeOf(q), clampInt(q, "limit", 200, 1, 400))
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("agent", agent.JS(), "page", page.JS()))
+	return nil
+}

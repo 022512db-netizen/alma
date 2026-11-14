@@ -1,0 +1,146 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Cached system",
+        "providerOptions": {
+          "openai": {
+            "promptCacheBreakpoint": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Look:",
+            "providerOptions": {
+              "openai": {
+                "promptCacheBreakpoint": true
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "data",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+            },
+            "providerOptions": {
+              "openai": {
+                "imageDetail": "low"
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/*",
+            "data": {
+              "type": "url",
+              "url": "HTTPS://Example.COM/a b.png"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "audio/wav",
+            "data": {
+              "type": "data",
+              "data": "UklGRiQAAABXQVZFZm10IA=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "audio/mpeg",
+            "data": {
+              "type": "data",
+              "data": "UklGRiQAAABXQVZFZm10IA=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "data",
+              "data": "JVBERi0xLjQKJWZha2UK"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "filename": "doc.pdf",
+            "data": {
+              "type": "data",
+              "data": "JVBERi0xLjQKJWZha2UK"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "reference",
+              "reference": {
+                "openai": "file-abc"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Only text"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "single with breakpoint",
+            "providerOptions": {
+              "openai": {
+                "promptCacheBreakpoint": true
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "topK": 5
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-gen3",
+      "created": 1711357602,
+      "model": "gpt-4o-2024-08-06",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "Seen."
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 900,
+        "completion_tokens": 2,
+        "total_tokens": 902
+      }
+    }
+  }
+}

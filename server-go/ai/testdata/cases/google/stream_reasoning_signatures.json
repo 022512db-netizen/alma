@@ -1,0 +1,37 @@
+{
+  "mode": "stream",
+  "modelId": "gemini-2.5-pro",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Think"
+          }
+        ]
+      }
+    ],
+    "reasoning": "high",
+    "providerOptions": {
+      "google": {
+        "thinkingConfig": {
+          "includeThoughts": true,
+          "thinkingBudget": 2048
+        },
+        "unknownOpt": 1
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Let me think\", \"thought\": true, \"thoughtSignature\": \"sig-a\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \" more\", \"thought\": true}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Answer\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"\", \"thoughtSignature\": \"sig-b\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Again\", \"thought\": true}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Done\"}]}, \"finishReason\": \"STOP\"}], \"usageMetadata\": {\"promptTokenCount\": 10, \"candidatesTokenCount\": 3, \"thoughtsTokenCount\": 20, \"cachedContentTokenCount\": 4, \"totalTokenCount\": 33, \"serviceTier\": \"standard\", \"extraField\": 1}}\n\n"
+    ]
+  }
+}

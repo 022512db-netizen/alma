@@ -1,0 +1,4 @@
+{"type":"assistant","isSidechain":false,"message":{"model":"<synthetic>","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":999}}}
+{"type":"user","message":{"role":"user","content":"<local-command-stdout>Kept model as Opus</local-command-stdout>"}}
+{"type":"user","cwd":"","message":{"role":"user","content":"x"}}
+{"type":"user","cwd":"/no/branch","permissionMode":"plan","message":{"role":"user","content":"x"}}

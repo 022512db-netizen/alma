@@ -1,0 +1,34 @@
+{
+  "result": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"a\":1}"
+        },
+        {
+          "type": "text",
+          "text": "t"
+        },
+        {
+          "type": "text",
+          "text": "null"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "[1,\"two\"]"
+        },
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ]
+    }
+  ]
+}

@@ -103,6 +103,11 @@ class SecretsService {
         return removed;
     }
 
+    /** The Go server wrote the table (go-bridge(secrets-written), B52). */
+    invalidate(): void {
+        this.cache = null;
+    }
+
     private decrypt(stored: string): string | null {
         try {
             if (stored.startsWith(ENC_PREFIX)) {

@@ -1,0 +1,23 @@
+{
+  "settings": {
+    "apiKey": "a",
+    "authToken": "b"
+  },
+  "modelId": "claude-sonnet-4-5",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": []
+  }
+}

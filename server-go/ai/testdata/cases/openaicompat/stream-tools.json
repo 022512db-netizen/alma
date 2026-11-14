@@ -1,0 +1,92 @@
+{
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    },
+    "includeUsage": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "strict": true
+      },
+      {
+        "type": "function",
+        "name": "noop",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "type": "provider",
+        "id": "example.web_search",
+        "name": "web_search",
+        "args": {}
+      }
+    ],
+    "toolChoice": {
+      "type": "required"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"c3\", \"created\": 1700000000, \"model\": \"m-1\", \"choic",
+      "es\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"reasoning_con",
+      "tent\": \"plan\"}, \"finish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"cr",
+      "eated\": 1700000000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"de",
+      "lta\": {\"tool_calls\": [{\"index\": 0, \"id\": \"call_1\", \"type\": \"func",
+      "tion\", \"function\": {\"name\": \"get_weather\", \"arguments\": \"\"}, \"ex",
+      "tra_content\": {\"google\": {\"thought_signature\": \"sig-1\"}}}]}, \"fi",
+      "nish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 1700000000,",
+      " \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\"",
+      ": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"city\\\":\"}}]}, \"fin",
+      "ish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 1700000000, ",
+      "\"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\":",
+      " [{\"index\": 0, \"function\": {\"arguments\": \"\\\"Paris\\\"}\"}}]}, \"fini",
+      "sh_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 1700000000, \"",
+      "model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": ",
+      "[{\"index\": 1, \"id\": \"call_2\", \"function\": {\"arguments\": \"{}\"}}]}",
+      ", \"finish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 170000",
+      "0000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_c",
+      "alls\": [{\"index\": 1, \"function\": {\"name\": \"noop\", \"arguments\": \"",
+      "\"}}]}, \"finish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 1",
+      "700000000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"t",
+      "ool_calls\": [{\"index\": 1, \"function\": {\"arguments\": \"\"}}]}, \"fin",
+      "ish_reason\": null}]}\n\ndata: {\"id\": \"c3\", \"created\": 1700000000, ",
+      "\"model\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_re",
+      "ason\": \"tool_calls\"}]}\n\ndata: {\"id\": \"c3\", \"choices\": [], \"usage",
+      "\": {\"prompt_tokens\": 20, \"completion_tokens\": 10}}\n\ndata: [DONE]",
+      "\n\n"
+    ]
+  }
+}

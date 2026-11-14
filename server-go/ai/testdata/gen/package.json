@@ -1,0 +1,19 @@
+{
+  "name": "alma-ai-golden-gen",
+  "private": true,
+  "type": "module",
+  "description": "Runs the real TS AI SDK against recorded fake responses to produce the goldens under ../golden. Run: sh run.sh (on mac1).",
+  "dependencies": {
+    "ai": "7.0.30",
+    "@ai-sdk/provider": "4.0.3",
+    "@ai-sdk/provider-utils": "5.0.10",
+    "@ai-sdk/openai": "4.0.15",
+    "@ai-sdk/openai-compatible": "3.0.11",
+    "@ai-sdk/anthropic": "4.0.15",
+    "@ai-sdk/google": "4.0.17",
+    "@ai-sdk/azure": "4.0.16",
+    "@ai-sdk/deepseek": "3.0.11",
+    "@openrouter/ai-sdk-provider": "3.0.0",
+    "zod": "4.3.5"
+  }
+}

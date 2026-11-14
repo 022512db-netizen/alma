@@ -1,0 +1,35 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Hi"
+      }
+    ],
+    "finishReason": {
+      "unified": "other",
+      "raw": "unknown_reason"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "warnings": [],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://env.example.com/v9///chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-env",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}]}"
+    }
+  ]
+}

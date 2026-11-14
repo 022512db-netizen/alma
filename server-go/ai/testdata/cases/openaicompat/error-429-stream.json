@@ -1,0 +1,33 @@
+{
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 429,
+    "json": {
+      "error": {
+        "message": "Rate limited",
+        "code": 429
+      }
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_x"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 1,
+        "text": 1,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_x"
+      }
+    },
+    "warnings": [
+      {
+        "type": "other",
+        "message": "Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: {\"type\":\"reasoning\",\"text\":\"\",\"providerOptions\":{\"openai\":{\"itemId\":\"rs_a\"}}}."
+      },
+      {
+        "type": "other",
+        "message": "Non-OpenAI reasoning parts are not supported. Skipping reasoning part: {\"type\":\"reasoning\",\"text\":\"thinking\"}."
+      },
+      {
+        "type": "other",
+        "message": "Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts."
+      }
+    ],
+    "response": {
+      "id": "resp_x",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"o4-mini\",\"input\":[{\"role\":\"developer\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q1\"}]},{\"type\":\"reasoning\",\"id\":\"rs_a\",\"encrypted_content\":\"enc-a2\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"part a\"},{\"type\":\"summary_text\",\"text\":\"part b\"}]},{\"type\":\"reasoning\",\"encrypted_content\":\"enc-c\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"anon enc\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\"}],\"id\":\"msg_1\",\"phase\":\"final_answer\"},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"sunny\"}],\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"reasoning\":{\"summary\":\"auto\"}}"
+    }
+  ]
+}

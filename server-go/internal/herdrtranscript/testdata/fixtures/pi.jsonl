@@ -1,0 +1,21 @@
+{"type":"session","version":3,"id":"abc","timestamp":"2026-10-29T01:00:00.000Z","cwd":"/x"}
+{"type":"model_change","id":"m","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z"}
+{"type":"message","id":"s0","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"system","content":[{"type":"text","text":"you are pi"}]}}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"list files"},{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","mimeType":"image/png"}],"timestamp":1}}
+{"type":"message","id":"a1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"easy"},{"type":"thinking","thinking":"secret","redacted":true},{"type":"text","text":"Sure."},{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"ls -la"}}]}}
+{"type":"message","id":"r1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"bash","content":[{"type":"text","text":"a.txt"},{"type":"image","data":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","mimeType":"image/gif"}],"isError":false}}
+{"type":"message","id":"a2","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"rate limited"}}
+{"type":"message","id":"a3","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c2","name":"read","arguments":{"path":"/a.ts"}},{"type":"toolCall","id":"c3","name":"edit","arguments":{"path":"/a.ts","oldText":"a","newText":"b"}},{"type":"toolCall","id":"c4","name":"write","arguments":{"path":"/b.ts","content":"x"}},{"type":"toolCall","id":"c5","name":"grep","arguments":{"pattern":"p"}},{"type":"toolCall","id":"c6","name":"find","arguments":{"pattern":"*.go"}},{"type":"toolCall","id":"c7","name":"ls","arguments":{"path":"/"}},{"type":"toolCall","id":"c8","name":"custom_thing","arguments":{"k":"v"}}]}}
+{"type":"message","id":"r2","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"c2","content":[{"type":"text","text":"nope"}],"isError":true}}
+{"type":"message","id":"r3","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"zz","content":"orphan"}}
+{"type":"message","id":"a4","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"assistant","content":"string content","stopReason":"aborted"}}
+{"type":"message","id":"b1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"bashExecution","command":"git status","output":"clean","exitCode":1,"cancelled":false,"truncated":false}}
+{"type":"message","id":"b2","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"bashExecution","command":"sleep 9","output":"","cancelled":true}}
+{"type":"message","id":"b3","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"bashExecution","command":"true","output":"\u001b[1mok\u001b[0m","exitCode":0}}
+{"type":"message","id":"x1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"custom","customType":"note","content":"shown","display":true}}
+{"type":"message","id":"x2","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"custom","customType":"note","content":"hidden","display":false}}
+{"type":"message","id":"k0","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":{"role":"compactionSummary","summary":"s"}}
+{"type":"compaction","id":"k1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","summary":"s"}
+{"type":"message","message":{"role":"user","content":"no id"}}
+{"type":"message","id":"u2","parentId":null,"timestamp":"","message":{"role":"user","content":"<system-reminder>r</system-reminder>  next  "}}
+{"type":"message","id":"u3","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","message":"not an object"}

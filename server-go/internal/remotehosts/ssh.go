@@ -1,0 +1,430 @@
+package remotehosts
+
+// B57: POST /api/remote-hosts/:id/test and GET /api/remote-hosts/:id/browse
+// run the system ssh from Go (testConnection, browseDirectory and
+// execOnHost in electron/remote/remoteHostService.ts). Each host's
+// connection status stays in Node's remoteHostService, which the exec
+// layers there share: every markStatus a run makes is replayed there, in
+// order, before the answer (Report), so remote_host_status broadcasts and
+// GET /api/remote-hosts read the same transitions.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+const controlPersistSeconds = 600
+
+// sshBin is sshBin(): ALMA_SSH_BIN or the ssh on PATH.
+func sshBin() string {
+	if b := os.Getenv("ALMA_SSH_BIN"); b != "" {
+		return b
+	}
+	return "ssh"
+}
+
+// controlSocketDir is controlSocketDir(): ssh-cm under ALMA_USER_DATA_DIR or
+// ~/.config/alma, created 0700 (an unusable dir is left for ssh to report).
+func controlSocketDir() string {
+	base := os.Getenv("ALMA_USER_DATA_DIR")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config", "alma")
+	}
+	dir := filepath.Join(base, "ssh-cm")
+	_ = os.MkdirAll(dir, 0o700)
+	return dir
+}
+
+type host struct {
+	name, target, identity string
+	port                   any // number or nil
+}
+
+func portArg(v any) (string, bool) {
+	f, ok := v.(float64)
+	if !ok || f == 0 || math.IsNaN(f) {
+		return "", false
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64), true
+}
+
+// buildSshArgs is buildSshArgs(host) for a non-tty run.
+func buildSshArgs(h host) []string {
+	args := []string{"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes"}
+	if runtime.GOOS != "windows" {
+		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(controlSocketDir(), "%C"), "-o", "ControlPersist="+strconv.Itoa(controlPersistSeconds))
+	}
+	if p, ok := portArg(h.port); ok {
+		args = append(args, "-p", p)
+	}
+	if h.identity != "" {
+		args = append(args, "-i", h.identity)
+	}
+	return args
+}
+
+// shq is shq(): one POSIX single-quoted word.
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// remoteCdExpr is remoteCdExpr(): ~ goes through "$HOME".
+func remoteCdExpr(p string) string {
+	if p == "~" || p == "" {
+		return `cd "$HOME"`
+	}
+	if strings.HasPrefix(p, "~/") {
+		return `cd "$HOME"/` + shq(p[2:])
+	}
+	return "cd " + shq(p)
+}
+
+// classifySshError is classifySshError().
+func classifySshError(message string) string {
+	m := strings.ToLower(message)
+	switch {
+	case strings.Contains(m, "permission denied"):
+		return message + " — authentication failed. Remote projects require key-based auth (password prompts are disabled); check ssh-agent / IdentityFile for this host."
+	case strings.Contains(m, "host key verification failed"):
+		return message + " — the host key changed. Verify the server and update ~/.ssh/known_hosts."
+	case strings.Contains(m, "could not resolve hostname"):
+		return message + " — check the host name / your network."
+	case strings.Contains(m, "connection refused") || strings.Contains(m, "connection timed out") || strings.Contains(m, "timed out"):
+		return message + " — the host is unreachable (network down, VPN off, or sshd not running)."
+	}
+	return message
+}
+
+// marks collects the markStatus calls a run makes, for Report.
+type marks []any
+
+func (m *marks) add(state string, set func(o *jsonx.Object)) {
+	o := jsonx.NewObject()
+	o.Set("state", state)
+	if set != nil {
+		set(o)
+	}
+	*m = append(*m, o)
+}
+
+func (m *marks) fail(msg string) {
+	m.add("error", func(o *jsonx.Object) { o.Set("error", msg) })
+}
+
+type execResult struct {
+	stdout, stderr string
+	code           int
+}
+
+// resetControlMaster is resetControlMaster(): `ssh -O exit` on the host's
+// socket, given 5s; nothing on Windows.
+func resetControlMaster(h host) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	args := []string{"-o", "ControlPath=" + filepath.Join(controlSocketDir(), "%C"), "-O", "exit"}
+	if p, ok := portArg(h.port); ok {
+		args = append(args, "-p", p)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sshBin(), append(args, h.target)...)
+	if cmd.Run() == nil || ctx.Err() == nil {
+		fmt.Fprintf(os.Stderr, "[Remote] Reset ControlMaster for host %s\n", h.name)
+	}
+}
+
+// execOnHost is execOnHost(): `sh -c '<script>'` on the host, killed after
+// timeout; ssh's own 255 is a failed connection.
+func execOnHost(h host, script string, timeout time.Duration, st *marks) (execResult, error) {
+	args := append(buildSshArgs(h), h.target, "sh -c "+shq(script))
+	cmd := exec.Command(sshBin(), args...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return execResult{}, errors.New("The `ssh` binary was not found on this machine. Install OpenSSH client to use remote projects.")
+		}
+		return execResult{}, err
+	}
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	secs := int(math.Round(timeout.Seconds()))
+	select {
+	case <-time.After(timeout):
+		cmd.Process.Kill()
+		st.fail(fmt.Sprintf("SSH command timed out after %ds", secs))
+		go resetControlMaster(h)
+		return execResult{}, fmt.Errorf("SSH command on %s timed out after %ds", h.name, secs)
+	case <-done:
+	}
+	code := cmd.ProcessState.ExitCode()
+	stderr := jsonx.DecodeUTF8(errb.Bytes())
+	if code == 255 {
+		msg := jsonx.TrimJS(stderr)
+		if msg == "" {
+			msg = "SSH connection failed"
+		}
+		st.fail(msg)
+		return execResult{}, fmt.Errorf("SSH connection to %s failed: %s", h.name, classifySshError(msg))
+	}
+	return execResult{stdout: jsonx.DecodeUTF8(out.Bytes()), stderr: stderr, code: code}, nil
+}
+
+// testConnection is testConnection(): the answer, the marks and the
+// RemoteHostInfo to cache (nil, none).
+func testConnection(h host, st *marks) (*jsonx.Object, *jsonx.Object) {
+	start := time.Now()
+	ms := func() float64 { return float64(time.Since(start).Milliseconds()) }
+	res := jsonx.NewObject()
+	failed := func(lat float64, msg string) (*jsonx.Object, *jsonx.Object) {
+		st.fail(msg)
+		res.Set("ok", false)
+		res.Set("latencyMs", lat)
+		res.Set("error", msg)
+		return res, nil
+	}
+	r, err := execOnHost(h, `printf %s\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"`, 15*time.Second, st)
+	if err != nil {
+		return failed(ms(), err.Error())
+	}
+	lat := ms()
+	lines := strings.Split(r.stdout, "\n")
+	ok := -1
+	for i, l := range lines {
+		if l == "__alma_ok__" {
+			ok = i
+			break
+		}
+	}
+	if ok == -1 {
+		msg := jsonx.TrimJS(r.stderr)
+		if msg == "" {
+			msg = "Unexpected response from remote shell"
+		}
+		return failed(lat, msg)
+	}
+	at := func(i int) string {
+		if i < len(lines) {
+			return lines[i]
+		}
+		return ""
+	}
+	info := jsonx.NewObject()
+	info.Set("home", at(ok+1))
+	info.Set("platform", jsonx.TrimJS(at(ok+2)))
+	if hn := jsonx.TrimJS(at(ok + 3)); hn != "" {
+		info.Set("hostname", hn)
+	}
+	st.add("connected", func(o *jsonx.Object) { o.Set("latencyMs", lat) })
+	res.Set("ok", true)
+	res.Set("latencyMs", lat)
+	res.Set("info", info)
+	return res, info
+}
+
+// posixDirname is path.posix.dirname().
+func posixDirname(p string) string {
+	if p == "" {
+		return "."
+	}
+	abs := p[0] == '/'
+	end := -1
+	matched := true
+	for i := len(p) - 1; i >= 1; i-- {
+		if p[i] == '/' {
+			if !matched {
+				end = i
+				break
+			}
+		} else {
+			matched = false
+		}
+	}
+	if end == -1 {
+		if abs {
+			return "/"
+		}
+		return "."
+	}
+	if abs && end == 1 {
+		return "//"
+	}
+	return p[:end]
+}
+
+// browseDirectory is browseDirectory(): the answer or the error Node throws.
+func browseDirectory(h host, target string, st *marks) (*jsonx.Object, error) {
+	p := target
+	if p == "" {
+		p = "~"
+	}
+	script := remoteCdExpr(p) + " 2>/dev/null || exit 90; pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null"
+	r, err := execOnHost(h, script, 20*time.Second, st)
+	if err != nil {
+		return nil, err
+	}
+	if r.code == 90 {
+		return nil, fmt.Errorf("Directory not found on remote host: %s", p)
+	}
+	if r.code != 0 && !strings.Contains(r.stdout, "__ALMA_LS__") {
+		msg := jsonx.TrimJS(r.stderr)
+		if msg == "" {
+			msg = fmt.Sprintf("Failed to list remote directory (exit %d)", r.code)
+		}
+		return nil, errors.New(msg)
+	}
+	parts := strings.Split(r.stdout, "__ALMA_LS__\n")
+	hl := strings.Split(jsonx.TrimJS(parts[0]), "\n")
+	resolved := hl[len(hl)-1]
+	if resolved == "" {
+		resolved = target
+	}
+	if resolved == "" {
+		resolved = "/"
+	}
+	entries := []any{}
+	for _, line := range strings.Split(strings.Join(parts[1:], ""), "\n") {
+		line = strings.TrimRightFunc(line, jsonx.IsJSSpace)
+		if line == "" {
+			continue
+		}
+		e := jsonx.NewObject()
+		dir := strings.HasSuffix(line, "/")
+		e.Set("name", strings.TrimSuffix(line, "/"))
+		e.Set("isDirectory", dir)
+		entries = append(entries, e)
+	}
+	st.add("connected", nil)
+	out := jsonx.NewObject()
+	out.Set("path", resolved)
+	if resolved == "/" {
+		out.Set("parent", nil)
+	} else {
+		out.Set("parent", posixDirname(resolved))
+	}
+	out.Set("entries", entries)
+	return out, nil
+}
+
+// hostByID is getRemoteHostById(id) (nil, not there).
+func (s *Service) hostByID(id string) (*host, error) {
+	row, err := table.One(s.db(), `WHERE "id" = ?`, id)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	h := &host{port: row.Val("port")}
+	h.name, _ = row.Val("name").(string)
+	h.target, _ = row.Val("sshTarget").(string)
+	h.identity, _ = row.Val("identityFile").(string)
+	return h, nil
+}
+
+func (s *Service) report(r *http.Request, id string, st marks, info *jsonx.Object) error {
+	if len(st) == 0 && info == nil {
+		return nil
+	}
+	var inf any
+	if info != nil {
+		inf = info
+	}
+	return s.Report(r.Context(), id, []any(st), inf)
+}
+
+// POST /api/remote-hosts/:id/test
+func (s *Service) test(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.db() == nil || s.Report == nil {
+		return httpx.ErrDefer
+	}
+	id := router.Param(r, "id")
+	h, err := s.hostByID(id)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if h == nil {
+		httpx.Error(w, r, http.StatusNotFound, "Remote host not found")
+		return nil
+	}
+	var st marks
+	res, info := testConnection(*h, &st)
+	if err := s.report(r, id, st, info); err != nil {
+		return httpx.ErrDefer
+	}
+	httpx.JSON(w, r, http.StatusOK, res)
+	return nil
+}
+
+// browseQuery is req.query.path when it is one string ("" otherwise); ok
+// is false for a query qs would read differently from url.ParseQuery.
+func browseQuery(r *http.Request) (string, bool) {
+	raw := r.URL.RawQuery
+	if strings.Count(raw, "&") >= 999 || strings.Contains(raw, ";") {
+		return "", false
+	}
+	v, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", false
+	}
+	for k, vs := range v {
+		if !utf8.ValidString(k) || strings.ContainsAny(k, "[]") {
+			return "", false
+		}
+		for _, x := range vs {
+			if !utf8.ValidString(x) {
+				return "", false
+			}
+		}
+	}
+	if vs := v["path"]; len(vs) == 1 {
+		return vs[0], true
+	}
+	return "", true
+}
+
+// GET /api/remote-hosts/:id/browse
+func (s *Service) browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.db() == nil || s.Report == nil {
+		return httpx.ErrDefer
+	}
+	target, ok := browseQuery(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	id := router.Param(r, "id")
+	h, err := s.hostByID(id)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if h == nil {
+		httpx.Error(w, r, http.StatusNotFound, "Remote host not found")
+		return nil
+	}
+	var st marks
+	res, berr := browseDirectory(*h, target, &st)
+	if err := s.report(r, id, st, nil); err != nil {
+		return httpx.ErrDefer
+	}
+	if berr != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, berr.Error())
+		return nil
+	}
+	httpx.JSON(w, r, http.StatusOK, res)
+	return nil
+}

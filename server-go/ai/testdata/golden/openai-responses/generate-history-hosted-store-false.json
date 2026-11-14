@@ -1,0 +1,74 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_g"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 4,
+        "noCache": 4,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 6,
+        "text": 6,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_g"
+      }
+    },
+    "warnings": [
+      {
+        "type": "other",
+        "message": "Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: {\"type\":\"reasoning\",\"text\":\"\",\"providerOptions\":{\"openai\":{\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":\"ENC_B\"}}}."
+      },
+      {
+        "type": "other",
+        "message": "Non-OpenAI reasoning parts are not supported. Skipping reasoning part: {\"type\":\"reasoning\",\"text\":\"foreign\"}."
+      },
+      {
+        "type": "other",
+        "message": "Results for OpenAI tool web_search are not sent to the API when store is false"
+      },
+      {
+        "type": "other",
+        "message": "Results for OpenAI tool image_generation are not sent to the API when store is false"
+      }
+    ],
+    "response": {
+      "id": "resp_g",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q1\"}]},{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"ENC_B\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"plan\"}]},{\"type\":\"reasoning\",\"encrypted_content\":\"ENC_C\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"orphan\"}]},{\"type\":\"tool_search_call\",\"id\":\"tsc_1\",\"execution\":\"server\",\"call_id\":null,\"status\":\"completed\",\"arguments\":{\"query\":\"w\"}},{\"type\":\"tool_search_output\",\"id\":\"tso_1\",\"execution\":\"server\",\"call_id\":null,\"status\":\"completed\",\"tools\":[{\"type\":\"function\",\"name\":\"weather\"}]},{\"type\":\"tool_search_call\",\"id\":\"call_ts_2\",\"execution\":\"client\",\"call_id\":\"call_ts_2\",\"status\":\"completed\",\"arguments\":\"plain\"},{\"type\":\"function_call\",\"call_id\":\"call_ct\",\"name\":\"grammar_tool\",\"arguments\":\"\\\"SELECT 1\\\"\"},{\"type\":\"compaction\",\"id\":\"cmp_1\",\"encrypted_content\":\"CMP\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"answer\"}],\"id\":\"msg_1\",\"phase\":\"final_answer\"},{\"type\":\"mcp_approval_response\",\"approval_request_id\":\"apr_2\",\"approve\":false},{\"type\":\"tool_search_output\",\"execution\":\"client\",\"call_id\":\"call_ts_2\",\"status\":\"completed\",\"tools\":[{\"type\":\"function\",\"name\":\"lookup\",\"x\":null}]},{\"type\":\"function_call_output\",\"call_id\":\"call_ct\",\"output\":\"1 row\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q2\"}]}],\"store\":false,\"tools\":[{\"type\":\"function\",\"name\":\"weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}}]}"
+    }
+  ]
+}

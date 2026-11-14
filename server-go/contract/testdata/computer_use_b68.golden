@@ -1,0 +1,27 @@
+approve no body: 400 {"error":"bundle_id required"}
+approve empty object: 400 {"error":"bundle_id required"}
+approve null: 400 {"error":"bundle_id required"}
+approve null name: 200 {"approved":true,"bundle_id":"<bundle>"}
+row: {"appName":null,"approvedAt":true,"bundleId":"\u003cbundle\u003e","lastUsedAt":false,"revokedAt":false,"useCount":0}
+approve named: 200 {"approved":true,"bundle_id":"<bundle>"}
+row named: {"appName":"B68","approvedAt":true,"bundleId":"\u003cbundle\u003e","lastUsedAt":false,"revokedAt":false,"useCount":0}
+revoke: 200 {"revoked":true,"bundle_id":"<bundle>"}
+row revoked: {"appName":"B68","approvedAt":true,"bundleId":"\u003cbundle\u003e","lastUsedAt":false,"revokedAt":true,"useCount":0}
+check empty bundle: 400 {"error":"bundle required"}
+check strict revoked: 200 {"approved":false,"strict_mode":true}
+check strict unknown: 200 {"approved":false,"strict_mode":true}
+check auto: 200 {"approved":true,"auto_approved":true,"strict_mode":false}
+row auto: {"appName":"B68","approvedAt":true,"bundleId":"\u003cbundle\u003e","lastUsedAt":true,"revokedAt":false,"useCount":1}
+check approved: 200 {"approved":true,"strict_mode":false}
+row used: {"appName":"B68","approvedAt":true,"bundleId":"\u003cbundle\u003e","lastUsedAt":true,"revokedAt":false,"useCount":2}
+log full: 200 {"logged":true}
+log null args: 200 {"logged":true}
+log string args: 200 {"logged":true}
+log: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":{"k":"é","n":[1,2.5,true,null]},"bundleId":"\u003cbundle\u003e","durationMs":0,"errorCode":"E","loggedAt":true,"pid":9,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=1: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=%202%20: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=0: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":{"k":"é","n":[1,2.5,true,null]},"bundleId":"\u003cbundle\u003e","durationMs":0,"errorCode":"E","loggedAt":true,"pid":9,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=x: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":{"k":"é","n":[1,2.5,true,null]},"bundleId":"\u003cbundle\u003e","durationMs":0,"errorCode":"E","loggedAt":true,"pid":9,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=-1: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":{"k":"é","n":[1,2.5,true,null]},"bundleId":"\u003cbundle\u003e","durationMs":0,"errorCode":"E","loggedAt":true,"pid":9,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=1e1: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":{"k":"é","n":[1,2.5,true,null]},"bundleId":"\u003cbundle\u003e","durationMs":0,"errorCode":"E","loggedAt":true,"pid":9,"screenshotSha":null,"toolName":"\u003ctool\u003e"}
+log?limit=0x2: {"args":"s","bundleId":null,"durationMs":-3,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"} | {"args":null,"bundleId":null,"durationMs":0,"errorCode":null,"loggedAt":true,"pid":null,"screenshotSha":null,"toolName":"\u003ctool\u003e"}

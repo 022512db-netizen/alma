@@ -1,0 +1,20 @@
+{
+  "error": {
+    "name": "AI_APICallError",
+    "message": "Rate limited",
+    "statusCode": 429,
+    "isRetryable": true
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

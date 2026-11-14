@@ -1,0 +1,25 @@
+{
+  "modelId": "o4-mini",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {"role": "system", "content": "sys"},
+      {"role": "user", "content": [{"type": "text", "text": "Q1"}]},
+      {"role": "assistant", "content": [
+        {"type": "reasoning", "text": "part a", "providerOptions": {"openai": {"itemId": "rs_a", "reasoningEncryptedContent": "enc-a"}}},
+        {"type": "reasoning", "text": "part b", "providerOptions": {"openai": {"itemId": "rs_a", "reasoningEncryptedContent": "enc-a2"}}},
+        {"type": "reasoning", "text": "", "providerOptions": {"openai": {"itemId": "rs_a"}}},
+        {"type": "reasoning", "text": "no enc", "providerOptions": {"openai": {"itemId": "rs_b"}}},
+        {"type": "reasoning", "text": "thinking"},
+        {"type": "reasoning", "text": "anon enc", "providerOptions": {"openai": {"reasoningEncryptedContent": "enc-c"}}},
+        {"type": "text", "text": "answer", "providerOptions": {"openai": {"itemId": "msg_1", "phase": "final_answer"}}},
+        {"type": "tool-call", "toolCallId": "call_1", "toolName": "weather", "input": {"city": "SF"}, "providerOptions": {"openai": {"itemId": "fc_1"}}}
+      ]},
+      {"role": "tool", "content": [
+        {"type": "tool-result", "toolCallId": "call_1", "toolName": "weather", "output": {"type": "text", "value": "sunny"}}
+      ]}
+    ],
+    "providerOptions": {"openai": {"store": false, "reasoningSummary": "auto"}}
+  },
+  "response": {"json": {"id": "resp_x", "created_at": 1741257740, "model": "gpt-4o", "output": [{"id": "msg_x", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok", "annotations": []}]}], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+}

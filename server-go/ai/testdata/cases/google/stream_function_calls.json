@@ -1,0 +1,92 @@
+{
+  "mode": "stream",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather?"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "description": "City"
+            },
+            "units": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "c",
+                "f"
+              ]
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "opt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "nested": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "c": {
+              "const": "x"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        }
+      },
+      {
+        "type": "function",
+        "name": "now",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "required"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Calling.\"}, {\"functionCall\": {\"name\": \"get_weather\", \"args\": {\"city\": \"Paris\", \"days\": 2}}, \"thoughtSignature\": \"sig-fc\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"id\": \"call-2\", \"name\": \"now\"}}]}, \"finishReason\": \"STOP\"}], \"usageMetadata\": {\"promptTokenCount\": 20, \"candidatesTokenCount\": 8, \"totalTokenCount\": 28}}\n\n"
+    ]
+  }
+}

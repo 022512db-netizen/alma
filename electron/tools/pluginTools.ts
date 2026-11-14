@@ -38,8 +38,15 @@ function convertParametersToSchema(parameters: any): any {
 /**
  * Convert a registered plugin tool to AI SDK tool format
  */
+/**
+ * go-bridge(turns) B10: tags a converted plugin tool (wrapToolsWithHooks' spread
+ * keeps it), so a Go turn accepts it and runs it through /__alma_go/turn/tool.
+ * Symbol.for, so go-turn-bridge.ts reads it without importing this module.
+ */
+export const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
+
 function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool, description: string): any {
-    return tool({
+    const converted: any = tool({
         description,
         inputSchema: convertParametersToSchema(pluginTool.parameters),
         execute: async (params: unknown) => {
@@ -53,6 +60,8 @@ function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool, description:
             return pluginTool.execute(params, context);
         },
     });
+    converted[PLUGIN_TOOL_META] = { pluginId: pluginTool.pluginId, toolId: pluginTool.id };
+    return converted;
 }
 
 function resolvePluginToolMetadata(pluginTool: RegisteredPluginTool): { description: string; outputSafetyMode?: ReturnType<typeof parseToolResultSafetyMode> } {

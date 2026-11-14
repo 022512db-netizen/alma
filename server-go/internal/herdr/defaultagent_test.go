@@ -1,0 +1,96 @@
+package herdr
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+// The cases of electron/herdr/default-agent.test.ts, read through the
+// database as server.ts's defaultAgent reads them.
+
+const defaultAgentSchema = `
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]',
+	available_models TEXT NOT NULL DEFAULT '[]', api_key TEXT NOT NULL DEFAULT '', base_url TEXT, api_version TEXT,
+	is_response_api INTEGER, use_max_completion_tokens INTEGER, custom_headers TEXT, image_generation_mode TEXT,
+	api_format TEXT, acp_command TEXT, acp_args TEXT, acp_mcp_server_ids TEXT, acp_auth_method_id TEXT,
+	acp_api_provider_id TEXT, acp_model_mapping TEXT, copilot_account_id TEXT, icon TEXT,
+	enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+INSERT INTO providers (id, name, type, acp_command, acp_args) VALUES
+	('codex', 'Codex CLI (ACP)', 'acp', 'codex-acp', NULL),
+	('codexNpx', 'Codex', 'acp', 'npx', '["-y","@zed-industries/codex-acp@0.9.0"]'),
+	('codexPath', 'Codex', 'acp', 'C:\Users\me\AppData\Roaming\npm\codex-acp.cmd', NULL),
+	('claude', 'Claude Code (ACP)', 'acp', 'claude-code-acp', NULL),
+	('pi', 'pi', 'acp', '/usr/local/bin/pi-acp', NULL),
+	('gemini', 'Gemini CLI', 'acp', 'gemini', '["--experimental-acp"]'),
+	('openai', 'OpenAI', 'openai', NULL, NULL),
+	('badArgs', 'Codex', 'acp', 'codex-acp', '{"a":1}'),
+	('numArgs', 'Codex', 'acp', 'codex-acp', '[1]');`
+
+func TestDefaultAgent(t *testing.T) {
+	db := routetest.DB(t, defaultAgentSchema)
+	s := &Service{DB: func() *sql.DB { return db }}
+	set := func(data string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.defaultAgent(context.Background()); got != "claude" {
+		t.Fatalf("no settings row: %q", got)
+	}
+	for _, c := range []struct{ data, want string }{
+		{`{}`, "claude"},
+		{`{"chat":{}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":null}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":""}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"  "}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"__claude_code__"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"__builtin__"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"codex"}}`, "codex"},
+		{`{"chat":{"coderAgentProviderId":" codexNpx "}}`, "codex"},
+		{`{"chat":{"coderAgentProviderId":"codexPath"}}`, "codex"},
+		{`{"chat":{"coderAgentProviderId":"claude"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"pi"}}`, "pi"},
+		{`{"chat":{"coderAgentProviderId":"gemini"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"openai"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"gone"}}`, "claude"},
+		{`{"chat":{"coderAgentProviderId":"badArgs"}}`, "claude"}, // [...{}] throws
+		{`{"chat":{"coderAgentProviderId":"numArgs"}}`, "claude"}, // (1).trim throws
+		{`{"chat":{"coderAgentProviderId":7}}`, "claude"},
+		{`{"chat":"x"}`, "claude"},
+		{`[1]`, "claude"},
+		{`not json`, "claude"},
+	} {
+		set(c.data)
+		if got := s.defaultAgent(context.Background()); got != c.want {
+			t.Errorf("%s: %q, want %q", c.data, got, c.want)
+		}
+	}
+	if got := (&Service{}).defaultAgent(context.Background()); got != "claude" {
+		t.Fatalf("no db: %q", got)
+	}
+}
+
+func TestHerdrAgentForAcpCommand(t *testing.T) {
+	for _, c := range []struct {
+		cmd  string
+		args []string
+		want string
+	}{
+		{"codex-acp", nil, "codex"},
+		{"npx", []string{"-y", "@zed-industries/codex-acp"}, "codex"},
+		{"acp-extension-claude", nil, "claude"},
+		{"CODEX.EXE", nil, "codex"},
+		{"gemini", []string{"--experimental-acp"}, ""},
+		{"", nil, ""},
+	} {
+		if got := herdrAgentForAcpCommand(c.cmd, c.args); got != c.want {
+			t.Errorf("%q %q: %q, want %q", c.cmd, c.args, got, c.want)
+		}
+	}
+}

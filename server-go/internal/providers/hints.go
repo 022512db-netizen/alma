@@ -1,0 +1,160 @@
+package providers
+
+import (
+	"crypto/rand"
+	"math"
+	"math/big"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// maxEffortModel is MAX_EFFORT_MODEL_PATTERN (electron/reasoning-levels.ts).
+var maxEffortModel = regexp.MustCompile(`(?i)(?:^|/)gpt-(?:5\.(?:[6-9]|\d{2,})|[6-9]|\d{2,})(?:[.\-_]|$)`)
+
+// inferReasoningLevels is inferReasoningLevels: nil when none.
+func inferReasoningLevels(modelID string) []any {
+	if modelID == "" || !maxEffortModel.MatchString(jsonx.TrimJS(modelID)) {
+		return nil
+	}
+	return []any{"low", "medium", "high", "xhigh", "max"}
+}
+
+// deepseekLevels is [...DEEPSEEK_REASONING_LEVELS].
+func deepseekLevels() []any { return []any{"low", "high", "max"} }
+
+var knownLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// positive is gateway-model-hints' positive(): the first finite number > 0.
+func positive(vals ...any) (float64, bool) {
+	for _, v := range vals {
+		if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && f > 0 {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+// levelsOf is gateway-model-hints' levelsOf.
+func levelsOf(raw any) []any {
+	arr, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	listed := map[string]bool{}
+	for _, l := range arr {
+		switch x := l.(type) {
+		case string:
+			listed[x] = true
+		case *jsonx.Object:
+			if s, ok := x.Val("effort").(string); ok {
+				listed[s] = true
+			}
+		}
+	}
+	var out []any
+	for _, l := range knownLevels {
+		if listed[l] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// nullish is JS `v ?? fallback`'s test (JSON null and absent both are).
+func nullish(o *jsonx.Object, k string) any { return o.Val(k) }
+
+// applyGatewayModelHints is electron/gateway-model-hints.ts for an object item.
+func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object) *jsonx.Object {
+	if item == nil {
+		return base
+	}
+	raw := nullish(item, "supported_reasoning_levels")
+	if raw == nil {
+		raw = item.Val("reasoning_levels")
+	}
+	levels := levelsOf(raw)
+	reasoning := base.Val("reasoning") == true || item.Val("reasoning") == true || item.Val("supports_reasoning") == true || len(levels) > 0
+	cw, hasCW := positive(item.Val("context_window"), item.Val("context_length"), item.Val("max_input_tokens"), item.Val("max_context_length"))
+	mo, hasMO := positive(item.Val("max_output_tokens"), item.Val("max_completion_tokens"))
+	out := base.Clone()
+	if reasoning {
+		out.Set("reasoning", true)
+	}
+	if len(levels) > 0 {
+		out.Set("reasoningLevels", levels)
+	}
+	if hasCW {
+		out.Set("contextWindow", cw)
+	}
+	if hasMO {
+		out.Set("maxOutputTokens", mo)
+	}
+	return out
+}
+
+// generateID is databaseService.generateId(): base-36 milliseconds plus
+// the base-36 digits of a random fraction.
+func generateID() string {
+	var sb strings.Builder
+	sb.WriteString(strconv.FormatInt(time.Now().UnixMilli(), 36))
+	const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+	for i := 0; i < 11; i++ {
+		n, err := rand.Int(rand.Reader, big.NewInt(36))
+		if err != nil {
+			sb.WriteByte('0')
+			continue
+		}
+		sb.WriteByte(digits[n.Int64()])
+	}
+	return sb.String()
+}
+
+// timestamp is new Date().toISOString().
+func timestamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// hasStoredCaps is `storedCaps && Object.keys(storedCaps).length > 0`.
+func hasStoredCaps(v any) bool {
+	switch x := v.(type) {
+	case *jsonx.Object:
+		return x != nil && x.Len() > 0
+	case []any:
+		return len(x) > 0
+	case string:
+		return x != ""
+	}
+	return false
+}
+
+// propOf is `v?.[k]` for a JSON value: only objects have the keys this
+// package reads (strings and arrays have none of them).
+func propOf(v any, k string) any {
+	if o, ok := jsonx.AsObject(v); ok {
+		return o.Val(k)
+	}
+	return nil
+}
+
+// copyIfPresent sets dst[k] = src[k] when src has k (`{ k: src?.k }` with
+// the undefined dropped by JSON).
+func copyIfPresent(dst, src *jsonx.Object, k string) {
+	if src == nil {
+		return
+	}
+	if v, ok := src.Get(k); ok {
+		dst.Set(k, v)
+	}
+}
+
+// isASCII reports whether s has only ASCII bytes.
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}

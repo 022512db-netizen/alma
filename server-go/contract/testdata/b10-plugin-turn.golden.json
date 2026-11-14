@@ -1,0 +1,99 @@
+{
+  "chat": {
+    "modelToolResults": {
+      "call_b10_args": {
+        "content": "got:rewritten",
+        "role": "tool",
+        "tool_call_id": "call_b10_args"
+      },
+      "call_b10_cancelled": {
+        "content": "Error: Tool execution cancelled by plugin hook: plugin--<srv>--cancelled",
+        "role": "tool",
+        "tool_call_id": "call_b10_cancelled"
+      },
+      "call_b10_echo": {
+        "content": "{\"echoed\":\"hi b10\",\"length\":6}",
+        "role": "tool",
+        "tool_call_id": "call_b10_echo"
+      },
+      "call_b10_fail": {
+        "content": "Error: b10 plugin boom",
+        "role": "tool",
+        "tool_call_id": "call_b10_fail"
+      },
+      "call_b10_rescued": {
+        "content": "rescued: rescued boom",
+        "role": "tool",
+        "tool_call_id": "call_b10_rescued"
+      },
+      "call_b10_rewrite": {
+        "content": "{\"rewritten\":\"original result\"}",
+        "role": "tool",
+        "tool_call_id": "call_b10_rewrite"
+      },
+      "call_b10_secret": {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "content": "{\"note\":\"key AKIA…[redacted 20 chars; write {{alma-secret:457643f44d}} in a tool argument to use the real value] and sk-ant-…[redacted 37 chars; write {{alma-secret:ae53adee8b}} in a tool argument to use the real value]\"}",
+        "role": "tool",
+        "tool_call_id": "call_b10_secret"
+      }
+    },
+    "persistedToolParts": {
+      "call_b10_args": {
+        "input": {
+          "v": "original"
+        },
+        "output": "got:rewritten",
+        "state": "output-available",
+        "type": "tool-plugin--<srv>--args"
+      },
+      "call_b10_cancelled": {
+        "errorText": "Tool execution cancelled by plugin hook: plugin--<srv>--cancelled",
+        "input": {},
+        "state": "output-error",
+        "type": "tool-plugin--<srv>--cancelled"
+      },
+      "call_b10_echo": {
+        "input": {
+          "text": "hi b10"
+        },
+        "output": {
+          "echoed": "hi b10",
+          "length": 6
+        },
+        "state": "output-available",
+        "type": "tool-plugin--<srv>--echo"
+      },
+      "call_b10_fail": {
+        "errorText": "b10 plugin boom",
+        "input": {},
+        "state": "output-error",
+        "type": "tool-plugin--<srv>--fail"
+      },
+      "call_b10_rescued": {
+        "input": {},
+        "output": "rescued: rescued boom",
+        "state": "output-available",
+        "type": "tool-plugin--<srv>--rescued"
+      },
+      "call_b10_rewrite": {
+        "input": {},
+        "output": {
+          "rewritten": "original result"
+        },
+        "state": "output-available",
+        "type": "tool-plugin--<srv>--rewrite"
+      },
+      "call_b10_secret": {
+        "input": {},
+        "output": {
+          "note": "key AKIA…[redacted 20 chars; write {{alma-secret:457643f44d}} in a tool argument to use the real value] and sk-ant-…[redacted 37 chars; write {{alma-secret:ae53adee8b}} in a tool argument to use the real value]"
+        },
+        "state": "output-available",
+        "type": "tool-plugin--<srv>--secret"
+      }
+    }
+  }
+}

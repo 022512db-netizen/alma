@@ -1,0 +1,277 @@
+package acphost
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/store"
+)
+
+// fakeHooks records Node's ACP hooks.
+type fakeHooks struct {
+	mu    sync.Mutex
+	calls []hookCall
+}
+
+type hookCall struct {
+	op   string
+	body string
+}
+
+func (f *fakeHooks) ACPHook(_ context.Context, op string, body any, out any) error {
+	b, _ := json.Marshal(body)
+	f.mu.Lock()
+	f.calls = append(f.calls, hookCall{op, string(b)})
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeHooks) ops() []hookCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]hookCall{}, f.calls...)
+}
+
+// fakeAgent is an in-process ACP agent; commands, when set, follow session/new
+// as an available_commands_update.
+type fakeAgent struct {
+	mu       sync.Mutex
+	spawns   int
+	news     int
+	commands []any
+	conn     *acp.Connection
+}
+
+func (a *fakeAgent) spawn(command string, args []string, cwd string, env []string, stderr io.Writer) (*acp.AgentProcess, error) {
+	toR, toW := io.Pipe()
+	fromR, fromW := io.Pipe()
+	ready := make(chan struct{})
+	a.mu.Lock()
+	a.spawns++
+	a.mu.Unlock()
+	var conn *acp.Connection
+	conn = acp.NewConnection(toR, fromW, func(ctx context.Context, method string, params any) (any, error) {
+		<-ready
+		switch method {
+		case acp.MethodInitialize:
+			return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.NewObject(), "authMethods", []any{}), nil
+		case acp.MethodSessionNew:
+			a.mu.Lock()
+			a.news++
+			cmds := a.commands
+			a.mu.Unlock()
+			if cmds != nil {
+				go func() {
+					time.Sleep(50 * time.Millisecond)
+					_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj("sessionId", "sess-1",
+						"update", jsjson.Obj("sessionUpdate", "available_commands_update", "availableCommands", cmds)))
+				}()
+			}
+			return jsjson.Obj("sessionId", "sess-1"), nil
+		}
+		return jsjson.NewObject(), nil
+	}, func(context.Context, string, any) error { return nil })
+	a.conn = conn
+	close(ready)
+	var once sync.Once
+	return &acp.AgentProcess{Stdout: fromR, Stdin: toW, Kill: func() error {
+		once.Do(func() { toR.Close(); fromW.Close() })
+		return nil
+	}}, nil
+}
+
+func newHost(t *testing.T, a *fakeAgent, db *sql.DB) (*Host, *fakeHooks) {
+	t.Helper()
+	hooks := &fakeHooks{}
+	h := New(Deps{
+		Hooks:   hooks,
+		DB:      func() *sql.DB { return db },
+		APIPort: "23001",
+		Spawn:   a.spawn,
+		Stderr:  io.Discard,
+		Log:     func(string, ...any) {},
+		Manager: acpsession.ManagerDeps{
+			Dispose:             func(*acpsession.Session, bool) {},
+			ClaudeExecutableEnv: func(string, []string, map[string]*string) map[string]string { return nil },
+			ListProcesses:       func() []acpsession.ProcessInfo { return nil },
+			KillTurnCommands:    func(acpsession.TurnCommandPlan) int { return 0 },
+			WriteTurnState:      func(string, acpsession.TurnState) {},
+			RemoveTurnFile:      func(string) {},
+			TurnDir:             filepath.Join(t.TempDir(), "turns"),
+			CancelGrace:         10 * time.Millisecond,
+			DisableAutoReaper:   true,
+		},
+	})
+	t.Cleanup(h.CleanupAll)
+	return h, hooks
+}
+
+var cfg = nodebridge.TurnACPConfig{Command: "fake-agent", Cwd: "/work"}
+
+func TestCommandsWaitsForANewSessionsUpdate(t *testing.T) {
+	a := &fakeAgent{commands: []any{jsjson.Obj("name", "compact", "description", "Compact the chat")}}
+	h, _ := newHost(t, a, nil)
+	got := h.Commands(context.Background(), "th", "prov", cfg, "chat")
+	if len(got) != 1 || got[0].Name != "compact" || got[0].Description != "Compact the chat" {
+		t.Fatalf("commands %+v", got)
+	}
+	// An existing session answers with what it has, without a new session.
+	got = h.Commands(context.Background(), "th", "prov", cfg, "chat")
+	if len(got) != 1 || a.news != 1 || a.spawns != 1 {
+		t.Fatalf("second call %+v news=%d spawns=%d", got, a.news, a.spawns)
+	}
+}
+
+func TestCommandsTimesOutEmpty(t *testing.T) {
+	old := commandsWait
+	commandsWait = 150 * time.Millisecond
+	t.Cleanup(func() { commandsWait = old })
+	a := &fakeAgent{}
+	h, _ := newHost(t, a, nil)
+	start := time.Now()
+	got := h.Commands(context.Background(), "th", "prov", cfg, "")
+	if got == nil || len(got) != 0 {
+		t.Fatalf("commands %#v", got)
+	}
+	if time.Since(start) < 100*time.Millisecond {
+		t.Fatal("returned before the wait")
+	}
+	// Existing session, still no commands: no second wait.
+	start = time.Now()
+	if got := h.Commands(context.Background(), "th", "prov", cfg, ""); len(got) != 0 || time.Since(start) > 100*time.Millisecond {
+		t.Fatalf("existing session waited or answered %v", got)
+	}
+}
+
+func TestCommandsStopsTheThreadsOtherAgents(t *testing.T) {
+	a := &fakeAgent{commands: []any{}}
+	h, _ := newHost(t, a, nil)
+	h.Commands(context.Background(), "th", "p1", cfg, "")
+	h.Commands(context.Background(), "th", "p2", cfg, "")
+	if h.mgr.Has("th", "p1") || !h.mgr.Has("th", "p2") {
+		t.Fatal("cleanupOtherProvidersForThread not applied")
+	}
+}
+
+func TestServeNodeOps(t *testing.T) {
+	a := &fakeAgent{commands: []any{jsjson.Obj("name", "init", "description", "")}}
+	h, _ := newHost(t, a, nil)
+	call := func(body string) map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeNode(w, httptest.NewRequest(http.MethodPost, NodeBridgePath, strings.NewReader(body)))
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s: %v (%s)", body, err, w.Body.String())
+		}
+		return out
+	}
+	out := call(`{"op":"commands","threadId":"th","providerId":"p","config":{"command":"fake-agent","cwd":"/w"}}`)
+	cmds, _ := out["value"].([]any)
+	if len(cmds) != 1 || cmds[0].(map[string]any)["name"] != "init" {
+		t.Fatalf("commands %v", out)
+	}
+	h.mu.Lock()
+	h.deniedThreads["th"] = true
+	h.mu.Unlock()
+	if out := call(`{"op":"cleanup-thread","threadId":"th"}`); out["value"] != true || h.mgr.Has("th", "p") || h.TakeDenial("th") {
+		t.Fatalf("cleanup-thread %v", out)
+	}
+	call(`{"op":"commands","threadId":"t2","providerId":"p","config":{"command":"fake-agent","cwd":"/w"}}`)
+	if out := call(`{"op":"cleanup-all"}`); out["value"] != true || h.mgr.Has("t2", "p") {
+		t.Fatalf("cleanup-all %v", out)
+	}
+	if out := call(`{"op":"nope"}`); out["error"] == nil {
+		t.Fatalf("unknown op %v", out)
+	}
+}
+
+func TestDenialStateAndTimerReset(t *testing.T) {
+	h, _ := newHost(t, &fakeAgent{}, nil)
+	resets := 0
+	h.SetTimerReset("th", func() { resets++ })
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "permission-denied", ThreadID: "th", Output: "user said no"})
+	if !h.Denied("th", "c1") || !h.Denied("th", "c1_dup_2") || h.Denied("th", "c2") || h.Denied("other", "c1") {
+		t.Fatal("denied ids")
+	}
+	if resets != 1 {
+		t.Fatalf("timer resets %d", resets)
+	}
+	if !h.TakeDenial("th") || h.TakeDenial("th") || h.Denied("th", "c1") {
+		t.Fatal("TakeDenial clears the thread")
+	}
+	h.SetTimerReset("th", nil)
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c3", Status: "permission-denied", ThreadID: "th"})
+	if resets != 1 {
+		t.Fatal("unbound reset still called")
+	}
+}
+
+func TestToolResultUpdatesTheStoredPart(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), store.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, timestamp TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	msg := `{"id":"ui-1","role":"assistant","parts":[{"type":"text","text":"hi"},{"type":"tool-Bash","toolCallId":"c1_dup_1","state":"input-available","input":{"command":"ls"}}]}`
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('m0','th','{"id":"u","role":"user","parts":[]}','1'), ('m1','th',?,'2')`, msg); err != nil {
+		t.Fatal(err)
+	}
+	h, hooks := newHost(t, &fakeAgent{}, db)
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", ToolName: "Bash", Status: "completed", ThreadID: "th",
+		Output: map[string]any{"stdout": "a\nb"}, ParentToolCallID: "task-1"})
+	calls := hooks.ops()
+	if len(calls) != 1 || calls[0].op != "message-content" {
+		t.Fatalf("hooks %+v", calls)
+	}
+	var got struct {
+		MessageID string `json:"messageId"`
+		Message   struct {
+			Parts []map[string]any `json:"parts"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].body), &got); err != nil {
+		t.Fatal(err)
+	}
+	p := got.Message.Parts[1]
+	if got.MessageID != "m1" || p["state"] != "output-available" || p["parentToolCallId"] != "task-1" ||
+		p["output"].(map[string]any)["stdout"] != "a\nb" {
+		t.Fatalf("update %s", calls[0].body)
+	}
+	// Key order of the stored message survives (JSON.parse / stringify).
+	if !bytes.HasPrefix([]byte(calls[0].body), []byte(`{"message":{"id":"ui-1","role":"assistant","parts":[{"type":"text"`)) {
+		t.Fatalf("order %s", calls[0].body)
+	}
+
+	// A denial: the state, the reason, the decision.
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "permission-denied", ThreadID: "th", Output: "rejected",
+		ApprovalDecision: &acpsession.ApprovalDecision{Action: "deny", DecidedAt: 5}})
+	calls = hooks.ops()
+	if len(calls) != 2 || !strings.Contains(calls[1].body, `"state":"permission-denied"`) ||
+		!strings.Contains(calls[1].body, `"errorText":"Permission denied (rejected)"`) || !strings.Contains(calls[1].body, `"approvalDecision":{"action":"deny","decidedAt":5}`) {
+		t.Fatalf("denial %+v", calls)
+	}
+	// An unknown call or a status that sets nothing writes nothing.
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "zz", Status: "completed", ThreadID: "th"})
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "in_progress", ThreadID: "th"})
+	if n := len(hooks.ops()); n != 2 {
+		t.Fatalf("extra writes: %d", n)
+	}
+}

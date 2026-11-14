@@ -1,0 +1,110 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "provider-defined tool google.unknown_tool"
+        }
+      ]
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "a"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "id-0",
+      "toolName": "code_execution",
+      "input": "{\"language\":\"PYTHON\",\"code\":\"1+1\"}",
+      "providerExecuted": true
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "b"
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "id-0",
+      "toolName": "code_execution",
+      "result": {
+        "outcome": "OUTCOME_OK",
+        "output": "2"
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "m1",
+      "toolName": "server:GOOGLE_MAPS",
+      "input": "{}",
+      "providerExecuted": true,
+      "dynamic": true,
+      "providerMetadata": {
+        "google": {
+          "serverToolCallId": "m1",
+          "serverToolType": "GOOGLE_MAPS"
+        }
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "m1",
+      "toolName": "server:GOOGLE_MAPS",
+      "result": {
+        "x": 1
+      },
+      "providerMetadata": {
+        "google": {
+          "thoughtSignature": "z",
+          "serverToolCallId": "m1",
+          "serverToolType": "GOOGLE_MAPS"
+        }
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "other",
+        "raw": "OTHER_REASON"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "google": {
+          "promptFeedback": null,
+          "groundingMetadata": null,
+          "urlContextMetadata": null,
+          "safetyRatings": null,
+          "usageMetadata": null,
+          "finishMessage": null,
+          "serviceTier": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"go\"}]}],\"tools\":[{\"codeExecution\":{}},{\"googleMaps\":{}}]}"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     __resetLedgerForTests,
     addTombstone,
@@ -670,5 +670,78 @@ describe('tombstone durability (deleted messages never resurrect)', () => {
         // Initial-mount cache adoption also filters tombstones.
         const adopted = applyCacheMetadata(null, thread([msg('user1', 'user'), msg('gone1', 'assistant')]));
         expect(adopted.messages.map(m => m.id)).toEqual(['user1']);
+    });
+});
+
+describe('atomic retry replacement (rule 9, B25): a thread switch racing a retry', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const T0 = Date.parse('2026-11-10T00:00:00.000Z');
+    const live = () =>
+        thread([
+            msg('user1', 'user', { metadata: { slotId: 'slot-u1' } }),
+            msg('assistant1', 'assistant', { metadata: { slotId: 'slot-1' } }),
+            msg('user2', 'user', { metadata: { slotId: 'slot-u2' } }),
+            msg('assistant2', 'assistant', { metadata: { slotId: 'slot-a2' } }),
+        ]);
+    const replacement = msg('assistant1-v2', 'assistant', { metadata: { slotId: 'slot-1', versionIndex: 1 } });
+
+    function startRetry() {
+        vi.useFakeTimers();
+        vi.setSystemTime(T0);
+        for (const id of ['user1', 'assistant1', 'user2', 'assistant2']) markLiveWrite(id);
+        vi.setSystemTime(T0 + 1000);
+        markPendingReplacement('assistant1');
+    }
+
+    it('a snapshot from BEFORE the commit (the old path) keeps the turn, and the replacement then lands cleanly', () => {
+        startRetry();
+        const prev = live();
+        const requestedAt = T0 + 2000;
+        vi.setSystemTime(requestedAt + 10);
+        const { thread: reconciled, dropped } = reconcileSnapshot(prev, live(), requestedAt);
+        expect(dropped).toEqual([]);
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user2', 'assistant2']);
+
+        vi.setSystemTime(T0 + 3000);
+        markLiveWrite(replacement.id);
+        const merged = mergeMessageIntoThread(reconciled, replacement);
+        clearPendingReplacement('assistant1');
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'assistant1-v2']);
+        expect(findIllegitimatelyLostMessages(reconciled, merged)).toEqual([]);
+    });
+
+    it('a snapshot from AFTER the commit (truncated path + replacement) matches the live state', () => {
+        startRetry();
+        vi.setSystemTime(T0 + 3000);
+        markLiveWrite(replacement.id);
+        const prev = mergeMessageIntoThread(live(), replacement);
+        clearPendingReplacement('assistant1');
+        const requestedAt = T0 + 4000;
+        vi.setSystemTime(requestedAt + 10);
+        const snapshot = thread([msg('user1', 'user', { metadata: { slotId: 'slot-u1' } }), replacement]);
+        const { thread: reconciled, dropped } = reconcileSnapshot(prev, snapshot, requestedAt);
+        expect(dropped).toEqual([]);
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1', 'assistant1-v2']);
+        expect(findIllegitimatelyLostMessages(prev, reconciled)).toEqual([]);
+    });
+
+    it('the destructive midpoint (path truncated, replacement not on it) would drop the live replacement — why the server must never expose it', () => {
+        startRetry();
+        vi.setSystemTime(T0 + 3000);
+        markLiveWrite(replacement.id);
+        const prev = mergeMessageIntoThread(live(), replacement);
+        clearPendingReplacement('assistant1');
+        const requestedAt = T0 + 4000;
+        vi.setSystemTime(requestedAt + 10);
+        const midpoint = thread([msg('user1', 'user', { metadata: { slotId: 'slot-u1' } })]);
+        const { thread: reconciled, dropped } = reconcileSnapshot(prev, midpoint, requestedAt);
+        // The ledger takes a post-write fetch as authoritative: the client
+        // cannot tell a midpoint from a real removal. Only the one-transaction
+        // write (truncate + insert + append) keeps this snapshot from existing.
+        expect(dropped).toEqual(['assistant1-v2']);
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1']);
     });
 });

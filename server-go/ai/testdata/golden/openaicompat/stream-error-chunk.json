@@ -1,0 +1,95 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "c5",
+        "created": 1700000000,
+        "model": "m-1",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "partial"
+            },
+            "finish_reason": null
+          }
+        ],
+        "system_fingerprint": "fp_1"
+      }
+    },
+    {
+      "type": "response-metadata",
+      "id": "c5",
+      "modelId": "m-1",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "txt-0"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "partial"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "error": {
+          "message": "overloaded",
+          "type": "server_error",
+          "param": null,
+          "code": 529,
+          "extra": "dropped"
+        }
+      }
+    },
+    {
+      "type": "error",
+      "error": {
+        "message": "overloaded",
+        "type": "server_error",
+        "param": null,
+        "code": 529
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "txt-0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "error"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "example": {},
+        "test": {
+          "systemFingerprint": "fp_1"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true,\"custom_flag\":true}"
+    }
+  ]
+}

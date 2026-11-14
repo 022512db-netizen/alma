@@ -1,0 +1,62 @@
+{
+  "mode": "convert",
+  "convertDataPart": true,
+  "messages": [
+    {
+      "id": "u",
+      "role": "user",
+      "parts": [
+        {
+          "type": "data-x",
+          "data": {
+            "a": 1
+          }
+        },
+        {
+          "type": "data-skip",
+          "data": 1
+        },
+        {
+          "type": "text",
+          "text": "t"
+        },
+        {
+          "type": "data-n",
+          "id": "i",
+          "data": null
+        }
+      ]
+    },
+    {
+      "id": "a",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "data-y",
+          "data": [
+            1,
+            "two"
+          ]
+        },
+        {
+          "type": "data-skip",
+          "data": 0
+        },
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ]
+    },
+    {
+      "id": "a2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "data-skip",
+          "data": 0
+        }
+      ]
+    }
+  ]
+}

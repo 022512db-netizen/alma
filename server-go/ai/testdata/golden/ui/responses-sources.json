@@ -1,0 +1,338 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s",
+              "phase": "final_answer",
+              "annotations": [
+                {
+                  "type": "url_citation",
+                  "start_index": 0,
+                  "end_index": 5,
+                  "url": "https://example.com/s",
+                  "title": "S"
+                },
+                {
+                  "type": "file_citation",
+                  "file_id": "file-9",
+                  "filename": "f.txt",
+                  "index": 1
+                }
+              ]
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "source-url",
+          "sourceId": "src-0",
+          "url": "https://example.com/s",
+          "title": "S"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "src-1",
+          "mediaType": "text/plain",
+          "title": "f.txt",
+          "filename": "f.txt",
+          "providerMetadata": {
+            "openai": {
+              "type": "file_citation",
+              "fileId": "file-9",
+              "index": 1
+            }
+          }
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "Hello world",
+            "providerMetadata": {
+              "openai": {
+                "itemId": "msg_s",
+                "phase": "final_answer",
+                "annotations": [
+                  {
+                    "type": "url_citation",
+                    "start_index": 0,
+                    "end_index": 5,
+                    "url": "https://example.com/s",
+                    "title": "S"
+                  },
+                  {
+                    "type": "file_citation",
+                    "file_id": "file-9",
+                    "filename": "f.txt",
+                    "index": 1
+                  }
+                ]
+              }
+            },
+            "state": "done"
+          },
+          {
+            "type": "source-url",
+            "sourceId": "src-0",
+            "url": "https://example.com/s",
+            "title": "S"
+          },
+          {
+            "type": "source-document",
+            "sourceId": "src-1",
+            "mediaType": "text/plain",
+            "title": "f.txt",
+            "filename": "f.txt",
+            "providerMetadata": {
+              "openai": {
+                "type": "file_citation",
+                "fileId": "file-9",
+                "index": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "finishReason": "stop"
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"msg_s\",\"providerMetadata\":{\"openai\":{\"itemId\":\"msg_s\"}}}\n\ndata: {\"type\":\"text-delta\",\"id\":\"msg_s\",\"delta\":\"Hello\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"msg_s\",\"delta\":\" world\"}\n\ndata: {\"type\":\"source-url\",\"sourceId\":\"src-0\",\"url\":\"https://example.com/s\",\"title\":\"S\"}\n\ndata: {\"type\":\"source-document\",\"sourceId\":\"src-1\",\"mediaType\":\"text/plain\",\"title\":\"f.txt\",\"filename\":\"f.txt\",\"providerMetadata\":{\"openai\":{\"type\":\"file_citation\",\"fileId\":\"file-9\",\"index\":1}}}\n\ndata: {\"type\":\"text-end\",\"id\":\"msg_s\",\"providerMetadata\":{\"openai\":{\"itemId\":\"msg_s\",\"phase\":\"final_answer\",\"annotations\":[{\"type\":\"url_citation\",\"start_index\":0,\"end_index\":5,\"url\":\"https://example.com/s\",\"title\":\"S\"},{\"type\":\"file_citation\",\"file_id\":\"file-9\",\"filename\":\"f.txt\",\"index\":1}]}}}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"stop\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s"
+            }
+          },
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s"
+            }
+          },
+          "state": "streaming"
+        },
+        {
+          "type": "source-url",
+          "sourceId": "src-0",
+          "url": "https://example.com/s",
+          "title": "S"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s"
+            }
+          },
+          "state": "streaming"
+        },
+        {
+          "type": "source-url",
+          "sourceId": "src-0",
+          "url": "https://example.com/s",
+          "title": "S"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "src-1",
+          "mediaType": "text/plain",
+          "title": "f.txt",
+          "filename": "f.txt",
+          "providerMetadata": {
+            "openai": {
+              "type": "file_citation",
+              "fileId": "file-9",
+              "index": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerMetadata": {
+            "openai": {
+              "itemId": "msg_s",
+              "phase": "final_answer",
+              "annotations": [
+                {
+                  "type": "url_citation",
+                  "start_index": 0,
+                  "end_index": 5,
+                  "url": "https://example.com/s",
+                  "title": "S"
+                },
+                {
+                  "type": "file_citation",
+                  "file_id": "file-9",
+                  "filename": "f.txt",
+                  "index": 1
+                }
+              ]
+            }
+          },
+          "state": "done"
+        },
+        {
+          "type": "source-url",
+          "sourceId": "src-0",
+          "url": "https://example.com/s",
+          "title": "S"
+        },
+        {
+          "type": "source-document",
+          "sourceId": "src-1",
+          "mediaType": "text/plain",
+          "title": "f.txt",
+          "filename": "f.txt",
+          "providerMetadata": {
+            "openai": {
+              "type": "file_citation",
+              "fileId": "file-9",
+              "index": 1
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Hello world",
+          "providerOptions": {
+            "openai": {
+              "itemId": "msg_s",
+              "phase": "final_answer",
+              "annotations": [
+                {
+                  "type": "url_citation",
+                  "start_index": 0,
+                  "end_index": 5,
+                  "url": "https://example.com/s",
+                  "title": "S"
+                },
+                {
+                  "type": "file_citation",
+                  "file_id": "file-9",
+                  "filename": "f.txt",
+                  "index": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/responses",
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

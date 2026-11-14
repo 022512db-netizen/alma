@@ -1,0 +1,12 @@
+chat -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat no pane -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat empty pane -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat before -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat since -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat odd numbers -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat repeated pane -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat bracketed key -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+chat unicode pane -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+subagent -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+subagent no tool -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}
+subagent no pane -> 200 application/json; charset=utf-8 {"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}

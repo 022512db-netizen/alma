@@ -1,0 +1,930 @@
+package herdr
+
+// B88: GET /api/herdr/info and /api/herdr/workspaces, PUT and DELETE
+// /api/herdr/live-activity, POST /api/herdr/task, /follow, /answer and
+// /restart-agent. The routes run here: their checks, the task's steps
+// (sendTask, task.go), the answer's keys (parsePrompt and answerSteps,
+// prompt.go), the restart's sequence (restartAgent, restart.go) and the
+// answers. Node's herdr service keeps only its own state, one bridge op at
+// a time (Hub, electron/go-b88-bridge.ts): the hub's online state and
+// snapshot, a hub call, the kick, the followed chats, the conversation
+// options and the Live Activity registration.
+//
+// Before anything is written (a hub call that is not a read, a watch, the
+// Live Activity), a request the port can't match defers to Node: a body or
+// answer with a \uD8xx–\uDFxx escape, a snapshot or answer shape task.ts
+// would read differently, a lowering Go does differently, a screen whose
+// graphemes this port doesn't split as Intl.Segmenter does, an unreachable
+// bridge. After a write it answers 502 herdr_unavailable instead: a task
+// must not be typed twice. Screens and snapshots read after a write are
+// taken as they are.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// Hub is one op on Node's herdr service (nodebridge.Client.HerdrB88):
+// found is false before Node registered the herdr routes.
+type Hub func(ctx context.Context, op string, args *jsonx.Object) (*jsonx.Object, bool, error)
+
+var (
+	// errHubDefer: nothing was written yet; Node serves the request.
+	errHubDefer = errors.New("herdr: defer to Node")
+	// errHubGone: the bridge failed after a write.
+	errHubGone = errors.New("herdr: Node's herdr service is unreachable")
+)
+
+// hubError is an error thrown in Node (svc.call) or by the ported code:
+// rpc for a HerdrRpcError, message is err.message, text String(err).
+type hubError struct {
+	rpc     bool
+	code    any
+	message string
+	text    string
+}
+
+func (e *hubError) Error() string { return e.text }
+
+func (e *hubError) isCode(c string) bool { return e.rpc && e.code == c }
+
+func rpcErr(code, msg string) *hubError {
+	return &hubError{rpc: true, code: code, message: msg, text: "Error: " + msg}
+}
+
+// jsError is a TypeError and the like, as String(err) has it.
+func jsError(text string) *hubError {
+	msg := text
+	if k := strings.Index(text, ": "); k >= 0 {
+		msg = text[k+2:]
+	}
+	return &hubError{message: msg, text: text}
+}
+
+// notSent is a bridge error from before the request left.
+func notSent(err error) bool {
+	var op *net.OpError
+	return (errors.As(err, &op) && op.Op == "dial") || strings.Contains(err.Error(), "Node server is not running")
+}
+
+func isReadMethod(m string) bool {
+	return m == "ping" || m == "pane.read" || m == "pane.process_info" || readMethod.MatchString(m)
+}
+
+type hubSession struct {
+	s     *Service
+	ctx   context.Context
+	wrote bool
+}
+
+func (s *Service) session(r *http.Request) *hubSession {
+	return &hubSession{s: s, ctx: context.WithoutCancel(r.Context())}
+}
+
+func (h *hubSession) op(op string, args *jsonx.Object, write bool) (*jsonx.Object, error) {
+	o, found, err := h.s.Hub(h.ctx, op, args)
+	if err != nil {
+		if !h.wrote && (!write || notSent(err)) {
+			return nil, errHubDefer
+		}
+		h.wrote = h.wrote || write
+		return nil, errHubGone
+	}
+	if !found {
+		if !h.wrote {
+			return nil, errHubDefer
+		}
+		return nil, errHubGone
+	}
+	if write {
+		h.wrote = true
+	}
+	return o, nil
+}
+
+// parseText is a value Node sent as JSON text; ok is false for one with a
+// lone surrogate.
+func parseText(t string) (any, bool) {
+	if hasSurrogateEscape([]byte(t)) {
+		return nil, false
+	}
+	v, err := jsonx.Parse([]byte(t))
+	if err != nil {
+		return nil, false
+	}
+	return v, true
+}
+
+// call is svc.call(method, params, timeoutMs); timeout 0 leaves Node's
+// default. has is false for an undefined answer.
+func (h *hubSession) call(method string, params *jsonx.Object, timeout int) (any, bool, error) {
+	a := jsonx.NewObject()
+	a.Set("method", method)
+	a.Set("params", params)
+	if timeout > 0 {
+		a.Set("timeoutMs", float64(timeout))
+	}
+	o, err := h.op("call", a, !isReadMethod(method))
+	if err != nil {
+		return nil, false, err
+	}
+	if e, ok := jsonx.AsObject(o.Val("error")); ok {
+		he := &hubError{code: e.Val("code")}
+		he.rpc, _ = e.Val("rpc").(bool)
+		he.message, _ = e.Val("message").(string)
+		he.text, _ = e.Val("text").(string)
+		return nil, false, he
+	}
+	t, has := o.Val("result").(string)
+	if !has {
+		return nil, false, nil
+	}
+	v, ok := parseText(t)
+	if !ok {
+		if !h.wrote {
+			return nil, false, errHubDefer
+		}
+		v, _ = jsonx.Parse([]byte(t))
+	}
+	return v, true, nil
+}
+
+// kick is svc.hub.kick(): a poll of the hub, so its failure is nobody's.
+func (h *hubSession) kick() {
+	if _, _, err := h.s.Hub(h.ctx, "kick", nil); err != nil {
+		log.Printf("[herdr] kick: %v", err)
+	}
+}
+
+func (h *hubSession) snapshot() (any, error) {
+	o, err := h.op("snapshot", nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return h.snapText(o)
+}
+
+func (h *hubSession) snapText(o *jsonx.Object) (any, error) {
+	t, _ := o.Val("snapshot").(string)
+	v, ok := parseText(t)
+	if !ok {
+		if !h.wrote {
+			return nil, errHubDefer
+		}
+		v, _ = jsonx.Parse([]byte(t))
+	}
+	return v, nil
+}
+
+type hubState struct {
+	online   bool
+	why      *string
+	snapshot any
+	followed []string
+	host     any
+}
+
+func (h *hubSession) state(snapshot, followed, host bool) (*hubState, error) {
+	a := jsonx.NewObject()
+	if snapshot {
+		a.Set("snapshot", true)
+	}
+	if followed {
+		a.Set("followed", true)
+	}
+	if host {
+		a.Set("host", true)
+	}
+	o, err := h.op("state", a, false)
+	if err != nil {
+		return nil, err
+	}
+	st := &hubState{host: o.Val("host")}
+	st.online, _ = o.Val("online").(bool)
+	if w, ok := o.Val("why").(string); ok {
+		st.why = &w
+	}
+	if snapshot {
+		if st.snapshot, err = h.snapText(o); err != nil {
+			return nil, err
+		}
+	}
+	if followed {
+		fs, _ := o.Val("followed").([]any)
+		for _, f := range fs {
+			s, ok := f.(string)
+			if !ok {
+				return nil, errHubDefer
+			}
+			st.followed = append(st.followed, s)
+		}
+	}
+	return st, nil
+}
+
+// follower is who follows thread's chats: stops says chats are followed at
+// all (onTaskStopped); follower "" is null.
+func (h *hubSession) follower(thread string) (stops bool, follower string, err error) {
+	a := jsonx.NewObject()
+	a.Set("thread", thread)
+	o, err := h.op("follower", a, false)
+	if err != nil {
+		return false, "", err
+	}
+	stops, _ = o.Val("stops").(bool)
+	switch f := o.Val("follower").(type) {
+	case nil:
+	case string:
+		follower = f
+	default:
+		return false, "", errHubDefer
+	}
+	return stops, follower, nil
+}
+
+type taskWatch struct {
+	pane, thread, task, workspace, workspaceID, agent string
+}
+
+func (h *hubSession) watch(w taskWatch) error {
+	o := jsonx.NewObject()
+	o.Set("paneId", w.pane)
+	o.Set("threadId", w.thread)
+	o.Set("task", w.task)
+	o.Set("workspace", w.workspace)
+	o.Set("workspaceId", w.workspaceID)
+	o.Set("agent", w.agent)
+	a := jsonx.NewObject()
+	a.Set("watch", o)
+	_, err := h.op("watch", a, true)
+	return err
+}
+
+// hubFailed answers an error from the hub session, or says to defer.
+func hubFailed(w http.ResponseWriter, r *http.Request, err error) error {
+	switch {
+	case errors.Is(err, errHubDefer):
+		return httpx.ErrDefer
+	case errors.Is(err, errHubGone):
+		rpcError(w, r, 502, "herdr_unavailable", "Alma's server could not reach herdr")
+		return nil
+	}
+	var he *hubError
+	if !errors.As(err, &he) {
+		rpcError(w, r, 502, "herdr_unavailable", err.Error())
+		return nil
+	}
+	var code any = "herdr_unavailable"
+	msg := he.text
+	if he.rpc {
+		code, msg = he.code, he.message
+	}
+	status := 200
+	if code == "herdr_unavailable" {
+		status = 502
+	}
+	e := jsonx.NewObject()
+	e.Set("code", code)
+	e.Set("message", msg)
+	o := jsonx.NewObject()
+	o.Set("error", e)
+	httpx.JSON(w, r, status, o)
+	return nil
+}
+
+// body is req.body as the routes read it: {} for none, ok false for a body
+// to defer.
+func b88Body(r *http.Request, body []byte, over bool) (*jsonx.Object, bool) {
+	if len(body) == 0 && !over {
+		return jsonx.NewObject(), true
+	}
+	if hasSurrogateEscape(body) || !utf8.Valid(body) {
+		return nil, false
+	}
+	return httpx.JSONBody(r, body, over)
+}
+
+func offline(w http.ResponseWriter, r *http.Request, st *hubState) {
+	msg := "herdr is not running"
+	if st.why != nil && *st.why != "" {
+		msg = *st.why
+	}
+	rpcError(w, r, 502, "herdr_unavailable", msg)
+}
+
+func (s *Service) pause(ms int) {
+	if s.sleep != nil {
+		s.sleep(ms)
+		return
+	}
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+}
+
+// randHex is Math.random().toString(16).slice(2, 10).
+func (s *Service) randHex() string {
+	if s.randName != nil {
+		return s.randName()
+	}
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (s *Service) killGroup(group float64, sig string) {
+	if s.kill != nil {
+		s.kill(group, sig)
+		return
+	}
+	if group != math.Trunc(group) || math.IsInf(group, 0) {
+		return // process.kill throws, and restart.ts ignores it
+	}
+	_ = killProcessGroup(int(group), sig) // restart.ts ignores a failed kill
+}
+
+func (s *Service) registerB88(r *router.Registry) {
+	r.Handle(http.MethodGet, "/api/herdr/info", Group, false, s.info)
+	r.Handle(http.MethodGet, "/api/herdr/workspaces", Group, false, s.workspaces)
+	r.Handle(http.MethodPut, "/api/herdr/live-activity", Group, true, s.putLiveActivity)
+	r.Handle(http.MethodDelete, "/api/herdr/live-activity", Group, false, s.deleteLiveActivity)
+	r.Handle(http.MethodPost, "/api/herdr/task", Group, true, s.task)
+	r.Handle(http.MethodPost, "/api/herdr/follow", Group, true, s.follow)
+	r.Handle(http.MethodPost, "/api/herdr/answer", Group, true, s.answer)
+	r.Handle(http.MethodPost, "/api/herdr/restart-agent", Group, true, s.restartAgentRoute)
+}
+
+// info is GET /api/herdr/info.
+func (s *Service) info(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	h := s.session(r)
+	st, err := h.state(false, false, true)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	o := jsonx.NewObject()
+	o.Set("online", st.online)
+	o.Set("host", st.host)
+	if !st.online && st.why != nil {
+		o.Set("offline_reason", *st.why)
+	}
+	p := jsonx.NewObject()
+	v, has, err := h.call("ping", p, 3000)
+	var he *hubError
+	switch {
+	case errors.As(err, &he):
+		o.Set("herdr_error", he.message)
+	case err != nil:
+		return hubFailed(w, r, err)
+	case has:
+		o.Set("herdr", v)
+	}
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// workspaces is GET /api/herdr/workspaces.
+func (s *Service) workspaces(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	h := s.session(r)
+	st, err := h.state(true, true, false)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	if !st.online {
+		offline(w, r, st)
+		return nil
+	}
+	snap, ok := parseSnap(st.snapshot)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	followed := map[string]bool{}
+	for _, p := range st.followed {
+		followed[p] = true
+	}
+	out := []any{}
+	for _, ws := range listWorkspaces(snap) {
+		out = append(out, ws.json(followed))
+	}
+	o := jsonx.NewObject()
+	o.Set("workspaces", out)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+func isHexToken(t string) bool {
+	if len(t) < 64 || len(t) > 200 {
+		return false
+	}
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// putLiveActivity is PUT /api/herdr/live-activity: the phone's Live
+// Activity push token.
+func (s *Service) putLiveActivity(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	token, _ := b.Val("token").(string)
+	token = asciiLower(token) // a token with anything else is no hex token either way
+	if !isHexToken(token) {
+		rpcError(w, r, 400, "bad_request", "token is required")
+		return nil
+	}
+	env := "production"
+	if b.Val("environment") == "development" {
+		env = "development"
+	}
+	a := jsonx.NewObject()
+	a.Set("token", token)
+	a.Set("environment", env)
+	if _, err := s.session(r).op("activity", a, true); err != nil {
+		return hubFailed(w, r, err)
+	}
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// deleteLiveActivity is DELETE /api/herdr/live-activity.
+func (s *Service) deleteLiveActivity(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	q, ok := query(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	a := jsonx.NewObject()
+	if t, has := q["token"]; has {
+		for i := 0; i < len(t); i++ {
+			if t[i] >= 0x80 {
+				return httpx.ErrDefer // toLowerCase beyond ASCII
+			}
+		}
+		a.Set("token", asciiLower(t))
+	}
+	if _, err := s.session(r).op("activity-off", a, true); err != nil {
+		return hubFailed(w, r, err)
+	}
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// trimmedStr is task's str(): a string with something in it, trimmed.
+func trimmedStr(v any) string {
+	if s, ok := v.(string); ok {
+		return jsTrim(s)
+	}
+	return ""
+}
+
+func followRefusal(thread, follower string) *jsonx.Object {
+	e := jsonx.NewObject()
+	switch {
+	case thread == "":
+		e.Set("code", "missing_thread")
+		e.Set("message", "missing ALMA_THREAD_ID: this command was not run from an Alma conversation, so no conversation can follow the chat")
+	case follower == "":
+		e.Set("code", "not_followed")
+		e.Set("message", "only the personal agent's conversations follow herdr chats (this is "+thread+")")
+	default:
+		return nil
+	}
+	return e
+}
+
+// task is POST /api/herdr/task: a task for a herdr chat.
+func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	agent := trimmedStr(b.Val("agent"))
+	if agent != "" && agent != "claude" && agent != "codex" && agent != "pi" {
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex or pi")
+		return nil
+	}
+	h := s.session(r)
+	st, err := h.state(false, false, false)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	if !st.online {
+		offline(w, r, st)
+		return nil
+	}
+	text, _ := b.Val("text").(string)
+	thread := trimmedStr(b.Val("thread_id"))
+	if jsTrim(text) != "" && thread != "" {
+		a := jsonx.NewObject()
+		a.Set("thread", thread)
+		if m := trimmedStr(b.Val("message_id")); m != "" {
+			a.Set("message", m)
+		}
+		o, err := h.op("attachments", a, false)
+		if err != nil {
+			return hubFailed(w, r, err)
+		}
+		if has, _ := o.Val("has").(bool); has {
+			if msg, isErr := o.Get("error"); isErr {
+				log.Printf("[herdr] task attachments: %v", jsonx.ToString(msg))
+			} else {
+				list, isArr, ok := parseAttachments(o.Val("attachments"))
+				switch {
+				case !ok:
+					return httpx.ErrDefer
+				case !isArr:
+					log.Printf("[herdr] task attachments: attachments.filter is not a function")
+				default:
+					text = appendAttachmentPaths(text, list)
+				}
+			}
+		}
+	}
+	if agent == "" {
+		agent = s.defaultAgent(r.Context())
+	}
+	result, err := h.sendTask(taskRequest{
+		text:      text,
+		pane:      trimmedStr(b.Val("pane")),
+		workspace: trimmedStr(b.Val("workspace")),
+		cwd:       trimmedStr(b.Val("cwd")),
+		agent:     agent,
+		title:     trimmedStr(b.Val("title")),
+	})
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	stops, follower := false, ""
+	if jsTrim(text) != "" {
+		if stops, follower, err = h.follower(thread); err != nil {
+			log.Printf("[herdr] task %s: who follows it: %v", result.pane, err)
+			stops, follower = false, ""
+		}
+		if !stops {
+			follower = ""
+		}
+	}
+	if follower != "" {
+		err := h.watch(taskWatch{pane: result.pane, thread: follower, task: text, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
+		if err != nil {
+			log.Printf("[herdr] task %s: follow: %v", result.pane, err)
+		}
+	}
+	h.kick()
+	o := jsonx.NewObject()
+	o.Set("result", result.json())
+	o.Set("line", taskLine(result))
+	o.Set("followed", follower != "")
+	if jsTrim(text) != "" && stops {
+		if nf := followRefusal(thread, follower); nf != nil {
+			o.Set("notFollowed", nf)
+		}
+	}
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// follow is POST /api/herdr/follow: follow a chat, or stop.
+func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane := ""
+	if p, ok := b.Val("pane").(string); ok {
+		pane = jsTrim(p)
+	}
+	if pane == "" {
+		rpcError(w, r, 400, "bad_request", "expected {pane, task?, stop?, thread_id}")
+		return nil
+	}
+	h := s.session(r)
+	reply := func(followed bool) {
+		o := jsonx.NewObject()
+		o.Set("ok", true)
+		o.Set("followed", followed)
+		httpx.JSON(w, r, 200, o)
+	}
+	if b.Val("stop") == true {
+		a := jsonx.NewObject()
+		a.Set("pane", pane)
+		if _, err := h.op("unwatch", a, true); err != nil {
+			return hubFailed(w, r, err)
+		}
+		reply(false)
+		return nil
+	}
+	thread, _ := b.Val("thread_id").(string)
+	follower := ""
+	if thread != "" {
+		stops, f, err := h.follower(thread)
+		if err != nil {
+			return hubFailed(w, r, err)
+		}
+		if stops {
+			follower = f
+		}
+	}
+	if refusal := followRefusal(thread, follower); refusal != nil {
+		o := jsonx.NewObject()
+		o.Set("error", refusal)
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
+	task := ""
+	if t, ok := b.Val("task").(string); ok {
+		task = jsTrim(t)
+	}
+	if task == "" {
+		rpcError(w, r, 400, "bad_request", "say what the chat is doing and what done means")
+		return nil
+	}
+	raw, err := h.snapshot()
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	snap, ok := parseSnap(raw)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	var p *snapPane
+	for i := range snap.panes {
+		if snap.panes[i].id == pane {
+			p = &snap.panes[i]
+			break
+		}
+	}
+	if p == nil {
+		o := jsonx.NewObject()
+		e := jsonx.NewObject()
+		e.Set("code", "pane_not_found")
+		e.Set("message", "no chat "+pane+"; see alma herdr chats")
+		o.Set("error", e)
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
+	label := ""
+	for _, ws := range snap.workspaces {
+		if ws.id == p.workspace {
+			label = ws.label
+			break
+		}
+	}
+	if label == "" {
+		label = p.workspace
+	}
+	agent := p.agent
+	if agent == "" {
+		agent = "agent"
+	}
+	if err := h.watch(taskWatch{pane: pane, thread: follower, task: task, workspace: label, workspaceID: p.workspace, agent: agent}); err != nil {
+		return hubFailed(w, r, err)
+	}
+	reply(true)
+	return nil
+}
+
+// readPrompt is answer's read(): the choice on the pane's screen. ok is
+// false where answer's read() throws (no answer, a screen that is not a
+// string); hard says the screen is one parsePrompt here may split
+// differently.
+func (h *hubSession) readPrompt(pane string) (p *pendingPrompt, ok, hard bool, err error) {
+	v, has, err := h.call("pane.read", paneRead(pane), 3000)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if !has || v == nil {
+		return nil, false, false, nil
+	}
+	screen, typeErr := readText(v)
+	if typeErr {
+		return nil, false, false, nil
+	}
+	return parsePrompt(screen), true, strings.ContainsAny(screen, "│┃║") && promptHard(screen), nil
+}
+
+// answerOption is answer's option: a number, else parseInt of String(it).
+// ok is false for what the port doesn't read as JavaScript does; n 0 is
+// none (NaN, ±Infinity, nothing).
+func answerOption(v any) (n float64, ok bool) {
+	switch x := v.(type) {
+	case float64:
+		if x != math.Trunc(x) && !math.IsInf(x, 0) {
+			return 0, false // options[i] of a fraction
+		}
+		return x, true
+	case nil:
+		return 0, true
+	case bool:
+		return 0, true
+	case string:
+		return jsParseInt(x), true
+	}
+	return 0, false
+}
+
+// jsParseInt is Number.parseInt(s, 10); 0 for NaN.
+func jsParseInt(s string) float64 {
+	s = strings.TrimLeftFunc(s, jsonx.IsJSSpace)
+	neg := false
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	n := 0.0
+	digits := 0
+	for digits < len(s) && s[digits] >= '0' && s[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 {
+		return 0
+	}
+	n = jsonx.StringToNumber(s[:digits])
+	if neg {
+		n = -n
+	}
+	return n
+}
+
+// answer is POST /api/herdr/answer: the keys for a choice on a chat's
+// screen.
+func (s *Service) answer(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane := ""
+	if p, ok := b.Val("pane").(string); ok {
+		pane = jsTrim(p)
+	}
+	if pane == "" {
+		rpcError(w, r, 400, "bad_request", "expected {pane, option?, text?, submit?}")
+		return nil
+	}
+	h := s.session(r)
+	st, err := h.state(false, false, false)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	if !st.online {
+		offline(w, r, st)
+		return nil
+	}
+	opt, ok := answerOption(b.Val("option"))
+	if !ok {
+		return httpx.ErrDefer
+	}
+	prompt, ok, hard, err := h.readPrompt(pane)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	if !ok || hard {
+		return httpx.ErrDefer
+	}
+	if prompt == nil {
+		e := jsonx.NewObject()
+		e.Set("code", "no_prompt")
+		e.Set("message", "no choice is waiting on "+pane+"'s screen; to answer what it asked in its reply, use alma herdr send")
+		o := jsonx.NewObject()
+		o.Set("error", e)
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
+	option := 0
+	if opt >= 1 && opt <= float64(len(prompt.options)) {
+		option = int(opt)
+	}
+	var text *string
+	if t, ok := b.Val("text").(string); ok {
+		text = &t
+	}
+	steps, why := answerSteps(prompt, option, text, b.Val("submit") == true)
+	if why != "" {
+		e := jsonx.NewObject()
+		e.Set("code", "bad_answer")
+		e.Set("message", why)
+		o := jsonx.NewObject()
+		o.Set("error", e)
+		o.Set("prompt", prompt.json())
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
+	for _, st := range steps {
+		var err error
+		switch {
+		case st.isText:
+			_, _, err = h.call("pane.send_text", paneParams(pane, "text", st.text), 0)
+		case len(st.keys) > 0:
+			_, _, err = h.call("pane.send_keys", paneParams(pane, "keys", keysOf(st.keys...)), 0)
+		}
+		if err != nil {
+			return hubFailed(w, r, err)
+		}
+		s.pause(150)
+	}
+	s.pause(400)
+	h.kick()
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	if option > 0 {
+		o.Set("chosen", prompt.options[option-1].label)
+	} else {
+		o.Set("chosen", nil)
+	}
+	next, ok, _, err := h.readPrompt(pane)
+	if err != nil || !ok || next == nil {
+		o.Set("next", nil)
+	} else {
+		o.Set("next", next.json())
+	}
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+type restartRun struct {
+	done    chan struct{}
+	session string
+	err     error
+}
+
+// restartAgentRoute is POST /api/herdr/restart-agent; one restart per
+// pane, and asking again while it runs gets the same answer.
+func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane, _ := b.Val("pane_id").(string)
+	then := ""
+	if t, ok := b.Val("then_prompt").(string); ok && jsTrim(t) != "" {
+		then = t
+	}
+	if pane == "" {
+		rpcError(w, r, 400, "bad_request", "expected {pane_id, then_prompt?}")
+		return nil
+	}
+	s.restartMu.Lock()
+	if s.restarting == nil {
+		s.restarting = map[string]*restartRun{}
+	}
+	run := s.restarting[pane]
+	if run == nil {
+		run = &restartRun{done: make(chan struct{})}
+		s.restarting[pane] = run
+		h := s.session(r)
+		go func() {
+			run.session, run.err = h.restartAgent(pane, then)
+			s.restartMu.Lock()
+			delete(s.restarting, pane)
+			s.restartMu.Unlock()
+			if !errors.Is(run.err, errHubDefer) {
+				h.kick()
+			}
+			close(run.done)
+		}()
+	}
+	s.restartMu.Unlock()
+	<-run.done
+	if run.err != nil {
+		if !errors.Is(run.err, errHubDefer) {
+			log.Printf("[herdr] restart %s failed: %v", pane, run.err)
+		}
+		return hubFailed(w, r, run.err)
+	}
+	res := jsonx.NewObject()
+	res.Set("session_id", run.session)
+	o := jsonx.NewObject()
+	o.Set("result", res)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// b88State is the Service's state for the B88 routes.
+type b88State struct {
+	restartMu  sync.Mutex
+	restarting map[string]*restartRun
+
+	sleep    func(ms int)                    // tests
+	randName func() string                   // tests
+	kill     func(group float64, sig string) // tests
+}

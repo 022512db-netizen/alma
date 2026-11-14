@@ -15,6 +15,7 @@ import { TelegramBot, type TelegramExternalMessage, type TelegramSettings } from
 import { whisperService } from '../whisper-service';
 
 import { networkFetch } from '../network';
+import { telegramBareFetch } from './telegram-wire';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
 import { setPendingSwitchCallback } from '../tools/createThread';
@@ -2568,7 +2569,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 return null;
             }
 
-            const fileResp = await fetch(fileUrl);
+            const fileResp = await telegramBareFetch(fileUrl);
             if (!fileResp.ok) return null;
             const audioBytes = Buffer.from(await fileResp.arrayBuffer());
 

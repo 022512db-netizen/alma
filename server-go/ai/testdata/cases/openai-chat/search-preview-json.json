@@ -1,0 +1,52 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o-search-preview",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Removed"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "News?"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.7,
+    "responseFormat": {
+      "type": "json"
+    },
+    "providerOptions": {
+      "openai": {
+        "systemMessageMode": "remove",
+        "serviceTier": "flex",
+        "logprobs": false
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-gen4",
+      "created": 1711357603,
+      "model": "gpt-4o-search-preview",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "{}"
+          },
+          "finish_reason": "length"
+        }
+      ]
+    }
+  }
+}

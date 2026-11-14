@@ -1,0 +1,34 @@
+{
+  "snapshots": [
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": []
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    }
+  ],
+  "readErrors": [
+    {
+      "name": "Error",
+      "message": "first"
+    },
+    {
+      "name": "TypeError",
+      "message": "Invalid state: Controller is already closed"
+    }
+  ],
+  "readError": {
+    "name": "Error",
+    "message": "first"
+  }
+}

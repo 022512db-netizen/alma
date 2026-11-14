@@ -1,0 +1,245 @@
+#!/bin/sh
+# Run the black-box contract suite (server-go/contract, build tag `contract`)
+# against a sandboxed Alma server.
+#
+#   sh server-go/scripts/contract.sh node   # the Node server (bin/server.mjs)
+#   sh server-go/scripts/contract.sh go     # the Go server (server-go/cmd/alma-server)
+#                                           # in front of the same Node server
+#   sh server-go/scripts/contract.sh go-proxy  # the Go server with every Go
+#                                           # route off (ALMA_GO_ROUTES=off):
+#                                           # the reverse proxy alone
+#
+# Run from the repo root, on mac1:
+#   mac-run -C <repo> sh server-go/scripts/contract.sh node
+#
+# Environment:
+#   CT_RUN        -run pattern for go test (default: all)
+#   CT_TIMEOUT    go test -timeout (default 10m)
+#   CT_PORT       server port (default 23671)
+#   CT_AUTH_PORT  the account services' mock port (default CT_PORT+1): both
+#                 servers get ALMA_TEST_AUTH_BASE=http://127.0.0.1:<it>, so
+#                 Anthropic/GitHub requests reach the suite's in-process mock
+#   CT_VERBOSE=1  go test -v
+#   CT_LOG        copy the server log here when the run ends
+#   CT_CACHE      build cache (default ~/.cache/alma-ct), see below
+#   E2E_REBUILD=1 rebuild bin/server.mjs even when the sources look unchanged
+#
+# Build cache. mac-run copies only git's files into ~/runs/<name>-<hash> and
+# deletes everything else (node_modules, bin/server.mjs) on the next run, so
+# a `pnpm install` + `pnpm build:server` would run every time (minutes). This
+# script keeps one persistent build tree, $CT_CACHE/tree: it rsyncs the
+# server's sources into it, runs `pnpm install` only when package.json /
+# pnpm-lock.yaml changed, `pnpm build:server` only when a source file's
+# mtime/size changed (rsync keeps mtimes), and starts the server from there.
+# A lock ($CT_CACHE/lock) serializes concurrent runs. Delete $CT_CACHE to
+# start clean.
+set -eu
+mode=${1:-node}
+root=$(pwd)
+[ -f "$root/server-go/go.mod" ] || { echo "run from the repo root"; exit 2; }
+
+case $mode in
+node | go | go-proxy) ;;
+*)
+	echo "usage: contract.sh [node|go|go-proxy]"
+	exit 2
+	;;
+esac
+
+cache=${CT_CACHE:-$HOME/.cache/alma-ct}
+tree=$cache/tree
+mkdir -p "$cache"
+# Lock: a stale lock (its pid gone) is taken over.
+while ! mkdir "$cache/lock" 2>/dev/null; do
+	owner=$(cat "$cache/lock/pid" 2>/dev/null || true)
+	if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+		rm -rf "$cache/lock"
+		continue
+	fi
+	echo "waiting for the contract build lock ($owner)"
+	sleep 2
+done
+echo $$ >"$cache/lock/pid"
+pid=
+sandbox=
+cleanup() {
+	if [ -n "$pid" ]; then
+		# The Go server stops its Node child (its own process group) on
+		# SIGTERM; Node's helpers (MCP, bun, terminals) go with their parent.
+		kill "$pid" 2>/dev/null || true
+		for c in $(pgrep -P "$pid" 2>/dev/null); do pkill -P "$c" 2>/dev/null || true; done
+		pkill -P "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	fi
+	[ -n "$sandbox" ] && rm -rf "$sandbox"
+	rm -rf "$cache/lock"
+}
+trap cleanup EXIT INT TERM
+
+t0=$(date +%s)
+mkdir -p "$tree"
+# The server's sources only: the native apps, evals and docs never reach
+# bin/server.mjs.
+rsync -a --delete \
+	--exclude /.git --exclude node_modules --exclude /bin/server.mjs --exclude /out --exclude /dist \
+	--exclude /dist-electron --exclude /desktop-native --exclude /ios-native --exclude /android-native \
+	--exclude /server-go --exclude /eval --exclude /postmortem --exclude /website --exclude /community-web \
+	--exclude /.mac-run-files \
+	"$root/" "$tree/"
+
+fingerprint() {
+	# mtime + size + name of every file but node_modules and the bundle.
+	(cd "$tree" && find . -path ./node_modules -prune -o -path ./bin/server.mjs -prune -o -type f -print |
+		LC_ALL=C sort | if stat -c %Y . >/dev/null 2>&1; then xargs stat -c '%Y %s %n'; else xargs stat -f '%m %z %N'; fi | cksum)
+}
+deps=$(cat "$tree/package.json" "$tree/pnpm-lock.yaml" | cksum)
+cd "$tree"
+if [ ! -d node_modules ] || [ "$(cat "$cache/deps.stamp" 2>/dev/null)" != "$deps" ]; then
+	echo "pnpm install (dependencies changed)"
+	rm -f "$cache/deps.stamp" "$cache/build.stamp"
+	pnpm install --frozen-lockfile >"$cache/install.log" 2>&1 || echo "pnpm install: postinstall (electron-rebuild) failed; rebuilding natives for node"
+	# npm rebuild can run node-pty's prepare (tsc over the whole tree's
+	# @types), which fails; its own install step (the prebuilt binary) is
+	# all the server needs.
+	pnpm rebuild:node >"$cache/rebuild.log" 2>&1 ||
+		{ npm rebuild better-sqlite3 && (cd node_modules/node-pty && { node scripts/prebuild.js || npx --no-install node-gyp rebuild; } && node scripts/post-install.js); } >>"$cache/rebuild.log" 2>&1 ||
+		{ tail -30 "$cache/rebuild.log"; exit 1; }
+	echo "$deps" >"$cache/deps.stamp"
+fi
+# node-pty's prebuilt spawn-helper comes out of the store without its exec bit.
+chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true
+src=$(fingerprint)
+if [ ! -f bin/server.mjs ] || [ "${E2E_REBUILD:-}" = 1 ] || [ "$(cat "$cache/build.stamp" 2>/dev/null)" != "$src" ]; then
+	echo "pnpm build:server (sources changed)"
+	rm -f "$cache/build.stamp"
+	pnpm build:server >"$cache/build.log" 2>&1 || { tail -30 "$cache/build.log"; exit 1; }
+	echo "$src" >"$cache/build.stamp"
+fi
+if [ "$mode" != node ]; then
+	echo "go build alma-server"
+	(cd "$root/server-go" && go build -o "$cache/alma-server" ./cmd/alma-server) || exit 1
+fi
+t1=$(date +%s)
+
+sandbox=$(mktemp -d)
+# ptc-stats.json (electron/tools/ptcStats.ts) lives in the platform data dir
+# under HOME, not ALMA_DATA_DIR. Seed one before boot, so both servers read
+# the same file (Node caches it on first load): TestCtPTCStatsSeeded.
+ptcdir=
+case $(uname) in
+Darwin) ptcdir="$sandbox/Library/Application Support/alma" ;;
+Linux) [ -z "${XDG_DATA_HOME:-}" ] && ptcdir="$sandbox/.local/share/alma" ;;
+esac
+if [ -n "$ptcdir" ]; then
+	mkdir -p "$ptcdir"
+	printf '%s' '{"totalRuns":3,"totalToolCalls":7,"totalResultTokens":900,"totalStdoutTokens":100,"totalSavedTokens":800,"daily":{"2026-01-02":{"date":"2026-01-02","runs":1,"toolCalls":2,"savedTokens":300},"2026-01-03":{"date":"2026-01-03","runs":2,"toolCalls":5,"savedTokens":500}},"updatedAt":"2026-01-03T00:00:00.000Z","legacy":true}' >"$ptcdir/ptc-stats.json"
+fi
+# B35: taskManager loads ~/.config/alma/tasks/tasks.json once, at module
+# init, and marks running/created tasks completed; the JSONL logs sit next to
+# it. Seed both before boot for TestCtAgentsB35 (ids ct-agent-*). No task has
+# a parent thread, so nothing is auto-resumed.
+taskdir="$sandbox/.config/alma/tasks"
+mkdir -p "$taskdir/logs"
+long=$(printf '%2100s' '' | tr ' ' b)
+a999=$(printf '%999s' '' | tr ' ' a)
+cat >"$taskdir/tasks.json" <<TASKS
+[
+ {"id":"ct-agent-resumed","description":"Resumed one","prompt":"keep going","subagentType":"Explore","model":"m:1","status":"resumed","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:05:00.000Z","messages":[{"role":"user","content":"go","timestamp":"2026-01-01T00:00:01.000Z"}]},
+ {"id":"ct-agent-running","description":"Cut off","subagentType":"coder","status":"running","createdAt":"2026-01-02T00:00:00.000Z","updatedAt":"2026-01-02T00:00:00.000Z"},
+ {"id":"ct-agent-created","description":"Never started","status":"created","createdAt":"2026-01-03T00:00:00.000Z","updatedAt":"2026-01-03T00:00:00.000Z"},
+ {"id":"ct-agent-done","description":"Done","prompt":"do it","subagentType":"general-purpose","model":"m:2","status":"completed","result":{"success":true,"result":"ok","completedAt":"2026-01-04T00:10:00.000Z"},"createdAt":"2026-01-04T00:00:00.000Z","updatedAt":"2026-01-04T00:10:00.000Z","messages":[{"role":"user","content":"hi","timestamp":"2026-01-04T00:00:01.000Z"},{"role":"assistant","content":"$long","timestamp":"2026-01-04T00:00:02.000Z"},{"role":"assistant"},7]},
+ {"id":"ct-agent-fail","description":"Broke","subagentType":"Plan","status":"failed","result":{"success":false,"result":"","error":"boom","completedAt":"2026-01-05T00:00:00.000Z","failure":{"name":"TypeError","toolCallCount":3}},"createdAt":"2026-01-05T00:00:00.000Z","updatedAt":"2026-01-05T00:00:00.000Z"},
+ {"id":"ct-agent-fail2","description":"Odd result","status":"failed","result":"plain","createdAt":"2026-01-04T00:00:00.000Z","updatedAt":"2026-01-04T00:10:00.000Z"},
+ {"id":"ct-agent-emoji","description":"Long prompt","prompt":"${a999}😀 tail","status":"completed","createdAt":"2026-01-06T00:00:00.000Z","updatedAt":"2026-01-06T00:00:00.000Z"},
+ {"id":"ct-agent-jsonl","description":"Logged","status":"completed","createdAt":"2026-01-07T00:00:00.000Z","updatedAt":"2026-01-07T00:00:00.000Z","messages":[{"role":"user","content":"memory"}]},
+ {"id":"ct-agent-badlog","description":"Bad log","status":"failed","createdAt":"2026-01-08T00:00:00.000Z","updatedAt":"2026-01-08T00:00:00.000Z","messages":[{"role":"user","content":"memory wins","timestamp":1}]},
+ {"id":"ct-agent-db","description":"In the database","status":"completed","createdAt":"2026-01-09T00:00:00.000Z","updatedAt":"2026-01-09T00:00:00.000Z","messages":[{"role":"user","content":"memory loses"}]},
+ {"id":"ct-agent-ctx","description":"Has a parent message only","status":"failed","parentMessageId":"msg-x","createdAt":"2026-01-10T00:00:00.000Z","updatedAt":"2026-01-10T00:00:00.000Z"},
+ {"id":"ct-agent-parent","description":"Parent thread gone","status":"failed","parentThreadId":"ct-agent-no-thread","parentMessageId":"msg-x","createdAt":"2026-01-10T00:00:00.000Z","updatedAt":"2026-01-10T00:00:00.000Z"},
+ {"id":"ct-agent-odd","description":"Unknown status","status":"paused","createdAt":"2026-01-11T00:00:00.000Z","updatedAt":"2026-01-11T00:00:00.000Z"},
+ {"description":"No id: not loaded","status":"completed"}
+]
+TASKS
+cat >"$taskdir/logs/ct-agent-jsonl.jsonl" <<LOG
+{"role":"user","content":"from disk","timestamp":"2026-01-07T00:00:01.000Z"}
+
+{"role":"assistant","content":null,"timestamp":2}
+"just a string"
+[1,2]
+{"role":"assistant","content":"$long"}
+LOG
+printf '%s\n%s\n' '{"role":"user","content":"fine"}' '{broken' >"$taskdir/logs/ct-agent-badlog.jsonl"
+# The terminals run a fixed shell that reads no rc file of the machine's user.
+port=${CT_PORT:-23671}
+authport=${CT_AUTH_PORT:-$((port + 1))}
+export ALMA_TEST_AUTH_BASE=http://127.0.0.1:$authport
+# Node's plugin update checker (20 s after boot, and GET /api/plugins/updates)
+# fetches the marketplace registry from GitHub: point it at a closed port.
+export ALMA_TEST_PLUGIN_REGISTRY_URL=http://127.0.0.1:9/registry.json
+# B29: the generation mirror's `agrees` lines are debug output; the suite
+# proves each read with them (TURNS only; nothing reads them otherwise).
+# B31: no more ALMA_GEN_MIRROR_DEBUG (every read compared). The sampler runs
+# as in production (1 read in 32 per site); TRACE writes the compared reads'
+# `agrees` and an `unchecked` line for each read Go answered alone.
+# CT_GEN_MIRROR_DEBUG=1 brings the full compare back for a run.
+export ALMA_GEN_MIRROR_TRACE=1
+if [ "${CT_GEN_MIRROR_DEBUG:-}" = 1 ]; then export ALMA_GEN_MIRROR_DEBUG=1; fi
+# B32: a renderer path that is not there, so a preview of an existing .pptx
+# fails the same way in both servers instead of starting Node's LibreOffice
+# download (an external host): TestCtMediaB32.
+export ALMA_PRESENTATION_RENDERER_PATH=$sandbox/no-renderer
+# B33: the bun both servers resolve is $sandbox/bun/bun, missing until
+# TestCtBunB33 writes a fake one (no machine bun runs); a gh that
+# TestCtWorkspacesGitHubB33 writes to $sandbox/ghbin comes first on PATH
+# (no test reaches GitHub). Both go with the sandbox.
+export ALMA_TEST_BUN_PATH=$sandbox/bun/bun
+# B69: the computer-use helper both servers resolve is $sandbox/cu/fakecu,
+# there only while TestCtComputerUseB69 runs (contract/fakecu answers the
+# daemon protocol without touching the desktop).
+export ALMA_TEST_COMPUTER_USE_HELPER=$sandbox/cu/fakecu
+mkdir -p "$sandbox/ghbin"
+export PATH="$sandbox/ghbin:$PATH"
+if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
+	echo "port $port is already serving; set CT_PORT"
+	exit 1
+fi
+case $mode in
+node)
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=auto ALMA_TEST_AZURE_HTTP=1 \
+		node bin/server.mjs >"$sandbox/server.log" 2>&1 &
+	;;
+go | go-proxy)
+	routes=${ALMA_GO_ROUTES:-all}
+	[ "$mode" = go-proxy ] && routes=off
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=auto ALMA_TEST_AZURE_HTTP=1 \
+		ALMA_NODE_SERVER=$tree/bin/server.mjs ALMA_GO_ROUTES=$routes ALMA_CT_ROW_HOLD_MS=1500 ALMA_CT_FINISH_HOLD_MS=1500 ALMA_CT_SHADOW_READS=1 \
+		"$cache/alma-server" >"$sandbox/server.log" 2>&1 &
+	;;
+esac
+pid=$!
+i=0
+until curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; do
+	i=$((i + 1))
+	if [ $i -gt 300 ] || ! kill -0 $pid 2>/dev/null; then
+		echo "server did not start"
+		tail -40 "$sandbox/server.log"
+		exit 1
+	fi
+	sleep 0.2
+done
+t2=$(date +%s)
+
+cd "$root/server-go"
+status=0
+v=
+[ "${CT_VERBOSE:-}" = 1 ] && v=-v
+ALMA_CT_URL=http://127.0.0.1:$port ALMA_CT_AUTH_PORT=$authport ALMA_CT_SERVER=$mode ALMA_CT_DATA=$sandbox/data go test -tags contract -count=1 $v \
+	-run "${CT_RUN:-.}" -timeout "${CT_TIMEOUT:-10m}" ./contract/... || status=$?
+t3=$(date +%s)
+if [ $status -ne 0 ]; then
+	echo "--- server log tail"
+	tail -80 "$sandbox/server.log"
+fi
+echo "contract: build $((t1 - t0))s, boot $((t2 - t1))s, tests $((t3 - t2))s"
+[ -n "${CT_LOG:-}" ] && cp "$sandbox/server.log" "$CT_LOG"
+exit $status

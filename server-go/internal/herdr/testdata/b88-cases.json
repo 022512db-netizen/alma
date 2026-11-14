@@ -1,0 +1,2683 @@
+[
+ {
+  "name": "parse/perm",
+  "op": "parsePrompt",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯"
+ },
+ {
+  "name": "trust/perm",
+  "op": "trustPrompt",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯"
+ },
+ {
+  "name": "parse/side",
+  "op": "parsePrompt",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │"
+ },
+ {
+  "name": "trust/side",
+  "op": "trustPrompt",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │"
+ },
+ {
+  "name": "parse/multi",
+  "op": "parsePrompt",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit"
+ },
+ {
+  "name": "trust/multi",
+  "op": "trustPrompt",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit"
+ },
+ {
+  "name": "parse/cut",
+  "op": "parsePrompt",
+  "screen": "Edit file                         │ src/a.ts\n                                  │ - let a = 1\nDo you want to make this edit?    │ + let a = 2\n❯ 1. Yes                          │\n  2. Yes, allow all edits         │ 3. not an option\n  3. No                           │"
+ },
+ {
+  "name": "trust/cut",
+  "op": "trustPrompt",
+  "screen": "Edit file                         │ src/a.ts\n                                  │ - let a = 1\nDo you want to make this edit?    │ + let a = 2\n❯ 1. Yes                          │\n  2. Yes, allow all edits         │ 3. not an option\n  3. No                           │"
+ },
+ {
+  "name": "parse/cjk",
+  "op": "parsePrompt",
+  "screen": "╭────────────────────────────────╮\n│ 编辑文件 src/中文.ts            │\n│ 你想继续吗？                    │\n│ ❯ 1. 是的                       │\n│   2. 不，告诉 Claude 怎么做     │\n╰────────────────────────────────╯"
+ },
+ {
+  "name": "trust/cjk",
+  "op": "trustPrompt",
+  "screen": "╭────────────────────────────────╮\n│ 编辑文件 src/中文.ts            │\n│ 你想继续吗？                    │\n│ ❯ 1. 是的                       │\n│   2. 不，告诉 Claude 怎么做     │\n╰────────────────────────────────╯"
+ },
+ {
+  "name": "parse/free",
+  "op": "parsePrompt",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something."
+ },
+ {
+  "name": "trust/free",
+  "op": "trustPrompt",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something."
+ },
+ {
+  "name": "parse/blind",
+  "op": "parsePrompt",
+  "screen": "Pick one\n  1. A\n  2. B"
+ },
+ {
+  "name": "trust/blind",
+  "op": "trustPrompt",
+  "screen": "Pick one\n  1. A\n  2. B"
+ },
+ {
+  "name": "parse/plain",
+  "op": "parsePrompt",
+  "screen": "$ ls\nREADME.md\n1. only one item"
+ },
+ {
+  "name": "trust/plain",
+  "op": "trustPrompt",
+  "screen": "$ ls\nREADME.md\n1. only one item"
+ },
+ {
+  "name": "parse/cursor3",
+  "op": "parsePrompt",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯"
+ },
+ {
+  "name": "trust/cursor3",
+  "op": "trustPrompt",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯"
+ },
+ {
+  "name": "parse/claude_trust",
+  "op": "parsePrompt",
+  "screen": " Accessing workspace:\n\n /Users/me/code/blog\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open\n source project, or work from your team). If not, take a moment to review what's in this folder first.\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit\n"
+ },
+ {
+  "name": "trust/claude_trust",
+  "op": "trustPrompt",
+  "screen": " Accessing workspace:\n\n /Users/me/code/blog\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open\n source project, or work from your team). If not, take a moment to review what's in this folder first.\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit\n"
+ },
+ {
+  "name": "parse/codex_trust",
+  "op": "parsePrompt",
+  "screen": "> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.\n\n› 1. Yes, continue\n  2. No, quit"
+ },
+ {
+  "name": "trust/codex_trust",
+  "op": "trustPrompt",
+  "screen": "> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.\n\n› 1. Yes, continue\n  2. No, quit"
+ },
+ {
+  "name": "parse/ready",
+  "op": "parsePrompt",
+  "screen": "> Try \"fix the trust check in this folder\"\n? for shortcuts"
+ },
+ {
+  "name": "trust/ready",
+  "op": "trustPrompt",
+  "screen": "> Try \"fix the trust check in this folder\"\n? for shortcuts"
+ },
+ {
+  "name": "parse/empty",
+  "op": "parsePrompt",
+  "screen": ""
+ },
+ {
+  "name": "trust/empty",
+  "op": "trustPrompt",
+  "screen": ""
+ },
+ {
+  "name": "parse/emoji",
+  "op": "parsePrompt",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done"
+ },
+ {
+  "name": "trust/emoji",
+  "op": "trustPrompt",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done"
+ },
+ {
+  "name": "answer/perm/0",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/perm/1",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/perm/2",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/perm/3",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/perm/4",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/perm/5",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/perm/6",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/perm/7",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/perm/8",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│ ❯ 1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│   3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {}
+ },
+ {
+  "name": "answer/multi/0",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/multi/1",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/multi/2",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/multi/3",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/multi/4",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/multi/5",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/multi/6",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/multi/7",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/multi/8",
+  "op": "answerSteps",
+  "screen": " ☐ Features\nWhich features should ship?\n❯ 1. [ ] Search\n  2. [✔] Sync\n  3. [ ] Type something\n  Submit",
+  "choice": {}
+ },
+ {
+  "name": "answer/free/0",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/free/1",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/free/2",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/free/3",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/free/4",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/free/5",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/free/6",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/free/7",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/free/8",
+  "op": "answerSteps",
+  "screen": "Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.",
+  "choice": {}
+ },
+ {
+  "name": "answer/blind/0",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/blind/1",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/blind/2",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/blind/3",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/blind/4",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/blind/5",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/blind/6",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/blind/7",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/blind/8",
+  "op": "answerSteps",
+  "screen": "Pick one\n  1. A\n  2. B",
+  "choice": {}
+ },
+ {
+  "name": "answer/cursor3/0",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/cursor3/1",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/cursor3/2",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/cursor3/3",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/cursor3/4",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/cursor3/5",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/cursor3/6",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/cursor3/7",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/cursor3/8",
+  "op": "answerSteps",
+  "screen": "╭──────────────────────────────────────────────────────────╮\n│ Bash command                                             │\n│                                                          │\n│   rm -rf build                                           │\n│   Remove the build folder                                │\n│                                                          │\n│ Do you want to proceed?                                  │\n│   1. Yes                                                 │\n│   2. Yes, and don't ask again for rm commands in ~/x     │\n│ ❯ 3. No, and tell Claude what to do differently (esc)    │\n╰──────────────────────────────────────────────────────────╯",
+  "choice": {}
+ },
+ {
+  "name": "answer/side/0",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/side/1",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/side/2",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/side/3",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/side/4",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/side/5",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/side/6",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/side/7",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/side/8",
+  "op": "answerSteps",
+  "screen": "✻ Waiting for 5 background agents to finish\n\n──────────────────────────────────────────────────────────────│staged.\n Bash command · from the fork agent                           │Run `git add`\n Clone plugins repo and fetch PR heads                        │see counts.\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│\n │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────\n │ plugins-rr && git log --oneline -1                           │ 167      }\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return\n │ Dangerous rm operation not ruled out                         │ 169    }\n\n Do you want to proceed?                                      │ 170 -  var\n ❯ 1. Yes                                                     │ 170 +  var\n   2. No                                                      │     +IP\n\n Esc to cancel · Tab to amend                                 │",
+  "choice": {}
+ },
+ {
+  "name": "answer/emoji/0",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/emoji/1",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/emoji/2",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/emoji/3",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/emoji/4",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/emoji/5",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 3,
+   "text": "DuckDB"
+  }
+ },
+ {
+  "name": "answer/emoji/6",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 1,
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/emoji/7",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {
+   "option": 2,
+   "text": "x",
+   "submit": true
+  }
+ },
+ {
+  "name": "answer/emoji/8",
+  "op": "answerSteps",
+  "screen": "Pick 🍎\n❯ 1. 🍎 apple\n  2. 🇯🇵 flag\n  3. ✔ done",
+  "choice": {}
+ },
+ {
+  "name": "list/full",
+  "op": "listWorkspaces",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  }
+ },
+ {
+  "name": "list/null",
+  "op": "listWorkspaces",
+  "snapshot": null
+ },
+ {
+  "name": "list/empty",
+  "op": "listWorkspaces",
+  "snapshot": {}
+ },
+ {
+  "name": "find/w1",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "w1",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/alma",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "alma",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/ALMA",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "ALMA",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/ Blog site ",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": " Blog site ",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/blog",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "blog",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/notes",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "notes",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find//Users/me/alma",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "/Users/me/alma",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find//Users/me/alma/src/x",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "/Users/me/alma/src/x",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/~/alma",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "~/alma",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/~",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "~",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/~/alma/",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "~/alma/",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find//tmp/x",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "/tmp/x",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find//srv/notes/a",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "/srv/notes/a",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/nope",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "nope",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/w",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "w",
+  "home": "/Users/me"
+ },
+ {
+  "name": "find/B",
+  "op": "findWorkspace",
+  "snapshot": {
+   "workspaces": [
+    {
+     "workspace_id": "w1",
+     "label": "Alma",
+     "worktree": {
+      "checkout_path": "/Users/me/alma/"
+     }
+    },
+    {
+     "workspace_id": "w2",
+     "label": "",
+     "worktree": null
+    },
+    {
+     "workspace_id": "w3",
+     "label": "Blog site"
+    },
+    {
+     "workspace_id": "w4",
+     "label": "blog notes",
+     "worktree": {
+      "repo_root": "/srv/notes"
+     }
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t1",
+     "label": "Main",
+     "number": 1
+    },
+    {
+     "tab_id": "t2",
+     "label": "",
+     "number": 2
+    },
+    {
+     "tab_id": "t3"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t1",
+     "workspace_id": "w1",
+     "agent": "claude",
+     "agent_status": "idle",
+     "turn_title": "Fix it",
+     "cwd": "/Users/me/alma/"
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t2",
+     "workspace_id": "w2",
+     "agent": null,
+     "cwd": "/tmp/x//",
+     "terminal_title_stripped": "zsh"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "t3",
+     "workspace_id": "w2",
+     "agent": "codex",
+     "agent_status": "working",
+     "cwd": "/tmp/x"
+    },
+    {
+     "pane_id": "p4",
+     "tab_id": "t9",
+     "workspace_id": "w3",
+     "agent": "pi",
+     "agent_status": "done",
+     "cwd": "/"
+    },
+    {
+     "pane_id": "p5",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b"
+    },
+    {
+     "pane_id": "p6",
+     "tab_id": "t1",
+     "workspace_id": "w3",
+     "cwd": "/home/b/"
+    }
+   ]
+  },
+  "query": "B",
+  "home": "/Users/me"
+ },
+ {
+  "name": "line/p1",
+  "op": "taskLine",
+  "result": {
+   "pane_id": "p1",
+   "tab_id": "t1",
+   "workspace_id": "w1",
+   "workspace": "Alma",
+   "agent": "claude",
+   "reused": true,
+   "cwd": null
+  }
+ },
+ {
+  "name": "line/p9",
+  "op": "taskLine",
+  "result": {
+   "pane_id": "p9",
+   "tab_id": null,
+   "workspace_id": "w2",
+   "workspace": "say \"hi\"",
+   "agent": "codex",
+   "reused": false,
+   "cwd": "/x"
+  }
+ },
+ {
+  "name": "attach/Fix this",
+  "op": "appendAttachmentPaths",
+  "task": "Fix this",
+  "attachments": [
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048,
+    "width": 10,
+    "height": 20,
+    "filename": "a.png"
+   },
+   {
+    "path": "/u/b.mp4",
+    "mediaType": "video/mp4",
+    "size": 5300000
+   },
+   {
+    "path": "/u/c.pdf",
+    "mediaType": "application/pdf",
+    "size": 12,
+    "filename": "c.pdf",
+    "remotePath": "/r/c.pdf"
+   },
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048
+   },
+   {
+    "path": "/u/d.bin",
+    "mediaType": "application/octet-stream",
+    "size": 1536,
+    "filename": "d"
+   }
+  ]
+ },
+ {
+  "name": "attach-none/Fix this",
+  "op": "appendAttachmentPaths",
+  "task": "Fix this",
+  "attachments": []
+ },
+ {
+  "name": "attach/修一下这个",
+  "op": "appendAttachmentPaths",
+  "task": "修一下这个",
+  "attachments": [
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048,
+    "width": 10,
+    "height": 20,
+    "filename": "a.png"
+   },
+   {
+    "path": "/u/b.mp4",
+    "mediaType": "video/mp4",
+    "size": 5300000
+   },
+   {
+    "path": "/u/c.pdf",
+    "mediaType": "application/pdf",
+    "size": 12,
+    "filename": "c.pdf",
+    "remotePath": "/r/c.pdf"
+   },
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048
+   },
+   {
+    "path": "/u/d.bin",
+    "mediaType": "application/octet-stream",
+    "size": 1536,
+    "filename": "d"
+   }
+  ]
+ },
+ {
+  "name": "attach-none/修一下这个",
+  "op": "appendAttachmentPaths",
+  "task": "修一下这个",
+  "attachments": []
+ },
+ {
+  "name": "attach/see /u/a.png please",
+  "op": "appendAttachmentPaths",
+  "task": "see /u/a.png please",
+  "attachments": [
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048,
+    "width": 10,
+    "height": 20,
+    "filename": "a.png"
+   },
+   {
+    "path": "/u/b.mp4",
+    "mediaType": "video/mp4",
+    "size": 5300000
+   },
+   {
+    "path": "/u/c.pdf",
+    "mediaType": "application/pdf",
+    "size": 12,
+    "filename": "c.pdf",
+    "remotePath": "/r/c.pdf"
+   },
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048
+   },
+   {
+    "path": "/u/d.bin",
+    "mediaType": "application/octet-stream",
+    "size": 1536,
+    "filename": "d"
+   }
+  ]
+ },
+ {
+  "name": "attach-none/see /u/a.png please",
+  "op": "appendAttachmentPaths",
+  "task": "see /u/a.png please",
+  "attachments": []
+ },
+ {
+  "name": "attach/",
+  "op": "appendAttachmentPaths",
+  "task": "",
+  "attachments": [
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048,
+    "width": 10,
+    "height": 20,
+    "filename": "a.png"
+   },
+   {
+    "path": "/u/b.mp4",
+    "mediaType": "video/mp4",
+    "size": 5300000
+   },
+   {
+    "path": "/u/c.pdf",
+    "mediaType": "application/pdf",
+    "size": 12,
+    "filename": "c.pdf",
+    "remotePath": "/r/c.pdf"
+   },
+   {
+    "path": "/u/a.png",
+    "mediaType": "image/png",
+    "size": 2048
+   },
+   {
+    "path": "/u/d.bin",
+    "mediaType": "application/octet-stream",
+    "size": 1536,
+    "filename": "d"
+   }
+  ]
+ },
+ {
+  "name": "attach-none/",
+  "op": "appendAttachmentPaths",
+  "task": "",
+  "attachments": []
+ },
+ {
+  "name": "flags/claude/0",
+  "op": "keptFlags",
+  "agent": "claude",
+  "argv": [
+   "claude",
+   "--model",
+   "opus",
+   "--dangerously-skip-permissions",
+   "-r",
+   "abc",
+   "--add-dir",
+   "/x",
+   "hello"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/claude/1",
+  "op": "keptFlags",
+  "agent": "claude",
+  "argv": [
+   "node",
+   "/bin/claude",
+   "--permission-mode=plan",
+   "--continue",
+   "--print"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/claude/2",
+  "op": "keptFlags",
+  "agent": "claude",
+  "argv": [
+   "claude"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/0",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "-m",
+   "gpt-5",
+   "--full-auto",
+   "resume",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/1",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "-c",
+   "k=v",
+   "--sandbox",
+   "danger-full-access",
+   "task text"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/2",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--yolo"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/pi/0",
+  "op": "keptFlags",
+  "agent": "pi",
+  "argv": [
+   "pi",
+   "--model",
+   "x",
+   "--session",
+   "s1",
+   "-c"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/pi/1",
+  "op": "keptFlags",
+  "agent": "pi",
+  "argv": [
+   "pi",
+   "--provider",
+   "anthropic",
+   "hello"
+  ],
+  "session": "sess-1"
+ }
+]

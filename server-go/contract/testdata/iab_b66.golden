@@ -1,0 +1,9 @@
+welcome: version=1 engine=true
+mixed case: 200 {"body":{"selector":"#a"},"ct":"host","op":"click"}
+head: 200 body=0
+head reached host: 1 body=map[]
+thread, no target: 200 {"body":{"selector":"#b","thread":"<thread>"},"ct":"host","op":"click"}
+thread with target: workspace mapped=true thread kept=true
+rtc_start 1: relayOnly=true ice=1 first=u
+rtc_start 2: relayOnly=false ice=1 first=u
+turn calls: POST auth=false

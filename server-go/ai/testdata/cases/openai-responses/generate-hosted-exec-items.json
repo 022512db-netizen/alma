@@ -1,0 +1,249 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "type": "code_interpreter_call",
+          "id": "ci_1",
+          "container_id": "cntr_1",
+          "code": "print(\"hi\")\nx = 1",
+          "outputs": [
+            {
+              "type": "logs",
+              "logs": "hi\n"
+            },
+            {
+              "type": "image",
+              "url": "https://c.example/p.png"
+            }
+          ],
+          "status": "completed"
+        },
+        {
+          "type": "code_interpreter_call",
+          "id": "ci_2",
+          "container_id": "c2",
+          "code": null,
+          "outputs": null,
+          "status": "completed"
+        },
+        {
+          "type": "image_generation_call",
+          "id": "ig_1",
+          "status": "completed",
+          "result": "IMG"
+        },
+        {
+          "type": "local_shell_call",
+          "id": "lsh_1",
+          "call_id": "call_lsh_1",
+          "status": "completed",
+          "action": {
+            "type": "exec",
+            "command": [
+              "ls"
+            ],
+            "timeout_ms": 500,
+            "user": "me",
+            "working_directory": "/tmp",
+            "env": {
+              "A": "1"
+            }
+          }
+        },
+        {
+          "type": "local_shell_call",
+          "id": "lsh_2",
+          "call_id": "call_lsh_2",
+          "status": "completed",
+          "action": {
+            "type": "exec",
+            "command": [
+              "pwd"
+            ]
+          }
+        },
+        {
+          "type": "shell_call",
+          "id": "sh_1",
+          "call_id": "call_sh_1",
+          "status": "completed",
+          "action": {
+            "commands": [
+              "ls -la",
+              "echo \"x\""
+            ],
+            "timeout_ms": 1000
+          }
+        },
+        {
+          "type": "shell_call_output",
+          "id": "sho_1",
+          "call_id": "call_sh_1",
+          "status": "completed",
+          "output": [
+            {
+              "stdout": "a\n",
+              "stderr": "",
+              "outcome": {
+                "type": "exit",
+                "exit_code": 0
+              }
+            },
+            {
+              "stdout": "",
+              "stderr": "slow",
+              "outcome": {
+                "type": "timeout"
+              }
+            }
+          ]
+        },
+        {
+          "type": "computer_call",
+          "id": "cu_1",
+          "call_id": "call_cu_1",
+          "status": "completed",
+          "actions": [
+            {
+              "type": "click",
+              "button": "left",
+              "x": 1,
+              "y": 2,
+              "keys": [
+                "SHIFT"
+              ]
+            },
+            {
+              "type": "double_click",
+              "x": 3,
+              "y": 4
+            },
+            {
+              "type": "drag",
+              "path": [
+                {
+                  "x": 1,
+                  "y": 1
+                },
+                {
+                  "x": 2,
+                  "y": 2
+                }
+              ]
+            },
+            {
+              "type": "keypress",
+              "keys": [
+                "CTRL",
+                "C"
+              ]
+            },
+            {
+              "type": "move",
+              "x": 5,
+              "y": 6,
+              "keys": null
+            },
+            {
+              "type": "screenshot"
+            },
+            {
+              "type": "scroll",
+              "x": 7,
+              "y": 8,
+              "scroll_x": 0,
+              "scroll_y": -40
+            },
+            {
+              "type": "type",
+              "text": "hello"
+            },
+            {
+              "type": "wait"
+            }
+          ],
+          "pending_safety_checks": [
+            {
+              "id": "sc_1",
+              "code": "malicious_instructions",
+              "message": "careful"
+            },
+            {
+              "id": "sc_2",
+              "code": null
+            }
+          ]
+        },
+        {
+          "type": "computer_call",
+          "id": "cu_2",
+          "status": "completed",
+          "action": {
+            "type": "screenshot"
+          }
+        },
+        {
+          "type": "computer_call",
+          "id": "cu_3",
+          "call_id": "call_cu_3",
+          "status": "in_progress",
+          "action": {
+            "type": "type",
+            "text": "x"
+          }
+        },
+        {
+          "type": "apply_patch_call",
+          "id": "ap_1",
+          "call_id": "call_ap_1",
+          "status": "completed",
+          "operation": {
+            "type": "create_file",
+            "path": "a/new.txt",
+            "diff": "+hello\n+\"q\"\n"
+          }
+        },
+        {
+          "type": "apply_patch_call",
+          "id": "ap_2",
+          "call_id": "call_ap_2",
+          "status": "in_progress",
+          "operation": {
+            "type": "delete_file",
+            "path": "a/old.txt"
+          }
+        },
+        {
+          "type": "custom_tool_call",
+          "id": "ct_1",
+          "call_id": "call_ct_1",
+          "name": "grammar_tool",
+          "input": "SELECT 1",
+          "status": "completed"
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    }
+  }
+}

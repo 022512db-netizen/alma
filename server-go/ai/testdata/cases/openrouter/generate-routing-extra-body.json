@@ -1,0 +1,93 @@
+{
+  "mode": "generate",
+  "modelId": "openai/gpt-4o",
+  "settings": {
+    "apiKey": "or-test",
+    "extraBody": {
+      "route": "fallback",
+      "temperature": 0.1
+    },
+    "headers": {
+      "User-Agent": "my-app/1.0"
+    }
+  },
+  "chatSettings": {
+    "logprobs": true,
+    "logitBias": {
+      "50256": -100
+    },
+    "includeReasoning": true,
+    "plugins": [
+      {
+        "id": "web",
+        "max_results": 2
+      }
+    ],
+    "web_search_options": {
+      "search_context_size": "high"
+    },
+    "provider": {
+      "order": [
+        "OpenAI",
+        "Azure"
+      ],
+      "allow_fallbacks": false
+    },
+    "debug": {
+      "echo_upstream_body": true
+    },
+    "extraBody": {
+      "route": "override",
+      "custom": 1
+    },
+    "frequencyPenalty": 0.3,
+    "presencePenalty": 0.4
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json"
+    },
+    "topK": 2,
+    "headers": {
+      "X-Call": "yes"
+    },
+    "providerOptions": {
+      "openrouter": {
+        "cacheControl": {
+          "type": "ephemeral"
+        },
+        "cache_control": {
+          "type": "explicit"
+        },
+        "model": "openai/gpt-4o-mini"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "gen-4",
+      "model": "openai/gpt-4o-mini",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": null,
+          "message": {
+            "role": "assistant",
+            "content": "{\"ok\":true}"
+          }
+        }
+      ]
+    }
+  }
+}

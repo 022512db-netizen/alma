@@ -1,0 +1,124 @@
+{
+  "mode": "convert",
+  "messages": [
+    {
+      "id": "s",
+      "role": "system",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Be ",
+          "providerMetadata": {
+            "a": {
+              "x": 1
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "nice",
+          "providerMetadata": {
+            "b": {
+              "y": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "u",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "hi",
+          "providerMetadata": {
+            "o": {
+              "c": 1
+            }
+          }
+        },
+        {
+          "type": "file",
+          "url": "HTTPS://Example.COM",
+          "mediaType": "image/png",
+          "filename": "a.png"
+        },
+        {
+          "type": "file",
+          "url": "data:text/plain;base64,aGk=",
+          "mediaType": "text/plain"
+        },
+        {
+          "type": "file",
+          "url": "",
+          "mediaType": "image/png",
+          "providerReference": {
+            "openai": "file-1"
+          }
+        },
+        {
+          "type": "data-x",
+          "data": {
+            "a": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "a",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "reasoning",
+          "text": "hmm",
+          "state": "done",
+          "providerMetadata": {
+            "anthropic": {
+              "signature": "sig"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "url": "https://example.com/x.png",
+          "mediaType": "image/png"
+        },
+        {
+          "type": "text",
+          "text": "hello",
+          "state": "done"
+        },
+        {
+          "type": "file",
+          "url": "https://example.com/f.pdf",
+          "mediaType": "application/pdf"
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerMetadata": {
+            "openai": {
+              "id": "c"
+            }
+          }
+        },
+        {
+          "type": "source-url",
+          "sourceId": "s",
+          "url": "https://e.com"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "second step"
+        }
+      ]
+    }
+  ]
+}

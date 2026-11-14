@@ -1,0 +1,9 @@
+{
+  "snapshots": [],
+  "readErrors": [
+    {
+      "name": "AI_UIMessageStreamError",
+      "message": "Received text-delta for missing text part with ID \"nope\". Ensure a \"text-start\" chunk is sent before any \"text-delta\" chunks."
+    }
+  ]
+}

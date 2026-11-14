@@ -1,0 +1,12 @@
+GET while generating
+  isGenerating=true messages=4
+  row user <id3> stopped=- parts=[text] text=ct-b26-get one
+  row assistant <id5> stopped=- parts=[text:done] text=one reply
+  row user <id7> stopped=- parts=[text] text=ct-b26-get held
+  row assistant <id9> stopped=- parts=[text:streaming] text=held reply
+  activePath=[<id3> <id5> <id7> <id9>]
+after the stop
+  row user <id3> stopped=- parts=[text] text=ct-b26-get one
+  row assistant <id5> stopped=- parts=[text:done] text=one reply
+  row user <id7> stopped=- parts=[text] text=ct-b26-get held
+  row assistant <id9> stopped=true parts=[text:done] text=held reply

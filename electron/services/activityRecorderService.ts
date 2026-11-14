@@ -492,6 +492,16 @@ export class ActivityRecorderService {
         };
     }
 
+    /**
+     * go-bridge(activity, B87a): the day-rollover summary's generator. It
+     * resolves false when the Go server handed it back.
+     */
+    private remoteDailySummary: ((dateKey: string) => Promise<boolean>) | null = null;
+
+    setRemoteDailySummary(fn: ((dateKey: string) => Promise<boolean>) | null): void {
+        this.remoteDailySummary = fn;
+    }
+
     setCallbacks(callbacks: {
         onSessionClosed?: (session: ActivitySessionRow) => void;
         onSnapshotStored?: (snap: ActivitySnapshotRow, ocrText: string | null) => void;
@@ -1561,7 +1571,9 @@ export class ActivityRecorderService {
             return;
         }
         try {
-            await generateDailySummary(this.store, key, { withNarrative: true });
+            if (!(this.remoteDailySummary && (await this.remoteDailySummary(key)))) {
+                await generateDailySummary(this.store, key, { withNarrative: true });
+            }
             console.log(`[ActivityRecorder] Generated daily summary for ${key}`);
         } catch (err) {
             console.error(`[ActivityRecorder] Failed to generate summary for ${key}:`, err);

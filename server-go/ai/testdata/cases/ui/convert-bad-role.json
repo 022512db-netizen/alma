@@ -1,0 +1,10 @@
+{
+  "mode": "convert",
+  "messages": [
+    {
+      "id": "x",
+      "role": "tool",
+      "parts": []
+    }
+  ]
+}

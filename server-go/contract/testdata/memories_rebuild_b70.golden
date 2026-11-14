@@ -1,0 +1,13 @@
+cancel idle: 200 {"success":true,"message":"Rebuild cancelled"}
+rebuild: 200 {"success":true,"message":"Embedding rebuild completed"}
+  ws: rebuilding 0, rebuilding 1, rebuilding k, rebuilding N, completed N
+  embedding requests = memories: true
+progress: {"status":"completed","total":N,"current":N}
+status: 200 {"ready":true,"initialized":true,"error":null,"rebuilding":false}
+search finds it after the rebuild: true
+rebuild dead: 500 {"success":false,"error":"fetch failed"}
+  ws: rebuilding 0, error 0 error=fetch failed
+progress: {"status":"error","total":N,"current":0,"error":"fetch failed"}
+stored model kept: true
+old vectors kept: true
+status after error: 200 {"ready":true,"initialized":true,"error":null,"rebuilding":false}

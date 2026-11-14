@@ -1,0 +1,52 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o-mini",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Say hi"
+          }
+        ]
+      }
+    ],
+    "includeRawChunks": true,
+    "providerOptions": {
+      "openai": {
+        "logprobs": 2,
+        "user": "u-1",
+        "parallelToolCalls": true
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"creat",
+      "ed\":1711357598,\"model\":\"gpt-4o-2024-08-06\",\"system_fingerprint\":",
+      "\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"conten",
+      "t\":\"hi\"},\"logprobs\":null,\"finish_reason\":null}],\"extra_top\":1}\n\n",
+      "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"creat",
+      "ed\":1711357598,\"model\":\"gpt-4o-2024-08-06\",\"system_fingerprint\":",
+      "\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" there\"},\"logpr",
+      "obs\":{\"content\":[{\"token\":\" there\",\"logprob\":-0.25,\"bytes\":[32,1",
+      "16,104,101,114,101],\"top_logprobs\":[{\"token\":\" there\",\"logprob\":",
+      "-0.25,\"bytes\":[1]},{\"token\":\"x\",\"logprob\":-3.5,\"bytes\":null}]}],",
+      "\"refusal\":null},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1",
+      "\",\"object\":\"chat.completion.chunk\",\"created\":1711357598,\"model\":",
+      "\"gpt-4o-2024-08-06\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"ind",
+      "ex\":0,\"delta\":{},\"logprobs\":{\"content\":[{\"token\":\"hi\",\"logprob\":",
+      "-0.5,\"bytes\":[104,105],\"top_logprobs\":[{\"token\":\"hi\",\"logprob\":-",
+      "0.5,\"bytes\":[1]},{\"token\":\"x\",\"logprob\":-3.5,\"bytes\":null}]}]},\"",
+      "finish_reason\":\"length\"}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"c",
+      "hat.completion.chunk\",\"created\":1711357598,\"model\":\"gpt-4o-2024-",
+      "08-06\",\"system_fingerprint\":\"fp_1\",\"choices\":[],\"usage\":{\"prompt",
+      "_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5,\"prompt_tokens",
+      "_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

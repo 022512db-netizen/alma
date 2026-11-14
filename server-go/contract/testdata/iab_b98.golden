@@ -1,0 +1,20 @@
+envs none: 200 {"environments":[{"id":"default","name":"Default"}]}
+envs: 200 {"environments":[{"id":"default","name":"Default"},{"id":"work","name":"Work"},{"id":"home","name":"Home"}]}
+navigate unknown env: 400 {"error":"No browser environment named \"nope\". Environments: \"default\", \"Work\", \"Home\"."}
+navigate env by name: 500 {"error":"No in-app browser bound for workspace w9. Open the Preview panel first."}
+navigate env default: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate env blank: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate env not string: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate thread: 500 {"error":"No in-app browser bound for workspace <ws>. Open the Preview panel first."}
+navigate thread own workspace: 500 {"error":"No in-app browser bound for workspace mine. Open the Preview panel first."}
+navigate thread unknown: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate thread not string: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate workspace array: 500 {"error":"No in-app browser bound for workspace a,,2. Open the Preview panel first."}
+navigate no body: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate mixed case thread: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+navigate unknown env + thread: 400 {"error":"No browser environment named \"nope\". Environments: \"default\", \"Work\", \"Home\"."}
+pip frame : 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+pip frame ?workspace=w1: 200 {"success":false,"error":"No in-app browser bound for workspace w1. Open the Preview panel first."}
+pip frame ?workspace=a&workspace=b: 200 {"success":false,"error":"No in-app browser bound for workspace a,b. Open the Preview panel first."}
+pip frame ?workspace=: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+pip frame ?workspace=w%201&x=1: 200 {"success":false,"error":"No in-app browser bound for workspace w 1. Open the Preview panel first."}

@@ -1,0 +1,221 @@
+package skills
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// skillID is generateSkillId: sha256 of the skill directory, 16 hex digits.
+func skillID(dir string) string {
+	h := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(h[:])[:16]
+}
+
+var frontmatter = regexp.MustCompile(`^---\n([\s\S]*?)\n---\n?([\s\S]*)$`)
+
+// parseSkillMd is SkillsManager.parseSkillMd: YAML frontmatter with a
+// non-empty string name and description, and the trimmed markdown after it.
+func parseSkillMd(content string) (meta *jsonx.Object, body string, ok bool) {
+	norm := strings.ReplaceAll(content, "\r\n", "\n")
+	m := frontmatter.FindStringSubmatch(norm)
+	if m == nil {
+		return nil, "", false
+	}
+	v, err := parseYAML(m[1])
+	if err != nil {
+		return nil, "", false
+	}
+	meta, _ = jsonx.AsObject(v)
+	if meta == nil {
+		return nil, "", false
+	}
+	if s, _ := meta.Val("name").(string); s == "" {
+		return nil, "", false
+	}
+	if s, _ := meta.Val("description").(string); s == "" {
+		return nil, "", false
+	}
+	return meta, jsonx.TrimJS(m[2]), true
+}
+
+// fsSkill is a FileSystemSkill in Node's key order; keys whose value is
+// undefined in Node are left out.
+func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("id", skillID(dir))
+	o.Set("name", meta.Val("name"))
+	o.Set("description", meta.Val("description"))
+	for _, k := range [][2]string{{"license", "license"}, {"allowedTools", "allowed-tools"}, {"alwaysInject", "always-inject"}, {"metadata", "metadata"}} {
+		if v, ok := meta.Get(k[1]); ok {
+			o.Set(k[0], v)
+		}
+	}
+	o.Set("content", body)
+	o.Set("fullContent", fullContent)
+	o.Set("path", dir)
+	o.Set("source", source)
+	return o
+}
+
+// scanDir is scanSkillsDirectory: every subdirectory (or symlink to one)
+// with a SKILL.md that parses, in name order (libuv sorts scandir).
+func scanDir(dir, source string) []*jsonx.Object {
+	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []*jsonx.Object
+	for _, e := range entries {
+		skillDir := filepath.Join(dir, e.Name())
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			st, err := os.Stat(skillDir)
+			if err != nil {
+				continue
+			}
+			isDir = st.IsDir()
+		}
+		if !isDir {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
+		if err != nil {
+			continue
+		}
+		full := decodeUTF8(raw)
+		meta, body, ok := parseSkillMd(full)
+		if !ok {
+			continue
+		}
+		out = append(out, fsSkill(skillDir, source, full, meta, body))
+	}
+	return out
+}
+
+// scanMarketplace is scanMarketplacePlugins: the skills/ folder of every
+// installation listed in ~/.claude/plugins/installed_plugins.json. Where
+// Node's loop throws (a malformed entry), the scan stops with what it has.
+func scanMarketplace(pluginsDir string) []*jsonx.Object {
+	raw, err := os.ReadFile(filepath.Join(pluginsDir, "installed_plugins.json"))
+	if err != nil {
+		return nil
+	}
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	root, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil // null.plugins throws; a number or array has no plugins
+	}
+	var lists []any
+	switch p := root.Val("plugins").(type) {
+	case *jsonx.Object:
+		for _, k := range p.Keys() {
+			lists = append(lists, p.Val(k))
+		}
+	case []any:
+		lists = p
+	case string:
+		if p != "" {
+			return nil // Object.entries gives characters: installation.installPath is undefined
+		}
+	}
+	var out []*jsonx.Object
+	for _, l := range lists {
+		var insts []any
+		switch x := l.(type) {
+		case []any:
+			insts = x
+		case string:
+			if x != "" {
+				return out
+			}
+		default:
+			return out // not iterable
+		}
+		for _, inst := range insts {
+			o, _ := jsonx.AsObject(inst)
+			if o == nil {
+				return out
+			}
+			p, ok := o.Val("installPath").(string)
+			if !ok {
+				return out // path.join throws
+			}
+			skillsDir := filepath.Join(p, "skills")
+			if _, err := os.Stat(skillsDir); err != nil {
+				continue
+			}
+			out = append(out, scanDir(skillsDir, "marketplace")...)
+		}
+	}
+	return out
+}
+
+// decodeUTF8 is Buffer.toString('utf8'): one U+FFFD per maximal subpart of
+// an ill-formed sequence (WHATWG), and the BOM is kept.
+func decodeUTF8(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var sb strings.Builder
+	sb.Grow(len(b))
+	for i := 0; i < len(b); {
+		r, size := utf8.DecodeRune(b[i:])
+		if r != utf8.RuneError || size > 1 {
+			sb.Write(b[i : i+size])
+			i += size
+			continue
+		}
+		sb.WriteRune(utf8.RuneError)
+		i += maximalSubpart(b[i:])
+	}
+	return sb.String()
+}
+
+// maximalSubpart is the length of the ill-formed prefix of b that WHATWG
+// replaces with a single U+FFFD.
+func maximalSubpart(b []byte) int {
+	c := b[0]
+	var need int
+	lo, hi := byte(0x80), byte(0xBF)
+	switch {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 1
+	case c == 0xE0:
+		need, lo = 2, 0xA0
+	case c >= 0xE1 && c <= 0xEC, c == 0xEE, c == 0xEF:
+		need = 2
+	case c == 0xED:
+		need, hi = 2, 0x9F
+	case c == 0xF0:
+		need, lo = 3, 0x90
+	case c >= 0xF1 && c <= 0xF3:
+		need = 3
+	case c == 0xF4:
+		need, hi = 3, 0x8F
+	default:
+		return 1
+	}
+	n := 1
+	for k := 0; k < need && n < len(b); k++ {
+		x := b[n]
+		if x < lo || x > hi {
+			break
+		}
+		lo, hi = 0x80, 0xBF
+		n++
+	}
+	return n
+}

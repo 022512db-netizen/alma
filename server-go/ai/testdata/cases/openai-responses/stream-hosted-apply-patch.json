@@ -1,0 +1,37 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_1\",\"call_id\":\"call_ap_1\",\"status\":\"in_progress\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"\"}}}\n\n",
+      "data: {\"type\":\"response.apply_patch_call_operation_diff.delta\",\"item_id\":\"ap_1\",\"output_index\":0,\"delta\":\"+hello\\n\",\"obfuscation\":\"zz\"}\n\n",
+      "data: {\"type\":\"response.apply_patch_call_operation_diff.delta\",\"item_id\":\"ap_1\",\"output_index\":0,\"delta\":\"+\\\"q\\\"\\n\"}\n\n",
+      "data: {\"type\":\"response.apply_patch_call_operation_diff.done\",\"item_id\":\"ap_1\",\"output_index\":0,\"diff\":\"+hello\\n+\\\"q\\\"\\n\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_1\",\"call_id\":\"call_ap_1\",\"status\":\"completed\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"+hello\\n+\\\"q\\\"\\n\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_2\",\"call_id\":\"call_ap_2\",\"status\":\"in_progress\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"\"}}}\n\n",
+      "data: {\"type\":\"response.apply_patch_call_operation_diff.done\",\"item_id\":\"ap_2\",\"output_index\":1,\"diff\":\"@@\\n-x\\n+y\\n\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_2\",\"call_id\":\"call_ap_2\",\"status\":\"completed\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"@@\\n-x\\n+y\\n\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_3\",\"call_id\":\"call_ap_3\",\"status\":\"in_progress\",\"operation\":{\"type\":\"delete_file\",\"path\":\"a/old.txt\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_3\",\"call_id\":\"call_ap_3\",\"status\":\"completed\",\"operation\":{\"type\":\"delete_file\",\"path\":\"a/old.txt\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":3,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_4\",\"call_id\":\"call_ap_4\",\"status\":\"in_progress\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":3,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_4\",\"call_id\":\"call_ap_4\",\"status\":\"in_progress\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"@@\\n-x\\n+y\\n\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":4,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_5\",\"call_id\":\"call_ap_5\",\"status\":\"in_progress\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"\"}}}\n\n",
+      "data: {\"type\":\"response.apply_patch_call_operation_diff.delta\",\"item_id\":\"ap_5\",\"output_index\":4,\"delta\":\"+partial\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":4,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_5\",\"call_id\":\"call_ap_5\",\"status\":\"completed\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"+hello\\n+\\\"q\\\"\\n\"}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":5,\"item\":{\"type\":\"apply_patch_call\",\"id\":\"ap_6\",\"call_id\":\"call_ap_6\",\"status\":\"completed\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"@@\\n-x\\n+y\\n\"}}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

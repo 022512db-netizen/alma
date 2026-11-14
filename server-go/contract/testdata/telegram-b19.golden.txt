@@ -1,0 +1,18 @@
+bad token {"error":"Unauthorized","ok":false}
+bad token > GET /api.telegram.org/bot999:ct-bad/getMe [user-agent=node]
+no chat {"bot":{"first_name":"CT","id":777,"is_bot":true,"username":"ct_test_bot"},"ok":true,"sendError":"No chat found. Send /start to the bot first, then try again."}
+no chat > GET /api.telegram.org/bot555:ct-test/getMe [user-agent=node]
+discover {"bot":{"first_name":"CT","id":777,"is_bot":true,"username":"ct_test_bot"},"messageSent":true,"ok":true}
+discover > GET /api.telegram.org/bot555:ct-test/getMe [user-agent=node]
+discover > GET /api.telegram.org/bot555:ct-test/getUpdates?limit=10&timeout=0 [user-agent=node]
+discover > POST /api.telegram.org/bot555:ct-test/sendMessage [content-type=application/json user-agent=node] {"chat_id":"4242","text":"✅ Alma test — @ct_test_bot is working!"}
+send error {"bot":{"first_name":"CT","id":777,"is_bot":true,"username":"ct_test_bot"},"ok":true,"sendError":"Bad Request: chat not found"}
+send error > GET /api.telegram.org/bot555:ct-test/getMe [user-agent=node]
+send error > POST /api.telegram.org/bot555:ct-test/sendMessage [content-type=application/json user-agent=node] {"chat_id":404,"text":"✅ Alma test — @ct_test_bot is working!"}
+bot > POST /api.telegram.org/bot123:ct-fake/getMe [content-type=application/json user-agent=node]
+bot > POST /api.telegram.org/bot123:ct-fake/sendMessage [content-type=application/json user-agent=node] {"chat_id":42,"text":"👋 Welcome to Alma!\n\nSend me any message and I'll respond using AI.\n\nCommands:\n/new [title] - Start a new conversation\n/threads - List your conversations\n/thread <number> - Switch to a conversation\n/stop - Stop current generation\n/model - Show/switch current model"}
+bot > POST /api.telegram.org/bot123:ct-fake/sendMessage [content-type=application/json user-agent=node] {"chat_id":99,"text":"⛔ 你没有使用此机器人的权限"}
+poll 1 {"offset":0,"timeout":15,"allowed_updates":["message","callback_query","message_reaction"]}
+poll 2 {"offset":502,"timeout":15,"allowed_updates":["message","callback_query","message_reaction"]}
+owner chat logs 1
+poll stopped true

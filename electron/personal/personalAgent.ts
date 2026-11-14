@@ -21,6 +21,7 @@
  */
 
 import { conversationFileNote } from '../conversationFile';
+import type { PersonalAgentApi } from './goBridge';
 import { DONE_MEANS, stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import type { ChatMessageReplyTo } from '../database-schema';
 import { routineReplyTo, type ReplyTargetOptions } from './replyTarget';
@@ -275,6 +276,18 @@ export interface CheckInCron {
     removeJob(id: string): boolean;
 }
 
+/**
+ * The same service owned by another process (the Go server): every call is a
+ * round trip. Check-in syncs are chained, one at a time, in call order.
+ */
+export type AsyncCheckInCron = { [K in keyof CheckInCron]: (...args: Parameters<CheckInCron[K]>) => Promise<ReturnType<CheckInCron[K]>> };
+
+type CheckInStep =
+    | { op: 'listJobs' }
+    | { op: 'addJob'; opts: Parameters<CheckInCron['addJob']>[0] }
+    | { op: 'updateJob'; id: string; patch: { payload: { threadId: string } } }
+    | { op: 'removeJob'; id: string };
+
 /** A follow-up turn that makes Alma keep a promise she just made. */
 export const FOLLOWUP_SOURCE = 'personal-followup';
 export const FOLLOWUP_TEXT =
@@ -309,7 +322,7 @@ const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 /** How long a message sent mid-turn waits for its side reply before taking the old path. */
 const SIDE_REPLY_TIMEOUT_MS = 20_000;
 
-export class PersonalAgent {
+export class PersonalAgent implements PersonalAgentApi {
     private state: State = { runs: [], approvals: [], spend: {}, routes: {}, grants: [], queue: [] };
     private flushTimer: ReturnType<typeof setTimeout> | null = null;
     private inboundTimes: number[] = [];
@@ -319,6 +332,8 @@ export class PersonalAgent {
     private progressAt = new Map<string, number>();
     private notificationInfo: { status: string; apps: { bundleId: string; app: string; count: number; lastAt: string }[] } = { status: 'off', apps: [] };
     private cron: CheckInCron | null = null;
+    private asyncCron: AsyncCheckInCron | null = null;
+    private checkInChain: Promise<void> = Promise.resolve();
     /** When the main conversation last handed work to a run (a promise kept by dispatching). */
     private lastDispatchAt = 0;
     /** User messages an ack was already tried for: one try per message, whatever happens. */
@@ -704,6 +719,7 @@ export class PersonalAgent {
 
     /** The cron service, for the check-in routine. */
     attachCron(cron: CheckInCron): void {
+        this.asyncCron = null;
         this.cron = cron;
         this.syncCheckIn();
     }
@@ -716,50 +732,82 @@ export class PersonalAgent {
      */
     syncCheckIn(): void {
         const cron = this.cron;
-        if (!cron) return;
-        try {
-            const s = this.settings();
-            const main = this.mainThreadId();
-            const ours = cron.listJobs().filter(j => j.payload?.personalCheckIn);
-            if (!s.proactive || !main) {
-                for (const j of ours) cron.removeJob(j.id);
-                if (!s.proactive && this.state.checkInJobId) {
-                    this.state.checkInJobId = undefined;
-                    this.save();
-                }
-                return;
+        if (cron) {
+            try {
+                const steps = this.checkInSteps();
+                let r = steps.next();
+                while (!r.done) r = steps.next(runCheckInStep(cron, r.value));
+            } catch (err) {
+                console.warn('[Personal] check-in routine sync failed:', err instanceof Error ? err.message : err);
             }
-            if (this.state.checkInJobId && !ours.some(j => j.id === this.state.checkInJobId)) {
-                // The user deleted it: they don't want her texting first.
+            return;
+        }
+        const remote = this.asyncCron;
+        if (!remote) return;
+        this.checkInChain = this.checkInChain.then(async () => {
+            try {
+                const steps = this.checkInSteps();
+                let r = steps.next();
+                while (!r.done) r = steps.next(await runCheckInStep(remote, r.value));
+            } catch (err) {
+                console.warn('[Personal] check-in routine sync failed:', err instanceof Error ? err.message : err);
+            }
+        });
+    }
+
+    /** The cron service in another process, for the check-in routine. */
+    attachCronAsync(cron: AsyncCheckInCron): Promise<void> {
+        this.cron = null;
+        this.asyncCron = cron;
+        this.syncCheckIn();
+        return this.checkInChain;
+    }
+
+    /** syncCheckIn's decisions; each yield is one cron call, answered by its result. */
+    private *checkInSteps(): Generator<CheckInStep, void, any> {
+        const s = this.settings();
+        const main = this.mainThreadId();
+        const all: ReturnType<CheckInCron['listJobs']> = yield { op: 'listJobs' };
+        const ours = all.filter(j => j.payload?.personalCheckIn);
+        if (!s.proactive || !main) {
+            for (const j of ours) yield { op: 'removeJob', id: j.id };
+            if (!s.proactive && this.state.checkInJobId) {
                 this.state.checkInJobId = undefined;
-                this.state.settings = { ...s, proactive: false };
                 this.save();
-                this.changed();
-                return;
             }
-            const [keep, ...extra] = ours;
-            for (const j of extra) cron.removeJob(j.id);
-            if (keep) {
-                if (keep.payload?.threadId !== main) cron.updateJob(keep.id, { payload: { threadId: main } });
-                if (this.state.checkInJobId !== keep.id) {
-                    this.state.checkInJobId = keep.id;
-                    this.save();
-                }
-                return;
+            return;
+        }
+        if (this.state.checkInJobId && !ours.some(j => j.id === this.state.checkInJobId)) {
+            // The user deleted it: they don't want her texting first.
+            this.state.checkInJobId = undefined;
+            this.state.settings = { ...s, proactive: false };
+            this.save();
+            this.changed();
+            return;
+        }
+        const [keep, ...extra] = ours;
+        for (const j of extra) yield { op: 'removeJob', id: j.id };
+        if (keep) {
+            if (keep.payload?.threadId !== main) yield { op: 'updateJob', id: keep.id, patch: { payload: { threadId: main } } };
+            if (this.state.checkInJobId !== keep.id) {
+                this.state.checkInJobId = keep.id;
+                this.save();
             }
-            const job = cron.addJob({
+            return;
+        }
+        const job: { id: string } = yield {
+            op: 'addJob',
+            opts: {
                 name: 'Check in',
                 scheduleType: 'cron',
                 schedule: CHECK_IN_SCHEDULE,
                 executionMode: 'main',
                 payload: { systemEvent: CHECK_IN_PROMPT, threadId: main, personalCheckIn: true },
                 enabled: true,
-            });
-            this.state.checkInJobId = job.id;
-            this.save();
-        } catch (err) {
-            console.warn('[Personal] check-in routine sync failed:', err instanceof Error ? err.message : err);
-        }
+            },
+        };
+        this.state.checkInJobId = job.id;
+        this.save();
     }
 
     /** The cron service's view of this agent. */
@@ -1577,13 +1625,28 @@ export interface RoutineJob {
     payload?: { threadId?: string; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo };
 }
 
-let current: PersonalAgent | null = null;
+let current: PersonalAgentApi | null = null;
 
-/** The server's instance (null until the server starts; tests never set it). */
-export function getPersonalAgent(): PersonalAgent | null {
+/** The server's instance (null until the server starts; tests never set it): this one, or Go's (goBridge.ts). */
+export function getPersonalAgent(): PersonalAgentApi | null {
     return current;
 }
 
-export function setPersonalAgent(agent: PersonalAgent | null): void {
+export function setPersonalAgent(agent: PersonalAgentApi | null): void {
     current = agent;
+}
+
+function runCheckInStep(cron: CheckInCron, step: CheckInStep): unknown;
+function runCheckInStep(cron: AsyncCheckInCron, step: CheckInStep): Promise<unknown>;
+function runCheckInStep(cron: CheckInCron | AsyncCheckInCron, step: CheckInStep): unknown {
+    switch (step.op) {
+        case 'listJobs':
+            return cron.listJobs();
+        case 'addJob':
+            return cron.addJob(step.opts);
+        case 'updateJob':
+            return cron.updateJob(step.id, step.patch);
+        case 'removeJob':
+            return cron.removeJob(step.id);
+    }
 }

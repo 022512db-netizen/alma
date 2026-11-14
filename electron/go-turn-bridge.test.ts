@@ -1,0 +1,1282 @@
+import { tool } from 'ai';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
+import { GoTurnBridge, type GoTurnHost, deserializeError, goClaimAgrees, goTurnToolBlocker, publicProviderConfig, registerGoTurnBridgeRoutes, toWire } from './go-turn-bridge';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- stubbed host objects */
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function makeTurn(threadId = 't1'): TurnContext {
+    return {
+        threadId,
+        model: 'p1:gpt-x',
+        opts: { source: 'test' },
+        perf: { genStart: Date.now(), phaseMark: 0 },
+        perfPhase: () => {},
+        refreshMessagesForRetry: () => ({ added: 0, rebased: false }),
+        thinkingBindingRejectionError: () => null,
+        savedUserMessageId: 'u1',
+        messages: [],
+        abortController: new AbortController(),
+        workspacePath: null,
+        workspaceHostId: null,
+        snapshotPromise: null,
+        capturedStreamError: 'stale',
+        hasAttemptedTokenLimitCompaction: false,
+        systemPromptForRecovery: '',
+        thinkingDisabledForGeneration: false,
+        lastSentModelMessages: undefined,
+    };
+}
+
+function makePrepared(tools: Record<string, any> | undefined): PreparedTurnRequest {
+    return {
+        providerId: 'p1',
+        modelId: 'gpt-x',
+        provider: {
+            id: 'p1',
+            name: 'P1',
+            type: 'openai',
+            apiKey: 'sk-SECRET',
+            baseURL: 'https://api.example.com/v1',
+            customHeaders: '{"Authorization":"Bearer SECRET2"}',
+            enabled: true,
+        } as any,
+        effectiveProviderType: 'openai',
+        effectiveToolKeys: ['Echo'],
+        selectedTools: tools,
+        initialActiveTools: ['Echo'],
+        usedMemories: [],
+        systemPrompt: 'be brief',
+        effectiveSkillIds: [],
+        turnStartedAtMs: 1,
+        autoCompactSettings: { enabled: false } as any,
+        contextWindow: 128000,
+        summaryAiModel: undefined,
+        uiMessagesForCompaction: [],
+        turnVisionInput: undefined,
+        modelMessages: [{ role: 'user', content: [{ type: 'image', image: new Uint8Array([1, 2, 3]) }] }] as any,
+        insertOptions: { parentId: 'u1' },
+        modelSupportsReasoning: false,
+        modelServiceTiers: undefined,
+        providerOptions: { openai: { store: false } },
+        usesNativeContextManagement: false,
+        useWireSafeBinaryCompactionEstimate: false,
+        sanitizeStatelessResponseMessages: m => m,
+        systemWithCache: [],
+        isGeminiTextModel: false,
+        completionRecovery: {} as any,
+        hasCalledOtherToolsInSession: false,
+        aiModel: {} as any,
+        generationRequestedAt: performance.now(),
+        isAcpProvider: false,
+        maxOutputTokens: undefined,
+    };
+}
+
+interface Harness {
+    host: GoTurnHost;
+    bridge: GoTurnBridge;
+    turn: TurnContext;
+    calls: Record<string, any[]>;
+    /** The Node "activeGenerations" for the one thread. */
+    active: { controller: AbortController | null };
+}
+
+function makeHarness(
+    over: Partial<GoTurnHost> & { tools?: Record<string, any>; prepared?: PreparedTurnRequest | null } = {},
+    options?: ConstructorParameters<typeof GoTurnBridge>[1]
+): Harness {
+    const turn = makeTurn();
+    const active = { controller: null as AbortController | null };
+    const calls: Record<string, any[]> = {
+        prepareTurn: [],
+        finalizeTurn: [],
+        finalizeTurnError: [],
+        settleTurnEnd: [],
+        releaseStoppedTurn: [],
+        adoptTurn: [],
+        stopGeneration: [],
+        sideEffects: [],
+    };
+    const prepared = over.prepared === undefined ? makePrepared(over.tools) : over.prepared;
+    const host: GoTurnHost = {
+        classifyTurn: () => null,
+        prepareTurn: async (...args) => {
+            calls.prepareTurn.push(args);
+            active.controller = turn.abortController;
+            return turn;
+        },
+        prepareTurnRequest: async (_t, attempt) => {
+            attempt.activeProviderId = 'p1';
+            return prepared;
+        },
+        classifyPrepared: () => null,
+        adoptTurn: async (a: AdoptedTurn) => {
+            calls.adoptTurn.push(a);
+        },
+        beginStream: (t, attempt) => {
+            attempt.messageStorageId = `${t.threadId}--m1`;
+            return { uiMessageId: 'm1', messageStorageId: attempt.messageStorageId };
+        },
+        runInTurnContext: (_t, _a, _p, fn) => fn(),
+        finalizeTurn: (...args) => {
+            calls.finalizeTurn.push(args);
+        },
+        finalizeTurnError: (...args) => {
+            calls.finalizeTurnError.push(args);
+        },
+        settleTurnEnd: t => {
+            calls.settleTurnEnd.push(t);
+        },
+        releaseStoppedTurn: (...args) => {
+            calls.releaseStoppedTurn.push(args);
+        },
+        ownsThread: t => active.controller === t.abortController,
+        stopGeneration: threadId => {
+            calls.stopGeneration.push(threadId);
+            const c = active.controller;
+            active.controller = null;
+            c?.abort();
+        },
+        threadSyncSideEffects: (type, data) => {
+            calls.sideEffects.push([type, data]);
+            return type !== 'thread_updated';
+        },
+        ...over,
+    };
+    return { host, bridge: new GoTurnBridge(host, options), turn, calls, active };
+}
+
+const echoTools = (execute?: (input: any, opts: any) => any) => ({
+    Echo: tool({
+        description: 'Echo the text',
+        inputSchema: z.object({ text: z.string(), times: z.number().default(2) }),
+        execute: execute ?? (async ({ text, times }: { text: string; times: number }) => ({ echoed: text.repeat(times) })),
+        toModelOutput: ({ output }: { output: any }) => ({ type: 'text' as const, value: `echo:${output.echoed}` }),
+    }),
+});
+
+const userMessage = { role: 'user', parts: [{ type: 'text', text: 'hi' }] };
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+describe('GoTurnBridge', () => {
+    it('runs a prepare -> tool -> finish round trip', async () => {
+        const h = makeHarness({ tools: echoTools() });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage, opts: { source: 'test', sourceClient: { bogus: true } } });
+        expect(prep.status).toBe(200);
+        const body = prep.body as any;
+        expect(body.kind).toBe('go');
+        expect(body.turnId).toEqual(expect.any(String));
+        expect(body.messageStorageId).toBe('t1--m1');
+        expect(body.savedUserMessageId).toBe('u1');
+        expect(body.systemPrompt).toBe('be brief');
+        expect(body.modelMessages[0].content[0].image).toBe(Buffer.from([1, 2, 3]).toString('base64'));
+        expect(body.generationRequestedAtMs).toBeGreaterThan(Date.now() - 60_000);
+        expect(body.tools).toHaveLength(1);
+        expect(body.tools[0]).toMatchObject({ name: 'Echo', type: 'function', description: 'Echo the text' });
+        expect(body.tools[0].inputSchema).toMatchObject({ type: 'object', properties: { text: { type: 'string' } } });
+        // The socket never reaches prepareTurn; the per-attempt resets happened.
+        expect(h.calls.prepareTurn[0][3]).toEqual({ source: 'test' });
+        expect(h.turn.capturedStreamError).toBeNull();
+        expect(h.bridge.size).toBe(1);
+
+        const res = await h.bridge.tool({ turnId: body.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'ab' }, messages: [] });
+        expect(res).toEqual({ status: 200, body: { output: { echoed: 'abab' }, modelOutput: { type: 'text', value: 'echo:abab' } } });
+
+        const bad = await h.bridge.tool({ turnId: body.turnId, toolCallId: 'c2', toolName: 'Echo', input: { text: 5 } });
+        expect((bad.body as any).errorKind).toBe('invalid-input');
+        const missing = await h.bridge.tool({ turnId: body.turnId, toolCallId: 'c3', toolName: 'Nope', input: {} });
+        expect((missing.body as any).errorKind).toBe('no-such-tool');
+
+        const now = Date.now();
+        const fin = await h.bridge.finish({
+            turnId: body.turnId,
+            outcome: {
+                messageStorageId: 't1--m1',
+                uiMessageId: 'm1',
+                liveCompaction: null,
+                toolTimingTracker: { startTimestamps: { c1: now - 50 }, durations: { c1: 40 } },
+                firstTokenAtMs: now - 100,
+                lastStreamAtMs: now,
+                totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+                allSteps: [],
+            },
+        });
+        expect(fin).toEqual({ status: 200, body: { ok: true } });
+        expect(h.calls.finalizeTurn).toHaveLength(1);
+        const outcome = h.calls.finalizeTurn[0][3] as StreamTurnOutcome;
+        expect(outcome.toolTimingTracker.durations.get('c1')).toBe(40);
+        expect(outcome.toolTimingTracker.startTimestamps.get('c1')).toBe(now - 50);
+        // Epoch -> performance.now() base: close to "now" on the performance clock.
+        expect(Math.abs((outcome.lastStreamTimestamp ?? 0) - performance.now())).toBeLessThan(5_000);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        expect(h.bridge.size).toBe(0);
+        expect((await h.bridge.finish({ turnId: body.turnId, outcome: {} })).status).toBe(404);
+        expect((await h.bridge.tool({ turnId: body.turnId, toolCallId: 'x', toolName: 'Echo', input: {} })).status).toBe(404);
+    });
+
+    it('never sends credentials', async () => {
+        const h = makeHarness({ tools: echoTools() });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        const json = JSON.stringify(prep.body);
+        expect(json).not.toContain('SECRET');
+        expect((prep.body as any).provider).toEqual({
+            id: 'p1',
+            name: 'P1',
+            type: 'openai',
+            baseURL: 'https://api.example.com/v1',
+            enabled: true,
+            hasCustomHeaders: true,
+        });
+        expect(publicProviderConfig(null)).toBeNull();
+    });
+
+    it('answers kind:node before any side effect when the turn must stay in Node', async () => {
+        const h = makeHarness({ classifyTurn: () => 'acp-provider' });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'acp:claude', userMessage });
+        expect(prep.body).toEqual({ kind: 'node', reason: 'acp-provider' });
+        expect(h.calls.prepareTurn).toHaveLength(0);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('hands a started turn back to Node (adopted) when the prepared request must stay there', async () => {
+        const h = makeHarness({ tools: echoTools(), classifyPrepared: () => 'tool:mcp__x' });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        expect(prep.body).toEqual({ kind: 'node', reason: 'tool:mcp__x', adopted: true });
+        expect(h.calls.adoptTurn).toHaveLength(1);
+        expect(h.calls.adoptTurn[0].first).toHaveProperty('prepared');
+        expect(h.calls.adoptTurn[0].turn).toBe(h.turn);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('adopts a turn whose prepareTurnRequest threw', async () => {
+        const boom = new Error('Provider not found or disabled');
+        const h = makeHarness({
+            prepareTurnRequest: async () => {
+                throw boom;
+            },
+        });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        expect(prep.body).toEqual({ kind: 'node', reason: 'prepare-error', adopted: true });
+        expect(h.calls.adoptTurn[0].first).toEqual({ error: boom });
+    });
+
+    it('answers kind:done for the image shortcut and still settles the turn', async () => {
+        const h = makeHarness({ prepared: null });
+        const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:img', userMessage });
+        expect(prep.body).toEqual({ kind: 'done', threadId: 't1', savedUserMessageId: 'u1' });
+        expect(h.calls.adoptTurn[0].first).toEqual({ prepared: null });
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('rejects malformed requests', async () => {
+        const h = makeHarness();
+        expect((await h.bridge.prepare({ model: 'x' })).status).toBe(400);
+        expect((await h.bridge.prepare({ threadId: 't', model: 'x', userMessage: { role: 'user' } })).status).toBe(400);
+        expect((await h.bridge.tool({ turnId: 'x' })).status).toBe(400);
+        expect((await h.bridge.finish({ turnId: 'x' })).status).toBe(400);
+        expect(h.bridge.sideEffects({ payload: {} }).status).toBe(400);
+    });
+
+    it('stop aborts an in-flight tool and drops the turn', async () => {
+        let seenSignal: AbortSignal | undefined;
+        const h = makeHarness(
+            {
+                tools: echoTools(
+                    (_input, { abortSignal }) =>
+                        new Promise((_resolve, reject) => {
+                            seenSignal = abortSignal;
+                            abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+                        })
+                ),
+            },
+            { abortedGraceMs: 20 }
+        );
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const pending = h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' } });
+        await flush();
+        expect(seenSignal?.aborted).toBe(false);
+
+        h.host.stopGeneration('t1'); // what the Stop button / a steer-supersede does
+        expect(seenSignal?.aborted).toBe(true);
+        expect((await pending).body).toEqual({ aborted: true, error: 'Generation stopped' });
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+
+        // Go's late finish is answered `aborted` and finalize does not run.
+        expect((await h.bridge.finish({ turnId: prep.turnId, outcome: {} })).body).toEqual({ ok: true, aborted: true });
+        expect(h.calls.finalizeTurn).toHaveLength(0);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('runs prepareStepCompaction for a Go turn with its wire state', async () => {
+        const seen: any[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            prepareStepCompaction: async (ctx, state, input) => {
+                seen.push({ threadId: ctx.threadId, count: ctx.turnHistoryModelCount, state: { ...state }, input });
+                ctx.heartbeat();
+                state.lastCompactionStep = input.stepNumber;
+                state.allowOneExtraStep = true;
+                return { kind: 'compacted', messages: [{ role: 'user', content: 'summary' }], staleSignatures: ['sig'] };
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const wireState = { lastCompactionStep: null, allowOneExtraStep: false, rewroteModelList: false, turnStepsBeforeThisCall: 0, streamCallIndex: 0 };
+        const input = { stepNumber: 2, stepCount: 2, usage: { inputTokens: 9 }, lastStepToolMessages: [], activeToolNames: ['Echo'] };
+        const r = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input });
+        expect(r.status).toBe(200);
+        // null on the wire is -Infinity (never compacted) for the shared method.
+        expect(seen[0].state.lastCompactionStep).toBe(-Infinity);
+        expect(seen[0].threadId).toBe('t1');
+        expect(seen[0].input.activeToolNames).toEqual(['Echo']);
+        expect(r.body).toMatchObject({
+            kind: 'compacted',
+            messages: [{ role: 'user', content: 'summary' }],
+            staleSignatures: ['sig'],
+            state: { lastCompactionStep: 2, allowOneExtraStep: true, liveCompaction: null },
+        });
+        // Bad bodies and unknown turns are refused; an aborted turn never compacts.
+        expect((await h.bridge.compact({ turnId: prep.turnId })).status).toBe(400);
+        expect((await h.bridge.compact({ turnId: 'nope', state: wireState, input })).status).toBe(404);
+        h.host.stopGeneration('t1');
+        expect((await h.bridge.compact({ turnId: prep.turnId, state: wireState, input })).body).toEqual({ kind: 'none', state: wireState });
+        expect(seen).toHaveLength(1);
+    });
+
+    it('drops an aborted turn Go never finishes after the grace period', async () => {
+        const h = makeHarness({ tools: echoTools() }, { abortedGraceMs: 10 });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.host.stopGeneration('t1');
+        expect(h.bridge.has(prep.turnId)).toBe(true);
+        await new Promise(resolve => setTimeout(resolve, 30));
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('stops and drops a turn that goes idle', async () => {
+        vi.useFakeTimers();
+        const h = makeHarness({ tools: echoTools() }, { idleTimeoutMs: 1_000 });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        vi.advanceTimersByTime(600);
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' } }); // resets the timer
+        vi.advanceTimersByTime(600);
+        expect(h.calls.stopGeneration).toHaveLength(0);
+        vi.advanceTimersByTime(500);
+        expect(h.calls.stopGeneration).toEqual(['t1']);
+        expect(h.turn.abortController.signal.aborted).toBe(true);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('an idle turn that lost its thread to a newer one is aborted without stopping the newer turn', async () => {
+        vi.useFakeTimers();
+        const h = makeHarness({ tools: echoTools() }, { idleTimeoutMs: 1_000 });
+        await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        h.active.controller = new AbortController(); // a newer turn took over without aborting ours
+        vi.advanceTimersByTime(1_100);
+        expect(h.calls.stopGeneration).toHaveLength(0);
+        expect(h.turn.abortController.signal.aborted).toBe(true);
+        expect(h.active.controller.signal.aborted).toBe(false);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('routes a stream error through finalizeTurnError, and hands a rethrow to the retry shell', async () => {
+        const h = makeHarness({ tools: echoTools() });
+        const a = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await h.bridge.finish({ turnId: a.turnId, error: { message: 'bad request', statusCode: 400 } })).body).toEqual({ ok: true });
+        const err = h.calls.finalizeTurnError[0][2];
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toBe('bad request');
+        expect(err.statusCode).toBe(400);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+
+        const retryable = new Error('LLM_EMPTY_STREAM');
+        const h2 = makeHarness({
+            tools: echoTools(),
+            finalizeTurnError: () => {
+                throw retryable;
+            },
+        });
+        const b = (await h2.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await h2.bridge.finish({ turnId: b.turnId, error: { message: 'LLM_EMPTY_STREAM' } })).body).toEqual({ ok: true, adopted: true });
+        expect(h2.calls.adoptTurn[0].first).toEqual({ thrown: retryable });
+        expect(h2.calls.settleTurnEnd).toHaveLength(0); // the retry shell settles it
+        expect(h2.bridge.size).toBe(0);
+    });
+
+    it('a finalize that throws goes to the error path', async () => {
+        const h = makeHarness({
+            tools: echoTools(),
+            finalizeTurn: () => {
+                throw new Error('finalize broke');
+            },
+        });
+        const a = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.finish({ turnId: a.turnId, outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1' } });
+        expect(h.calls.finalizeTurnError[0][2].message).toBe('finalize broke');
+        expect((h.calls.finalizeTurnError[0][1] as TurnAttempt).messageStorageId).toBe('t1--m1');
+    });
+
+    it('runs broadcast side effects and says whether to send', () => {
+        const h = makeHarness();
+        expect(h.bridge.sideEffects({ threadId: 't1', payload: { type: 'thread_generating', data: { id: 't1', isGenerating: false } } }).body).toEqual({
+            ok: true,
+            send: true,
+        });
+        expect(h.bridge.sideEffects({ threadId: 't1', payload: { type: 'thread_updated', data: { id: 'c1' } } }).body).toEqual({ ok: true, send: false });
+        expect(h.calls.sideEffects).toEqual([
+            ['thread_generating', { id: 't1', isGenerating: false }],
+            ['thread_updated', { id: 'c1' }],
+        ]);
+    });
+
+    it('registers secret-guarded routes', async () => {
+        const routes = new Map<string, (req: any, res: any) => Promise<unknown>>();
+        const h = makeHarness();
+        registerGoTurnBridgeRoutes({ post: (p, fn) => routes.set(p, fn as any) }, h.bridge, req => req.headers['x-alma-go-secret'] === 's3cret');
+        expect([...routes.keys()]).toEqual([
+            '/__alma_go/turn/prepare',
+            '/__alma_go/turn/tool',
+            '/__alma_go/turn/finish',
+            '/__alma_go/turn/broadcast-side-effects',
+            '/__alma_go/turn/row',
+            '/__alma_go/turn/steering',
+            '/__alma_go/turn/validate',
+            '/__alma_go/turn/trace',
+            '/__alma_go/turn/abort',
+            '/__alma_go/turn/persist-image',
+            '/__alma_go/turn/compact',
+            '/__alma_go/turn/tool-result',
+            '/__alma_go/turn/resolve-proxy',
+            '/__alma_go/turn/tool-context/open',
+            '/__alma_go/turn/tool-context/close',
+            '/__alma_go/turn/acp-continue',
+            '/__alma_go/acp-hooks',
+        ]);
+        const res = () => {
+            const r: any = { code: 0, payload: undefined, ended: false };
+            r.status = (c: number) => ((r.code = c), r);
+            r.json = (b: unknown) => ((r.payload = b), r);
+            r.end = () => ((r.ended = true), r);
+            return r;
+        };
+        const denied = res();
+        await routes.get('/__alma_go/turn/broadcast-side-effects')!({ headers: {}, body: {} }, denied);
+        expect(denied.code).toBe(403);
+        const ok = res();
+        await routes.get('/__alma_go/turn/broadcast-side-effects')!(
+            { headers: { 'x-alma-go-secret': 's3cret' }, body: { threadId: 't1', payload: { type: 'x', data: {} } } },
+            ok
+        );
+        expect(ok.code).toBe(200);
+        expect(ok.payload).toEqual({ ok: true, send: true });
+    });
+});
+
+describe('GoTurnBridge B3 (Go-driven turns)', () => {
+    it('begin() runs in-process, awaits an async classifyPrepared and adds the stream settings', async () => {
+        const settings = { streamTimeoutMs: 1000, toolTimeoutMs: 2000, chattyTimeoutMs: null, requestHeaders: { 'X-A': '1' } };
+        const h = makeHarness({ tools: echoTools(), classifyPrepared: async () => null, streamSettings: () => settings });
+        const res = await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined);
+        expect(res.body).toMatchObject({ kind: 'go', ...settings });
+        const late = makeHarness({ tools: echoTools(), classifyPrepared: async () => 'compaction-near' });
+        expect((await late.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body).toEqual({ kind: 'node', reason: 'compaction-near', adopted: true });
+        const broken = makeHarness({
+            tools: echoTools(),
+            classifyPrepared: async () => {
+                throw new Error('estimate failed');
+            },
+        });
+        expect((await broken.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body).toEqual({ kind: 'node', reason: 'classify-error', adopted: true });
+        expect(broken.calls.adoptTurn).toHaveLength(1);
+    });
+
+    it('row() writes through the host with the turn insert options and returns injected parts', async () => {
+        const rows: any[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            writeRow: (_t, _a, req) => {
+                rows.push(req);
+                return req.op === 'read' ? { message: { id: 'm1' }, inPath: true } : { ok: true };
+            },
+            injectedParts: () => [{ type: 'file', url: 'data:x' }],
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const msg = { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'hi' }] };
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'first', message: msg })).body).toEqual({
+            ok: true,
+            injectedParts: [{ type: 'file', url: 'data:x' }],
+            aborted: false,
+        });
+        expect(rows[0]).toMatchObject({ op: 'first', insertOptions: { parentId: 'u1' }, reasoningEnded: false });
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'read' })).body).toMatchObject({ message: { id: 'm1' }, inPath: true });
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'stream' })).status).toBe(400);
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'bogus' })).status).toBe(400);
+        expect((await h.bridge.row({ turnId: 'nope', op: 'read' })).status).toBe(404);
+
+        // A stopped turn may only settle and read its row.
+        h.host.stopGeneration('t1');
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'stream', message: msg })).body).toEqual({ aborted: true });
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'stopped', message: msg })).body).toMatchObject({ ok: true, aborted: true });
+    });
+
+    it('B28: steering() compares Go\'s queue on take; finish() passes Go\'s steer queue to settleTurnEnd', async () => {
+        const compares: any[] = [];
+        const settles: any[] = [];
+        let pending = 1;
+        const h = makeHarness({
+            tools: echoTools(),
+            pendingSteering: () => pending,
+            takeSteering: async () => {
+                pending = 0;
+                return { steers: [{ role: 'user', content: 'more' }], uiMessageId: 'm2', messageStorageId: 't1--m2', insertOptions: {} };
+            },
+            steerMirrorCompare: (site, threadId, ids) => {
+                compares.push([site, threadId, ids]);
+            },
+            settleTurnEnd: (t, go) => {
+                settles.push([t, go]);
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(h.bridge.isBridgedController(h.turn.abortController)).toBe(true);
+        expect(h.bridge.isBridgedController(new AbortController())).toBe(false);
+        // A take without Go's queue (older Go) compares nothing.
+        await h.bridge.steering({ turnId: prep.turnId });
+        expect(compares).toEqual([]);
+        await h.bridge.steering({ turnId: prep.turnId, take: true, queue: ['s1'] });
+        expect(compares).toEqual([['take', 't1', ['s1']]]);
+        await h.bridge.finish({ turnId: prep.turnId, outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1', allSteps: [] }, steerQueue: [] });
+        expect(settles).toHaveLength(1);
+        expect(settles[0][1]).toEqual({ steerQueue: [] });
+    });
+    it('B30: steering() hands the take the bodies Go holds for its queue', async () => {
+        const gos: unknown[] = [];
+        let pending = 1;
+        const h = makeHarness({
+            tools: echoTools(),
+            pendingSteering: () => pending,
+            takeSteering: async (_t, _a, _p, go) => {
+                gos.push(go);
+                pending = 0;
+                return { steers: [{ role: 'user', content: 'more' }], uiMessageId: 'm2', messageStorageId: 't1--m2', insertOptions: {} };
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const body = { id: 's1', role: 'user', parts: [{ type: 'text', text: 'more' }] };
+        await h.bridge.steering({ turnId: prep.turnId, take: true, queue: ['s1', 7], bodies: [body] });
+        pending = 1;
+        // Without bodies (a queue above the cap): the queue, no bodies.
+        await h.bridge.steering({ turnId: prep.turnId, take: true, queue: ['s1'] });
+        pending = 1;
+        // Without a queue (Node mode): nothing of Go's.
+        await h.bridge.steering({ turnId: prep.turnId, take: true });
+        expect(gos).toEqual([{ queue: ['s1'], bodies: [body] }, { queue: ['s1'], bodies: [] }, undefined]);
+    });
+    it('steering() peeks, takes and moves the row to the fresh bubble', async () => {
+        let pending = 2;
+        const rows: any[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            pendingSteering: () => pending,
+            takeSteering: async () => {
+                pending = 0;
+                return {
+                    steers: [{ role: 'user', content: 'also this' }],
+                    uiMessageId: 'm2',
+                    messageStorageId: 't1--m2',
+                    insertOptions: { parentId: 's1' },
+                };
+            },
+            writeRow: (_t, _a, req) => (rows.push(req), {}),
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await h.bridge.steering({ turnId: prep.turnId })).body).toEqual({ pending: 2 });
+        expect((await h.bridge.steering({ turnId: prep.turnId, take: true })).body).toEqual({
+            steers: [{ role: 'user', content: 'also this' }],
+            uiMessageId: 'm2',
+            messageStorageId: 't1--m2',
+            pending: 0,
+        });
+        expect((await h.bridge.steering({ turnId: prep.turnId, take: true })).body).toEqual({ pending: 0 });
+        await h.bridge.row({ turnId: prep.turnId, op: 'first', message: { id: 'm2', role: 'assistant', parts: [] } });
+        expect(rows[0].insertOptions).toEqual({ parentId: 's1' });
+        expect((await h.bridge.steering({})).status).toBe(400);
+    });
+
+    it('a Recall result becomes a used memory, and finish carries the captured stream error', async () => {
+        const recall = {
+            Recall: tool({
+                description: 'recall',
+                inputSchema: z.object({ q: z.string() }),
+                execute: async () => ({ memories: [{ id: 'mem1', content: 'likes tea' }] }),
+            }),
+        };
+        const h = makeHarness({ tools: recall });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Recall', input: { q: 'tea' } });
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c2', toolName: 'Recall', input: { q: 'tea' } });
+        await h.bridge.finish({
+            turnId: prep.turnId,
+            capturedError: { message: 'upstream reset', name: 'AI_APICallError' },
+            outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1' },
+        });
+        const prepared = h.calls.finalizeTurn[0][2] as PreparedTurnRequest;
+        expect(prepared.usedMemories).toEqual([{ id: 'mem1', content: 'likes tea' }]);
+        expect((h.turn.capturedStreamError as any).message).toBe('upstream reset');
+    });
+
+    it("a Go turn's steps are recorded to the trace before finalize", async () => {
+        const order: string[] = [];
+        const recorded: [string, unknown[]][] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            recordTraceSteps: (id, steps) => {
+                order.push('trace');
+                recorded.push([id, steps]);
+            },
+            finalizeTurn: () => {
+                order.push('finalize');
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const steps = [{ stepNumber: 0, finishReason: 'stop', usage: { inputTokens: 3 }, toolCalls: [], text: 'hi' }];
+        await h.bridge.finish({ turnId: prep.turnId, traceSteps: steps, outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1' } });
+        expect(recorded).toEqual([['t1--m1', steps]]);
+        expect(order).toEqual(['trace', 'finalize']);
+    });
+
+    it('bash / subagent activity reaches Go at most once a second', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        let onActivity: (() => void) | undefined;
+        const notified: string[] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            beginStream: (t, attempt, _p, hooks) => {
+                onActivity = hooks.onActivity;
+                attempt.messageStorageId = `${t.threadId}--m1`;
+                return { uiMessageId: 'm1', messageStorageId: attempt.messageStorageId };
+            },
+        });
+        const res = (await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, { notifyActivity: id => notified.push(id) })).body as any;
+        onActivity?.();
+        onActivity?.();
+        expect(notified).toEqual([res.turnId]);
+        vi.advanceTimersByTime(1_100);
+        onActivity?.();
+        expect(notified).toEqual([res.turnId, res.turnId]);
+    });
+
+    it('a stop tells Go through the begin hook', async () => {
+        const notified: string[] = [];
+        const h = makeHarness({ tools: echoTools() }, { abortedGraceMs: 10 });
+        const res = (await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, { notifyAborted: id => notified.push(id) })).body as any;
+        h.host.stopGeneration('t1');
+        h.host.stopGeneration('t1');
+        expect(notified).toEqual([res.turnId]);
+    });
+});
+
+describe('GoTurnBridge B4 (fidelity)', () => {
+    it("validate() answers the SDK validator's verdict and the parsed value", async () => {
+        const h = makeHarness({ tools: echoTools() });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect((await h.bridge.validate({ turnId: prep.turnId, toolName: 'Echo', input: { text: 'a' } })).body).toEqual({ success: true, value: { text: 'a', times: 2 } });
+        const bad = (await h.bridge.validate({ turnId: prep.turnId, toolName: 'Echo', input: { text: 5 } })).body as any;
+        expect(bad.success).toBe(false);
+        expect(bad.cause).toMatch(/expected string/i);
+        expect((await h.bridge.validate({ turnId: prep.turnId, toolName: 'Nope', input: { a: 1 } })).body).toEqual({ success: true, value: { a: 1 } });
+        expect((await h.bridge.validate({ turnId: 'gone', toolName: 'Echo', input: {} })).status).toBe(404);
+        // A validated call is not validated again (defaults already applied).
+        const seen: any[] = [];
+        const h2 = makeHarness({ tools: echoTools(async (input: any) => (seen.push(input), { echoed: 'x' })) });
+        const prep2 = (await h2.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h2.bridge.tool({ turnId: prep2.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a', times: 1 }, validated: true });
+        expect(seen).toEqual([{ text: 'a', times: 1 }]);
+    });
+
+    it('trace() records a step, its thinking signatures and a stream error as they happen', async () => {
+        const steps: [string, unknown[]][] = [];
+        const signatures: string[][] = [];
+        const errors: [string, any][] = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            recordTraceSteps: (id, s) => steps.push([id, s]),
+            recordStepSignatures: (_p, s) => signatures.push(s),
+            recordStreamError: (id, _p, e) => errors.push([id, e]),
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const step = { stepNumber: 0, text: 'hi' };
+        expect(h.bridge.trace({ turnId: prep.turnId, step, signatures: ['sig1', ''] }).body).toEqual({ ok: true });
+        h.bridge.trace({ turnId: prep.turnId, messageStorageId: 't1--m2', error: { message: 'prompt is too long: 210000 tokens > 200000 maximum', name: 'AI_APICallError' } });
+        expect(steps).toEqual([['t1--m1', [step]]]);
+        expect(signatures).toEqual([['sig1']]);
+        expect(errors[0][0]).toBe('t1--m2');
+        expect(errors[0][1].message).toMatch(/prompt is too long/);
+        // Still accepted after a stop, while the turn is known.
+        h.host.stopGeneration('t1');
+        h.bridge.trace({ turnId: prep.turnId, step });
+        expect(steps).toHaveLength(2);
+        expect(h.bridge.trace({ turnId: 'gone', step }).status).toBe(404);
+    });
+
+    it("abort() is the 4 h watchdog: the turn's controller stops and the stop names the reason", async () => {
+        const h = makeHarness({ tools: echoTools() }, { abortedGraceMs: 10 });
+        const res = (await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined)).body as any;
+        expect(h.bridge.abort({ turnId: res.turnId, reason: 'max_generation_time' }).body).toEqual({ ok: true, aborted: true });
+        expect(h.turn.abortController.signal.aborted).toBe(true);
+        await new Promise(r => setImmediate(r));
+        expect(h.calls.releaseStoppedTurn[0][2]).toBe('max_generation_time');
+        expect(h.calls.stopGeneration).toEqual([]);
+    });
+
+    it('finish with an abortReason ends the trace as aborted, stops the tools and still takes the error path', async () => {
+        const aborted: [string, string][] = [];
+        const h = makeHarness({ tools: echoTools(), finalizeTraceAborted: (id, reason) => aborted.push([id, reason]) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.finish({
+            turnId: prep.turnId,
+            abortReason: 'tool_execution_timeout',
+            error: { message: 'STREAM_INACTIVITY_TIMEOUT', name: 'StreamInactivityTimeoutError', duringTool: true },
+        });
+        expect(aborted).toEqual([['t1--m1', 'tool_execution_timeout']]);
+        expect(h.turn.abortController.signal.aborted).toBe(true);
+        expect(h.calls.finalizeTurnError).toHaveLength(1);
+        expect(h.calls.releaseStoppedTurn).toEqual([]);
+    });
+});
+
+describe('GoTurnBridge B7 (direct MCP calls)', () => {
+    const MCP_TOOL_META = Symbol.for('alma.mcpTool');
+    const mcpTools = () => {
+        const call: any = tool({
+            description: 'An MCP tool',
+            inputSchema: z.object({ q: z.string() }),
+            execute: async () => ({ content: [] }),
+            toModelOutput: ({ output }: { output: any }) => ({ type: 'text' as const, value: `mcp:${JSON.stringify(output)}` }),
+        });
+        call[MCP_TOOL_META] = { server: 'srv', tool: 'search' };
+        const read: any = tool({ description: 'Read a resource', inputSchema: z.object({ uri: z.string() }), execute: async () => '' });
+        read[MCP_TOOL_META] = { resource: 'read' };
+        return { ...echoTools(), srv__search: call, mcp_read_resource: read };
+    };
+
+    it('prepare tags MCP tools and sends mcpDirect only when the host allows direct calls', async () => {
+        const visits: unknown[] = [];
+        const h = makeHarness({
+            tools: mcpTools(),
+            mcpDirect: () => ({ timeoutMs: 300000, longTimeoutMs: 14400000, maxTimeoutMs: 1800000, overflow: true }),
+            toolSafetyMode: name => (name === 'mcp_read_resource' ? 'exact' : 'compact'),
+            visitRearview: v => visits.push(v),
+        });
+        const body = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(body.mcpDirect).toEqual({ timeoutMs: 300000, longTimeoutMs: 14400000, maxTimeoutMs: 1800000, overflow: true });
+        const byName = Object.fromEntries(body.tools.map((t: any) => [t.name, t]));
+        expect(byName.Echo.mcp).toBeUndefined();
+        expect(byName.srv__search.mcp).toEqual({ server: 'srv', tool: 'search', safetyMode: 'compact' });
+        expect(byName.mcp_read_resource.mcp).toEqual({ resource: 'read', safetyMode: 'exact' });
+
+        const off = makeHarness({ tools: mcpTools(), mcpDirect: () => null });
+        const offBody = (await off.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(offBody.mcpDirect).toBeUndefined();
+        expect(offBody.tools.some((t: any) => t.mcp)).toBe(false);
+    });
+
+    it('tool-result cleans in the turn context, runs toModelOutput and visits the rearview first', async () => {
+        const order: string[] = [];
+        let inContext = false;
+        const h = makeHarness({
+            tools: mcpTools(),
+            mcpDirect: () => ({ timeoutMs: 1, longTimeoutMs: 1, maxTimeoutMs: 1, overflow: false }),
+            toolSafetyMode: () => 'compact',
+            runInTurnContext: async (_t, _a, _p, fn) => {
+                inContext = true;
+                try {
+                    return await fn();
+                } finally {
+                    inContext = false;
+                }
+            },
+            visitRearview: v => {
+                expect(inContext).toBe(true);
+                order.push(`visit:${JSON.stringify(v)}`);
+            },
+            cleanToolResult: (name, result, input) => {
+                expect(inContext).toBe(true);
+                order.push(`clean:${name}:${JSON.stringify(input)}`);
+                return { cleaned: result };
+            },
+        });
+        const turnId = ((await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any).turnId;
+        const res = await h.bridge.toolResult({
+            turnId,
+            toolCallId: 'c1',
+            toolName: 'srv__search',
+            input: { q: 'x' },
+            result: { content: [{ type: 'text', text: 'secret' }] },
+            rearview: [{ tool: 'srv__search', mark: '✓' }],
+        });
+        expect(res).toEqual({
+            status: 200,
+            body: {
+                output: { cleaned: { content: [{ type: 'text', text: 'secret' }] } },
+                modelOutput: { type: 'text', value: 'mcp:{"cleaned":{"content":[{"type":"text","text":"secret"}]}}' },
+            },
+        });
+        expect(order).toEqual(['visit:[{"tool":"srv__search","mark":"✓"}]', 'clean:srv__search:{"q":"x"}']);
+
+        // A resource tool has no toModelOutput: the output alone.
+        const read = await h.bridge.toolResult({ turnId, toolCallId: 'c2', toolName: 'mcp_read_resource', input: { uri: 'u' }, result: 'body' });
+        expect(read).toEqual({ status: 200, body: { output: { cleaned: 'body' } } });
+        expect((await h.bridge.toolResult({ turnId, toolCallId: 'c3', toolName: 'Nope', result: 1 })).body).toMatchObject({ errorKind: 'no-such-tool' });
+        expect((await h.bridge.toolResult({ turnId: 'gone', toolCallId: 'c4', toolName: 'srv__search' })).status).toBe(404);
+        expect((await h.bridge.toolResult({ turnId })).status).toBe(400);
+    });
+
+    it('tool and finish visit the queued rearview before anything else', async () => {
+        const order: string[] = [];
+        const h = makeHarness({
+            tools: echoTools(async ({ text }: { text: string }) => {
+                order.push('execute');
+                return { echoed: text };
+            }),
+            visitRearview: v => order.push(`visit:${(v as any[]).map(x => x.mark).join('')}`),
+            finalizeTurn: () => {
+                order.push('finalize');
+            },
+        });
+        const turnId = ((await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any).turnId;
+        await h.bridge.tool({ turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, rearview: [{ tool: 'srv__x', mark: '!' }] });
+        await h.bridge.tool({ turnId, toolCallId: 'c2', toolName: 'Echo', input: { text: 'b' } });
+        await h.bridge.finish({
+            turnId,
+            rearview: [{ tool: 'srv__x', mark: '✓' }],
+            outcome: { messageStorageId: 't1--m1', uiMessageId: 'm1', toolTimingTracker: {}, allSteps: [] },
+        });
+        expect(order).toEqual(['visit:!', 'execute', 'execute', 'visit:✓', 'finalize']);
+    });
+});
+
+describe('GoTurnBridge B10 (plugin tools)', () => {
+    const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
+    const MCP_TOOL_META = Symbol.for('alma.mcpTool');
+
+    it('goTurnToolBlocker accepts built-ins, run_script, MCP and plugin tools and names anything else', () => {
+        const plugin: any = { execute: async () => '' };
+        plugin[PLUGIN_TOOL_META] = { pluginId: 'p', toolId: 'p.t' };
+        const mcp: any = { execute: async () => '' };
+        mcp[MCP_TOOL_META] = { server: 's', tool: 't' };
+        const builtIns = { Read: {}, Bash: {} };
+        expect(goTurnToolBlocker(undefined, builtIns)).toBeNull();
+        expect(goTurnToolBlocker({ Read: {}, run_script: {}, s__t: mcp, 'plugin--p--t': plugin }, builtIns)).toBeNull();
+        expect(goTurnToolBlocker({ Read: {}, mystery: { execute: async () => '' } }, builtIns)).toBe('tool:mystery');
+        expect(goTurnToolBlocker({ Read: {} }, new Set(['Read']))).toBeNull();
+        expect(goTurnToolBlocker({ Bash: {} }, new Set(['Read']))).toBe('tool:Bash');
+    });
+
+    it("a plugin tool runs through /turn/tool with the turn's abort signal, never as an MCP direct call", async () => {
+        const seen: any[] = [];
+        const plugin: any = tool({
+            description: 'A plugin tool',
+            inputSchema: z.object({ text: z.string() }),
+            execute: async (input: { text: string }, opts: any) => {
+                seen.push({ input, toolCallId: opts.toolCallId, signal: opts.abortSignal });
+                return `plugin:${input.text}`;
+            },
+        });
+        plugin[PLUGIN_TOOL_META] = { pluginId: 'p', toolId: 'p.t' };
+        const h = makeHarness({ tools: { 'plugin--p--t': plugin }, mcpDirect: () => ({ timeoutMs: 1, longTimeoutMs: 1, maxTimeoutMs: 1, overflow: true }) });
+        const body = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(body.kind).toBe('go');
+        expect(body.tools[0]).toMatchObject({ name: 'plugin--p--t', description: 'A plugin tool' });
+        expect(body.tools[0].mcp).toBeUndefined();
+        const res = await h.bridge.tool({ turnId: body.turnId, toolCallId: 'c1', toolName: 'plugin--p--t', input: { text: 'x' }, validated: true });
+        expect(res).toEqual({ status: 200, body: { output: 'plugin:x' } });
+        expect(seen).toHaveLength(1);
+        expect(seen[0].toolCallId).toBe('c1');
+        expect(seen[0].signal).toBe(h.turn.abortController.signal);
+    });
+});
+
+describe('wire helpers', () => {
+    it('toWire flattens process-local values', () => {
+        const cyc: any = { a: 1 };
+        cyc.self = cyc;
+        expect(toWire({ b: new Uint8Array([255]), u: new URL('https://x.test/a'), m: new Map([['k', 1]]), s: new Set([1]), f: () => 1, n: NaN, cyc })).toEqual({
+            b: '/w==',
+            u: 'https://x.test/a',
+            m: { k: 1 },
+            s: [1],
+            n: null,
+            cyc: { a: 1 },
+        });
+    });
+
+    it('deserializeError keeps the fields the error paths classify by', () => {
+        const err = deserializeError({ message: 'x', name: 'AI_APICallError', statusCode: 429, originalError: { message: 'inner' } }) as any;
+        expect(err.name).toBe('AI_APICallError');
+        expect(err.statusCode).toBe(429);
+        expect(err.originalError.message).toBe('inner');
+        expect(deserializeError('plain').message).toBe('plain');
+    });
+});
+
+describe('GoTurnBridge B10 (system proxy)', () => {
+    it('answers resolve-proxy from the host, null when it has no answer', async () => {
+        const asked: string[] = [];
+        const h = makeHarness({
+            resolveSystemProxy: async target => {
+                asked.push(target);
+                return target.startsWith('https://api.example.com') ? 'http://127.0.0.1:7890' : null;
+            },
+        });
+        expect(await h.bridge.resolveProxy({ url: 'https://api.example.com/v1/responses' })).toEqual({ status: 200, body: { uri: 'http://127.0.0.1:7890' } });
+        expect(await h.bridge.resolveProxy({ url: 'https://other.example.com/' })).toEqual({ status: 200, body: { uri: null } });
+        expect(asked).toEqual(['https://api.example.com/v1/responses', 'https://other.example.com/']);
+        expect((await h.bridge.resolveProxy({})).status).toBe(400);
+        expect(await makeHarness().bridge.resolveProxy({ url: 'https://a.example/' })).toEqual({ status: 200, body: { uri: null } });
+    });
+});
+
+describe('GoTurnBridge B24 (Go-served stop/steer)', () => {
+    // closeToolContext / settleStoppedRows: stopGeneration's two phases.
+    const stopHost = (log: string[], active: () => { controller: AbortController | null }) => ({
+        closeToolContext: (threadId: string) => {
+            log.push(`close:${threadId}`);
+            const a = active();
+            const c = a.controller;
+            if (!c) return false;
+            a.controller = null;
+            c.abort();
+            return true;
+        },
+        settleStoppedRows: (threadId: string) => {
+            log.push(`settle:${threadId}`);
+        },
+    });
+
+    it('tool-context/close holds the release until settle, then releases once', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...stopHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: true });
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId }).status).toBe(400);
+
+        const res = h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop' });
+        expect(res.body).toEqual({ stopped: true, threadId: 't1' });
+        expect(log).toEqual(['close:t1']);
+        await flush();
+        await flush();
+        // Aborted, but held: nothing released while Go broadcasts.
+        expect(h.calls.releaseStoppedTurn).toHaveLength(0);
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: false, aborted: true });
+        // A second stop finds nothing live: Go hands it to Node.
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop' }).body).toEqual({ stopped: false });
+
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop', settle: true }).body).toEqual({ settled: true });
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop', settle: true }).body).toEqual({ settled: false });
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+    });
+
+    it('a stop for a turn that no longer owns its thread is handed back', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...stopHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.active.controller = new AbortController(); // a newer turn took the thread
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop' }).body).toEqual({ stopped: false });
+        expect(log).toEqual([]);
+        expect(h.bridge.toolContextClose({ turnId: 'nope', reason: 'stop' }).body).toEqual({ stopped: false });
+        expect(h.bridge.toolContextOpen({ turnId: 'nope' }).status).toBe(404);
+    });
+
+    it('an unsettled hold settles itself, and dispose settles held turns', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...stopHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'stop' });
+        vi.advanceTimersByTime(15_000);
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+        vi.useRealTimers();
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+
+        const log2: string[] = [];
+        let h2!: ReturnType<typeof makeHarness>;
+        h2 = makeHarness({ tools: echoTools(), ...stopHost(log2, () => h2.active) });
+        const p2 = (await h2.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h2.bridge.toolContextClose({ turnId: p2.turnId, reason: 'stop' });
+        h2.bridge.dispose('bridge disconnected');
+        expect(log2).toEqual(['close:t1', 'settle:t1']);
+        await flush();
+        expect(h2.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h2.bridge.size).toBe(0);
+    });
+
+    it('dispose stops live turns (the Go bridge went away)', async () => {
+        const h = makeHarness({ tools: echoTools() });
+        await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        h.bridge.dispose('bridge disconnected');
+        expect(h.calls.stopGeneration).toEqual(['t1']);
+        expect(h.bridge.size).toBe(0);
+    });
+
+    it('steering add queues through the host only for a live turn', async () => {
+        const adds: any[] = [];
+        let queued = true;
+        const h = makeHarness({
+            tools: echoTools(),
+            steerAdd: (t, type, um, meta) => {
+                adds.push([t.threadId, type, um, meta]);
+                return queued ? { queued: true } : { queued: false, reason: 'bg-resume' };
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const add = { type: 'steer_generation', userMessage: { role: 'user', parts: [{ type: 'text', text: 'also' }] }, userMessageMetadata: { a: 1 } };
+        expect((await h.bridge.steering({ turnId: prep.turnId, add })).body).toEqual({ queued: true });
+        expect(adds[0]).toEqual(['t1', 'steer_generation', { role: 'user', parts: [{ type: 'text', text: 'also' }] }, { a: 1 }]);
+        queued = false;
+        expect((await h.bridge.steering({ turnId: prep.turnId, add: { ...add, type: 'generate_response' } })).body).toEqual({ queued: false, reason: 'bg-resume' });
+        expect((await h.bridge.steering({ turnId: prep.turnId, add: { type: 'x' } })).status).toBe(400);
+        expect((await h.bridge.steering({ turnId: 'nope', add })).body).toEqual({ queued: false, reason: 'not-live' });
+        h.host.stopGeneration('t1');
+        expect((await h.bridge.steering({ turnId: prep.turnId, add })).body).toEqual({ queued: false, reason: 'not-live' });
+        expect(adds).toHaveLength(2);
+    });
+});
+
+describe('GoTurnBridge B27 (supersede executed by Go)', () => {
+    const supersedeHost = (log: string[], active: () => { controller: AbortController | null }) => ({
+        closeToolContext: (threadId: string) => {
+            log.push(`close:${threadId}`);
+            const a = active();
+            const c = a.controller;
+            if (!c) return false;
+            a.controller = null;
+            c.abort();
+            return true;
+        },
+        settleStoppedRows: (threadId: string) => {
+            log.push(`settle:${threadId}`);
+        },
+        inflightMessageStorageId: (threadId: string) => `${threadId}--a1`,
+    });
+
+    it('closes and settles at once, and holds the release until the new turn registers', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...supersedeHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(h.bridge.liveTurnId('t1')).toBe(prep.turnId);
+        expect(h.bridge.liveTurnId('t9')).toBeNull();
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'other' }).status).toBe(400);
+        const res = h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'supersede' });
+        expect(res.body).toEqual({ stopped: true, threadId: 't1', inflight: 't1--a1' });
+        // Both phases at once (stopGeneration's superseded path), no settle call needed.
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+        expect(h.bridge.liveTurnId('t1')).toBeNull();
+        await flush();
+        await flush();
+        // Held: settleTurnEnd's safety net must not run before the new turn holds the thread.
+        expect(h.calls.releaseStoppedTurn).toHaveLength(0);
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        // A stop settle for it only releases (its rows are settled).
+        h.bridge.releaseSuperseded('t2', 'other thread');
+        await flush();
+        expect(h.calls.settleTurnEnd).toHaveLength(0);
+        h.bridge.releaseSuperseded('t1', 'new turn registered');
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        h.bridge.releaseSuperseded('t1', 'claim ended');
+        await flush();
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+    });
+
+    it('a turn not live any more is handed back; an unreleased hold releases itself', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...supersedeHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const other = h.active.controller;
+        h.active.controller = new AbortController(); // a newer turn took the thread
+        expect(h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'supersede' }).body).toEqual({ stopped: false });
+        expect(log).toEqual([]);
+        h.active.controller = other;
+
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'supersede' });
+        vi.advanceTimersByTime(15_000);
+        vi.useRealTimers();
+        await flush();
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h.calls.settleTurnEnd).toHaveLength(1);
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+    });
+
+    it('dispose releases a held superseded turn without settling it twice', async () => {
+        const log: string[] = [];
+        let h!: ReturnType<typeof makeHarness>;
+        h = makeHarness({ tools: echoTools(), ...supersedeHost(log, () => h.active) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.bridge.toolContextClose({ turnId: prep.turnId, reason: 'supersede' });
+        h.bridge.dispose('bridge disconnected');
+        await flush();
+        expect(log).toEqual(['close:t1', 'settle:t1']);
+        expect(h.calls.releaseStoppedTurn).toHaveLength(1);
+        expect(h.calls.stopGeneration).toEqual([]);
+    });
+
+    it('an async steerAdd is awaited', async () => {
+        const h = makeHarness({
+            tools: echoTools(),
+            steerAdd: async () => {
+                await flush();
+                return { queued: true };
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const add = { type: 'steer_generation', userMessage: { role: 'user', parts: [{ type: 'text', text: 'also' }] } };
+        expect((await h.bridge.steering({ turnId: prep.turnId, add })).body).toEqual({ queued: true });
+    });
+});
+
+describe('GoTurnBridge B26 (tool contexts opened by Go)', () => {
+    const opener = (opened: string[]) => ({
+        openToolContext: (t: TurnContext) => {
+            opened.push(t.threadId);
+        },
+    });
+
+    it('prepare leaves the contexts closed; tool-context/open opens them once', async () => {
+        const opened: string[] = [];
+        const h = makeHarness({ tools: echoTools(), ...opener(opened) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        expect(opened).toEqual([]);
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: true });
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: true });
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' } });
+        expect(opened).toEqual(['t1']);
+    });
+
+    it('the first tool opens them when tool-context/open never came', async () => {
+        const opened: string[] = [];
+        const h = makeHarness({ tools: echoTools(), ...opener(opened) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' } });
+        await h.bridge.tool({ turnId: prep.turnId, toolCallId: 'c2', toolName: 'Echo', input: { text: 'b' } });
+        expect(opened).toEqual(['t1']);
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: true });
+        expect(opened).toEqual(['t1']);
+    });
+
+    it('never opens them for a stopped turn or one a newer turn replaced', async () => {
+        const opened: string[] = [];
+        const h = makeHarness({ tools: echoTools(), ...opener(opened) });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        h.active.controller = new AbortController(); // a newer turn took the thread
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: false, aborted: false });
+        h.turn.abortController.abort();
+        await flush();
+        expect(h.bridge.toolContextOpen({ turnId: prep.turnId }).body).toEqual({ open: false, aborted: true });
+        expect(opened).toEqual([]);
+    });
+
+    it("goClaimAgrees: Go's decision against what Node's handler did", () => {
+        expect(goClaimAgrees('turn', 'turn')).toBe(true);
+        expect(goClaimAgrees('turn', 'fold')).toBe(false);
+        expect(goClaimAgrees('supersede', 'supersede')).toBe(true);
+        expect(goClaimAgrees('supersede', 'turn')).toBe(false);
+        for (const o of ['fold', 'fork', 'turn']) expect(goClaimAgrees('fold', o)).toBe(true);
+        expect(goClaimAgrees('fold', 'supersede')).toBe(false);
+        for (const d of ['turn', 'fold', 'supersede', 'bogus']) {
+            expect(goClaimAgrees(d, 'error')).toBe(true);
+            expect(goClaimAgrees(d, 'none')).toBe(true);
+        }
+        expect(goClaimAgrees('bogus', 'turn')).toBe(false);
+    });
+});
+
+describe('GoTurnBridge B102 (ACP turns in Go)', () => {
+    const acpPrepared = (): PreparedTurnRequest => ({
+        ...makePrepared(undefined),
+        isAcpProvider: true,
+        aiModel: undefined as any,
+        acp: { config: { command: 'fake-agent', cwd: '/w' }, acpCommand: 'claude-code-acp', source: 'chat' },
+    });
+
+    it('a Go-driven attempt carries the agent config on the wire', async () => {
+        const seen: TurnAttempt[] = [];
+        const h = makeHarness({
+            prepared: acpPrepared(),
+            prepareTurnRequest: async (_t, attempt) => {
+                seen.push(attempt);
+                return acpPrepared();
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'acp-1:default', userMessage })).body as any;
+        expect(prep.kind).toBe('go');
+        expect(seen[0].goDriven).toBe(true);
+        expect(prep.acp).toEqual({ config: { command: 'fake-agent', cwd: '/w' }, acpCommand: 'claude-code-acp', source: 'chat' });
+    });
+
+    it('acp-continue moves the row to the next bubble', async () => {
+        const writes: any[] = [];
+        const h = makeHarness({
+            prepared: acpPrepared(),
+            acpContinue: (t, attempt) => {
+                attempt.messageStorageId = `${t.threadId}--m2`;
+                return { uiMessageId: 'm2', messageStorageId: attempt.messageStorageId, insertOptions: { parentId: 'u2', depth: 3 } };
+            },
+            writeRow: async (_t, attempt, req) => {
+                writes.push({ id: attempt.messageStorageId, insertOptions: req.insertOptions });
+                return {};
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'acp-1:default', userMessage })).body as any;
+        expect(h.bridge.acpContinue({ turnId: prep.turnId })).toEqual({ status: 200, body: { messageStorageId: 't1--m2', uiMessageId: 'm2' } });
+        await h.bridge.row({ turnId: prep.turnId, op: 'first', message: { id: 'm2', role: 'assistant', parts: [] } });
+        expect(writes).toEqual([{ id: 't1--m2', insertOptions: { parentId: 'u2', depth: 3 } }]);
+        h.turn.abortController.abort();
+        await flush();
+        expect(h.bridge.acpContinue({ turnId: prep.turnId }).body).toEqual({ aborted: true });
+        expect(h.bridge.acpContinue({ turnId: 'nope' }).status).toBe(404);
+    });
+
+    it('acp-hooks answers {result} from the host', async () => {
+        const asked: any[] = [];
+        const h = makeHarness({
+            acpHook: async (op, body) => {
+                asked.push([op, body]);
+                return op === 'approval' ? { approved: true, action: 'allow_once' } : undefined;
+            },
+        });
+        expect(await h.bridge.acpHooks({ op: 'approval', body: { threadId: 't1' } })).toEqual({
+            status: 200,
+            body: { result: { approved: true, action: 'allow_once' } },
+        });
+        expect(await h.bridge.acpHooks({ op: 'cancel-questions', body: { threadId: 't1' } })).toEqual({ status: 200, body: { result: null } });
+        expect(asked).toEqual([
+            ['approval', { threadId: 't1' }],
+            ['cancel-questions', { threadId: 't1' }],
+        ]);
+        expect((await h.bridge.acpHooks({})).status).toBe(400);
+        expect((await makeHarness().bridge.acpHooks({ op: 'approval' })).status).toBe(501);
+    });
+});

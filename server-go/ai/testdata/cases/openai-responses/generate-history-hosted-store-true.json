@@ -1,0 +1,307 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Q1"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "plan",
+            "providerOptions": {
+              "openai": {
+                "itemId": "rs_1",
+                "reasoningEncryptedContent": "ENC_A"
+              }
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "",
+            "providerOptions": {
+              "openai": {
+                "itemId": "rs_1",
+                "reasoningEncryptedContent": "ENC_B"
+              }
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "orphan",
+            "providerOptions": {
+              "openai": {
+                "reasoningEncryptedContent": "ENC_C"
+              }
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "foreign"
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "ws_1",
+            "toolName": "web_search",
+            "input": {},
+            "providerExecuted": true,
+            "providerOptions": {
+              "openai": {
+                "itemId": "ws_1"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "ws_1",
+            "toolName": "web_search",
+            "output": {
+              "type": "json",
+              "value": {
+                "action": {
+                  "type": "search",
+                  "query": "q"
+                }
+              }
+            },
+            "providerOptions": {
+              "openai": {
+                "itemId": "ws_1"
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "tsc_1",
+            "toolName": "tool_search",
+            "input": {
+              "arguments": {
+                "query": "w"
+              },
+              "call_id": null
+            },
+            "providerExecuted": true,
+            "providerOptions": {
+              "openai": {
+                "itemId": "tsc_1"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "tsc_1",
+            "toolName": "tool_search",
+            "output": {
+              "type": "json",
+              "value": {
+                "tools": [
+                  {
+                    "type": "function",
+                    "name": "weather"
+                  }
+                ]
+              }
+            },
+            "providerOptions": {
+              "openai": {
+                "itemId": "tso_1"
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_ts_2",
+            "toolName": "tool_search",
+            "input": "{\"arguments\":\"plain\",\"call_id\":\"call_ts_2\"}"
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "mcp_1",
+            "toolName": "mcp.lookup",
+            "input": "{\"q\":1}",
+            "providerExecuted": true,
+            "providerOptions": {
+              "openai": {
+                "itemId": "mcp_1",
+                "approvalRequestId": "apr_1"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "mcp_1",
+            "toolName": "mcp.lookup",
+            "output": {
+              "type": "json",
+              "value": {
+                "type": "execution-denied"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "ig_1",
+            "toolName": "image_generation",
+            "output": {
+              "type": "json",
+              "value": {
+                "result": "IMG"
+              }
+            },
+            "providerOptions": {
+              "openai": {
+                "itemId": "ig_1"
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_ct",
+            "toolName": "grammar_tool",
+            "input": "SELECT 1",
+            "providerOptions": {
+              "openai": {
+                "itemId": "ct_1"
+              }
+            }
+          },
+          {
+            "type": "custom",
+            "kind": "openai.compaction",
+            "providerOptions": {
+              "openai": {
+                "itemId": "cmp_1",
+                "encryptedContent": "CMP"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "answer",
+            "providerOptions": {
+              "openai": {
+                "itemId": "msg_1",
+                "phase": "final_answer"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-approval-response",
+            "approvalId": "apr_2",
+            "approved": false
+          },
+          {
+            "type": "tool-approval-response",
+            "approvalId": "apr_2",
+            "approved": false
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_ts_2",
+            "toolName": "tool_search",
+            "output": {
+              "type": "json",
+              "value": {
+                "tools": [
+                  {
+                    "type": "function",
+                    "name": "lookup",
+                    "x": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_ct",
+            "toolName": "grammar_tool",
+            "output": {
+              "type": "text",
+              "value": "1 row"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_d",
+            "toolName": "x",
+            "output": {
+              "type": "execution-denied",
+              "reason": "no",
+              "providerOptions": {
+                "openai": {
+                  "approvalId": "apr_3"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Q2"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "id": "msg_g",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    }
+  }
+}

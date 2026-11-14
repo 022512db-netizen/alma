@@ -1,0 +1,42 @@
+0 {"sentences":[]}
+1 {"sentences":[]}
+2 {"sentences":["Hello world.","How are you?","I'm fine!"]}
+3 {"sentences":["你好世界。","今天天气很好！","你呢？"]}
+4 {"sentences":["Title","Some bold and italic and code text."]}
+5 {"sentences":["After code."]}
+6 {"sentences":["a b","1 2","After table."]}
+7 {"sentences":["item one","item two","first","second"]}
+8 {"sentences":["quoted line","another","plain"]}
+9 {"sentences":["See the docs and ."]}
+10 {"sentences":["Visit now."]}
+11 {"sentences":["Visit  path now."]}
+12 {"sentences":["Pages 10-20 and 3–5 and 1 - 2."]}
+13 {"sentences":["Use the a p i and c l i tools via h t t p and j s o n ."]}
+14 {"sentences":["Wait , really?","Yes – no , maybe."]}
+15 {"sentences":["张三，李四，王五"]}
+16 {"sentences":["Emoji test done."]}
+17 {"sentences":["Brackets (a) [b] {c} d 【e】 (f)."]}
+18 {"sentences":["line one\rline two\rheading\rafter"]}
+19 {"sentences":["line one heading item"]}
+20 {"sentences":["para one","para two","para three"]}
+21 {"sentences":["struck under both"]}
+22 {"sentences":["html tag &amp; entity"]}
+23 {"sentences":["Mixed 中文 and English","sentences.","这里是第二句。","And a third!"]}
+24 {"sentences":["这是一个很长的中文句子，没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，","没有句号这是一个很长的中文句子，没有句号"]}
+25 {"sentences":["This is a long English clause, with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause,","with commas This is a long English clause, with commas"]}
+26 {"sentences":["word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word word word word word","word word word word word word word word word word word word"]}
+27 {"sentences":["Dr.","Smith went to Washington.","He said: Hi.","Then left..."]}
+28 {"sentences":["2. 3."]}
+29 {"sentences":["...! ! ! ? ? ?"]}
+30 {"sentences":["Tab\tseparated\tvalues　ideographic space"]}
+31 {"sentences":["Footnote[^1] and math $x^2$ and $$y$$."]}
+32 {"sentences":["---","after rules"]}
+33 {"sentences":["#hashtag not heading","real heading"]}
+34 {"sentences":["nested tick"]}
+35 {"sentences":["áccent combining and ﬁ ligature"]}
+raw "{}" 400 {"error":"text is required"}
+raw "{\"text\":null}" 400 {"error":"text is required"}
+raw "{\"text\":5}" 400 {"error":"text is required"}
+raw "{\"text\":[\"a\"]}" 400 {"error":"text is required"}
+raw "" 400 {"error":"text is required"}
+extra map[sentences:[One. Two.]]

@@ -1,0 +1,9 @@
+{
+  "snapshots": [],
+  "readErrors": [
+    {
+      "name": "AI_UIMessageStreamError",
+      "message": "Received reasoning-end for missing reasoning part with ID \"r\". Ensure a \"reasoning-start\" chunk is sent before any \"reasoning-end\" chunks."
+    }
+  ]
+}

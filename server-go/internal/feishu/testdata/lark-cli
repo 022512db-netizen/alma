@@ -1,0 +1,50 @@
+#!/bin/sh
+# A fake lark-cli for the B95 tests: its state lives in $LARK_FAKE_DIR, or
+# in ./state next to the script. Every call is logged as "cwd|args".
+D=${LARK_FAKE_DIR:-$(dirname "$0")/state}
+mkdir -p "$D"
+echo "$(pwd)|$*" >> "$D/log"
+if [ "$1" = "--profile" ]; then shift 2; fi
+brand=feishu
+for a in "$@"; do [ "$prev" = "--brand" ] && brand=$a; prev=$a; done
+case "$1 $2" in
+"--version "*) echo "lark-cli version 1.0.51" ;;
+"profile list") if [ -f "$D/profiles" ]; then cat "$D/profiles"; else echo "[]"; fi ;;
+"profile remove") rm -f "$D/profiles"; echo '{"ok":true}' ;;
+"config init")
+	echo "Scan or open https://open.$brand.cn/page/cli?code=app-$brand to create the app"
+	i=0
+	while [ ! -f "$D/scan" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+	[ -f "$D/scan" ] || { echo "timed out" >&2; exit 3; }
+	if [ -f "$D/init-fails" ]; then printf 'line one\nline two\nError: app creation denied\n' >&2; exit 2; fi
+	echo "[{\"name\":\"alma-$brand\",\"brand\":\"$brand\",\"appId\":\"cli_$brand\",\"active\":true}]" > "$D/profiles"
+	echo "done" ;;
+"config show") echo '{"appId":"cli_feishu","appName":"Alma Test","brand":"feishu"}' ;;
+"config remove") rm -f "$D/profiles"; echo '{"ok":true}' ;;
+"auth status")
+	if [ -f "$D/user" ]; then echo '{"identities":{"bot":{"available":true},"user":{"available":true}}}'
+	else echo '{"identities":{"bot":{"available":true},"user":{"available":false}}}'; fi ;;
+"auth login")
+	if [ "$3" = "--no-wait" ]; then echo '{"device_code":"dev-1","verification_url":"https://accounts.feishu.cn/oauth/device?user_code=U1","expires_in":600}'
+	elif [ -f "$D/user-scan" ]; then touch "$D/user"; echo '{"ok":true}'
+	else echo '{"ok":false,"error":"authorization_pending"}'; fi ;;
+"auth logout") rm -f "$D/user"; echo '{"ok":true}' ;;
+"api GET")
+	case "$3" in
+	*/bot/v3/info) echo '{"code":0,"data":{"bot":{"open_id":"ou_bot","app_name":"Alma Test"}}}' ;;
+	*) echo '{"code":0,"data":{}}' ;;
+	esac ;;
+"api POST")
+	case "$3" in
+	*/reactions) echo '{"code":0,"data":{"reaction_id":"rx_1"}}' ;;
+	*)
+		if [ -f "$D/api-fails" ]; then echo '{"code":230002,"msg":"Bot/User can NOT be out of the chat."}'; exit 1; fi
+		n=$(($(cat "$D/n" 2>/dev/null || echo 0)+1)); echo $n > "$D/n"
+		echo "{\"code\":0,\"msg\":\"success\",\"data\":{\"message_id\":\"om_$n\"}}" ;;
+	esac ;;
+"im +messages-send")
+	if [ -f "$D/media-fails" ]; then echo "upload failed: file too large" >&2; exit 1; fi
+	echo '{"ok":true,"data":{"message_id":"om_media"}}' ;;
+"event consume") exec sleep 120 ;;
+*) echo "unknown command: $*" >&2; exit 1 ;;
+esac

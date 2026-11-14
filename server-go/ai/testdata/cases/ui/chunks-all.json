@@ -1,0 +1,323 @@
+{
+  "mode": "chunks",
+  "chunks": [
+    {
+      "type": "start",
+      "messageId": "m1",
+      "messageMetadata": {
+        "a": 1,
+        "nested": {
+          "x": 1
+        }
+      }
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "r1",
+      "providerMetadata": {
+        "p": {
+          "sig": "s1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "r1",
+      "delta": "think"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "r1",
+      "delta": "ing",
+      "providerMetadata": {
+        "p": {
+          "sig": "s2"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "r1",
+      "providerMetadata": {
+        "p": {
+          "sig": "s3"
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "t1"
+    },
+    {
+      "type": "text-delta",
+      "id": "t1",
+      "delta": "Hel"
+    },
+    {
+      "type": "text-delta",
+      "id": "t1",
+      "delta": "lo"
+    },
+    {
+      "type": "text-end",
+      "id": "t1",
+      "providerMetadata": {
+        "p": {
+          "sig": "s1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "c1",
+      "toolName": "weather",
+      "title": "Weather",
+      "providerMetadata": {
+        "p": {
+          "sig": "s1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "c1",
+      "inputTextDelta": "{\"city\":\"Ber"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "c1",
+      "inputTextDelta": "lin\"}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "c1",
+      "toolName": "weather",
+      "input": {
+        "city": "Berlin"
+      },
+      "providerMetadata": {
+        "p": {
+          "sig": "s1"
+        }
+      }
+    },
+    {
+      "type": "tool-output-available",
+      "toolCallId": "c1",
+      "output": {
+        "t": 1
+      },
+      "preliminary": true
+    },
+    {
+      "type": "tool-output-available",
+      "toolCallId": "c1",
+      "output": {
+        "t": 2
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "c2",
+      "toolName": "dyn",
+      "dynamic": true
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "c2",
+      "inputTextDelta": "{\"a\":"
+    },
+    {
+      "type": "tool-input-error",
+      "toolCallId": "c2",
+      "toolName": "dyn",
+      "input": "{\"a\":",
+      "errorText": "bad json",
+      "dynamic": true
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "c3",
+      "toolName": "weather",
+      "input": {
+        "city": "Paris"
+      }
+    },
+    {
+      "type": "tool-approval-request",
+      "approvalId": "ap1",
+      "toolCallId": "c3",
+      "signature": "sig"
+    },
+    {
+      "type": "tool-approval-response",
+      "approvalId": "ap1",
+      "approved": false,
+      "reason": "no"
+    },
+    {
+      "type": "tool-output-denied",
+      "toolCallId": "c3"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "c4",
+      "toolName": "search",
+      "input": null,
+      "providerExecuted": true,
+      "toolMetadata": {
+        "k": "v"
+      }
+    },
+    {
+      "type": "tool-output-error",
+      "toolCallId": "c4",
+      "errorText": "boom",
+      "providerExecuted": true,
+      "providerMetadata": {
+        "p": {
+          "r": 1
+        }
+      }
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "c5",
+      "toolName": "weather",
+      "input": {
+        "city": "Rome"
+      }
+    },
+    {
+      "type": "tool-approval-request",
+      "approvalId": "ap2",
+      "toolCallId": "c5",
+      "isAutomatic": true
+    },
+    {
+      "type": "tool-approval-response",
+      "approvalId": "ap2",
+      "approved": true
+    },
+    {
+      "type": "tool-output-available",
+      "toolCallId": "c5",
+      "output": null
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "data-weather",
+      "id": "d1",
+      "data": {
+        "temp": 1
+      }
+    },
+    {
+      "type": "data-weather",
+      "id": "d1",
+      "data": {
+        "temp": 2
+      }
+    },
+    {
+      "type": "data-note",
+      "data": "plain"
+    },
+    {
+      "type": "data-note",
+      "data": "plain2"
+    },
+    {
+      "type": "data-ping",
+      "data": {
+        "x": 1
+      },
+      "transient": true
+    },
+    {
+      "type": "data-keep",
+      "id": "k1",
+      "data": null,
+      "transient": false
+    },
+    {
+      "type": "source-url",
+      "sourceId": "s1",
+      "url": "https://example.com",
+      "title": "Ex"
+    },
+    {
+      "type": "source-document",
+      "sourceId": "s2",
+      "mediaType": "application/pdf",
+      "title": "Doc",
+      "filename": "d.pdf"
+    },
+    {
+      "type": "file",
+      "url": "data:image/png;base64,AAAA",
+      "mediaType": "image/png",
+      "providerMetadata": {
+        "p": {
+          "sig": "s1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-file",
+      "url": "https://example.com/r.png",
+      "mediaType": "image/png"
+    },
+    {
+      "type": "custom",
+      "kind": "openai.compaction",
+      "providerMetadata": {
+        "openai": {
+          "id": "cmp"
+        }
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "nested": {
+          "y": 2
+        },
+        "b": [
+          1
+        ]
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "t2"
+    },
+    {
+      "type": "text-delta",
+      "id": "t2",
+      "delta": "Bye"
+    },
+    {
+      "type": "text-end",
+      "id": "t2"
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish",
+      "finishReason": "stop",
+      "messageMetadata": {
+        "done": true
+      }
+    }
+  ]
+}

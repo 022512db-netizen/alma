@@ -1,0 +1,72 @@
+package toolmodel
+
+import (
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+const schema = `
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]',
+	available_models TEXT NOT NULL DEFAULT '[]', api_key TEXT NOT NULL, base_url TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+	acp_args TEXT, acp_mcp_server_ids TEXT, acp_model_mapping TEXT, created_at TEXT NOT NULL);`
+
+func setup(t *testing.T) (*router.Registry, *sql.DB) {
+	db := routetest.DB(t, schema)
+	reg := router.New("")
+	Register(reg, func() *sql.DB { return db })
+	return reg, db
+}
+
+func TestConfigured(t *testing.T) {
+	reg, db := setup(t)
+	db.Exec(`INSERT INTO app_settings VALUES ('default', '{"toolModel":{"model":"p:m"},"memory":{"toolModel":"p:mem"}}', '', '')`)
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model", "", 200)); got != `{"model":"p:m","isAutoDetected":false}` {
+		t.Fatal(got)
+	}
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model/memory", "", 200)); got != `{"model":"p:mem","isAutoDetected":false}` {
+		t.Fatal(got)
+	}
+}
+
+func TestAutoDetect(t *testing.T) {
+	reg, db := setup(t)
+	// No database provider decides: plugin providers might, Node answers.
+	if _, err := routetest.Do(t, reg, "GET", "/api/tool-model", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("must defer with no providers")
+	}
+	db.Exec(`INSERT INTO providers (id, type, api_key, created_at) VALUES ('ant', 'anthropic', 'k', '2024-01-02')`)
+	db.Exec(`INSERT INTO providers (id, type, api_key, created_at, enabled) VALUES ('off', 'openai', 'k', '2024-01-03', 0)`)
+	db.Exec(`INSERT INTO providers (id, type, api_key, created_at) VALUES ('nokey', 'openai', '', '2024-01-04')`)
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, models, created_at) VALUES ('glm', 'openai', 'k', 'https://open.bigmodel.cn/api', '["glm-4"]', '2024-01-05')`)
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model/memory", "", 200)); got != `{"model":"ant:claude-haiku-4-5-20251001","isAutoDetected":true}` {
+		t.Fatal(got)
+	}
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, models, available_models, created_at) VALUES ('px', 'openai', 'k', 'http://proxy:8080/v1', '["x"]', '[{"id":"gpt-4o"}]', '2024-01-01')`)
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model", "", 200)); got != `{"model":"px:gpt-4o","isAutoDetected":true}` {
+		t.Fatal(got)
+	}
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd', 'openai', 'k', 'https://user@host', '2024-01-09')`)
+	if _, err := routetest.Do(t, reg, "GET", "/api/tool-model", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("unparsed base URL must defer")
+	}
+}
+
+func TestOfficial(t *testing.T) {
+	s := func(v string) *string { return &v }
+	for in, want := range map[string]bool{"https://API.openai.com/v1": true, "https://api.openai.com:443": true, "http://localhost:1234": false, "https://api.openai.com:99999": false} {
+		got, ok := official(s(in))
+		if !ok || got != want {
+			t.Errorf("%s: %v %v", in, got, ok)
+		}
+	}
+	if got, ok := official(nil); !got || !ok {
+		t.Error("nil is official")
+	}
+}

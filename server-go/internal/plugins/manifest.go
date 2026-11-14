@@ -1,0 +1,291 @@
+package plugins
+
+import (
+	"math"
+	"regexp"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// verdict is what PluginManifestSchema.safeParse (electron/plugins/types.ts,
+// zod 4) would say: valid, invalid, or unsure — an input whose outcome this
+// port does not vouch for (the email and url checks, a "__proto__" record
+// key). Invalid dominates unsure: one failing field fails the parse.
+type verdict int
+
+const (
+	valid verdict = iota
+	unsure
+	invalid
+)
+
+func worse(a, b verdict) verdict {
+	if b > a {
+		return b
+	}
+	return a
+}
+
+type schema func(v any) (any, verdict)
+
+type field struct {
+	name string
+	s    schema
+	opt  bool
+}
+
+func req(name string, s schema) field { return field{name: name, s: s} }
+func opt(name string, s schema) field { return field{name: name, s: s, opt: true} }
+
+func zString(v any) (any, verdict) {
+	if s, ok := v.(string); ok {
+		return s, valid
+	}
+	return nil, invalid
+}
+
+func zNonEmpty(v any) (any, verdict) {
+	if s, ok := v.(string); ok && s != "" {
+		return s, valid
+	}
+	return nil, invalid
+}
+
+// zUnsureString is z.string().email() / .url(): a string's outcome is
+// zod's regex or URL parser, which this port does not reproduce.
+func zUnsureString(v any) (any, verdict) {
+	if _, ok := v.(string); ok {
+		return nil, unsure
+	}
+	return nil, invalid
+}
+
+// zNumber is z.number(): finite numbers only.
+func zNumber(v any) (any, verdict) {
+	if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) {
+		return f, valid
+	}
+	return nil, invalid
+}
+
+func zUnknown(v any) (any, verdict) { return v, valid }
+
+func zEnum(opts ...string) schema {
+	return func(v any) (any, verdict) {
+		s, ok := v.(string)
+		if !ok {
+			return nil, invalid
+		}
+		for _, o := range opts {
+			if s == o {
+				return s, valid
+			}
+		}
+		return nil, invalid
+	}
+}
+
+func zArray(el schema) schema {
+	return func(v any) (any, verdict) {
+		a, ok := v.([]any)
+		if !ok {
+			return nil, invalid
+		}
+		out := make([]any, 0, len(a))
+		w := valid
+		for _, x := range a {
+			r, vd := el(x)
+			w = worse(w, vd)
+			out = append(out, r)
+		}
+		if w != valid {
+			return nil, w
+		}
+		return out, valid
+	}
+}
+
+// zObject strips unknown keys; the output's keys follow the shape's order.
+func zObject(fields ...field) schema {
+	return func(v any) (any, verdict) {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, invalid
+		}
+		out := jsonx.NewObject()
+		w := valid
+		for _, f := range fields {
+			x, has := o.Get(f.name)
+			if !has {
+				if !f.opt {
+					w = worse(w, invalid)
+				}
+				continue
+			}
+			r, vd := f.s(x)
+			if vd != valid {
+				w = worse(w, vd)
+				continue
+			}
+			out.Set(f.name, r)
+		}
+		if w != valid {
+			return nil, w
+		}
+		return out, valid
+	}
+}
+
+// zRecord is z.record(z.string(), val): keys in the input's own order. A
+// "__proto__" key would set the output's prototype in zod: unsure.
+func zRecord(val schema) schema {
+	return func(v any) (any, verdict) {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, invalid
+		}
+		out := jsonx.NewObject()
+		w := valid
+		for _, k := range o.Keys() {
+			if k == "__proto__" {
+				w = worse(w, unsure)
+				continue
+			}
+			r, vd := val(o.Val(k))
+			if vd != valid {
+				w = worse(w, vd)
+				continue
+			}
+			out.Set(k, r)
+		}
+		if w != valid {
+			return nil, w
+		}
+		return out, valid
+	}
+}
+
+// zUnion tries each member in order; the first valid one wins. With none
+// valid, an unsure member makes the whole unsure.
+func zUnion(members ...schema) schema {
+	return func(v any) (any, verdict) {
+		w := invalid
+		for _, m := range members {
+			r, vd := m(v)
+			if vd == valid {
+				return r, valid
+			}
+			if vd == unsure {
+				w = unsure
+			}
+		}
+		return nil, w
+	}
+}
+
+var idChars = regexp.MustCompile(`^[@A-Za-z0-9\-_./]+$`)
+
+func zPluginID(v any) (any, verdict) {
+	s, ok := v.(string)
+	if !ok || !idChars.MatchString(s) {
+		return nil, invalid
+	}
+	return s, valid
+}
+
+var semverPrefix = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+`)
+
+func zVersion(v any) (any, verdict) {
+	s, ok := v.(string)
+	if !ok || !semverPrefix.MatchString(s) {
+		return nil, invalid
+	}
+	return s, valid
+}
+
+var pluginTypes = []string{"tool", "ui", "theme", "provider", "transform", "integration", "composite"}
+
+var str = zString
+
+var manifestSchema = func() schema {
+	author := zUnion(zString, zObject(req("name", str), opt("email", zUnsureString), opt("url", zUnsureString)))
+	contributes := zObject(
+		opt("tools", zArray(zObject(req("id", str), req("name", str), req("description", str)))),
+		opt("components", zObject(
+			opt("sidebar", zArray(zObject(req("id", str), req("title", str), req("icon", str), opt("order", zNumber), req("component", str)))),
+			opt("settingsPanels", zArray(zObject(req("id", str), req("title", str), opt("icon", str), opt("order", zNumber), req("component", str)))),
+			opt("toolbar", zArray(zObject(req("id", str), req("icon", str), req("tooltip", str), req("command", str), opt("when", str)))),
+			opt("contextMenus", zArray(zObject(req("id", str), req("title", str), req("command", str), opt("icon", str), opt("when", str), opt("group", str)))),
+			opt("artifactRenderers", zArray(zObject(req("id", str), req("mimeTypes", zArray(str)), opt("fileExtensions", zArray(str)), req("component", str), req("displayName", str)))),
+			opt("statusBar", zArray(zObject(req("id", str), req("alignment", zEnum("left", "right")), opt("priority", zNumber), opt("command", str)))),
+		)),
+		opt("themes", zArray(zObject(req("id", str), req("label", str), req("type", zEnum("dark", "light")), req("colors", zRecord(str))))),
+		opt("providers", zArray(zObject(req("id", str), req("name", str), opt("icon", str), opt("authType", zEnum("api-key", "oauth", "none"))))),
+		opt("keybindings", zArray(zObject(req("command", str), req("key", str), opt("when", str)))),
+		opt("commands", zArray(zObject(req("id", str), req("title", str), opt("icon", str), opt("category", str)))),
+		opt("configuration", zObject(req("title", str), req("properties", zRecord(zObject(
+			req("type", zEnum("string", "number", "boolean", "array", "object")),
+			opt("default", zUnknown),
+			opt("description", str),
+			opt("enum", zArray(str)),
+			opt("minimum", zNumber),
+			opt("maximum", zNumber),
+		))))),
+		opt("locales", zArray(str)),
+	)
+	return zObject(
+		req("id", zPluginID),
+		req("name", zNonEmpty),
+		req("version", zVersion),
+		req("description", str),
+		req("author", author),
+		req("main", str),
+		opt("icon", str),
+		opt("homepage", zUnsureString),
+		opt("repository", str),
+		opt("license", str),
+		opt("keywords", zArray(str)),
+		req("engines", zObject(req("alma", str), opt("node", str))),
+		req("type", zUnion(zEnum(pluginTypes...), zArray(zEnum(pluginTypes...)))),
+		opt("permissions", zArray(str)),
+		opt("contributes", contributes),
+		opt("dependencies", zRecord(str)),
+		opt("activationEvents", zArray(str)),
+	)
+}()
+
+var loneSurrogateEscape = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+
+// parseManifest is pluginManager.parseManifest on a manifest.json's bytes
+// (fs.readFileSync utf-8, JSON.parse, safeParse): the stripped manifest, or
+// invalid (Node's null), or unsure. Non-UTF-8 bytes (TextDecoder's
+// replacement) and surrogate escapes (JSON.stringify writes a lone one
+// back escaped, Go's decoder replaces it) are unsure.
+func parseManifest(data []byte) (*jsonx.Object, verdict) {
+	if !utf8.Valid(data) || loneSurrogateEscape.Match(data) {
+		return nil, unsure
+	}
+	v, err := jsonx.Parse(data)
+	if err != nil {
+		return nil, invalid
+	}
+	out, vd := manifestSchema(v)
+	if vd != valid {
+		return nil, vd
+	}
+	m, _ := jsonx.AsObject(out)
+	return m, valid
+}
+
+// authorName is `typeof author === 'string' ? author : author.name`.
+func authorName(m *jsonx.Object) string {
+	switch a := m.Val("author").(type) {
+	case string:
+		return a
+	case *jsonx.Object:
+		s, _ := a.Val("name").(string)
+		return s
+	}
+	return ""
+}

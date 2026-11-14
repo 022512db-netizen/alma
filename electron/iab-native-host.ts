@@ -75,6 +75,7 @@ class IabNativeHost {
     private pending = new Map<string, Pending>();
     private targets: IabNativeTarget[] = [];
     private engine = '';
+    private idPrefix = 'r';
 
     /** Set once by server.ts so this module needs no import of IabManager. */
     setEngine(source: string): void {
@@ -93,11 +94,19 @@ class IabNativeHost {
         return this.isConnected() ? this.targets : [];
     }
 
-    attach(ws: WebSocket): void {
+    /**
+     * `bridged`: the socket is the Go server's bridge for the host it holds
+     * (go-bridge(iab-host) B66). Go has sent the welcome and replaces old
+     * hosts itself; it relays the host's targets and the answers to what
+     * this side asks, so the agent's browser tool and the herdr computer
+     * ops work behind it too. Ids differ from Go's own (`r<n>`).
+     */
+    attach(ws: WebSocket, opts: { bridged?: boolean } = {}): void {
         const prev = this.ws;
         this.ws = ws;
         this.targets = [];
-        if (prev && prev !== ws) {
+        this.idPrefix = opts.bridged ? 'n' : 'r';
+        if (prev && prev !== ws && !opts.bridged) {
             try {
                 prev.close(4000, 'replaced by a newer host');
             } catch {
@@ -134,6 +143,7 @@ class IabNativeHost {
                 this.pending.delete(id);
             }
         });
+        if (opts.bridged) return;
         try {
             ws.send(JSON.stringify({ type: 'welcome', version: 1, engine: this.engine }));
         } catch {
@@ -147,7 +157,7 @@ class IabNativeHost {
         if (!ws || ws.readyState !== WebSocket.OPEN) {
             return Promise.resolve({ status: 503, body: { error: 'No in-app browser host is connected.' } });
         }
-        const id = `r${++this.seq}`;
+        const id = `${this.idPrefix}${++this.seq}`;
         return new Promise(resolve => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);

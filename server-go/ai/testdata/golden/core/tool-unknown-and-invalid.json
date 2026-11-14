@@ -1,0 +1,775 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "nope",
+      "dynamic": false
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "}"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_2",
+      "toolName": "weather",
+      "dynamic": false
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_2",
+      "delta": "{\"tow"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_2",
+      "delta": "n\":1}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "nope",
+      "input": {},
+      "dynamic": true,
+      "invalid": true,
+      "error": {
+        "name": "AI_NoSuchToolError",
+        "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+      }
+    },
+    {
+      "type": "tool-error",
+      "toolCallId": "call_1",
+      "toolName": "nope",
+      "input": {},
+      "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather.",
+      "dynamic": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_2",
+      "toolName": "weather",
+      "input": {
+        "town": 1
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_2",
+      "toolName": "weather",
+      "input": {
+        "town": 1
+      },
+      "output": 1,
+      "dynamic": false
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "totalUsage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28
+      }
+    }
+  ],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "nope",
+          "input": {},
+          "dynamic": true,
+          "invalid": true,
+          "error": {
+            "name": "AI_NoSuchToolError",
+            "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+          }
+        },
+        {
+          "type": "tool-error",
+          "toolCallId": "call_1",
+          "toolName": "nope",
+          "input": {},
+          "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather.",
+          "dynamic": true
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_2",
+          "toolName": "weather",
+          "input": {
+            "town": 1
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_2",
+          "toolName": "weather",
+          "input": {
+            "town": 1
+          },
+          "output": 1,
+          "dynamic": false
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call_1",
+                "toolName": "nope",
+                "input": {}
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_2",
+                "toolName": "weather",
+                "input": {
+                  "town": 1
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_1",
+                "toolName": "nope",
+                "output": {
+                  "type": "error-text",
+                  "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather."
+                }
+              },
+              {
+                "type": "tool-result",
+                "toolCallId": "call_2",
+                "toolName": "weather",
+                "output": {
+                  "type": "json",
+                  "value": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "toolsContext": {},
+    "stepNumber": 0,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "tool-calls",
+    "rawFinishReason": "tool_calls",
+    "usage": {
+      "inputTokens": 20,
+      "inputTokenDetails": {
+        "noCacheTokens": 20,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 8,
+      "outputTokenDetails": {
+        "textTokens": 8,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 28
+    },
+    "totalUsage": {
+      "inputTokens": 20,
+      "inputTokenDetails": {
+        "noCacheTokens": 20,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 8,
+      "outputTokenDetails": {
+        "textTokens": 8,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 28
+    },
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "nope",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+        }
+      },
+      {
+        "type": "tool-error",
+        "toolCallId": "call_1",
+        "toolName": "nope",
+        "input": {},
+        "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather.",
+        "dynamic": true
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        }
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        },
+        "output": 1,
+        "dynamic": false
+      }
+    ],
+    "text": "",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "nope",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        }
+      }
+    ],
+    "staticToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        }
+      }
+    ],
+    "dynamicToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "nope",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+        }
+      }
+    ],
+    "toolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        },
+        "output": 1,
+        "dynamic": false
+      }
+    ],
+    "staticToolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_2",
+        "toolName": "weather",
+        "input": {
+          "town": 1
+        },
+        "output": 1,
+        "dynamic": false
+      }
+    ],
+    "dynamicToolResults": [],
+    "responseMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "nope",
+            "input": {}
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_2",
+            "toolName": "weather",
+            "input": {
+              "town": 1
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_1",
+            "toolName": "nope",
+            "output": {
+              "type": "error-text",
+              "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather."
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_2",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": 1
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-t",
+      "timestamp": "2024-03-25T09:06:39.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "call_1",
+              "toolName": "nope",
+              "input": {}
+            },
+            {
+              "type": "tool-call",
+              "toolCallId": "call_2",
+              "toolName": "weather",
+              "input": {
+                "town": 1
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "call_1",
+              "toolName": "nope",
+              "output": {
+                "type": "error-text",
+                "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather."
+              }
+            },
+            {
+              "type": "tool-result",
+              "toolCallId": "call_2",
+              "toolName": "weather",
+              "output": {
+                "type": "json",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "nope",
+            "input": {},
+            "dynamic": true,
+            "invalid": true,
+            "error": {
+              "name": "AI_NoSuchToolError",
+              "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+            }
+          },
+          {
+            "type": "tool-error",
+            "toolCallId": "call_1",
+            "toolName": "nope",
+            "input": {},
+            "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather.",
+            "dynamic": true
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_2",
+            "toolName": "weather",
+            "input": {
+              "town": 1
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_2",
+            "toolName": "weather",
+            "input": {
+              "town": 1
+            },
+            "output": 1,
+            "dynamic": false
+          }
+        ],
+        "finishReason": "tool-calls",
+        "rawFinishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "inputTokenDetails": {
+            "noCacheTokens": 20,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 8,
+          "outputTokenDetails": {
+            "textTokens": 8,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 28,
+          "raw": {
+            "prompt_tokens": 20,
+            "completion_tokens": 8,
+            "total_tokens": 28
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-t",
+          "timestamp": "2024-03-25T09:06:39.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_1",
+                  "toolName": "nope",
+                  "input": {}
+                },
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_2",
+                  "toolName": "weather",
+                  "input": {
+                    "town": 1
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": [
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_1",
+                  "toolName": "nope",
+                  "output": {
+                    "type": "error-text",
+                    "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather."
+                  }
+                },
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_2",
+                  "toolName": "weather",
+                  "output": {
+                    "type": "json",
+                    "value": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "nope",
+          "input": {},
+          "dynamic": true,
+          "invalid": true,
+          "error": {
+            "name": "AI_NoSuchToolError",
+            "message": "Model tried to call unavailable tool 'nope'. Available tools: weather."
+          }
+        },
+        {
+          "type": "tool-error",
+          "toolCallId": "call_1",
+          "toolName": "nope",
+          "input": {},
+          "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather.",
+          "dynamic": true
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_2",
+          "toolName": "weather",
+          "input": {
+            "town": 1
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_2",
+          "toolName": "weather",
+          "input": {
+            "town": 1
+          },
+          "output": 1,
+          "dynamic": false
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call_1",
+                "toolName": "nope",
+                "input": {}
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_2",
+                "toolName": "weather",
+                "input": {
+                  "town": 1
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_1",
+                "toolName": "nope",
+                "output": {
+                  "type": "error-text",
+                  "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'nope'. Available tools: weather."
+                }
+              },
+              {
+                "type": "tool-result",
+                "toolCallId": "call_2",
+                "toolName": "weather",
+                "output": {
+                  "type": "json",
+                  "value": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  },
+  "text": "",
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"tool_use","id":5,"name":7,"input":"str"}]}}
+{"type":"user","uuid":"u6","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":5,"content":{"weird":true}}]}}

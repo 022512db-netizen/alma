@@ -1,0 +1,200 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "other",
+      "usage": {
+        "inputTokenDetails": {},
+        "outputTokenDetails": {}
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-1",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": "other",
+      "totalUsage": {
+        "inputTokenDetails": {},
+        "outputTokenDetails": {}
+      }
+    }
+  ],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": ""
+        }
+      ],
+      "finishReason": "other",
+      "usage": {
+        "inputTokenDetails": {},
+        "outputTokenDetails": {}
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-1",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": []
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "toolsContext": {},
+    "stepNumber": 0,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "other",
+    "usage": {
+      "inputTokenDetails": {},
+      "outputTokenDetails": {}
+    },
+    "totalUsage": {
+      "inputTokenDetails": {},
+      "outputTokenDetails": {}
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": ""
+      }
+    ],
+    "text": "",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [],
+    "staticToolCalls": [],
+    "dynamicToolCalls": [],
+    "toolResults": [],
+    "staticToolResults": [],
+    "dynamicToolResults": [],
+    "responseMessages": [],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-1",
+      "timestamp": "2024-03-25T09:06:38.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": []
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ],
+        "finishReason": "other",
+        "usage": {
+          "inputTokenDetails": {},
+          "outputTokenDetails": {}
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-1",
+          "timestamp": "2024-03-25T09:06:38.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": []
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": ""
+        }
+      ],
+      "finishReason": "other",
+      "usage": {
+        "inputTokenDetails": {},
+        "outputTokenDetails": {}
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-1",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": []
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  },
+  "text": "",
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

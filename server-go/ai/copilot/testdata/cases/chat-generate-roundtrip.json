@@ -1,0 +1,133 @@
+{
+  "api": "chat",
+  "mode": "generate",
+  "modelId": "claude-sonnet-4",
+  "settings": {
+    "name": "copilot",
+    "baseURL": "https://api.githubcopilot.com/",
+    "apiKey": "test-key",
+    "headers": {
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "User wants weather.",
+            "providerOptions": {
+              "copilot": {
+                "reasoningOpaque": "opaque-xyz"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "Let me check."
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_2",
+            "toolName": "get_weather",
+            "input": {
+              "city": "Paris"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_2",
+            "toolName": "get_weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 21
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "no opaque here"
+          },
+          {
+            "type": "text",
+            "text": "It is 21C."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks"
+          }
+        ],
+        "providerOptions": {
+          "copilot": {
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      }
+    ],
+    "temperature": 0.2,
+    "maxOutputTokens": 256,
+    "providerOptions": {
+      "copilot": {
+        "thinking_budget": 2048,
+        "reasoningEffort": "high",
+        "user": "u-1",
+        "textVerbosity": "low"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-3",
+      "created": 1700000200,
+      "model": "claude-sonnet-4",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "stop",
+          "message": {
+            "role": "assistant",
+            "content": "You're welcome!"
+          }
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 4,
+        "total_tokens": 44
+      }
+    }
+  }
+}

@@ -1,0 +1,1190 @@
+[
+ {
+  "name": "text-tool-text",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me ",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "input-streaming",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -"
+      },
+      "state": "input-streaming",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "input-streaming",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "input-available",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "input-available",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "output-available",
+      "output": "a\nb",
+      "providerExecuted": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "output-available",
+      "output": "a\nb",
+      "providerExecuted": true
+     },
+     {
+      "type": "text",
+      "text": "Done.",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "output-available",
+      "output": "a\nb",
+      "providerExecuted": true
+     },
+     {
+      "type": "text",
+      "text": "Done.",
+      "state": "done"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "output-available",
+      "output": "a\nb",
+      "providerExecuted": true
+     },
+     {
+      "type": "text",
+      "text": "Done.",
+      "state": "done"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "step-start"
+     },
+     {
+      "type": "text",
+      "text": "Let me look.",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "tu1",
+      "toolName": "Bash",
+      "input": {
+       "command": "ls -la"
+      },
+      "state": "output-available",
+      "output": "a\nb",
+      "providerExecuted": true
+     },
+     {
+      "type": "text",
+      "text": "Done.",
+      "state": "done"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ },
+ {
+  "name": "text-id-mismatch-and-reasoning",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "two",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "two",
+      "state": "done"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "two",
+      "state": "done"
+     },
+     {
+      "type": "file",
+      "url": "data:image/png;base64,iVBO",
+      "mediaType": "image/png"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "two",
+      "state": "done"
+     },
+     {
+      "type": "file",
+      "url": "data:image/png;base64,iVBO",
+      "mediaType": "image/png"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "reasoning",
+      "text": "hmm",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "one",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "two",
+      "state": "done"
+     },
+     {
+      "type": "file",
+      "url": "data:image/png;base64,iVBO",
+      "mediaType": "image/png"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ },
+ {
+  "name": "duplicate-ids",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/a"
+      },
+      "state": "input-available"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/a"
+      },
+      "state": "output-available",
+      "output": "A"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/a"
+      },
+      "state": "output-available",
+      "output": "A"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "input-streaming",
+      "output": "A"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "output": "A",
+      "errorText": "denied"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "output": "A",
+      "errorText": "denied"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "late"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "output": "A",
+      "errorText": "denied"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "late"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_2",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "output": "A",
+      "errorText": "denied"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "late"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_2",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "B"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup",
+      "toolName": "Read",
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "output": "A",
+      "errorText": "denied"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_1",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "late"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "dup_dup_2",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-available",
+      "output": "B"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ },
+ {
+  "name": "stuck-settled",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     },
+     {
+      "type": "tool-Edit",
+      "toolCallId": "s2",
+      "toolName": "Edit",
+      "input": {},
+      "state": "output-error",
+      "errorText": "Tool execution failed"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     },
+     {
+      "type": "tool-Edit",
+      "toolCallId": "s2",
+      "toolName": "Edit",
+      "input": {},
+      "state": "output-error",
+      "errorText": "Tool execution failed"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s3",
+      "toolName": "Bash",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     },
+     {
+      "type": "tool-Edit",
+      "toolCallId": "s2",
+      "toolName": "Edit",
+      "input": {},
+      "state": "output-error",
+      "errorText": "Tool execution failed"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s3",
+      "toolName": "Bash",
+      "input": {
+       "command": "x"
+      },
+      "state": "input-available"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     },
+     {
+      "type": "tool-Edit",
+      "toolCallId": "s2",
+      "toolName": "Edit",
+      "input": {},
+      "state": "output-error",
+      "errorText": "Tool execution failed"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s3",
+      "toolName": "Bash",
+      "input": {
+       "command": "x"
+      },
+      "state": "input-available"
+     },
+     {
+      "type": "text",
+      "text": "tail",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s1",
+      "toolName": "Bash",
+      "input": {},
+      "state": "output-available",
+      "output": "from update"
+     },
+     {
+      "type": "tool-Edit",
+      "toolCallId": "s2",
+      "toolName": "Edit",
+      "input": {},
+      "state": "output-error",
+      "errorText": "Tool execution failed"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "s3",
+      "toolName": "Bash",
+      "input": {
+       "command": "x"
+      },
+      "state": "output-error",
+      "errorText": "No result was recorded for this tool call (the turn ended before its output reached Alma)."
+     },
+     {
+      "type": "text",
+      "text": "tail",
+      "state": "done"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ },
+ {
+  "name": "subagent",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-available",
+      "asyncAgentLaunched": true
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-available",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-available",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "I will search",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Grep",
+      "toolCallId": "c1",
+      "toolName": "Grep",
+      "input": {},
+      "state": "input-streaming",
+      "parentToolCallId": "task1"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-available",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "I will search",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Grep",
+      "toolCallId": "c1",
+      "toolName": "Grep",
+      "input": {},
+      "state": "output-available",
+      "output": "hit",
+      "parentToolCallId": "task1"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "input-available",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "I will search",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Grep",
+      "toolCallId": "c1",
+      "toolName": "Grep",
+      "input": {},
+      "state": "output-available",
+      "output": "hit",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "c2",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming",
+      "parentToolCallId": "task1"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "output-available",
+      "output": "launched",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "I will search",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Grep",
+      "toolCallId": "c1",
+      "toolName": "Grep",
+      "input": {},
+      "state": "output-available",
+      "output": "hit",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "c2",
+      "toolName": "Read",
+      "input": {},
+      "state": "input-streaming",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "reasoning",
+      "text": "think",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "text",
+      "text": "found it",
+      "state": "done",
+      "parentToolCallId": "task1"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "tool-Task",
+      "toolCallId": "task1",
+      "toolName": "Task",
+      "input": {},
+      "state": "output-available",
+      "output": "launched",
+      "asyncAgentLaunched": true
+     },
+     {
+      "type": "text",
+      "text": "waiting",
+      "state": "done"
+     },
+     {
+      "type": "text",
+      "text": "I will search",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Grep",
+      "toolCallId": "c1",
+      "toolName": "Grep",
+      "input": {},
+      "state": "output-available",
+      "output": "hit",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "tool-Read",
+      "toolCallId": "c2",
+      "toolName": "Read",
+      "input": {},
+      "state": "output-error",
+      "errorText": "No result was recorded for this tool call (the turn ended before its output reached Alma).",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "reasoning",
+      "text": "think",
+      "state": "done",
+      "parentToolCallId": "task1"
+     },
+     {
+      "type": "text",
+      "text": "found it",
+      "state": "done",
+      "parentToolCallId": "task1"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ },
+ {
+  "name": "error-mid-stream",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "text",
+      "text": "partial",
+      "state": "streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "text",
+      "text": "partial",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "q",
+      "toolName": "Bash",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "text",
+      "text": "partial",
+      "state": "done"
+     },
+     {
+      "type": "tool-Bash",
+      "toolCallId": "q",
+      "toolName": "Bash",
+      "input": {},
+      "state": "input-streaming"
+     }
+    ]
+   }
+  ],
+  "onError": 2,
+  "error": "boom"
+ },
+ {
+  "name": "abort",
+  "yields": [
+   {
+    "role": "assistant",
+    "parts": [
+     {
+      "type": "text",
+      "text": "x",
+      "state": "streaming"
+     }
+    ]
+   }
+  ],
+  "onError": 0,
+  "error": null
+ }
+]

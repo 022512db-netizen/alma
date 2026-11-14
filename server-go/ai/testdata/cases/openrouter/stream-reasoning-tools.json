@@ -1,0 +1,138 @@
+{
+  "mode": "stream",
+  "modelId": "anthropic/claude-sonnet-4",
+  "settings": {
+    "apiKey": "or-test",
+    "appName": "Alma",
+    "appUrl": "https://alma.now",
+    "headers": {
+      "X-Trace": "1"
+    },
+    "compatibility": "strict"
+  },
+  "chatSettings": {
+    "reasoning": {
+      "effort": "high"
+    },
+    "usage": {
+      "include": true
+    },
+    "parallelToolCalls": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather in Paris and Rome?"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.2,
+    "maxOutputTokens": 300,
+    "includeRawChunks": true,
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        },
+        "providerOptions": {
+          "openrouter": {
+            "eager_input_streaming": true
+          }
+        }
+      },
+      {
+        "type": "provider",
+        "id": "openrouter.web_search",
+        "name": "web_search",
+        "args": {
+          "maxResults": 3,
+          "searchPrompt": "x"
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "auto"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"gen-1\", \"provider\": \"Anthropic\", \"model\": \"",
+      "anthropic/claude-sonnet-4\", \"object\": \"chat.completion.ch",
+      "unk\", \"created\": 1700000600, \"choices\": [{\"index\": 0, \"de",
+      "lta\": {\"role\": \"assistant\", \"content\": \"\", \"reasoning\": \"",
+      "Need\", \"reasoning_details\": [{\"type\": \"reasoning.text\", \"",
+      "text\": \"Need\", \"format\": \"anthropic-claude-v1\", \"index\": ",
+      "0, \"extra\": 1}]}, \"finish_reason\": null}]}\n\ndata: {\"id\": ",
+      "\"gen-1\", \"provider\": \"Anthropic\", \"model\": \"anthropic/cla",
+      "ude-sonnet-4\", \"object\": \"chat.completion.chunk\", \"create",
+      "d\": 1700000600, \"choices\": [{\"index\": 0, \"delta\": {\"reaso",
+      "ning\": \" tools.\", \"reasoning_details\": [{\"type\": \"reasoni",
+      "ng.text\", \"text\": \" tools.\", \"signature\": \"sig-1\", \"index",
+      "\": 0}]}, \"finish_reason\": null}]}\n\ndata: {\"id\": \"gen-1\", ",
+      "\"provider\": \"Anthropic\", \"model\": \"anthropic/claude-sonne",
+      "t-4\", \"object\": \"chat.completion.chunk\", \"created\": 17000",
+      "00600, \"choices\": [{\"index\": 0, \"delta\": {\"reasoning_deta",
+      "ils\": [{\"type\": \"reasoning.encrypted\", \"data\": \"ENC\", \"id",
+      "\": \"enc-1\"}, {\"type\": \"reasoning.bogus\", \"x\": 1}]}, \"fini",
+      "sh_reason\": null}]}\n\ndata: {\"id\": \"gen-1\", \"provider\": \"A",
+      "nthropic\", \"model\": \"anthropic/claude-sonnet-4\", \"object\"",
+      ": \"chat.completion.chunk\", \"created\": 1700000600, \"choice",
+      "s\": [{\"index\": 0, \"delta\": {\"content\": \"Checking \"}, \"fin",
+      "ish_reason\": null}]}\n\ndata: {\"id\": \"gen-1\", \"provider\": \"",
+      "Anthropic\", \"model\": \"anthropic/claude-sonnet-4\", \"object",
+      "\": \"chat.completion.chunk\", \"created\": 1700000600, \"choic",
+      "es\": [{\"index\": 0, \"delta\": {\"content\": \"both.\"}, \"finish",
+      "_reason\": null}]}\n\ndata: {\"id\": \"gen-1\", \"provider\": \"Ant",
+      "hropic\", \"model\": \"anthropic/claude-sonnet-4\", \"object\": ",
+      "\"chat.completion.chunk\", \"created\": 1700000600, \"choices\"",
+      ": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"id",
+      "\": \"call_1\", \"type\": \"function\", \"function\": {\"name\": \"we",
+      "ather\", \"arguments\": \"{\\\"city\\\":\\\"Paris\\\"}\"}}]}, \"finish_",
+      "reason\": null}]}\n\ndata: {\"id\": \"gen-1\", \"provider\": \"Anth",
+      "ropic\", \"model\": \"anthropic/claude-sonnet-4\", \"object\": \"",
+      "chat.completion.chunk\", \"created\": 1700000600, \"choices\":",
+      " [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 1, \"id\"",
+      ": \"call_2\", \"type\": \"function\", \"function\": {\"name\": \"wea",
+      "ther\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}\n\ndat",
+      "a: {\"id\": \"gen-1\", \"provider\": \"Anthropic\", \"model\": \"ant",
+      "hropic/claude-sonnet-4\", \"object\": \"chat.completion.chunk",
+      "\", \"created\": 1700000600, \"choices\": [{\"index\": 0, \"delta",
+      "\": {\"tool_calls\": [{\"index\": 1, \"function\": {\"arguments\":",
+      " \"{\\\"city\\\":\"}}]}, \"finish_reason\": null}]}\n\ndata: {\"id\":",
+      " \"gen-1\", \"provider\": \"Anthropic\", \"model\": \"anthropic/cl",
+      "aude-sonnet-4\", \"object\": \"chat.completion.chunk\", \"creat",
+      "ed\": 1700000600, \"choices\": [{\"index\": 0, \"delta\": {\"tool",
+      "_calls\": [{\"index\": 1, \"function\": {\"arguments\": \"\\\"Rome\\",
+      "\"}\"}}]}, \"finish_reason\": null}]}\n\ndata: {\"id\": \"gen-1\", ",
+      "\"provider\": \"Anthropic\", \"model\": \"anthropic/claude-sonne",
+      "t-4\", \"object\": \"chat.completion.chunk\", \"created\": 17000",
+      "00600, \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reas",
+      "on\": \"stop\"}]}\n\ndata: {\"id\": \"gen-1\", \"provider\": \"Anthro",
+      "pic\", \"model\": \"anthropic/claude-sonnet-4\", \"object\": \"ch",
+      "at.completion.chunk\", \"created\": 1700000600, \"choices\": [",
+      "], \"usage\": {\"prompt_tokens\": 50, \"completion_tokens\": 30",
+      ", \"total_tokens\": 80, \"cost\": 0.0012, \"prompt_tokens_deta",
+      "ils\": {\"cached_tokens\": 20, \"cache_write_tokens\": 5}, \"co",
+      "mpletion_tokens_details\": {\"reasoning_tokens\": 10}, \"cost",
+      "_details\": {\"upstream_inference_cost\": 0.001}}}\n\ndata: [D",
+      "ONE]\n\n"
+    ]
+  }
+}

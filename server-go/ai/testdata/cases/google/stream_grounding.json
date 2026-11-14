@@ -1,0 +1,59 @@
+{
+  "mode": "stream",
+  "modelId": "gemini-2.5-flash",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Search"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "provider",
+        "id": "google.google_search",
+        "name": "google_search",
+        "args": {}
+      },
+      {
+        "type": "provider",
+        "id": "google.url_context",
+        "name": "url_context",
+        "args": {}
+      },
+      {
+        "type": "provider",
+        "id": "google.vertex_rag_store",
+        "name": "rag",
+        "args": {
+          "ragCorpus": "projects/p/corpora/c",
+          "topK": 3
+        }
+      }
+    ],
+    "providerOptions": {
+      "google": {
+        "retrievalConfig": {
+          "latLng": {
+            "latitude": 1.5,
+            "longitude": 2
+          }
+        },
+        "serviceTier": "flex",
+        "sharedRequestType": "priority"
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"Hello\"}]}, \"groundingMetadata\": {\"webSearchQueries\": [\"q1\"], \"searchEntryPoint\": {\"renderedContent\": \"<div/>\"}, \"groundingChunks\": [{\"web\": {\"uri\": \"https://a.example.com/x\", \"title\": \"A\"}}, {\"web\": {\"uri\": \"https://b.example.com/y\"}}], \"groundingSupports\": [{\"segment\": {\"startIndex\": 0, \"endIndex\": 5, \"text\": \"Hello\"}, \"groundingChunkIndices\": [0], \"confidenceScores\": [0.9]}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \" there\"}]}, \"groundingMetadata\": {\"groundingChunks\": [{\"web\": {\"uri\": \"https://a.example.com/x\", \"title\": \"A\"}}, {\"maps\": {\"uri\": \"https://maps.example.com/p\", \"title\": \"Place\", \"placeId\": \"p1\"}}]}, \"urlContextMetadata\": {\"urlMetadata\": [{\"retrievedUrl\": \"https://u.example.com/\", \"urlRetrievalStatus\": \"URL_RETRIEVAL_STATUS_SUCCESS\"}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"text\": \".\"}]}, \"finishReason\": \"STOP\", \"safetyRatings\": [{\"category\": \"HARM_CATEGORY_HARASSMENT\", \"probability\": \"NEGLIGIBLE\"}]}], \"usageMetadata\": {\"promptTokenCount\": 3, \"candidatesTokenCount\": 3, \"totalTokenCount\": 6}}\n\n"
+    ]
+  }
+}

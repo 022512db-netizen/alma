@@ -1,0 +1,100 @@
+{
+  "mode": "generate",
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    },
+    "queryParams": {
+      "api-version": "2024-01-01",
+      "b": "x y"
+    },
+    "extractor": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "topK": 5,
+    "topP": 0.9,
+    "presencePenalty": 0.1,
+    "frequencyPenalty": 0.2,
+    "providerOptions": {
+      "openaiCompatible": {
+        "user": "u-1",
+        "reasoningEffort": "low",
+        "textVerbosity": "high"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "g1",
+      "object": "chat.completion",
+      "created": 1700000123,
+      "model": "m-1-2024",
+      "system_fingerprint": "fp_g",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "{\"a\":1}",
+            "reasoning_content": "because",
+            "tool_calls": [
+              {
+                "id": "call_g",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Oslo\"}"
+                },
+                "extra_content": {
+                  "google": {
+                    "thought_signature": "sig-g"
+                  }
+                }
+              }
+            ]
+          },
+          "finish_reason": "content_filter"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 30,
+        "completion_tokens": 12,
+        "total_tokens": 42,
+        "prompt_tokens_details": {
+          "cached_tokens": 10
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 4,
+          "accepted_prediction_tokens": 3,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+three steers during a live turn
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws message_added user <id7> parent=<id5> steering
+  ws message_added user <id9> parent=<id7> steering
+  ws message_added user <id11> parent=<id9> steering
+  ws message_added assistant <id13> parent=<id11>
+  ws generation_completed assistant=<id13> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-b27-base
+  row assistant <id5> stopped=- parts=[text:done] text=a slow answer that streams for a while
+  row user <id7> stopped=- parts=[text] text=ct-b27-steer one
+  row user <id9> stopped=- parts=[text] text=ct-b27-steer two
+  row user <id11> stopped=- parts=[text] text=ct-b27-steer three
+  row assistant <id13> stopped=- parts=[text:done] text=steered reply
+  activePath=[<id3> <id5> <id7> <id9> <id11> <id13>]
+retry during a live turn
+  ws thread_generating true
+  ws message_added assistant <id18> parent=<id20>
+  ws generation_completed assistant=<id18> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id20> stopped=- parts=[text] text=ct-b27-retry-held
+  row assistant <id18> stopped=- parts=[text:done] text=retry reply
+  activePath=[<id20> <id18>]
+  savedTails[<id16>]=[]
+regenerate during a live turn
+  ws thread_generating true
+  ws message_added assistant <id25> parent=<id27>
+  ws generation_completed assistant=<id25> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id27> stopped=- parts=[text] text=ct-b27-regenerate-held
+  row assistant <id25> stopped=- parts=[text:done] text=regenerate reply
+  activePath=[<id27> <id25>]
+  savedTails[<id23>]=[]
+snapshot while the main thread generates: listed=true
+send to the busy personal main thread
+  fork row <id30> parent=<id32> steering=true personalBusy=true
+  row user <id34> stopped=- parts=[text] text=ct-b27-main-held
+  row assistant <id32> stopped=true parts=[text:done] text=held reply
+  row user <id30> stopped=- parts=[text] text=ct-b27-fork question
+  row assistant <id36> stopped=true parts=[text] text=side answer
+  activePath=[<id34> <id32> <id30> <id36>]
+idle snapshot: main thread listed=false

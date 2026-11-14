@@ -1,0 +1,181 @@
+== custom openai-chat
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+== custom openai-chat picked model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-picked"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-picked"}
+== openai
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-openai"}
+upstream POST /v1/responses
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"input":[{"content":[{"text":"Hi","type":"input_text"}],"role":"user"}],"max_output_tokens":16,"model":"mock-b43-openai"}
+== openai picked model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-picked"}
+upstream POST /v1/responses
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"input":[{"content":[{"text":"Hi","type":"input_text"}],"role":"user"}],"max_output_tokens":16,"model":"mock-b43-picked"}
+== anthropic
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-anthropic"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Anthropic-Beta: interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"mock-b43-anthropic"}
+== anthropic picked model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-picked"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Anthropic-Beta: interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"mock-b43-picked"}
+== custom anthropic
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-ca"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"mock-b43-ca"}
+== custom anthropic picked model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-picked"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"mock-b43-picked"}
+== custom openai-responses
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-cr"}
+upstream POST /v1/responses
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"input":[{"content":[{"text":"Hi","type":"input_text"}],"role":"user"}],"max_output_tokens":16,"model":"mock-b43-cr"}
+== custom openai-responses picked model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-picked"}
+upstream POST /v1/responses
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"input":[{"content":[{"text":"Hi","type":"input_text"}],"role":"user"}],"max_output_tokens":16,"model":"mock-b43-picked"}
+== anthropic default model
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"claude-3-5-haiku-latest"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Anthropic-Beta: interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"claude-3-5-haiku-latest"}
+== empty modelId
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+== missing provider
+status 404
+body {"error":"Provider not found"}
+== no api key
+status 400
+body {"error":"API key is required"}
+== upstream 400
+status 200
+body {"success":false,"error":"ct-b43 refused","latencyMs":<ms>,"modelId":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+== upstream 400 anthropic
+status 200
+body {"success":false,"error":"ct-b43 refused","latencyMs":<ms>,"modelId":"mock-b43-anthropic"}
+upstream POST /v1/messages
+upstream header X-Api-Key: ct-key
+upstream header Anthropic-Version: 2023-06-01
+upstream header Anthropic-Beta: interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":[{"text":"Hi","type":"text"}],"role":"user"}],"model":"mock-b43-anthropic"}
+== upstream 503 retried
+status 200
+body {"success":false,"error":"Failed after 3 attempts. Last error: AI_APICallError: ct-b43 busy","latencyMs":<ms>,"modelId":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":"mock-b43-chat"}
+== google
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":"mock-b43-gemini"}
+upstream POST /v1beta/models/mock-b43-gemini:generateContent
+upstream header Content-Type: application/json
+upstream body {"contents":[{"parts":[{"text":"Hi"}],"role":"user"}],"generationConfig":{"maxOutputTokens":16}}
+== plugin provider
+status 400
+body {"error":"Plugin provider not authenticated"}
+== numeric modelId
+status 200
+body {"success":true,"latencyMs":<ms>,"modelId":5}
+upstream POST /v1/chat/completions
+upstream header Authorization: Bearer ct-key
+upstream header Content-Type: application/json
+upstream body {"max_tokens":16,"messages":[{"content":"Hi","role":"user"}],"model":5}

@@ -1,0 +1,503 @@
+package herdr
+
+// B88: restarting the agent in a pane (electron/herdr/restart.ts): quit it,
+// then open the same session again with the flags it was started with.
+
+import (
+	"log"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+type flagTable struct {
+	value, variadic, boolean, dropBool, dropValue, dropSub []string
+}
+
+var restartFlags = map[string]flagTable{
+	"claude": {
+		value:     []string{"--model", "--permission-mode", "--settings", "--agent", "--agents", "--append-system-prompt", "--system-prompt", "--fallback-model", "--setting-sources", "--plugin-dir", "--output-format", "--input-format", "--max-turns", "--name"},
+		variadic:  []string{"--add-dir", "--mcp-config", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--betas", "--tools"},
+		boolean:   []string{"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--verbose", "--ide", "--chrome", "--no-chrome", "--strict-mcp-config", "--debug"},
+		dropBool:  []string{"-c", "--continue", "--fork-session", "-p", "--print"},
+		dropValue: []string{"--session-id"},
+	},
+	"codex": {
+		value:     []string{"-m", "--model", "-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd", "--local-provider"},
+		variadic:  []string{"--add-dir", "-i", "--image", "--enable", "--disable"},
+		boolean:   []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss", "--no-alt-screen"},
+		dropBool:  []string{"--last", "--all"},
+		dropValue: []string{},
+		dropSub:   []string{"resume", "fork"},
+	},
+	"pi": {
+		value:     []string{"--provider", "--model", "--api-key", "--system-prompt", "--append-system-prompt", "--thinking", "--session-dir", "--mode", "-n", "--name", "--tools", "--extension", "-e"},
+		variadic:  []string{"--models"},
+		boolean:   []string{"--no-tools", "--no-extensions", "--offline", "--verbose"},
+		dropBool:  []string{"-c", "--continue", "--no-session"},
+		dropValue: []string{"--session", "--session-id", "--fork"},
+	},
+}
+
+func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
+
+// keptFlags is the command line's flags but the session it opened and a
+// first prompt.
+func keptFlags(agent string, argv []string) []string {
+	t := restartFlags[agent]
+	self := -1
+	for i, a := range argv {
+		if a[strings.LastIndexByte(a, '/')+1:] == agent {
+			self = i
+			break
+		}
+	}
+	var words []string
+	if self >= 0 {
+		words = argv[self+1:]
+	}
+	out := []string{}
+	isFlag := func(w string) bool { return strings.HasPrefix(w, "-") && w != "-" }
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		if w == "--" {
+			break
+		}
+		if !isFlag(w) {
+			if slices.Contains(t.dropSub, w) {
+				for i+1 < len(words) && !isFlag(words[i+1]) {
+					i++
+				}
+			}
+			continue
+		}
+		name, inline := w, false
+		if k := strings.IndexByte(w, '='); k >= 0 {
+			name, inline = w[:k], true
+		}
+		if name == "-r" || name == "--resume" {
+			if !inline && i+1 < len(words) && !isFlag(words[i+1]) {
+				i++
+			}
+			continue
+		}
+		if slices.Contains(t.dropBool, name) {
+			continue
+		}
+		if slices.Contains(t.dropValue, name) {
+			if !inline {
+				i++
+			}
+			continue
+		}
+		out = append(out, w)
+		if inline || slices.Contains(t.boolean, name) {
+			continue
+		}
+		if slices.Contains(t.variadic, name) {
+			for i+1 < len(words) && !isFlag(words[i+1]) {
+				i++
+				out = append(out, words[i])
+			}
+		} else if slices.Contains(t.value, name) || (i+1 < len(words) && !isFlag(words[i+1])) {
+			if i+1 < len(words) {
+				i++
+				out = append(out, words[i])
+			}
+		}
+	}
+	return out
+}
+
+func resumeArgs(agent string, flags []string, session string) []string {
+	out := append([]string{}, flags...)
+	switch agent {
+	case "codex":
+		return append(out, "resume", session)
+	case "pi":
+		return append(out, "--session", session)
+	}
+	return append(out, "--resume", session)
+}
+
+// paneInfo is pane.get's pane. A nil string is null or undefined.
+type paneInfo struct {
+	agent, sessionAgent, session, foregroundCwd *string
+}
+
+type procEntry struct {
+	pid  float64
+	argv []string
+	cwd  string
+}
+
+// procInfo is pane.process_info's answer; a nil number is undefined.
+type procInfo struct {
+	shell, group *float64
+	procs        []procEntry
+}
+
+func strPtr(v any) (*string, bool) {
+	switch x := v.(type) {
+	case nil:
+		return nil, true
+	case string:
+		return &x, true
+	}
+	return nil, false
+}
+
+// parsePane is `r?.pane` of pane.get; strict says the shape must be the one
+// restart.ts expects (ok false otherwise), else other types read as absent.
+func parsePane(v any, strict bool) (p *paneInfo, ok bool) {
+	o, isObj := jsonx.AsObject(v)
+	if !isObj {
+		return nil, v == nil || !strict || isPrimitive(v)
+	}
+	pv := o.Val("pane")
+	if pv == nil {
+		return nil, true
+	}
+	po, isObj := jsonx.AsObject(pv)
+	if !isObj {
+		return nil, !strict
+	}
+	p = &paneInfo{}
+	good := true
+	get := func(o *jsonx.Object, k string) *string {
+		s, ok := strPtr(o.Val(k))
+		if !ok {
+			good = false
+		}
+		return s
+	}
+	p.agent = get(po, "agent")
+	p.foregroundCwd = get(po, "foreground_cwd")
+	switch as := po.Val("agent_session").(type) {
+	case nil:
+	case *jsonx.Object:
+		p.sessionAgent = get(as, "agent")
+		p.session = get(as, "value")
+	default:
+		good = false
+	}
+	return p, good || !strict
+}
+
+func isPrimitive(v any) bool {
+	switch v.(type) {
+	case string, float64, bool:
+		return true
+	}
+	return false
+}
+
+func numPtr(o *jsonx.Object, k string) (*float64, bool) {
+	v, has := o.Get(k)
+	if !has {
+		return nil, true
+	}
+	if n, ok := v.(float64); ok {
+		return &n, true
+	}
+	return nil, false
+}
+
+// parseProc is `r?.process_info` of pane.process_info, as parsePane.
+func parseProc(v any, strict bool) (*procInfo, bool) {
+	o, isObj := jsonx.AsObject(v)
+	if !isObj {
+		return nil, v == nil || !strict || isPrimitive(v)
+	}
+	pv, has := o.Get("process_info")
+	if !has {
+		return nil, true
+	}
+	po, isObj := jsonx.AsObject(pv)
+	if !isObj {
+		return nil, (pv == nil || isPrimitive(pv)) || !strict
+	}
+	p := &procInfo{}
+	var ok1, ok2 bool
+	p.shell, ok1 = numPtr(po, "shell_pid")
+	p.group, ok2 = numPtr(po, "foreground_process_group_id")
+	good := ok1 && ok2
+	switch fp := po.Val("foreground_processes").(type) {
+	case nil:
+	case []any:
+		for _, e := range fp {
+			eo, isObj := jsonx.AsObject(e)
+			if !isObj {
+				good = false
+				continue
+			}
+			var pe procEntry
+			if n, ok := eo.Val("pid").(float64); ok {
+				pe.pid = n
+			} else {
+				good = false
+				pe.pid = math.NaN()
+			}
+			switch a := eo.Val("argv").(type) {
+			case nil:
+			case []any:
+				for _, w := range a {
+					if s, ok := w.(string); ok {
+						pe.argv = append(pe.argv, s)
+					} else {
+						good = false
+					}
+				}
+			default:
+				good = false
+			}
+			switch c := eo.Val("cwd").(type) {
+			case nil:
+			case string:
+				pe.cwd = c
+			default:
+				good = false
+			}
+			p.procs = append(p.procs, pe)
+		}
+	default:
+		good = false
+	}
+	return p, good || !strict
+}
+
+func eqNum(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+const (
+	quitGraceMS    = 5_000
+	killGraceMS    = 3_000
+	pollMS         = 250
+	startTimeoutMS = 60_000
+	settleMS       = 5_000
+)
+
+func (h *hubSession) paneGet(pane string, strict bool) (*paneInfo, error) {
+	v, _, err := h.call("pane.get", paneParams(pane, "pane_id", pane), 0)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := parsePane(v, strict)
+	if !ok {
+		return nil, errHubDefer
+	}
+	return p, nil
+}
+
+func (h *hubSession) processInfo(pane string, strict bool) (*procInfo, error) {
+	v, _, err := h.call("pane.process_info", paneParams(pane, "pane_id", pane), 0)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := parseProc(v, strict)
+	if !ok {
+		return nil, errHubDefer
+	}
+	return p, nil
+}
+
+// restartAgent quits the agent in pane and opens its session again, then
+// sends thenPrompt ("" for none). The session id is what it answers.
+func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
+	pane, err := h.paneGet(paneID, true)
+	if err != nil {
+		return "", err
+	}
+	if pane == nil {
+		return "", rpcErr("pane_not_found", "no such pane")
+	}
+	agentPtr := pane.sessionAgent
+	if agentPtr == nil {
+		agentPtr = pane.agent
+	}
+	if agentPtr == nil || !isResumable(*agentPtr) {
+		name := "this agent"
+		if agentPtr != nil {
+			name = *agentPtr
+		}
+		return "", rpcErr("unsupported_agent", name+" can't be restarted from here")
+	}
+	agent := *agentPtr
+	if pane.session == nil || *pane.session == "" {
+		return "", rpcErr("no_agent_session", "the agent has no session to open again")
+	}
+	session := *pane.session
+
+	proc, err := h.processInfo(paneID, true)
+	if err != nil {
+		return "", err
+	}
+	var group, shell *float64
+	var leader *procEntry
+	if proc != nil {
+		group, shell = proc.group, proc.shell
+		for i := range proc.procs {
+			if group != nil && proc.procs[i].pid == *group {
+				leader = &proc.procs[i]
+				break
+			}
+		}
+	}
+	var argv []string
+	cwd := ""
+	pid := "?"
+	if leader != nil {
+		argv, cwd, pid = leader.argv, leader.cwd, jsonx.FormatNumber(leader.pid)
+	}
+	flags := keptFlags(agent, argv)
+	log.Printf("[herdr] restart %s: %s %s pid=%s flags=%s", paneID, agent, session, pid, jsonx.MarshalString(strs(flags)))
+
+	if group != nil && *group != 0 && !eqNum(group, shell) {
+		if err := h.quit(paneID, *group, shell); err != nil {
+			return "", err
+		}
+	}
+
+	var now *paneInfo
+	for waited := 0; ; waited += pollMS {
+		if now, err = h.paneGet(paneID, false); err != nil {
+			return "", err
+		}
+		if now == nil || now.agent == nil || *now.agent == "" || waited >= settleMS {
+			break
+		}
+		h.s.pause(pollMS)
+	}
+	if cwd != "" && now != nil && now.foregroundCwd != nil && *now.foregroundCwd != "" && *now.foregroundCwd != cwd {
+		cd := "cd -- '" + strings.ReplaceAll(cwd, "'", `'\''`) + "'"
+		if _, _, err := h.call("pane.send_text", paneParams(paneID, "text", cd), 0); err != nil {
+			return "", err
+		}
+		if _, _, err := h.call("pane.send_keys", paneParams(paneID, "keys", keysOf("enter")), 0); err != nil {
+			return "", err
+		}
+	}
+
+	name := agent + "-" + h.s.randHex()
+	start := jsonx.NewObject()
+	start.Set("name", name)
+	start.Set("kind", agent)
+	start.Set("pane_id", paneID)
+	start.Set("args", strs(resumeArgs(agent, flags, session)))
+	start.Set("timeout_ms", float64(startTimeoutMS))
+	for attempt := 1; ; attempt++ {
+		_, _, err := h.call("agent.start", start, startTimeoutMS+10_000)
+		if err == nil {
+			break
+		}
+		e, js := err.(*hubError)
+		if !js {
+			return "", err
+		}
+		if attempt < 4 && notAvailableShell.MatchString(e.message) {
+			h.s.pause(1000)
+			continue
+		}
+		return "", rpcErr("start_failed", e.message)
+	}
+	log.Printf("[herdr] restart %s: %s is back", paneID, agent)
+
+	if thenPrompt != "" {
+		for waited := 0; ; waited += 500 {
+			p := jsonx.NewObject()
+			p.Set("target", name)
+			p.Set("text", thenPrompt)
+			_, _, err := h.call("agent.prompt", p, 0)
+			if err == nil {
+				break
+			}
+			e, js := err.(*hubError)
+			if !js || !e.isCode("agent_not_ready") || waited >= settleMS {
+				return "", err
+			}
+			h.s.pause(500)
+		}
+	}
+	after, err := h.paneGet(paneID, false)
+	if err != nil {
+		return "", err
+	}
+	if after != nil && after.session != nil {
+		return *after.session, nil
+	}
+	return session, nil
+}
+
+// quit is Esc, then Ctrl-C twice (how Claude, Codex and pi all quit), and
+// the process group killed if it won't.
+func (h *hubSession) quit(pane string, group float64, shell *float64) error {
+	gone := func() (bool, error) {
+		p, err := h.processInfo(pane, false)
+		if err != nil {
+			if _, js := err.(*hubError); js {
+				return false, nil
+			}
+			return false, err
+		}
+		if p == nil {
+			return false, nil
+		}
+		sh := p.shell
+		if sh == nil {
+			sh = shell
+		}
+		return eqNum(p.group, sh) || p.group == nil || *p.group != group, nil
+	}
+	waitGone := func(ms int) (bool, error) {
+		for waited := 0; waited < ms; waited += pollMS {
+			if g, err := gone(); err != nil || g {
+				return g, err
+			}
+			h.s.pause(pollMS)
+		}
+		return gone()
+	}
+	keys := func(k string) error {
+		_, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf(k)), 0)
+		if _, js := err.(*hubError); js {
+			return nil
+		}
+		return err
+	}
+	steps := []func() error{
+		func() error { return keys("esc") },
+		func() error { h.s.pause(300); return keys("ctrl+c") },
+		func() error { h.s.pause(200); return keys("ctrl+c") },
+	}
+	for _, st := range steps {
+		if err := st(); err != nil {
+			return err
+		}
+	}
+	if g, err := waitGone(quitGraceMS / 2); err != nil || g {
+		return err
+	}
+	if err := keys("ctrl+c"); err != nil {
+		return err
+	}
+	h.s.pause(200)
+	if err := keys("ctrl+c"); err != nil {
+		return err
+	}
+	if g, err := waitGone(quitGraceMS / 2); err != nil || g {
+		return err
+	}
+	for _, sig := range []string{"SIGTERM", "SIGKILL"} {
+		h.s.killGroup(group, sig)
+		if g, err := waitGone(killGraceMS); err != nil || g {
+			return err
+		}
+	}
+	return rpcErr("quit_timeout", "the agent didn't quit")
+}

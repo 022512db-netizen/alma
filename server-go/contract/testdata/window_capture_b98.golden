@@ -1,0 +1,19 @@
+no host: 500 {"error":"Alma main window is not available"}
+register http://localhost.: 400 {"error":"the capture host must be an http loopback URL"}
+register http://0x7f.1.2: 400 {"error":"the capture host must be an http loopback URL"}
+register http://[::2]:9: 400 {"error":"the capture host must be an http loopback URL"}
+register HTTPS://127.0.0.1: 400 {"error":"the capture host must be an http loopback URL"}
+register http://127.0.0.1.5.6.7: 400 {"error":"invalid url"}
+register http://4294967296: 400 {"error":"invalid url"}
+register: 200 {"success":true}
+enoent: 500 {"error":"ENOENT: no such file or directory, open '<dir>/no/x.png'"}
+eisdir: 500 {"error":"EISDIR: illegal operation on a directory, open '<dir>'"}
+enotdir: 500 {"error":"ENOTDIR: not a directory, open '<dir>/f/x.png'"}
+default name: 200 {"path":"<tmp>/<stamp>","bytes":18}
+host 500 {"error":"Screen Recording is off"}: 500 {"error":"Screen Recording is off"}
+host 503 {"error":""}: 500 {"error":"Window capture failed (503)"}
+host 502 not json: 500 {"error":"Window capture failed (502)"}
+host 500 ﻿{"error":7}: 500 {"error":"7"}
+host 500 {"error":[]}: 500 {"error":"Window capture failed"}
+host 404 null: 500 {"error":"Window capture failed (404)"}
+host 500 {"error":{"a":1}}: 500 {"error":"[object Object]"}

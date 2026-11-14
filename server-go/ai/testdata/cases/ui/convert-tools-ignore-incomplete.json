@@ -1,0 +1,243 @@
+{
+  "mode": "convert",
+  "tools": {
+    "weather": {
+      "description": "w",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "ignoreIncompleteToolCalls": true,
+  "messages": [
+    {
+      "id": "a",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t0",
+          "state": "input-streaming",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t1",
+          "state": "input-available",
+          "input": {
+            "city": "B"
+          },
+          "callProviderMetadata": {
+            "p": {
+              "m": 1
+            }
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t2",
+          "state": "output-available",
+          "input": {
+            "city": "C"
+          },
+          "output": {
+            "t": 3
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t3",
+          "state": "output-available",
+          "input": {
+            "city": "D"
+          },
+          "output": "sunny"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t4",
+          "state": "output-error",
+          "rawInput": "{bad",
+          "errorText": "parse failed"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t5",
+          "state": "output-error",
+          "input": {
+            "city": "E"
+          },
+          "errorText": "boom"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t6",
+          "state": "approval-requested",
+          "input": {
+            "city": "F"
+          },
+          "approval": {
+            "id": "a6"
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t7",
+          "state": "approval-responded",
+          "input": {
+            "city": "G"
+          },
+          "approval": {
+            "id": "a7",
+            "approved": true
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t8",
+          "state": "approval-responded",
+          "input": {
+            "city": "H"
+          },
+          "approval": {
+            "id": "a8",
+            "approved": false,
+            "reason": "nope"
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t9",
+          "state": "output-denied",
+          "input": {
+            "city": "I"
+          },
+          "approval": {
+            "id": "a9",
+            "approved": false,
+            "reason": "denied!"
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t10",
+          "state": "output-denied",
+          "input": {
+            "city": "J"
+          },
+          "approval": {
+            "id": "a10",
+            "approved": false
+          }
+        },
+        {
+          "type": "dynamic-tool",
+          "toolName": "dyn",
+          "toolCallId": "t11",
+          "state": "output-available",
+          "input": {
+            "q": 1
+          },
+          "output": [
+            1,
+            2
+          ],
+          "callProviderMetadata": {
+            "p": {
+              "d": 1
+            }
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "t12",
+          "state": "output-available",
+          "input": {
+            "q": "x"
+          },
+          "output": {
+            "hits": 1
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "c": 1
+            }
+          },
+          "resultProviderMetadata": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "t13",
+          "state": "output-error",
+          "input": {
+            "q": "y"
+          },
+          "errorText": "srv",
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "c": 2
+            }
+          }
+        },
+        {
+          "type": "tool-search",
+          "toolCallId": "t14",
+          "state": "approval-responded",
+          "input": {
+            "q": "z"
+          },
+          "providerExecuted": true,
+          "approval": {
+            "id": "a14",
+            "approved": true,
+            "reason": "ok",
+            "isAutomatic": true,
+            "signature": "sg"
+          }
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t15",
+          "state": "output-available",
+          "input": {
+            "city": "K"
+          },
+          "output": null,
+          "preliminary": true
+        },
+        {
+          "type": "text",
+          "text": "after tools"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "t16",
+          "state": "output-available",
+          "input": {
+            "city": "L"
+          },
+          "output": 7
+        }
+      ]
+    }
+  ]
+}

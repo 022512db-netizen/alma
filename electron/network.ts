@@ -471,6 +471,22 @@ export async function warmSystemProxy(target: string): Promise<void> {
     }
 }
 
+/**
+ * go-bridge(turns) B10: the system proxy SystemProxyDispatcher would route a
+ * request to `target` through (a proxy URL, or null to go direct), from the
+ * same per-host cache. A Go turn's provider fetch asks this through
+ * /__alma_go/turn/resolve-proxy, so both processes pick the same hop.
+ */
+export async function resolveSystemProxyFor(target: string): Promise<string | null> {
+    const url = httpEquivalent(target);
+    if (!url || isLoopbackHost(url.hostname)) return null;
+    const cached = systemProxyCache.get(url.hostname);
+    if (cached && Date.now() - cached.at < SYSTEM_PROXY_TTL_MS) return cached.uri;
+    const uri = await resolveSystemProxy(url.origin);
+    systemProxyCache.set(url.hostname, { uri, at: Date.now() });
+    return uri;
+}
+
 export function getCachedSystemProxy(host: string): ProxySettings | undefined {
     const entry = systemProxyCache.get(host);
     // Answered from the old entry, refreshed for the next call: a socket-only
@@ -1340,15 +1356,46 @@ function stopDebugLog() {
     }
 }
 
+// go-bridge(turns): B4 — a Go-driven turn reads its provider's SSE in the Go
+// process; it sends the raw lines here (emitSSEDebug) only while someone is
+// listening, so it is told when that changes.
+const _sseDebugActiveHooks = new Set<(active: boolean) => void>();
+
+/** Whether emitSSEDebug currently goes anywhere (the debug panel is open). */
+export function isSSEDebugActive(): boolean {
+    return _sseDebugLogStream !== null || _sseDebugListeners.size > 0;
+}
+
+/** Called with isSSEDebugActive() whenever it may have changed; returns the unsubscribe. */
+export function onSSEDebugActiveChange(hook: (active: boolean) => void): () => void {
+    _sseDebugActiveHooks.add(hook);
+    return () => {
+        _sseDebugActiveHooks.delete(hook);
+    };
+}
+
+function notifySSEDebugActive() {
+    const active = isSSEDebugActive();
+    for (const hook of _sseDebugActiveHooks) {
+        try {
+            hook(active);
+        } catch {
+            /* one hook must not stop the others */
+        }
+    }
+}
+
 export function onSSEDebugEvent(listener: SSEDebugListener): () => void {
     _sseDebugListeners.add(listener);
     startDebugLog();
+    notifySSEDebugActive();
     return () => {
         _sseDebugListeners.delete(listener);
         // Stop file logging when no listeners remain (debug panel closed)
         if (_sseDebugListeners.size === 0) {
             stopDebugLog();
         }
+        notifySSEDebugActive();
     };
 }
 

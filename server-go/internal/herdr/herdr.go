@@ -1,0 +1,567 @@
+// Package herdr is the Go port of herdr's file routes (registerHerdrRoutes
+// in electron/herdr/index.ts): POST /api/herdr/upload (the phone's images
+// and files, whole or in parts), GET /api/herdr/file (an image an agent
+// names by absolute path) and GET /api/herdr/image/:name (an image the
+// transcript stored). They touch only files under <userData>/herdr and the
+// image folders an agent may name.
+//
+// B33: POST /api/herdr/rpc checks the method here (400, and 403 for what
+// the phone may not call) and has Node's herdr service make the call
+// (rpc.go). The mutes are Go's since B77 (mutes.go); the herdr WebSockets
+// belong to Node's hub.
+//
+// B83: GET /api/herdr/chat and /api/herdr/subagent read the session file
+// here (chat.go, package herdrtranscript); Node only says which file a pane
+// has (transcriptFor, the hub's snapshot).
+//
+// B100: the setup routes and open-url (b100.go).
+//
+// GET and POST /api/herdr/dirs list and make folders here (dirs.go).
+//
+// B88: info, workspaces, live-activity, task, follow, answer and
+// restart-agent run here (b88.go, task.go, prompt.go, restart.go); Node
+// keeps the hub's own state, one bridge op at a time.
+//
+// Handlers return httpx.ErrDefer for what they do not reproduce: HEAD,
+// conditional and range requests on the GET routes (send's 304/206/412
+// logic), repeated or malformed query keys, compressed or oversized upload
+// bodies, a file system error, and Windows paths for the GET routes.
+package herdr
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// Group is the route group's kill-switch name.
+const Group = "herdr"
+
+// uploadLimit is express.raw({limit: '30mb'}).
+const uploadLimit = 30 * 1024 * 1024
+
+// Service serves the herdr file routes.
+type Service struct {
+	DataDir string // Electron's userData; herdr keeps its files in <DataDir>/herdr
+	RPC     RPC    // the hub call for POST /api/herdr/rpc; nil leaves the route to Node
+	// PaneCwd is a pane's folder (B62); nil leaves commands and files to Node.
+	PaneCwd PaneCwd
+	DB      func() *sql.DB // workspaces, for the remote check of a pane's tree
+	// MutesChanged tells Node's herdr service the new mute list (B77); nil
+	// leaves the mutes routes to Node.
+	MutesChanged MutesChanged
+	// Transcript is a pane's session file (B83); nil leaves chat and
+	// subagent to Node.
+	Transcript TranscriptFor
+	// Hub is one op on Node's herdr service (B88, b88.go); nil leaves info,
+	// workspaces, live-activity, task, follow, answer and restart-agent to
+	// Node.
+	Hub Hub
+
+	mutes muteState
+	chat  chatState
+	b88State
+
+	now    func() time.Time       // tests
+	launch func(url string) error // tests: open-url's system opener
+}
+
+// Register adds the group's Go routes.
+func (s *Service) Register(r *router.Registry) {
+	r.Handle(http.MethodGet, "/api/herdr/image/:name", Group, false, s.image)
+	r.Handle(http.MethodGet, "/api/herdr/file", Group, false, s.file)
+	r.Handle(http.MethodPost, "/api/herdr/upload", Group, true, s.upload)
+	r.Handle(http.MethodGet, "/api/herdr/dirs", Group, false, s.listDirs)
+	r.Handle(http.MethodPost, "/api/herdr/dirs", Group, true, s.makeDir)
+	if s.RPC != nil {
+		r.Handle(http.MethodPost, "/api/herdr/rpc", Group, true, s.rpc)
+	}
+	if s.MutesChanged != nil {
+		r.Handle(http.MethodGet, "/api/herdr/mutes", Group, false, s.getMutes)
+		r.Handle(http.MethodPut, "/api/herdr/mutes", Group, true, s.putMutes)
+	}
+	if s.PaneCwd != nil {
+		r.Handle(http.MethodGet, "/api/herdr/commands", Group, false, s.commands)
+		r.Handle(http.MethodGet, "/api/herdr/files", Group, false, s.paneFiles)
+		r.Handle(http.MethodGet, "/api/herdr/files/content", Group, false, s.paneFileContent)
+		r.Handle(http.MethodGet, "/api/herdr/files/binary", Group, false, s.paneFileBinary)
+	}
+	if s.Transcript != nil {
+		r.Handle(http.MethodGet, "/api/herdr/chat", Group, false, s.chatPage)
+		r.Handle(http.MethodGet, "/api/herdr/subagent", Group, false, s.subagentPage)
+	}
+	if s.Hub != nil {
+		s.registerB88(r)
+		s.registerB100(r)
+	}
+}
+
+func (s *Service) dir() string { return filepath.Join(s.DataDir, "herdr") }
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// query is Express's "simple" (querystring) parser for the queries this
+// port understands: ok=false for a repeated key or one url.ParseQuery or
+// UTF-8 would read differently.
+func query(r *http.Request) (map[string]string, bool) {
+	vals, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, false
+	}
+	out := map[string]string{}
+	for k, v := range vals {
+		if len(v) != 1 || !utf8.ValidString(k) || !utf8.ValidString(v[0]) {
+			return nil, false
+		}
+		out[k] = v[0]
+	}
+	return out, true
+}
+
+// end is res.status(status).end().
+func end(w http.ResponseWriter, status int) {
+	httpx.Common(w.Header())
+	w.WriteHeader(status)
+}
+
+// text is res.status(status).send(msg).
+func text(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	httpx.Send(w, r, status, "text/html; charset=utf-8", []byte(msg))
+}
+
+// conditional reports a header that makes send (or a client cache) answer
+// something other than the plain 200.
+func conditional(r *http.Request) bool {
+	for _, h := range []string{"If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "Range", "If-Range"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- GET /api/herdr/image/:name ------------------------------------------
+
+var imageName = regexp.MustCompile(`^[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
+
+var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+// containsDotFile is send's check on the file's path parts.
+func containsDotFile(p string) bool {
+	for _, part := range strings.Split(p, "/") {
+		if len(part) > 1 && part[0] == '.' {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) image(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if r.Method != http.MethodGet || runtime.GOOS == "windows" || s.DataDir == "" || conditional(r) {
+		return httpx.ErrDefer
+	}
+	name := router.Param(r, "name")
+	if !imageName.MatchString(name) {
+		end(w, http.StatusNotFound)
+		return nil
+	}
+	file := filepath.Join(s.dir(), "images", name)
+	st, err := os.Stat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		end(w, http.StatusNotFound)
+		return nil
+	}
+	// send ignores a path with a dot-folder in it (a 404 page from
+	// Express's final handler), and a folder goes on to the next route.
+	if err != nil || !st.Mode().IsRegular() || containsDotFile(file) {
+		return httpx.ErrDefer
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	defer f.Close()
+	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return httpx.ErrDefer
+	}
+	h := w.Header()
+	httpx.Common(h)
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	h.Set("Accept-Ranges", "bytes")
+	ms := statMs(st.ModTime())
+	h.Set("Last-Modified", time.UnixMilli(ms).UTC().Format(http.TimeFormat))
+	h.Set("ETag", `W/"`+hexInt(st.Size())+"-"+hexInt(ms)+`"`)
+	h.Set("Content-Type", imageTypes[filepath.Ext(name)])
+	h.Set("Content-Length", decInt(st.Size()))
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.CopyN(w, f, st.Size())
+	return nil
+}
+
+func hexInt(n int64) string { return strconv.FormatInt(n, 16) }
+
+func decInt(n int64) string { return strconv.FormatInt(n, 10) }
+
+// ---- GET /api/herdr/file -------------------------------------------------
+
+var fileTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".heic": "image/heic",
+	".bmp":  "image/bmp",
+	".tiff": "image/tiff",
+	".svg":  "image/svg+xml",
+}
+
+// extname is Node's posix path.extname.
+func extname(p string) string {
+	p = strings.TrimRight(p, "/")
+	base := p[strings.LastIndex(p, "/")+1:]
+	i := strings.LastIndex(base, ".")
+	if i <= 0 || base == ".." {
+		return ""
+	}
+	return base[i:]
+}
+
+// tmpDir is Node's os.tmpdir() on POSIX.
+func tmpDir() string {
+	p := os.Getenv("TMPDIR")
+	if p == "" {
+		p = os.Getenv("TMP")
+	}
+	if p == "" {
+		p = os.Getenv("TEMP")
+	}
+	if p == "" {
+		p = "/tmp"
+	}
+	if len(p) > 1 && strings.HasSuffix(p, "/") {
+		p = p[:len(p)-1]
+	}
+	return p
+}
+
+// realOr is fs.realpathSync(dir), or dir when it fails.
+func realOr(dir string) string {
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		if a, err := filepath.Abs(r); err == nil {
+			return a
+		}
+	}
+	return dir
+}
+
+// imagePathAllowed is imagePathAllowed in electron/herdr/index.ts.
+func imagePathAllowed(p, home, tmp string) bool {
+	inside := func(dir string) bool {
+		if !strings.HasSuffix(dir, "/") {
+			dir += "/"
+		}
+		return strings.HasPrefix(p, dir)
+	}
+	h := realOr(home)
+	if inside(h) {
+		return !inside(filepath.Join(h, "Library"))
+	}
+	for _, d := range []string{tmp, "/tmp", "/private/tmp", "/private/var/folders"} {
+		if inside(realOr(d)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if r.Method != http.MethodGet || runtime.GOOS == "windows" || conditional(r) {
+		return httpx.ErrDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	p := q["path"]
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if strings.HasPrefix(p, "~/") {
+		// path.join keeps a trailing slash, which the realpath below
+		// turns into a 403 or 404 depending on what is there.
+		if strings.HasSuffix(p, "/") || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..") {
+			return httpx.ErrDefer
+		}
+		p = filepath.Join(home, p[2:])
+	}
+	if !strings.HasPrefix(p, "/") {
+		text(w, r, http.StatusBadRequest, "absolute path required")
+		return nil
+	}
+	if strings.HasSuffix(p, "/") || strings.ContainsRune(p, 0) {
+		return httpx.ErrDefer
+	}
+	p = filepath.Clean(p)
+	typ := fileTypes[strings.ToLower(extname(p))]
+	if typ == "" {
+		text(w, r, http.StatusForbidden, "only images are served")
+		return nil
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		end(w, http.StatusNotFound)
+		return nil
+	}
+	if !imagePathAllowed(real, home, tmpDir()) {
+		text(w, r, http.StatusForbidden, "not a place agents keep images")
+		return nil
+	}
+	st, err := os.Stat(real)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 50*1024*1024 {
+		end(w, http.StatusNotFound)
+		return nil
+	}
+	f, err := os.Open(real)
+	if err != nil {
+		return httpx.ErrDefer // Node's read stream fails after the headers
+	}
+	defer f.Close()
+	h := w.Header()
+	httpx.Common(h)
+	h.Set("Content-Type", typ)
+	h.Set("Cache-Control", "private, max-age=60")
+	w.WriteHeader(http.StatusOK)
+	if fl, ok := w.(http.Flusher); ok {
+		fl.Flush() // a piped stream: chunked, no Content-Length
+	}
+	_, _ = io.Copy(w, f)
+	return nil
+}
+
+// ---- POST /api/herdr/upload ----------------------------------------------
+
+var uploadTypes = map[string]string{
+	"image/png":  ".png",
+	"image/jpeg": ".jpg",
+	"image/heic": ".heic",
+	"image/gif":  ".gif",
+	"image/webp": ".webp",
+}
+
+var nameUnsafe = regexp.MustCompile(`[\x00-\x1f<>:"|?*]`)
+
+// uploadName is uploadName in electron/herdr/index.ts; ok=false when Go
+// would not produce the same name.
+func uploadName(v string, present bool) (name string, ok bool) {
+	if !present {
+		return "", true
+	}
+	if runtime.GOOS == "windows" && strings.Contains(v, ":") {
+		return "", false // win32 basename drops a drive prefix
+	}
+	v = strings.ReplaceAll(v, `\`, "/")
+	v = strings.TrimRight(v, "/")
+	v = v[strings.LastIndex(v, "/")+1:]
+	v = nameUnsafe.ReplaceAllString(v, "_")
+	v = strings.TrimLeft(v, ".")
+	v = jsonx.TrimJS(v)
+	u := utf16.Encode([]rune(v))
+	if len(u) > 120 {
+		if utf16.IsSurrogate(rune(u[119])) && u[119] < 0xdc00 {
+			return "", false // slice would leave half a pair
+		}
+		v = string(utf16.Decode(u[:120]))
+	}
+	return v, true
+}
+
+func (s *Service) stamp() string {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return s.clock().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
+}
+
+var uploadID = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	// express.json skips only this exact path; any other spelling of it is
+	// parsed as JSON first. The raw parser inflates compressed bodies and
+	// answers 413 past its limit.
+	if r.URL.EscapedPath() != "/api/herdr/upload" || s.DataDir == "" || over ||
+		r.Header.Get("Content-Encoding") != "" || len(body) > uploadLimit {
+		return httpx.ErrDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	rawName, hasName := q["name"]
+	name, ok := uploadName(rawName, hasName)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	data := s.dir()
+	if id, parts := q["upload"]; parts {
+		if name == "" {
+			text(w, r, http.StatusBadRequest, "a file in parts needs a name")
+			return nil
+		}
+		if len(body) == 0 {
+			return httpx.ErrDefer // no body (400) or an empty Buffer part
+		}
+		offset := math.NaN()
+		if o, has := q["offset"]; has {
+			offset = jsonx.StringToNumber(o)
+		}
+		file, size, status, msg, err := appendPart(data, id, offset, body, s.clock())
+		if err != nil {
+			return httpx.ErrDefer
+		}
+		if status != 0 {
+			httpx.Error(w, r, status, msg)
+			return nil
+		}
+		if q["done"] != "1" {
+			o := jsonx.NewObject()
+			o.Set("received", float64(size))
+			httpx.JSON(w, r, http.StatusOK, o)
+			return nil
+		}
+		dir := filepath.Join(data, "uploads", s.stamp())
+		dest := filepath.Join(dir, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return httpx.ErrDefer
+		}
+		if err := os.Rename(file, dest); err != nil {
+			return httpx.ErrDefer
+		}
+		return pathAnswer(w, r, dest)
+	}
+	ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	ext := uploadTypes[jsonx.TrimJS(ct)]
+	if ext == "" && name == "" {
+		text(w, r, http.StatusUnsupportedMediaType, "unsupported image type")
+		return nil
+	}
+	if len(body) == 0 {
+		text(w, r, http.StatusBadRequest, "empty upload")
+		return nil
+	}
+	base := s.stamp()
+	dir := filepath.Join(data, "uploads")
+	file := filepath.Join(dir, base+ext)
+	if name != "" {
+		dir = filepath.Join(dir, base)
+		file = filepath.Join(dir, name)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return httpx.ErrDefer
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	_, werr := f.Write(body)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(file)
+		return httpx.ErrDefer
+	}
+	return pathAnswer(w, r, file)
+}
+
+func pathAnswer(w http.ResponseWriter, r *http.Request, file string) error {
+	o := jsonx.NewObject()
+	o.Set("path", file)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// appendPart is appendUploadPart in electron/herdr/index.ts: status != 0
+// is its {error, status} answer; err is a file system failure.
+func appendPart(data, id string, offset float64, body []byte, now time.Time) (file string, size int64, status int, msg string, err error) {
+	if !uploadID.MatchString(id) {
+		return "", 0, http.StatusBadRequest, "bad upload id", nil
+	}
+	if offset != math.Trunc(offset) || math.Abs(offset) > 1<<53-1 || offset < 0 {
+		return "", 0, http.StatusBadRequest, "bad offset", nil
+	}
+	dir := filepath.Join(data, "uploads", ".partial")
+	file = filepath.Join(dir, id)
+	if err = os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	if offset == 0 {
+		// An upload the phone gave up on is left behind; a day on, it goes.
+		if entries, rerr := os.ReadDir(dir); rerr == nil {
+			for _, e := range entries {
+				p := filepath.Join(dir, e.Name())
+				// rmSync without recursive leaves a folder alone.
+				if st, serr := os.Stat(p); serr == nil && !st.IsDir() && now.Sub(st.ModTime()) > 24*time.Hour {
+					_ = os.Remove(p)
+				}
+			}
+		} else {
+			return "", 0, 0, "", rerr
+		}
+		if err = os.WriteFile(file, body, 0o600); err != nil {
+			return
+		}
+		return file, int64(len(body)), 0, "", nil
+	}
+	st, serr := os.Stat(file)
+	if serr != nil {
+		return "", 0, http.StatusConflict, "unknown upload", nil
+	}
+	if float64(st.Size()) != offset {
+		return "", 0, http.StatusConflict, "expected offset " + decInt(st.Size()), nil
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return
+	}
+	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return
+	}
+	return file, st.Size() + int64(len(body)), 0, "", nil
+}
+
+// statMs is fs.Stats#mtime.getTime(): Node computes mtimeMs as the double
+// sec*1e3 + nsec/1e6 and builds the Date from Math.round of it, so the
+// millisecond rounds to nearest (and can carry into the next second).
+func statMs(t time.Time) int64 {
+	ms := float64(t.Unix())*1e3 + float64(t.Nanosecond())/1e6
+	return int64(math.Floor(ms + 0.5))
+}

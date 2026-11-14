@@ -29,6 +29,11 @@ export function resolveBunPath(): string | null {
     const isWin = process.platform === 'win32';
     const bunFilename = isWin ? 'bun.exe' : 'bun';
 
+    // Contract tests only (server-go/scripts/contract.sh): a fake bun the
+    // test puts in its sandbox, or none.
+    const testPath = process.env.ALMA_TEST_BUN_PATH;
+    if (testPath) return fs.existsSync(testPath) ? testPath : null;
+
     // 1. Bundled in packaged app (process.resourcesPath/bun/bun)
     if (process.resourcesPath) {
         const bundledPath = path.join(process.resourcesPath, 'bun', bunFilename);

@@ -1,0 +1,45 @@
+{
+  "settings": {
+    "authToken": "tok"
+  },
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://proxy.example.com/v1"
+  },
+  "modelId": "claude-haiku-4-5",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "temperature": 2,
+    "topP": 0.3
+  },
+  "response": {
+    "json": {
+      "id": "msg_g5",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-haiku-4-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ],
+      "stop_reason": "pause_turn",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    }
+  }
+}

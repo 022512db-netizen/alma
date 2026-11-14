@@ -1,0 +1,206 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "topK"
+        }
+      ]
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "d1",
+        "object": "chat.completion.chunk",
+        "created": 1700000500,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": null,
+              "reasoning_content": "Rayleigh"
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "response-metadata",
+      "id": "d1",
+      "modelId": "deepseek-reasoner",
+      "timestamp": "2023-11-14T22:21:40.000Z"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "Rayleigh"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "d1",
+        "object": "chat.completion.chunk",
+        "created": 1700000500,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "reasoning_content": " scattering."
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": " scattering."
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "d1",
+        "object": "chat.completion.chunk",
+        "created": 1700000500,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "Because of "
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "txt-0"
+    },
+    {
+      "type": "reasoning-end",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "Because of "
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "d1",
+        "object": "chat.completion.chunk",
+        "created": 1700000500,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "Rayleigh scattering."
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "Rayleigh scattering."
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "d1",
+        "object": "chat.completion.chunk",
+        "created": 1700000500,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 15,
+          "total_tokens": 35,
+          "prompt_cache_hit_tokens": 8,
+          "prompt_cache_miss_tokens": 12,
+          "prompt_tokens_details": {
+            "cached_tokens": 8
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 5
+          }
+        }
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "txt-0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 20,
+          "noCache": 12,
+          "cacheRead": 8
+        },
+        "outputTokens": {
+          "total": 15,
+          "text": 10,
+          "reasoning": 5
+        },
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 15,
+          "prompt_cache_hit_tokens": 8,
+          "prompt_cache_miss_tokens": 12,
+          "total_tokens": 35,
+          "completion_tokens_details": {
+            "reasoning_tokens": 5
+          }
+        }
+      },
+      "providerMetadata": {
+        "deepseek": {
+          "promptCacheHitTokens": 8,
+          "promptCacheMissTokens": 12
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.deepseek.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer ds-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/deepseek/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-trace": "1"
+      },
+      "body": "{\"model\":\"deepseek-reasoner\",\"max_tokens\":200,\"temperature\":0.3,\"stop\":[\"END\"],\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"Why is the sky blue?\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

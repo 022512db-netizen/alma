@@ -1,0 +1,35 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-opus-4-7",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "reasoning": "minimal",
+    "temperature": 0.3,
+    "topP": 0.5,
+    "providerOptions": {
+      "anthropic": {
+        "thinking": {
+          "type": "adaptive",
+          "display": "summarized"
+        }
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-7\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2,\"iterations\":[{\"type\":\"message\",\"input_tokens\":3,\"output_tokens\":2,\"cache_read_input_tokens\":0,\"junk\":1}]}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    ]
+  }
+}

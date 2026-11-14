@@ -1,0 +1,488 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "output-available",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "done",
+          "state": "done"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "tool-weather",
+            "toolCallId": "call_a",
+            "state": "output-available",
+            "input": {
+              "city": "A"
+            },
+            "output": {
+              "temp": 1
+            }
+          },
+          {
+            "type": "tool-broken",
+            "toolCallId": "call_b",
+            "state": "output-error",
+            "input": {
+              "city": "B"
+            },
+            "errorText": "ERR: kaboom"
+          },
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "done",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "finishReason": "stop"
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"tool-input-start\",\"toolCallId\":\"call_a\",\"toolName\":\"weather\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_a\",\"inputTextDelta\":\"{\\\"city\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_a\",\"inputTextDelta\":\"\\\":\\\"A\\\"}\"}\n\ndata: {\"type\":\"tool-input-start\",\"toolCallId\":\"call_b\",\"toolName\":\"broken\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_b\",\"inputTextDelta\":\"{\\\"city\"}\n\ndata: {\"type\":\"tool-input-delta\",\"toolCallId\":\"call_b\",\"inputTextDelta\":\"\\\":\\\"B\\\"}\"}\n\ndata: {\"type\":\"tool-input-available\",\"toolCallId\":\"call_a\",\"toolName\":\"weather\",\"input\":{\"city\":\"A\"}}\n\ndata: {\"type\":\"tool-input-available\",\"toolCallId\":\"call_b\",\"toolName\":\"broken\",\"input\":{\"city\":\"B\"}}\n\ndata: {\"type\":\"tool-output-error\",\"toolCallId\":\"call_b\",\"errorText\":\"ERR: kaboom\"}\n\ndata: {\"type\":\"tool-output-available\",\"toolCallId\":\"call_a\",\"output\":{\"temp\":1}}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"0\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"0\",\"delta\":\"done\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"0\"}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"stop\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming",
+          "input": {
+            "city": "A"
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "input-streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "input-streaming",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-streaming",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "input-streaming",
+          "input": {
+            "city": "B"
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-available",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "input-streaming",
+          "input": {
+            "city": "B"
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-available",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "input-available",
+          "input": {
+            "city": "B"
+          }
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "input-available",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "output-available",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "output-available",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "output-available",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "done",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "call_a",
+          "state": "output-available",
+          "input": {
+            "city": "A"
+          },
+          "output": {
+            "temp": 1
+          }
+        },
+        {
+          "type": "tool-broken",
+          "toolCallId": "call_b",
+          "state": "output-error",
+          "input": {
+            "city": "B"
+          },
+          "errorText": "ERR: kaboom"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "done",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": [],
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_a",
+          "toolName": "weather",
+          "input": {
+            "city": "A"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_b",
+          "toolName": "broken",
+          "input": {
+            "city": "B"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool-result",
+          "toolCallId": "call_a",
+          "toolName": "weather",
+          "output": {
+            "type": "json",
+            "value": {
+              "temp": 1
+            }
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_b",
+          "toolName": "broken",
+          "output": {
+            "type": "error-text",
+            "value": "ERR: kaboom"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Two cities\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Two cities\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"A\\\"}\"}},{\"id\":\"call_b\",\"type\":\"function\",\"function\":{\"name\":\"broken\",\"arguments\":\"{\\\"city\\\":\\\"B\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_a\",\"content\":\"{\\\"temp\\\":1}\"},{\"role\":\"tool\",\"tool_call_id\":\"call_b\",\"content\":\"Error: kaboom\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

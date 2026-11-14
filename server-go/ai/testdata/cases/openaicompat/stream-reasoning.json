@@ -1,0 +1,48 @@
+{
+  "modelId": "r-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "reasoning": "high",
+    "topK": 3
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"c2\", \"created\": 1700000000, \"model\":",
+      " \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {\"role\":",
+      " \"assistant\", \"reasoning_content\": \"Think\"}, \"fini",
+      "sh_reason\": null}]}\n\ndata: {\"id\": \"c2\", \"created\":",
+      " 1700000000, \"model\": \"m-1\", \"choices\": [{\"index\":",
+      " 0, \"delta\": {\"reasoning_content\": \"ing...\"}, \"fin",
+      "ish_reason\": null}]}\n\ndata: {\"id\": \"c2\", \"created\"",
+      ": 1700000000, \"model\": \"m-1\", \"choices\": [{\"index\"",
+      ": 0, \"delta\": {\"reasoning\": \" more\"}, \"finish_reas",
+      "on\": null}]}\n\ndata: {\"id\": \"c2\", \"created\": 170000",
+      "0000, \"model\": \"m-1\", \"choices\": [{\"index\": 0, \"de",
+      "lta\": {\"content\": \"Answer\"}, \"finish_reason\": null",
+      "}]}\n\ndata: {\"id\": \"c2\", \"created\": 1700000000, \"mo",
+      "del\": \"m-1\", \"choices\": [{\"index\": 0, \"delta\": {},",
+      " \"finish_reason\": \"length\"}], \"usage\": {\"prompt_to",
+      "kens\": 3, \"completion_tokens\": 9, \"completion_toke",
+      "ns_details\": {\"reasoning_tokens\": 6}}}\n\ndata: [DON",
+      "E]\n\n"
+    ]
+  }
+}

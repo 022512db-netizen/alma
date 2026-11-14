@@ -1,0 +1,53 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true}"
+      },
+      {
+        "type": "reasoning",
+        "text": "r"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {},
+      "outputTokens": {}
+    },
+    "providerMetadata": {
+      "myProvider": {}
+    },
+    "warnings": [
+      {
+        "type": "deprecated",
+        "setting": "providerOptions key 'openai-compatible'",
+        "message": "Use 'openaiCompatible' instead."
+      },
+      {
+        "type": "deprecated",
+        "setting": "providerOptions key 'my-provider'",
+        "message": "Use 'myProvider' instead."
+      }
+    ],
+    "response": {
+      "id": "g2",
+      "timestamp": "2023-11-14T22:16:40.000Z",
+      "modelId": "s-1"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://structured.example.com/chat/completions",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"s-1\",\"user\":\"legacy\",\"temperature\":0.9,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false},\"strict\":false,\"name\":\"result\",\"description\":\"The result\"}},\"custom_param\":\"b\",\"top_k\":4,\"reasoning_effort\":\"medium\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+    }
+  ]
+}

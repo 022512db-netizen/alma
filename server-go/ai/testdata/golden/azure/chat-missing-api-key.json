@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_LoadAPIKeyError",
+    "message": "Azure OpenAI API key is missing. Pass it using the 'apiKey' parameter or the AZURE_API_KEY environment variable."
+  },
+  "requests": []
+}

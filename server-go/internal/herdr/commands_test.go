@@ -1,0 +1,170 @@
+package herdr
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func TestB62DescribeCommand(t *testing.T) {
+	for _, c := range []struct{ in, name, desc, hint string }{
+		{"Review the diff\nmore", "", "Review the diff", ""},
+		{"# Title\n\n<!-- c -->\n  first line  \n", "", "first line", ""},
+		{"---\ndescription: \"Quoted\"\nargument-hint: <file>\nname: x\n---\nbody", "x", "Quoted", "<file>"},
+		{"---\r\nDescription: 'one'\r\n---\r\nbody", "", "one", ""},
+		{"---\ndescription: |\n  long\n---\nBody line", "", "Body line", ""},
+		{"---\ndescription:\n---\nBody", "", "Body", ""},
+		{"---\ndescription: ''\n---\nBody", "", "", ""},
+		{"---\nno end\nBody", "", "---", ""},
+		{"---\n---\nBody", "", "---", ""},
+		{"---\ndescription: a\rb\n---\nBody", "", "Body", ""},
+		{"\ufeff---\ndescription: d\n---\n", "", "---", ""},
+	} {
+		name, desc, hint, ok := describeCommand(c.in)
+		if !ok || name != c.name || desc != c.desc || hint != c.hint {
+			t.Errorf("%q: %q %q %q %v", c.in, name, desc, hint, ok)
+		}
+	}
+	long := strings.Repeat("a", 199) + "😀"
+	if _, _, _, ok := describeCommand(long); ok {
+		t.Fatal("a split surrogate pair is Node's")
+	}
+	if _, d, _, ok := describeCommand(strings.Repeat("é", 250)); !ok || d != strings.Repeat("é", 200) {
+		t.Fatalf("cut %d %v", len(d), ok)
+	}
+}
+
+func write(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestB62Commands(t *testing.T) {
+	home, proj := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	write(t, filepath.Join(proj, ".claude/commands/review.md"), "Review it")
+	write(t, filepath.Join(proj, ".claude/commands/fe/lint.MD"), "---\nargument-hint: <path>\n---\nLint")
+	write(t, filepath.Join(proj, ".claude/commands/.hidden.md"), "x")
+	write(t, filepath.Join(proj, ".claude/skills/web/SKILL.md"), "---\nname: web-search\ndescription: Search\n---\n")
+	write(t, filepath.Join(proj, ".claude/skills/bad/SKILL.md"), "---\nname: bad name\n---\nBad")
+	os.MkdirAll(filepath.Join(proj, ".claude/skills/empty"), 0o755)
+	write(t, filepath.Join(home, ".claude/commands/review.md"), "User review")
+	write(t, filepath.Join(home, ".claude/commands/user.md"), "User")
+	write(t, filepath.Join(home, ".codex/prompts/p.md"), "Prompt")
+	write(t, filepath.Join(home, ".codex/prompts/sub/q.md"), "nested is not read")
+	write(t, filepath.Join(home, ".pi/agent/skills/s/SKILL.md"), "Pi skill")
+
+	var cwd string
+	found := true
+	s := &Service{PaneCwd: func(_ context.Context, pane string) (string, bool, error) {
+		if pane != "p1" {
+			return "", found, nil
+		}
+		return cwd, found, nil
+	}}
+	reg := router.New("")
+	s.Register(reg)
+	get := func(target string) string {
+		t.Helper()
+		w := want(t, reg, "GET", target, "", "", 200)
+		return strings.TrimSpace(w.Body.String())
+	}
+	cwd = proj
+	if got := get("/api/herdr/commands?agent=claude&pane=p1"); got != `{"commands":[{"name":"fe:lint","description":"Lint","hint":"<path>","source":"command"},`+
+		`{"name":"review","description":"Review it","source":"command"},`+
+		`{"name":"bad","description":"Bad","source":"skill"},`+
+		`{"name":"web-search","description":"Search","source":"skill"},`+
+		`{"name":"user","description":"User","source":"command"}]}` {
+		t.Fatal(got)
+	}
+	if got := get("/api/herdr/commands?agent=codex"); got != `{"commands":[{"name":"prompts:p","description":"Prompt","source":"prompt"}]}` {
+		t.Fatal(got)
+	}
+	if got := get("/api/herdr/commands?agent=pi"); got != `{"commands":[{"name":"skill:s","description":"Pi skill","source":"skill"}]}` {
+		t.Fatal(got)
+	}
+	if got := get("/api/herdr/commands?agent=x"); got != `{"commands":[]}` {
+		t.Fatal(got)
+	}
+	t.Setenv("CODEX_HOME", "rel")
+	if _, err := do(t, reg, "GET", "/api/herdr/commands?agent=codex", "", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("relative CODEX_HOME: %v", err)
+	}
+	for _, target := range []string{"/api/herdr/commands?agent=claude&agent=pi", "/api/herdr/commands?agent[a]=1"} {
+		if _, err := do(t, reg, "GET", target, "", ""); !errors.Is(err, httpx.ErrDefer) {
+			t.Fatalf("%s: %v", target, err)
+		}
+	}
+	found = false
+	if _, err := do(t, reg, "GET", "/api/herdr/commands?agent=x", "", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("no herdr service: %v", err)
+	}
+}
+
+func TestB62PaneFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix paths")
+	}
+	proj := t.TempDir()
+	outside := t.TempDir()
+	write(t, filepath.Join(proj, "a.txt"), "hello")
+	write(t, filepath.Join(proj, "img.png"), "PNG")
+	write(t, filepath.Join(proj, "x.weird"), "?")
+	write(t, filepath.Join(outside, "secret.txt"), "no")
+	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(proj, "leak.txt"))
+	var cwd string
+	s := &Service{PaneCwd: func(context.Context, string) (string, bool, error) { return cwd, true, nil }}
+	reg := router.New("")
+	s.Register(reg)
+	want(t, reg, "GET", "/api/herdr/files?pane=p", "", "", 404)
+	cwd = proj
+	for _, c := range []struct {
+		target string
+		status int
+		body   string
+	}{
+		{"/api/herdr/files/content?pane=p&path=a.txt", 200, `{"content":"hello","language":"plaintext","size":5,"tooLarge":false,"truncated":false}`},
+		{"/api/herdr/files/content?pane=p&path=/a.txt&maxBytes=2", 200, `{"content":"he","language":"plaintext","size":5,"tooLarge":false,"truncated":true}`},
+		{"/api/herdr/files/content?pane=p&path=leak.txt", 404, `{"error":"File not found"}`},
+		{"/api/herdr/files/content?pane=p&path=../x", 404, `{"error":"File not found"}`},
+		{"/api/herdr/files/binary?pane=p&path=", 404, `{"error":"File not found"}`},
+	} {
+		w := want(t, reg, "GET", c.target, "", "", c.status)
+		if got := strings.TrimSpace(w.Body.String()); got != c.body {
+			t.Fatalf("%s: %s", c.target, got)
+		}
+	}
+	w := want(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", 200)
+	if w.Body.String() != "PNG" || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("binary %v %q", w.Header(), w.Body.String())
+	}
+	if _, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=x.weird", "", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("unknown type: %v", err)
+	}
+	if _, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", "Range", "bytes=0-1"); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("range: %v", err)
+	}
+	// No database: the tree's remote check is Node's.
+	if _, err := do(t, reg, "GET", "/api/herdr/files?pane=p", "", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("tree without db: %v", err)
+	}
+	cwd = "rel"
+	if _, err := do(t, reg, "GET", "/api/herdr/files?pane=p", "", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("relative cwd: %v", err)
+	}
+}

@@ -1,0 +1,11 @@
+bind start {"success":true,"message":"Migration started"}
+bind broadcast {"done":false,"error":"SQLite3 can only bind numbers, strings, bigints, buffers, and null","hasStart":true,"keys":"completedAt,error,percentage,progress,startedAt,status,total"}
+bind status failed error SQLite3 can only bind numbers, strings, bigints, buffers, and null
+rerun start {"success":true,"message":"Migration started"}
+rerun broadcast {"done":true,"error":null,"hasStart":true,"keys":"completedAt,error,percentage,progress,startedAt,status,total"}
+rerun status completed progress=total true percentage 100
+record usage_ct-b55-a ct-b55-t1 'kept' NULL 2001-05-01 4321 0 0 0 0 0 x x
+record usage_ct-b55-b ct-b55-t1 'ct-b55-p:ct-b55-m' 'ct-b55-p' 2001-05-02 7 3 0 0 0 73 <ts> <now>
+record usage_ct-b55-c ct-b55-t2 NULL NULL 2001-05-03 1.5 0 0 0 0 99 2001-05-03 <now>
+record usage_ct-b55-d ct-b55-t2 NULL NULL 2001-05-04 0 0 0 0 0 0 2001-05-04T00:00:00Z <now>
+record usage_ct-b55-e ct-b55-t1 'ct-b55-p:ct-b55-m' 'ct-b55-p' 2001-05-05 2 0 0 0 0 2 2001-05-05T00:00:00Z <now>

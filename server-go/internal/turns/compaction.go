@@ -1,0 +1,184 @@
+package turns
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// compactBridge is the bridge's /turn/compact call (*nodebridge.Client).
+type compactBridge interface {
+	TurnCompact(ctx context.Context, req nodebridge.TurnCompactRequest) (*nodebridge.TurnCompactResponse, error)
+}
+
+// minStepsBetweenCompactions is streamTurn's MIN_STEPS_BETWEEN_COMPACTIONS.
+const minStepsBetweenCompactions = 2
+
+// compactionHeartbeatEvery is streamTurn's compactionHeartbeat interval: the
+// summary call streams nothing, so the watchdog is held open while it runs.
+var compactionHeartbeatEvery = 5 * time.Second
+
+// midTurnCompaction is streamTurn's prepareStep compaction for a Go turn
+// (B6). Node runs the decision and the summary (prepareStepCompaction via
+// POST /turn/compact) so it stays the only writer of compaction rows and
+// broadcasts; Go holds the per-turn state Node's closure variables held.
+type midTurnCompaction struct {
+	bridge  compactBridge
+	turnID  string
+	enabled bool
+
+	mu                  sync.Mutex
+	state               nodebridge.TurnCompactState
+	stepsInPreviousCall int
+}
+
+// newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
+// every step anyway (auto-compact off, no context window, no summary model),
+// plus provider-native context management (streamTurn skips the client
+// summarizer for it), so those turns make no bridge calls.
+func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
+	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
+	cb, ok := b.(compactBridge)
+	if !ok {
+		return c
+	}
+	c.bridge = cb
+	var settings struct {
+		Enabled bool `json:"enabled"`
+	}
+	if len(p.AutoCompactSettings) > 0 {
+		_ = json.Unmarshal(p.AutoCompactSettings, &settings)
+	}
+	c.enabled = settings.Enabled && p.ContextWindow != nil && *p.ContextWindow > 0 && p.HasSummaryModel && !p.UsesNativeContextManagement
+	return c
+}
+
+// startCall is streamTurn's per-call reset before each streamText call.
+func (c *midTurnCompaction) startCall() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.state.LastCompactionStep = nil
+	c.state.AllowOneExtraStep = false
+	c.state.StreamCallIndex++
+	c.state.TurnStepsBeforeThisCall += c.stepsInPreviousCall
+	c.stepsInPreviousCall = 0
+}
+
+// endCall records the finished call's step count (stepsInPreviousCall).
+func (c *midTurnCompaction) endCall(steps int) {
+	if steps <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.stepsInPreviousCall = steps
+	c.mu.Unlock()
+}
+
+// extraStep is allowOneExtraStepAfterCompaction for the step-limit stop.
+func (c *midTurnCompaction) extraStep() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.AllowOneExtraStep {
+		return 1
+	}
+	return 0
+}
+
+// liveCompaction is the outcome's liveCompaction (nil = none).
+func (c *midTurnCompaction) liveCompaction() json.RawMessage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.state.LiveCompaction) == 0 || string(c.state.LiveCompaction) == "null" {
+		return nil
+	}
+	return c.state.LiveCompaction
+}
+
+// due is the spacing gate prepareStepCompaction applies first.
+func (c *midTurnCompaction) due(stepNumber int) bool {
+	if c == nil || !c.enabled || stepNumber == 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state.LastCompactionStep == nil || float64(stepNumber)-*c.state.LastCompactionStep >= minStepsBetweenCompactions
+}
+
+// step runs prepareStep's compaction for one step. messages are what the step
+// would be sent with; the result is the replacement list and the thinking
+// signatures it unbound, or nil when nothing was compacted. heartbeat keeps
+// the watchdog open while Node summarises.
+func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, messages []ai.ModelMessage, activeTools []string, heartbeat func()) ([]ai.ModelMessage, []string) {
+	if !c.due(o.StepNumber) {
+		return nil, nil
+	}
+	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
+	tools := []ai.ModelMessage{}
+	var usageKnown bool
+	if n := len(o.Steps); n > 0 {
+		last := o.Steps[n-1]
+		in.Usage = last.Usage
+		usageKnown = last.Usage.InputTokens != nil && *last.Usage.InputTokens != 0
+		for _, m := range last.Response.Messages {
+			if m.Role == "tool" {
+				tools = append(tools, m)
+			}
+		}
+	}
+	in.LastStepToolMessages = tools
+	// With the provider's own count the trigger needs no messages: send them
+	// only when Node asks (need-messages = compaction triggers).
+	if !usageKnown {
+		in.Messages = messages
+	}
+
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		t := time.NewTicker(compactionHeartbeatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				heartbeat()
+			}
+		}
+	}()
+
+	resp, err := c.call(ctx, in)
+	if err == nil && resp.Kind == "need-messages" && in.Messages == nil {
+		in.Messages = messages
+		in.Quiet = true
+		resp, err = c.call(ctx, in)
+	}
+	if err != nil {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: compaction bridge call failed: %v", c.turnID, o.StepNumber, err)
+		return nil, nil
+	}
+	c.mu.Lock()
+	c.state = resp.State
+	c.mu.Unlock()
+	if resp.Kind != "compacted" {
+		return nil, nil
+	}
+	var out []ai.ModelMessage
+	if err := json.Unmarshal(resp.Messages, &out); err != nil {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: bad compacted messages: %v", c.turnID, err)
+		return nil, nil
+	}
+	return out, resp.StaleSignatures
+}
+
+func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactInput) (*nodebridge.TurnCompactResponse, error) {
+	c.mu.Lock()
+	st := c.state
+	c.mu.Unlock()
+	return c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Input: in})
+}

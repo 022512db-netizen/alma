@@ -1,0 +1,337 @@
+status -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+  access-control-allow-origin: *
+  content-length: 141
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+extension-path -> 200 {"path":"<SANDBOX>/alma/chrome-extension","available":true}
+  access-control-allow-origin: *
+  content-length: 113
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+config.json token is the current one: true
+config.json {
+  "port": 23001,
+  "token": "<CFGTOKEN>"
+}
+token -> 200 {"token":"<TOKEN>"}
+  access-control-allow-origin: *
+  content-length: 76
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+regenerate -> 200 {"token":"<TOKEN2>"}
+  access-control-allow-origin: *
+  content-length: 76
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+token after regenerate -> 200 {"token":"<TOKEN2>"}
+status form -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+tabs form -> 500 {"error":"Chrome extension is not connected"}
+tabs bad json -> 400 <html error> SyntaxError: Expected property name or &#39;}&#39; in JSON at position 1 (line 1 column 2)
+config origins [] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
+config origins ["chrome-extension://ct"] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
+config origins ["https://ct.example"] -> 403 {"error":"forbidden"}
+config origins ["chrome-extension://ct" "https://ct.example"] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
+config origins ["https://ct.example" "chrome-extension://ct"] -> 403 {"error":"forbidden"}
+config origins [""] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
+status connected -> 200 {"connected":true,"attachedTabs":[1,"x",null],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+tabs -> 200 {"tabs":[{"active":true,"id":1,"title":"One","url":"https://ct.example/one"},{"active":false,"id":13,"title":"Bad","url":"https://ct.example/bad"},{"active":false,"id":7,"title":"Created","url":"https://ct.example/new"}]}
+  > tabs.list {}
+tabs  -> 200 {}
+  > tabs.list {}
+tabs "result":null -> 200 {"tabs":null}
+  > tabs.list {}
+tabs "result":"ab" -> 200 {"tabs":"ab"}
+  > tabs.list {}
+tabs "error":"plain" -> 500 {"error":"plain"}
+  > tabs.list {}
+tabs "error":{"message":""} -> 500 {"error":"{\"message\":\"\"}"}
+  > tabs.list {}
+tabs "error":{"code":5} -> 500 {"error":"{\"code\":5}"}
+  > tabs.list {}
+tabs "error":7 -> 500 {"error":"7"}
+  > tabs.list {}
+tabs "error":[1,"a"] -> 500 {"error":"[1,\"a\"]"}
+  > tabs.list {}
+tabs "error":{"message":5} -> 500 {"error":"5"}
+  > tabs.list {}
+tabs "error":{"message":["x",null]} -> 500 {"error":"x,"}
+  > tabs.list {}
+tabs "error":0,"result":[1] -> 200 {"tabs":[1]}
+  > tabs.list {}
+tabs "error":"" -> 200 {}
+  > tabs.list {}
+navigate -> 200 {"title":"Navigated","url":"https://ct.example/n"}
+  > tabs.navigate {"tabId":1,"url":"https://ct.example/n"}
+navigate no url -> 200 {"title":"Navigated","url":null}
+  > tabs.navigate {"tabId":"1"}
+navigate  -> 200 
+  access-control-allow-origin: *
+  content-length: 0
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+navigate "result":null -> 200 null
+  access-control-allow-origin: *
+  content-length: 4
+  content-type: application/json; charset=utf-8
+  etag: W/"4-K+iMpCQsduglOsYkdIUQZQMtaDM"
+  x-powered-by: Express
+navigate "result":0 -> 200 0
+  access-control-allow-origin: *
+  content-length: 1
+  content-type: application/json; charset=utf-8
+  etag: W/"1-tlifxqsNyCzxIJnRwtQKuZToQQw"
+  x-powered-by: Express
+navigate "result":"s" -> 200 "s"
+  access-control-allow-origin: *
+  content-length: 3
+  content-type: application/json; charset=utf-8
+  etag: W/"3-ugqP2YobPQMVQWtUAcw/jN12IzQ"
+  x-powered-by: Express
+navigate empty -> 200 {"title":"Navigated","url":null}
+  > tabs.navigate {"tabId":1}
+  > tabs.navigate {"tabId":1}
+  > tabs.navigate {"tabId":1}
+  > tabs.navigate {"tabId":1}
+  > tabs.navigate {}
+navigate urlencoded -> 200 {"title":"Navigated","url":"https://ct.example/f"}
+create -> 200 {"active":true,"id":7,"title":"Created","url":"https://ct.example/new"}
+  > tabs.create {"url":"https://ct.example/new"}
+  > tabs.list {}
+create no url -> 200 {"active":true,"id":7,"title":"Created","url":"https://ct.example/new"}
+  > tabs.create {}
+  > tabs.list {}
+create  -> 200 
+  > tabs.create {}
+create "result":null -> 200 null
+  > tabs.create {}
+create "result":"tab" -> 200 "tab"
+  > tabs.create {}
+create "result":{"url":"x"} -> 200 {"url":"x"}
+  > tabs.create {}
+create "result":{"id":1,"url":"u","title":"t","extra":[1]} -> 200 {"id":1,"url":"https://ct.example/one","title":"One","extra":[1]}
+  > tabs.create {}
+  > tabs.list {}
+create "error":"no tab" -> 500 {"error":"no tab"}
+  > tabs.create {}
+create newtab -> 200 {"id":7,"url":"chrome://newtab/","title":"New","active":true}
+create list not array -> 200 {"id":7,"url":"","title":"","active":true}
+  > tabs.create {}
+  > tabs.list {}
+create list null -> 200 {"id":7,"url":"","title":"","active":true}
+  > tabs.create {}
+  > tabs.list {}
+create list fails -> 200 {"id":7,"url":"","title":"","active":true}
+  > tabs.create {}
+  > tabs.list {}
+screenshot file 89504e470d0a1a0a63742d72656c61792d73686f74 <nil> in tmpdir=true
+screenshot -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png","url":"https://ct.example/one","title":"One","width":800,"height":600}
+screenshot 99 -> 500 {"error":"ct no such tab"}
+screenshot  -> 500 {"error":"Cannot read properties of undefined (reading 'success')"}
+screenshot "result":null -> 500 {"error":"Cannot read properties of null (reading 'success')"}
+screenshot "result":{} -> 500 {"error":"Screenshot failed"}
+screenshot "result":{"success":true} -> 500 {"error":"Screenshot failed"}
+screenshot "result":{"success":true,"image_base64":""} -> 500 {"error":"Screenshot failed"}
+screenshot "result":{"success":false,"error":{"m":1}} -> 500 {"error":{"m":1}}
+screenshot "result":{"success":1,"image_base64":"aGVs bG8=YQ","url":null,"width":"w"} file 68656c6c6f <nil> in tmpdir=true
+screenshot "result":{"success":1,"image_base64":"aGVs bG8=YQ","url":null,"width":"w"} -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png","url":null,"width":"w"}
+screenshot "result":{"success":true,"image_base64":"_-8/+YWJ"} file ffef3ff98589 <nil> in tmpdir=true
+screenshot "result":{"success":true,"image_base64":"_-8/+YWJ"} -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png"}
+screenshot "result":{"success":true,"image_base64":"Y"} file  <nil> in tmpdir=true
+screenshot "result":{"success":true,"image_base64":"Y"} -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png"}
+screenshot "result":{"success":true,"image_base64":[1,256,-1,"2",3.7,"x",null,true]} file 0100ff0203000001 <nil> in tmpdir=true
+screenshot "result":{"success":true,"image_base64":[1,256,-1,"2",3.7,"x",null,true]} -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png"}
+screenshot "result":{"success":true,"image_base64":5} -> 500 {"error":"The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received type number (5)"}
+screenshot "result":{"success":true,"image_base64":-0} -> 500 {"error":"Screenshot failed"}
+screenshot "result":{"success":true,"image_base64":1.5e300} -> 500 {"error":"The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received type number (1.5e+300)"}
+screenshot "result":{"success":true,"image_base64":true} -> 500 {"error":"The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received type boolean (true)"}
+screenshot "result":{"success":true,"image_base64":{"a":1}} -> 500 {"error":"The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received an instance of Object"}
+screenshot "result":"str" -> 500 {"error":"Screenshot failed"}
+screenshot "error":"no shot" -> 500 {"error":"no shot"}
+eval -> 200 {"result":"ct-value","type":"string"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"ct-eval","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval undefined -> 200 {"result":"","type":"undefined","error":"The code ran and evaluated to undefined — end the snippet with the expression whose value you want back."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"ct-undefined","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval throw -> 200 {"result":"","error":"Error: ct boom"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"ct-throw","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval bad tab -> 200 {"result":"","error":"ct cdp failure"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"1","replMode":true,"returnByValue":false,"userGesture":true},"tabId":13}
+eval no code -> 200 {"result":"null","type":"null"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"replMode":true,"returnByValue":false,"userGesture":true}}
+eval "result":{"result":{"type":"object","value":{"b":[1,"é",null],"a":{}}}} /  -> 200 {"result":"{\n  \"b\": [\n    1,\n    \"é\",\n    null\n  ],\n  \"a\": {}\n}","type":"object"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"number","value":1.5}} /  -> 200 {"result":"1.5","type":"number"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"null","value":null}} /  -> 200 {"result":"null","type":"null"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"undefined","value":null}} /  -> 200 {"result":"null","type":"undefined"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"undefined"}} /  -> 200 {"result":"","type":"undefined","error":"The code ran and evaluated to undefined — end the snippet with the expression whose value you want back."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"subtype":"undefined"}} /  -> 200 {"result":"","type":"undefined","error":"The code ran and evaluated to undefined — end the snippet with the expression whose value you want back."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"symbol","description":"Symbol(x)"}} /  -> 200 {"result":"","type":"symbol"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"exceptionDetails":{"text":"T"}} /  -> 200 {"result":"","error":"T"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"exceptionDetails":{}} /  -> 200 {"result":"","error":"Unknown evaluation error"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"exceptionDetails":{"exception":{"description":""},"text":""}} /  -> 200 {"result":"","error":"Unknown evaluation error"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":null /  -> 200 {"result":""}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval  /  -> 200 {"result":""}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"promise","objectId":"p1"}} / "result":{"result":{"type":"string","value":"settled"}} -> 200 {"result":"settled","type":"string"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.awaitPromise","params":{"promiseObjectId":"p1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"promise","objectId":"p1"}} / "result":{"exceptionDetails":{"exception":{"description":"Error: rejected"}}} -> 200 {"result":"","error":"Error: rejected"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.awaitPromise","params":{"promiseObjectId":"p1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"promise","objectId":"p1"}} / "result":{"exceptionDetails":{}} -> 200 {"result":"","error":"The promise rejected"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.awaitPromise","params":{"promiseObjectId":"p1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"promise","objectId":"p1"}} / "error":"await failed" -> 200 {"result":"","error":"await failed"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.awaitPromise","params":{"promiseObjectId":"p1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","subtype":"promise","objectId":"p1"}} /  -> 200 {"result":""}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.awaitPromise","params":{"promiseObjectId":"p1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","className":"Object","objectId":"o1"}} / "result":{"result":{"type":"object","value":{"k":"v"}}} -> 200 {"result":"{\n  \"k\": \"v\"\n}","type":"object"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"functionDeclaration":"function () { return this; }","objectId":"o1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","className":"Window","objectId":"o1"}} / "result":{} -> 200 {"result":"","type":"object"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"functionDeclaration":"function () { return this; }","objectId":"o1","returnByValue":true},"tabId":1}
+eval "result":{"result":{"type":"object","objectId":"o1"}} / "error":"cyclic" -> 200 {"result":"","error":"cyclic"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"awaitPromise":true,"expression":"x","replMode":true,"returnByValue":false,"userGesture":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"functionDeclaration":"function () { return this; }","objectId":"o1","returnByValue":true},"tabId":1}
+scroll {"tabId":1} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 500)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up"} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, -500)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":"30"} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, -30)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":null} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 0)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":"x"} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, NaN)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":[7]} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, -7)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":{"a":1}} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, NaN)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":{"toString":1}} -> 500 {"error":"Cannot convert object to primitive value"}
+scroll {"tabId":1,"amount":null} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, null)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":[1,[2,null]]} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 1,2,)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":{"a":1}} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, [object Object])","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":{"toString":1}} -> 500 {"error":"Cannot convert object to primitive value"}
+scroll {"tabId":1,"amount":1e21} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 1e+21)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":0.000001} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 0.000001)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":1e-7} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 1e-7)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"direction":"up","amount":-0} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 0)","returnByValue":true},"tabId":1}
+scroll {"tabId":1,"amount":true} -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, true)","returnByValue":true},"tabId":1}
+scroll {"tabId":13} -> 500 {"error":"ct cdp failure"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, 500)","returnByValue":true},"tabId":13}
+back -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"history.back()","returnByValue":true},"tabId":1}
+back bad -> 500 {"error":"ct cdp failure"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"history.back()","returnByValue":true},"tabId":13}
+forward -> 200 {"success":true}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"history.forward()","returnByValue":true},"tabId":1}
+forward bad -> 500 {"error":"ct cdp failure"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"history.forward()","returnByValue":true},"tabId":13}
+upload -> 200 {"success":true}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"input[type=\"file\"]"},"tabId":1}
+  > cdp.send {"method":"DOM.setFileInputFiles","params":{"files":["/tmp/ct.txt"],"nodeId":5},"tabId":1}
+upload no file -> 200 {"success":true}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"#f"},"tabId":1}
+  > cdp.send {"method":"DOM.setFileInputFiles","params":{"files":[null],"nodeId":5},"tabId":1}
+upload bad -> 200 {"success":false,"error":"ct cdp failure"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":13}
+upload "result":{} /  /  -> 200 {"success":false,"error":"Could not get document root"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+upload "result":{"root":{"nodeId":0}} /  /  -> 200 {"success":false,"error":"Could not get document root"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+upload "result":{"root":{"nodeId":1}} / "result":{"nodeId":0} / "result":{"result":{"value":false}} -> 200 {"success":false,"error":"Element not found: a[name='q']"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"a[name='q']"},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"(() =\u003e {\n                        let input = document.querySelector('a[name=\\'q\\']');\n                        if (!input) {\n                            // Look for any file input on the page\n                            input = document.querySelector('input[type=\"file\"]');\n                        }\n                        if (input) {\n                            input.style.display = 'block';\n                            input.style.opacity = '1';\n                            return true;\n                        }\n                        return false;\n                    })()","returnByValue":true},"tabId":1}
+upload "result":{"root":{"nodeId":1}} / "result":{} / "result":{"result":{"value":true}} -> 200 {"success":false,"error":"File input not found even after retry"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"a[name='q']"},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"(() =\u003e {\n                        let input = document.querySelector('a[name=\\'q\\']');\n                        if (!input) {\n                            // Look for any file input on the page\n                            input = document.querySelector('input[type=\"file\"]');\n                        }\n                        if (input) {\n                            input.style.display = 'block';\n                            input.style.opacity = '1';\n                            return true;\n                        }\n                        return false;\n                    })()","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"input[type=\"file\"]"},"tabId":1}
+upload "result":{"root":{"nodeId":1}} / "result":null / "error":"eval failed" -> 200 {"success":false,"error":"eval failed"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"a[name='q']"},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"(() =\u003e {\n                        let input = document.querySelector('a[name=\\'q\\']');\n                        if (!input) {\n                            // Look for any file input on the page\n                            input = document.querySelector('input[type=\"file\"]');\n                        }\n                        if (input) {\n                            input.style.display = 'block';\n                            input.style.opacity = '1';\n                            return true;\n                        }\n                        return false;\n                    })()","returnByValue":true},"tabId":1}
+upload "result":{"root":{"nodeId":"r"}} / "error":"query failed" /  -> 200 {"success":false,"error":"query failed"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":"r","selector":"a[name='q']"},"tabId":1}
+upload "error":{"message":"no doc"} /  /  -> 200 {"success":false,"error":"no doc"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+upload set fails -> 200 {"success":false,"error":"denied"}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":0},"tabId":1}
+  > cdp.send {"method":"DOM.querySelector","params":{"nodeId":1,"selector":"input[type=\"file\"]"},"tabId":1}
+  > cdp.send {"method":"DOM.setFileInputFiles","params":{"files":[null],"nodeId":5},"tabId":1}
+detach -> 200 {"detached":true}
+  > debugger.detach {"tabId":1}
+detach bad -> 200 {"error":"ct cdp failure"}
+  > debugger.detach {"tabId":13}
+detach  -> 200 
+  access-control-allow-origin: *
+  content-length: 0
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+detach "result":null -> 200 null
+  access-control-allow-origin: *
+  content-length: 4
+  content-type: application/json; charset=utf-8
+  etag: W/"4-K+iMpCQsduglOsYkdIUQZQMtaDM"
+  x-powered-by: Express
+detach "result":false -> 200 false
+  access-control-allow-origin: *
+  content-length: 5
+  content-type: application/json; charset=utf-8
+  etag: W/"5-fLbvuYullyqbUJDcLlF/4U0SywQ"
+  x-powered-by: Express
+detach-all -> 200 {"results":[{"tabId":1,"detached":true},{"tabId":13,"detached":false},{"tabId":7,"detached":true}]}
+  > tabs.list {}
+  > debugger.detach {"tabId":1}
+  > debugger.detach {"tabId":13}
+  > debugger.detach {"tabId":7}
+detach-all "result":[] -> 200 {"results":[]}
+  > tabs.list {}
+detach-all "result":"ab" -> 200 {"results":[{"detached":true},{"detached":true}]}
+  > tabs.list {}
+  > debugger.detach {}
+  > debugger.detach {}
+detach-all "result":5 -> 500 {"error":"<VAR> is not iterable"}
+  > tabs.list {}
+detach-all "result":null -> 500 {"error":"<VAR> is not iterable"}
+  > tabs.list {}
+detach-all "result":{} -> 500 {"error":"<VAR> is not iterable"}
+  > tabs.list {}
+detach-all "result":[null] -> 500 {"error":"Cannot read properties of null (reading 'id')"}
+  > tabs.list {}
+detach-all "result":[1,{"id":13},{"id":"s"}] -> 200 {"results":[{"detached":true},{"tabId":13,"detached":false},{"tabId":"s","detached":true}]}
+  > tabs.list {}
+  > debugger.detach {}
+  > debugger.detach {"tabId":13}
+  > debugger.detach {"tabId":"s"}
+detach-all "error":"x" -> 500 {"error":"x"}
+  > tabs.list {}
+replaced extension closed 1005
+status replaced -> 200 {"connected":true,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+status gone -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<SANDBOX>/alma/chrome-extension"}
+tabs gone -> 500 {"error":"Chrome extension is not connected"}
+lines 333

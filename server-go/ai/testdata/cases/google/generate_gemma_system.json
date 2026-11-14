@@ -1,0 +1,43 @@
+{
+  "mode": "generate",
+  "modelId": "gemma-3-27b-it",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Rule one."
+      },
+      {
+        "role": "system",
+        "content": "Rule two."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "reasoning": "none"
+  },
+  "response": {
+    "json": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Hi"
+              }
+            ]
+          },
+          "finishReason": "MAX_TOKENS"
+        }
+      ]
+    }
+  }
+}

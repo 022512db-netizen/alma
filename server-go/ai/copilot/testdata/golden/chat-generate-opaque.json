@@ -1,0 +1,82 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Let me check.",
+        "providerMetadata": {
+          "copilot": {
+            "reasoningOpaque": "opaque-xyz"
+          }
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "User wants weather.",
+        "providerMetadata": {
+          "copilot": {
+            "reasoningOpaque": "opaque-xyz"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_2",
+        "toolName": "get_weather",
+        "input": "{\"city\":\"Paris\"}",
+        "providerMetadata": {
+          "copilot": {
+            "reasoningOpaque": "opaque-xyz"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "tool_calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 12,
+        "cacheRead": 2
+      },
+      "outputTokens": {
+        "total": 30,
+        "reasoning": 10
+      },
+      "raw": {
+        "prompt_tokens": 12,
+        "completion_tokens": 30,
+        "total_tokens": 42,
+        "prompt_tokens_details": {
+          "cached_tokens": 2
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 10
+        }
+      }
+    },
+    "providerMetadata": {
+      "copilot": {}
+    },
+    "warnings": [],
+    "response": {
+      "id": "chatcmpl-2",
+      "timestamp": "2023-11-14T22:15:00.000Z",
+      "modelId": "claude-sonnet-4"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"claude-sonnet-4\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\"}"
+    }
+  ]
+}

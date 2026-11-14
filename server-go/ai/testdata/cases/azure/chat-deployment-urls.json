@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "resourceName": "myres",
+    "apiKey": "az-key",
+    "apiVersion": "2025-03-01-preview",
+    "useDeploymentBasedUrls": true
+  },
+  "api": "chat",
+  "modelId": "gpt-4o-deploy",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-az",
+      "created": 1711357604,
+      "model": "gpt-4o",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "Hello from Azure"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 4,
+        "completion_tokens": 3,
+        "total_tokens": 7
+      }
+    }
+  }
+}

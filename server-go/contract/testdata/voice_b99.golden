@@ -1,0 +1,17 @@
+empty map[error:No audio in request body]
+json map[error:No audio in request body]
+wav {"durationMs":500,"mediaType":"audio/wav","size":8044,"url":"\u003cconverted\u003e.wav","waveform":[0.073,0.111,0.151,0.186,0.228,0.265,0.302,0.344,0.377,0.421,0.457,0.493,0.538,0.567,0.614,0.649,0.684,0.732,0.758,0.807,0.841,0.875,0.925,0.948,1]}
+mp3 {"durationMs":0,"mediaType":"audio/mpeg","size":33,"url":"/api/gallery/cache/attachment-b8759d4d03b62bd7.mp3","waveform":[]}
+mp3-by-type {"durationMs":0,"mediaType":"audio/mpeg","size":33,"url":"/api/gallery/cache/attachment-b8759d4d03b62bd7.mp3","waveform":[]}
+ogg {"durationMs":0,"mediaType":"audio/ogg","size":15,"url":"/api/gallery/cache/attachment-015948df7f8f6a92.ogg","waveform":[]}
+untyped-webm {"durationMs":0,"mediaType":"audio/webm","size":10,"url":"/api/gallery/cache/attachment-a4bc92c1de7523dd.webm","waveform":[]}
+no-thread map[error:Thread not found]
+nothing map[error:filePath or text required]
+non-string map[error:filePath or text required]
+long-text map[error:text must be at most 4000 characters]
+not-audio map[error:Not an audio file]
+stale map[error:File delivery turn is no longer active]
+row0-voice {"durationMs":0,"mediaType":"audio/mpeg","url":"/api/gallery/cache/attachment-b8759d4d03b62bd7.mp3","waveform":[]}
+row0 assistant [{"text":"ct voice","type":"text"}]
+row1-voice {"durationMs":0,"mediaType":"audio/mpeg","url":"/api/gallery/cache/attachment-b8759d4d03b62bd7.mp3","waveform":[]}
+row1 assistant []

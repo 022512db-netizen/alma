@@ -1,0 +1,14 @@
+before held: chat_threads=1 chat_messages=2 reference_links=0 reference_snippets=0 turn_contexts=1 thread_diff_stats_cache=0
+before idle: chat_threads=1 chat_messages=2 messages_fts=2 reference_links=1 reference_snippets=1 turn_contexts=2 thread_diff_stats_cache=1
+before titled: chat_threads=1 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+before near: chat_threads=1 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+before stale: chat_threads=1 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+batch delete: deletedCount=3 deleted=["idle","stale","titled"] skipped=["held","missing"]
+thread_deleted frames: ["idle","stale","titled"]
+after held: chat_threads=1 chat_messages=2 reference_links=0 reference_snippets=0 turn_contexts=1 thread_diff_stats_cache=0
+after idle: chat_threads=0 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+after titled: chat_threads=0 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+after near: chat_threads=1 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+after stale: chat_threads=0 chat_messages=0 messages_fts=0 reference_links=0 reference_snippets=0 turn_contexts=0 thread_diff_stats_cache=0
+batch delete blank pattern: 400 {"error":"threadIds or titlePattern is required"}
+batch delete skipGenerating 0: deletedCount=0 deleted=null skipped=["missing"]

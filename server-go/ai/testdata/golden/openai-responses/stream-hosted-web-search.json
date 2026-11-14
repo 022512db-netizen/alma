@@ -1,0 +1,231 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "ws_1",
+      "toolName": "web_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "ws_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "ws_1",
+      "toolName": "web_search",
+      "input": "{}",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "ws_1",
+      "toolName": "web_search",
+      "result": {
+        "action": {
+          "type": "search",
+          "query": "weather sf",
+          "queries": [
+            "weather sf",
+            "sf forecast"
+          ]
+        },
+        "sources": [
+          {
+            "type": "url",
+            "url": "https://w.example/sf"
+          },
+          {
+            "type": "api",
+            "name": "oai-weather"
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "ws_2",
+      "toolName": "web_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "ws_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "ws_2",
+      "toolName": "web_search",
+      "input": "{}",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "ws_2",
+      "toolName": "web_search",
+      "result": {
+        "action": {
+          "type": "search"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "ws_3",
+      "toolName": "web_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "ws_3"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "ws_3",
+      "toolName": "web_search",
+      "input": "{}",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "ws_3",
+      "toolName": "web_search",
+      "result": {
+        "action": {
+          "type": "openPage",
+          "url": "https://w.example/sf"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "ws_4",
+      "toolName": "web_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "ws_4"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "ws_4",
+      "toolName": "web_search",
+      "input": "{}",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "ws_4",
+      "toolName": "web_search",
+      "result": {
+        "action": {
+          "type": "findInPage",
+          "url": "https://w.example/sf",
+          "pattern": "rain"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "ws_5",
+      "toolName": "web_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "ws_5"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "ws_5",
+      "toolName": "web_search",
+      "input": "{}",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "ws_5",
+      "toolName": "web_search",
+      "result": {}
+    },
+    {
+      "type": "text-start",
+      "id": "msg_ws",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_ws"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_ws",
+      "delta": "Sunny."
+    },
+    {
+      "type": "text-end",
+      "id": "msg_ws",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_ws"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

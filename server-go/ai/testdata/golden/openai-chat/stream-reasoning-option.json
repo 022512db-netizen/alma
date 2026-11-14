@@ -1,0 +1,59 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "temperature",
+          "details": "temperature is not supported for reasoning models"
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "gpt-4o-2024-08-06",
+      "timestamp": "2024-03-25T09:06:38.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "OK"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "content-filter",
+        "raw": "content_filter"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5.1\",\"verbosity\":\"high\",\"max_completion_tokens\":128,\"reasoning_effort\":\"low\",\"service_tier\":\"priority\",\"messages\":[{\"role\":\"user\",\"content\":\"Plan a trip\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

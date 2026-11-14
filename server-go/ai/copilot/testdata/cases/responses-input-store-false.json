@@ -1,0 +1,173 @@
+{
+  "api": "responses",
+  "mode": "generate",
+  "modelId": "o3",
+  "settings": {
+    "name": "copilot",
+    "baseURL": "https://api.githubcopilot.com/",
+    "apiKey": "test-key",
+    "headers": {
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Q1"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "Step one.",
+            "providerOptions": {
+              "copilot": {
+                "itemId": "rs_a",
+                "reasoningEncryptedContent": "enc-a"
+              }
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "Step two.",
+            "providerOptions": {
+              "copilot": {
+                "itemId": "rs_a"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "Answer.",
+            "providerOptions": {
+              "openai": {
+                "itemId": "msg_a"
+              }
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_a",
+            "toolName": "get_weather",
+            "input": {
+              "city": "Oslo"
+            },
+            "providerOptions": {
+              "openai": {
+                "itemId": "fc_a"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_a",
+            "toolName": "get_weather",
+            "output": {
+              "type": "text",
+              "value": "cold"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_b",
+            "toolName": "get_weather",
+            "output": {
+              "type": "execution-denied",
+              "reason": "no"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Q2"
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": "aGVsbG8=",
+            "providerOptions": {
+              "openai": {
+                "imageDetail": "low"
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/doc.pdf"
+            }
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "out"
+    },
+    "providerOptions": {
+      "copilot": {
+        "store": false,
+        "logprobs": 3,
+        "serviceTier": "priority"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "resp_1",
+      "object": "response",
+      "created_at": 1700001000,
+      "model": "gpt-5",
+      "status": "completed",
+      "output": [
+        {
+          "type": "message",
+          "id": "msg_z",
+          "role": "assistant",
+          "status": "completed",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 2
+      }
+    }
+  }
+}

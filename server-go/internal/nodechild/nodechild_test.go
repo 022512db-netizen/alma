@@ -1,0 +1,137 @@
+package nodechild
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The test binary doubles as the "node" the supervisor runs: with
+// FAKE_NODE=1 it serves /api/health on ALMA_LISTEN_PORT, exits on
+// /crash, and (like the watchdog) when its stdin closes.
+func TestMain(m *testing.M) {
+	if os.Getenv("FAKE_NODE") == "1" {
+		fakeNode()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fakeNode() {
+	l, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("ALMA_LISTEN_PORT"))
+	if err != nil {
+		os.Exit(3)
+	}
+	fmt.Println("fake node up", os.Args[1:])
+	if sessionInfo != nil {
+		fmt.Println(sessionInfo())
+	}
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
+	mux.HandleFunc("/crash", func(w http.ResponseWriter, r *http.Request) { os.Exit(7) })
+	_ = http.Serve(l, mux)
+}
+
+// sessionInfo, set on unix, describes the fake node's session.
+var sessionInfo func() string
+
+type lines struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *lines) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+func TestRestartAfterCrash(t *testing.T) {
+	exe, _ := os.Executable()
+	out := &lines{}
+	readies := make(chan int, 10)
+	s := New(Config{
+		Node: exe, Script: "server.mjs", Args: []string{"serve"},
+		Env:        append(os.Environ(), "FAKE_NODE=1"),
+		Stdout:     out,
+		MinBackoff: 20 * time.Millisecond,
+		OnReady:    func(port int) { readies <- port },
+		Logf:       t.Logf,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	wait := func() int {
+		select {
+		case p := <-readies:
+			return p
+		case <-time.After(10 * time.Second):
+			t.Fatal("child never became ready")
+			return 0
+		}
+	}
+	p1 := wait()
+	if !s.Ready() || s.Addr() != fmt.Sprintf("127.0.0.1:%d", p1) {
+		t.Fatalf("ready=%v addr=%q", s.Ready(), s.Addr())
+	}
+	// The script and its arguments follow node's own flags.
+	if !strings.Contains(out.String(), "server.mjs serve") {
+		t.Fatalf("child output not forwarded or args wrong: %q", out.String())
+	}
+
+	_, _ = http.Get("http://" + s.Addr() + "/crash")
+	p2 := wait()
+	if s.Starts() != 2 {
+		t.Fatalf("starts = %d", s.Starts())
+	}
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", p2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	if s.Ready() {
+		t.Fatal("still ready after stop")
+	}
+	if _, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p2), time.Second); err == nil {
+		t.Fatal("the child outlived the supervisor")
+	}
+}
+
+// WaitReady blocks across a restart and returns once the new child is up.
+func TestWaitReadyBlocksUntilHealthy(t *testing.T) {
+	exe, _ := os.Executable()
+	s := New(Config{Node: exe, Script: "x", Env: append(os.Environ(), "FAKE_NODE=1"), Stdout: io.Discard, Logf: t.Logf})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	short, c2 := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer c2()
+	if err := s.WaitReady(short); err == nil {
+		t.Fatal("ready before start")
+	}
+	go s.Run(ctx)
+	wctx, c3 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer c3()
+	if err := s.WaitReady(wctx); err != nil {
+		t.Fatal(err)
+	}
+}

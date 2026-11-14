@@ -1,0 +1,17 @@
+empty local-status venv=false deps=false model=false script=false settingUp=false
+empty model-status zh=false en=false available=false engine=sherpa
+empty engine cosyvoice2 installable=true installed=false bytes=1.556925645e+09
+empty engine cosyvoice3 installable=true installed=false bytes=2.469606195e+09
+empty engine qwen3 installable=false installed=false bytes=3.11385129e+09
+seeded local-status venv=true deps=true model=true script=true settingUp=false
+seeded model-status zh=true en=true available=false engine=sherpa
+seeded engine cosyvoice2 installable=true installed=true bytes=1.556925645e+09
+seeded engine cosyvoice3 installable=true installed=false bytes=2.469606195e+09
+seeded engine qwen3 installable=false installed=true bytes=3.11385129e+09
+deleted-en model-status zh=true en=true available=true engine=cosyvoice2
+removed engine cosyvoice2 installable=true installed=false bytes=1.556925645e+09
+removed engine cosyvoice3 installable=true installed=false bytes=2.469606195e+09
+removed engine qwen3 installable=false installed=true bytes=3.11385129e+09
+after files [.venv/.deps-installed .venv/bin/python3 models/CustomVoice-1.7B/snapshots/abc/model.safetensors sherpa/vits-melo-tts-zh_en/lexicon.txt sherpa/vits-melo-tts-zh_en/model.onnx sherpa/vits-melo-tts-zh_en/tokens.txt tts_cli.py]
+reference-voice voices/custom-2cf24dba5fb0.flac
+voice files [.venv/.deps-installed .venv/bin/python3 models/CustomVoice-1.7B/snapshots/abc/model.safetensors sherpa/vits-melo-tts-zh_en/lexicon.txt sherpa/vits-melo-tts-zh_en/model.onnx sherpa/vits-melo-tts-zh_en/tokens.txt tts_cli.py voices/custom-2cf24dba5fb0.flac]

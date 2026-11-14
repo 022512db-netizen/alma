@@ -1,0 +1,15 @@
+{
+  "prompt": "x",
+  "maxRetries": 0,
+  "responses": [
+    {
+      "status": 400,
+      "json": {
+        "error": {
+          "message": "bad request",
+          "type": "invalid_request_error"
+        }
+      }
+    }
+  ]
+}

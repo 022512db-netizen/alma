@@ -1,0 +1,36 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "error",
+      "error": {
+        "name": "AI_APICallError",
+        "message": "bad request",
+        "statusCode": 400,
+        "isRetryable": false
+      }
+    }
+  ],
+  "steps": [],
+  "errors": [
+    {
+      "name": "AI_APICallError",
+      "message": "bad request",
+      "statusCode": 400,
+      "isRetryable": false
+    }
+  ],
+  "rejection": {
+    "name": "AI_NoOutputGeneratedError",
+    "message": "No output generated. Check the stream for errors."
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

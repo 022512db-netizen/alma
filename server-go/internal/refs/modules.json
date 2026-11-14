@@ -1,0 +1,128 @@
+[
+ {
+  "id": "themes",
+  "title": "Themes",
+  "keywords": "配色方案 主题 颜色 外观 深色 浅色 暗色 亮色 换肤 切换主题 color scheme theme appearance dark light 随机 random",
+  "description": "Color schemes (74 bundled base46 themes, dark + light). Can list them, switch to a named theme, or pick one at random.",
+  "subtitle": "alma theme list"
+ },
+ {
+  "id": "remote-hosts",
+  "title": "Remote Hosts",
+  "keywords": "远程主机 服务器 SSH VPS 主机 连通性 检查 server host connectivity test batch",
+  "description": "SSH hosts backing remote projects. Can list them and test connectivity of one host or all of them at once.",
+  "subtitle": "alma host list"
+ },
+ {
+  "id": "projects",
+  "title": "Projects",
+  "keywords": "项目 工作区 workspace project 目录 folder 置顶 pins",
+  "description": "Project workspaces (local folders and remote directories). Can list them and read their pinned references.",
+  "subtitle": "alma workspace list"
+ },
+ {
+  "id": "agents",
+  "title": "Agents",
+  "keywords": "智能体 代理 分身 agent 创建 管理 crew",
+  "description": "Managed agents (specialists the user configured). Can list, create and delete them; a specific agent is its own @.",
+  "subtitle": "alma agents list"
+ },
+ {
+  "id": "skills",
+  "title": "Skills",
+  "keywords": "技能 skill 能力 创建技能 搜索技能",
+  "description": "Installed skills (self-contained how-to packages). Can list, search, and create new skills.",
+  "subtitle": "alma skill list"
+ },
+ {
+  "id": "prompts",
+  "title": "Quick Prompts",
+  "keywords": "快捷提示 提示词 prompt 保存流程 复用",
+  "description": "Reusable quick prompts. Search them as objects; save a recurring flow as a new prompt from the composer.",
+  "subtitle": "alma ref search \"<query>\" --kind prompt"
+ },
+ {
+  "id": "providers",
+  "title": "AI Providers",
+  "keywords": "服务商 模型提供商 provider API 模型源",
+  "description": "Configured AI providers and their models. Can list providers and models.",
+  "subtitle": "alma provider list"
+ },
+ {
+  "id": "models",
+  "title": "Models",
+  "keywords": "模型 model 切换模型 列表",
+  "description": "All available models across providers. A specific model is its own @ and can be applied to the conversation.",
+  "subtitle": "alma models"
+ },
+ {
+  "id": "memory",
+  "title": "Memory",
+  "keywords": "记忆 memory 长期记忆 回忆 保存 记下 记录 笔记",
+  "description": "Alma's long-term memory. Can search, add and manage memories.",
+  "subtitle": "alma memory search <query>"
+ },
+ {
+  "id": "mcp",
+  "title": "MCP Servers",
+  "keywords": "MCP 外部服务 工具服务器 集成 integration Spotify 高德 external service",
+  "description": "Connected MCP servers — external services (maps, music, APIs) Alma can call as tools. A specific server is its own @.",
+  "subtitle": "alma ref search \"<query>\" --kind mcp"
+ },
+ {
+  "id": "crons",
+  "title": "Scheduled Tasks",
+  "keywords": "定时任务 计划任务 cron schedule routine 提醒",
+  "description": "Scheduled/recurring jobs. Can list, create, run and delete them.",
+  "subtitle": "alma cron list"
+ },
+ {
+  "id": "plans",
+  "title": "Plans",
+  "keywords": "计划 plan 任务图 sprint 规划",
+  "description": "File-backed task plans (.alma/plan). Can list plans and drive plan runs.",
+  "subtitle": "alma plan list"
+ },
+ {
+  "id": "channels",
+  "title": "Channels",
+  "keywords": "渠道 频道 channel Telegram Discord 飞书 微信 机器人 bot",
+  "description": "Connected chat channels (Telegram, Discord, Feishu, WeChat…) that bridge outside conversations into Alma.",
+  "subtitle": "alma discord channels"
+ },
+ {
+  "id": "mail",
+  "title": "Email Inbox",
+  "keywords": "邮箱 邮件 收件箱 原料仓 分拨 转发 草稿 mail email inbox dispatch forward draft attachment 附件",
+  "description": "Connected mailboxes (IMAP in, SMTP out). New mail becomes inbox items (原料仓) — list them, read one, draft replies/forwards; the user confirms every send.",
+  "subtitle": "alma mail list --status pending"
+ },
+ {
+  "id": "tts",
+  "title": "Speech",
+  "keywords": "朗读 语音 说话 voice speech tts 合成",
+  "description": "Text-to-speech. Can synthesize speech to a .wav file for voice replies.",
+  "subtitle": "alma tts \"<text>\""
+ },
+ {
+  "id": "images",
+  "title": "Image Generation",
+  "keywords": "生图 画图 图像生成 image generation 编辑图片 draw",
+  "description": "Image generation and editing via the configured image model.",
+  "subtitle": "alma image gen \"<prompt>\""
+ },
+ {
+  "id": "rearview",
+  "title": "Rearview",
+  "keywords": "倒后镜 足迹 轨迹 系统地点 回执 审计 隐私 trail waypoint receipt ledger 哪里中断 卡在哪",
+  "description": "The local system-waypoint ledger (倒后镜): one content-free trail per run with ✓/!/? receipts. Inspect usage patterns, find where runs stop, diff normal vs abnormal trails, freeze reviewable snapshots. Never uploaded; sharing is always the user's manual act.",
+  "subtitle": "alma rearview show"
+ },
+ {
+  "id": "usage",
+  "title": "Usage",
+  "keywords": "用量 消耗 token 花费 统计 usage stats",
+  "description": "Token/usage statistics across providers and threads.",
+  "subtitle": "alma usage"
+ }
+]

@@ -1,0 +1,100 @@
+{
+  "end": {
+    "isAborted": false,
+    "isContinuation": false,
+    "responseMessage": {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "par",
+          "state": "done"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "id": "",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "step-start"
+          },
+          {
+            "type": "text",
+            "text": "par",
+            "state": "done"
+          }
+        ]
+      }
+    ],
+    "finishReason": "error"
+  },
+  "sse": "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"start-step\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"0\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"0\",\"delta\":\"par\"}\n\ndata: {\"type\":\"error\",\"errorText\":\"ERR: {\\\"message\\\":\\\"overloaded\\\",\\\"type\\\":\\\"server_error\\\"}\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"0\"}\n\ndata: {\"type\":\"finish-step\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":\"error\"}\n\ndata: [DONE]\n\n",
+  "snapshots": [
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "par",
+          "state": "streaming"
+        }
+      ]
+    }
+  ],
+  "readErrors": [
+    {
+      "name": "Error",
+      "message": "ERR: {\"message\":\"overloaded\",\"type\":\"server_error\"}"
+    },
+    {
+      "name": "TypeError",
+      "message": "Invalid state: Controller is already closed"
+    }
+  ],
+  "readError": {
+    "name": "Error",
+    "message": "ERR: {\"message\":\"overloaded\",\"type\":\"server_error\"}"
+  },
+  "converted": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "par"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

@@ -83,6 +83,9 @@ class CloudSyncService {
     }
 
     getState(): CloudSyncState {
+        // The Go server (server-go/internal/cloudsync) also writes the config
+        // file: it, not a boot-time copy, is the source of truth.
+        this.config = readConfig();
         return {
             enabled: this.config.enabled,
             syncDir: this.config.syncDir,
@@ -91,11 +94,13 @@ class CloudSyncService {
     }
 
     setSyncDir(dir: string): void {
+        this.config = readConfig(); // see getState()
         this.config.syncDir = dir;
         writeConfig(this.config);
     }
 
     setEnabled(enabled: boolean): CloudSyncState {
+        this.config = readConfig(); // see getState()
         this.config.enabled = enabled;
         writeConfig(this.config);
         if (enabled) {
@@ -110,6 +115,7 @@ class CloudSyncService {
      * Write a full snapshot of the current settings to the sync directory.
      */
     async pushSnapshot(): Promise<void> {
+        this.config = readConfig(); // see getState()
         if (!this.config.enabled) {
             throw new Error('Cloud sync is not enabled');
         }

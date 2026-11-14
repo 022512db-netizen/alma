@@ -1,0 +1,156 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "tc_prev",
+            "toolName": "mcp.lookup",
+            "input": {
+              "q": 1
+            },
+            "providerExecuted": true,
+            "providerOptions": {
+              "openai": {
+                "approvalRequestId": "apr_prev"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-approval-response",
+            "approvalId": "apr_prev",
+            "approved": true
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "type": "mcp_list_tools",
+          "id": "mcpl_1",
+          "server_label": "kb",
+          "tools": [
+            {
+              "name": "lookup",
+              "description": "d",
+              "input_schema": {
+                "type": "object"
+              },
+              "annotations": {
+                "readOnly": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "mcp_call",
+          "id": "mcp_1",
+          "status": "completed",
+          "arguments": "{\"q\":1}",
+          "name": "lookup",
+          "server_label": "kb",
+          "output": "result text",
+          "error": null,
+          "approval_request_id": "apr_prev"
+        },
+        {
+          "type": "mcp_approval_request",
+          "id": "mcpr_1",
+          "server_label": "kb",
+          "name": "write",
+          "arguments": "{\"x\":2}",
+          "approval_request_id": "apr_new"
+        },
+        {
+          "type": "mcp_approval_request",
+          "id": "mcpr_2",
+          "server_label": "kb",
+          "name": "write2",
+          "arguments": "{}"
+        },
+        {
+          "type": "mcp_call",
+          "id": "mcp_2",
+          "status": "completed",
+          "arguments": "{\"x\":2}",
+          "name": "write",
+          "server_label": "kb",
+          "approval_request_id": "apr_new",
+          "output": null
+        },
+        {
+          "type": "mcp_call",
+          "id": "mcp_5",
+          "status": "completed",
+          "arguments": "{}",
+          "name": "write2",
+          "server_label": "kb",
+          "approval_request_id": "mcpr_2",
+          "output": "w2"
+        },
+        {
+          "type": "mcp_call",
+          "id": "mcp_3",
+          "status": "failed",
+          "arguments": "{}",
+          "name": "boom",
+          "server_label": "kb",
+          "error": {
+            "type": "tool_error",
+            "code": 500,
+            "message": "bad",
+            "detail": "x"
+          }
+        },
+        {
+          "type": "mcp_call",
+          "id": "mcp_4",
+          "status": "failed",
+          "arguments": "{}",
+          "name": "boom2",
+          "server_label": "kb",
+          "error": "plain error"
+        },
+        {
+          "id": "msg_g",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    }
+  }
+}

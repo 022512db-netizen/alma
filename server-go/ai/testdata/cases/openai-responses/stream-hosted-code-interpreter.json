@@ -1,0 +1,32 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"container_id\":\"cntr_1\",\"code\":null,\"outputs\":null,\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.code_interpreter_call_code.delta\",\"item_id\":\"ci_1\",\"output_index\":0,\"delta\":\"print(\\\"hi\\\")\"}\n\n",
+      "data: {\"type\":\"response.code_interpreter_call_code.delta\",\"item_id\":\"ci_1\",\"output_index\":0,\"delta\":\"\\nx = 1 \"}\n\n",
+      "data: {\"type\":\"response.code_interpreter_call_code.done\",\"item_id\":\"ci_1\",\"output_index\":0,\"code\":\"print(\\\"hi\\\")\\nx = 1\"}\n\n",
+      "data: {\"type\":\"response.code_interpreter_call_code.delta\",\"item_id\":\"ci_missing\",\"output_index\":3,\"delta\":\"ignored\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"container_id\":\"cntr_1\",\"code\":\"print(\\\"hi\\\")\\nx = 1\",\"outputs\":[{\"type\":\"logs\",\"logs\":\"hi\\n\"},{\"type\":\"image\",\"url\":\"https://c.example/p.png\"}],\"status\":\"completed\"}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_2\",\"container_id\":\"cntr_2\",\"code\":null,\"outputs\":null,\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_2\",\"container_id\":\"cntr_2\",\"code\":null,\"outputs\":null,\"status\":\"completed\"}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"type\":\"message\",\"id\":\"msg_ci\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_ci\",\"output_index\":2,\"content_index\":0,\"delta\":\"Done.\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"message\",\"id\":\"msg_ci\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done.\",\"annotations\":[]}]}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

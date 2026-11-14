@@ -696,6 +696,64 @@ describe('PersonalAgent', () => {
         expect(agent.settings().proactive).toBe(false);
     });
 
+    it('keeps the check-in routine through a cron service in another process, one sync at a time', async () => {
+        const { agent } = setup();
+        const jobs: { id: string; enabled: boolean; payload: Record<string, unknown> }[] = [];
+        const calls: string[] = [];
+        let n = 0;
+        // setTimeout is faked in this suite: each answer arrives a microtask later.
+        const later = <T>(v: () => T) => Promise.resolve().then(v);
+        const cron = {
+            listJobs: () => (calls.push('list'), later(() => jobs.map(j => ({ ...j })))),
+            addJob: (o: { payload: { systemEvent: string; threadId: string; personalCheckIn: boolean }; enabled: boolean }) => {
+                calls.push('add');
+                return later(() => {
+                    const j = { id: `j${++n}`, enabled: o.enabled, payload: { ...o.payload } };
+                    jobs.push(j);
+                    return j;
+                });
+            },
+            updateJob: (id: string, patch: { payload: { threadId: string } }) => {
+                calls.push('update');
+                return later(() => {
+                    const j = jobs.find(x => x.id === id)!;
+                    j.payload = { ...j.payload, ...patch.payload };
+                    return j;
+                });
+            },
+            removeJob: (id: string) => {
+                calls.push('remove');
+                return later(() => {
+                    const i = jobs.findIndex(x => x.id === id);
+                    if (i >= 0) jobs.splice(i, 1);
+                    return i >= 0;
+                });
+            },
+        };
+        await agent.attachCronAsync(cron);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0].payload).toMatchObject({ threadId: 'main', personalCheckIn: true });
+
+        agent.updateSettings({ proactive: false });
+        await agent.attachCronAsync(cron);
+        expect(jobs).toHaveLength(0);
+
+        // Two syncs in a row run in order: never two adds from one stale list.
+        calls.length = 0;
+        agent.updateSettings({ proactive: true });
+        agent.updateSettings({ proactive: true });
+        await agent.attachCronAsync(cron);
+        expect(jobs).toHaveLength(1);
+        expect(calls).toEqual(['list', 'add', 'list', 'list']);
+
+        // A failing call is logged, and the next sync still runs.
+        const broken = { ...cron, listJobs: () => Promise.reject(new Error('down')) };
+        await agent.attachCronAsync(broken);
+        jobs.length = 0;
+        await agent.attachCronAsync(cron);
+        expect(agent.settings().proactive).toBe(false);
+    });
+
     it('routes Mac notifications only when switched on, and drops the ignored ones from the list', async () => {
         const { agent, posted } = setup();
         const batch = { bundleId: 'com.tinyspeck.slackmacgap', app: 'Slack', subject: 'Slack: 2 notifications', text: 'Amy: lunch?\nBob: deploy is red' };

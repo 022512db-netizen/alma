@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_UnsupportedFunctionalityError",
+    "message": "'system messages are only supported at the beginning of the conversation' functionality not supported."
+  },
+  "requests": []
+}

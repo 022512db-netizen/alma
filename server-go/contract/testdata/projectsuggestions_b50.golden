@@ -1,0 +1,22 @@
+dismiss missing 404 {"error":"not found"}
+dismiss accepted 409 {"error":"suggestion already accepted"}
+dismiss 200 {"id":"ct-b50-open","kind":"create","workspaceId":null,"threadIds":["ct-b50-t1"],"draft":{"name":"N","x":1.5,"threads":[]},"reason":"a reason","status":"dismissed","createdAt":"<ts>","updatedAt":"<ts>"}
+dismiss row create  ["ct-b50-t1"] {"name":"N","x":1.5,"threads":[]} dismissed sig-ct-b50-open
+dismiss again 200 {"id":"ct-b50-open","kind":"create","workspaceId":null,"threadIds":["ct-b50-t1"],"draft":{"name":"N","x":1.5,"threads":[]},"reason":"a reason","status":"dismissed","createdAt":"<ts>","updatedAt":"<ts>"}
+accept missing 409 {"error":"could not accept this suggestion"}
+accept accepted 409 {"error":"could not accept this suggestion"}
+accept no threads 409 {"error":"could not accept this suggestion"}
+accept no location 409 {"error":"could not accept this suggestion"}
+before threads ct-b50-t1=-@2026-03-01T00:00:00.000Z ct-b50-t2=-@2026-03-01T00:00:00.000Z ct-b50-t3=-@2026-03-01T00:00:00.000Z
+accept new 200 {"workspaceId":"<new>","linkedThreadIds":["ct-b50-t1","ct-b50-t2"]}
+accept new project <root>/new-proj Mine {"brief":"draft brief","focus":"draft focus","resume":[],"updatedAt":"<ts>","confirmedAt":"<ts>"} 100
+accept new row create <new> ["ct-b50-t1","ct-b50-t2"] {"name":"Draft","brief":"draft brief","focus":"draft focus","threads":[],"conclusions":["c"],"location":"<root>/new-proj"} accepted sig-ct-b50-new
+accept new threads ct-b50-t1=<new>@2026-03-01T00:00:00.000Z ct-b50-t2=<new>@2026-03-01T00:00:00.000Z ct-b50-t3=-@2026-03-01T00:00:00.000Z
+accept again 409 {"error":"could not accept this suggestion"}
+accept found 200 {"workspaceId":"<found>","linkedThreadIds":["ct-b50-t3"]}
+accept found project <root>/found-proj Found {"brief":"b","focus":"new focus","resume":[],"updatedAt":"<ts>","confirmedAt":"<ts>"} 100
+accept found row create <found> ["ct-b50-t3"] {"name":"Found","brief":"b","focus":"f","threads":[],"conclusions":[],"location":"<root>/found-proj"} accepted sig-ct-b50-found
+accept link 200 {"workspaceId":"<link>","linkedThreadIds":["ct-b50-t1"]}
+accept link project <root>/link-proj Linked {"brief":"lb","focus":"lf","resume":[],"updatedAt":"<ts>","confirmedAt":"<ts>"} 100
+accept link row link <link> ["ct-b50-t1"] {"name":"Linked","brief":"lb","focus":"lf"} accepted sig-ct-b50-link
+accept link threads ct-b50-t1=<link>@2026-03-01T00:00:00.000Z ct-b50-t2=<new>@2026-03-01T00:00:00.000Z ct-b50-t3=<found>@2026-03-01T00:00:00.000Z

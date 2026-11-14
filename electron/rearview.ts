@@ -22,6 +22,7 @@
 import fs from 'fs';
 import path from 'path';
 import { app, Notification } from 'electron';
+import type { Express, Request } from 'express';
 
 export type RearviewMark = '✓' | '!' | '?';
 
@@ -234,7 +235,15 @@ class RearviewLedger {
         const lines = this.writeQueue.splice(0).join('\n') + '\n';
         try {
             fs.appendFileSync(this.ledgerPath(), lines);
-            fs.writeFileSync(this.metaPath(), JSON.stringify({ count: this.count, lastMilestone: this.lastMilestone }));
+            // Keep the user's ack (ackMilestone writes ackedMilestone here):
+            // dropping it made every flush re-raise an acknowledged milestone.
+            let acked: unknown;
+            try {
+                acked = JSON.parse(fs.readFileSync(this.metaPath(), 'utf8'))?.ackedMilestone;
+            } catch {
+                /* no meta yet */
+            }
+            fs.writeFileSync(this.metaPath(), JSON.stringify({ count: this.count, lastMilestone: this.lastMilestone, ...(acked === undefined ? {} : { ackedMilestone: acked }) }));
         } catch (err) {
             console.error('[Rearview] append failed:', err);
         }
@@ -264,6 +273,17 @@ class RearviewLedger {
         } catch {
             /* notifications are garnish */
         }
+    }
+
+    /**
+     * go-bridge(rearview): the Go server reads the ledger file itself. This
+     * writes out the queued lines first (as readEntries does) and hands it
+     * the in-memory count and milestone, which status() answers from.
+     */
+    syncForReader(): { enabled: boolean; dir: string | null; count: number; lastMilestone: number } {
+        this.ensureLoaded();
+        this.flush();
+        return { enabled: this.dir !== null, dir: this.dir, count: this.count, lastMilestone: this.lastMilestone };
     }
 
     // ---- read side ----
@@ -366,3 +386,48 @@ class RearviewLedger {
 }
 
 export const rearview = new RearviewLedger();
+
+/**
+ * go-bridge(rearview): POST /__alma_go/rearview flushes the queued ledger
+ * lines and answers { enabled, dir, count, lastMilestone } for the Go
+ * server's read routes (status, entries, stats, entry/:id). Node stays the
+ * ledger's only line writer; Go also answers ack and freeze from it.
+ *
+ * go-bridge(rearview-chain): POST /__alma_go/rearview/chain is one chain
+ * mark for a run Go owns (the support sessions): { op: 'begin', key, root }
+ * | { op: 'visit', key, waypoint, mark } | { op: 'end', key, mark }.
+ */
+export function registerRearviewGoBridge(
+    app: Express,
+    authorized: (req: Request) => boolean,
+    ledger: Pick<typeof rearview, 'syncForReader' | 'begin' | 'visit' | 'end'> = rearview
+): void {
+    app.post('/__alma_go/rearview', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        try {
+            res.json(ledger.syncForReader());
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+    app.post('/__alma_go/rearview/chain', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const b = (req.body ?? {}) as { op?: unknown; key?: unknown; root?: unknown; waypoint?: unknown; mark?: unknown };
+        const marks: readonly unknown[] = ['✓', '!', '?'];
+        if (typeof b.key !== 'string' || !b.key) return res.status(400).json({ error: 'key is required' });
+        try {
+            if (b.op === 'begin' && (b.root === 'turn' || b.root === 'agent' || b.root === 'support')) {
+                ledger.begin(b.key, b.root);
+            } else if (b.op === 'visit' && typeof b.waypoint === 'string' && marks.includes(b.mark)) {
+                ledger.visit(b.key, b.waypoint as RearviewWaypoint, b.mark as RearviewMark);
+            } else if (b.op === 'end' && marks.includes(b.mark)) {
+                ledger.end(b.key, b.mark as RearviewMark);
+            } else {
+                return res.status(400).json({ error: 'bad chain op' });
+            }
+            res.json({ ok: true });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+}

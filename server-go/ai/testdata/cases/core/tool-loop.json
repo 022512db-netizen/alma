@@ -1,0 +1,48 @@
+{
+  "prompt": "Weather in SF?",
+  "stopWhen": 3,
+  "tools": {
+    "weather": {
+      "description": "Get the weather",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "execute": {
+        "result": {
+          "temp": 18
+        }
+      }
+    }
+  },
+  "responses": [
+    {
+      "chunks": [
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": null}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Checking. \"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"id\": \"call_1\", \"type\": \"function\", \"function\": {\"name\": \"weather\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"city\"}}]}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"\\\":\\\"SF\\\"}\"}}]}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"tool_calls\"}]}\n\n",
+        "data: {\"id\": \"chatcmpl-t\", \"object\": \"chat.completion.chunk\", \"created\": 1711357599, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [], \"usage\": {\"prompt_tokens\": 20, \"completion_tokens\": 8, \"total_tokens\": 28}}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    },
+    {
+      "chunks": [
+        "data: {\"id\": \"chatcmpl-2\", \"object\": \"chat.completion.chunk\", \"created\": 1711357600, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-2\", \"object\": \"chat.completion.chunk\", \"created\": 1711357600, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"It is 18.\"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-2\", \"object\": \"chat.completion.chunk\", \"created\": 1711357600, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}\n\n",
+        "data: {\"id\": \"chatcmpl-2\", \"object\": \"chat.completion.chunk\", \"created\": 1711357600, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5, \"total_tokens\": 15}}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    }
+  ]
+}

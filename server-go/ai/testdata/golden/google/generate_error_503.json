@@ -1,0 +1,20 @@
+{
+  "error": {
+    "name": "AI_APICallError",
+    "message": "The model is overloaded. Please try again later.",
+    "statusCode": 503,
+    "isRetryable": true
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"x\"}]}]}"
+    }
+  ]
+}

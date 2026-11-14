@@ -1,0 +1,76 @@
+pr by branch -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"OPEN","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr view feat --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 OPEN main
+refresh -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+pr by number -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+ci-logs -> 200 {"logs":"step failed","runId":42,"filePath":"<REPO>/repo/.alma-attachments/ci-logs/ci-failure-pr-7.md"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  gh run list --branch feat --status failure --limit 1 --json databaseId,name,conclusion,updatedAt
+  gh run view 42 --log-failed
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+  md "# CI Failure Logs for PR #7\n\n**Run ID:** 42\n**Generated:** <T>\n\n## Failed Job Logs\n\n```\nstep failed\n```\n"
+  gitignore "# Alma\n.alma-attachments/\n"
+merge rebase -> 200 {"success":true}
+  gh pr merge 7 --rebase
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+merge default -> 200 {"success":true}
+  gh pr merge 7 --squash
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+merge bad method -> 200 {"success":true}
+  gh pr merge 7 --5
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+close -> 200 {"success":true}
+  gh pr close 7
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+quiet merge -> 200 {"success":false,"error":"gh command failed with code 4"}
+  gh pr merge 7 --squash
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+quiet refresh -> 500 {"error":"gh command failed with code 4"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+fail close -> 200 {"success":false,"error":"gh: pr close failed\n"}
+  gh pr close 7
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+fail refresh -> 500 {"error":"gh: pr view failed\n"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+fail ci-logs -> 500 {"error":"gh: pr view failed\n"}
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 CLOSED main
+fail pr (clears it) -> 200 null
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row <nil> <nil> <nil> <nil>
+fail pr by branch -> 200 null
+  gh pr view feat --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row <nil> <nil> <nil> <nil>
+create pushed draft -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr create --title [feat] Changes from Alma --body x --base main --draft
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create unpushed -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr create --title T --body 
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+origin feat = a
+create garbage url -> 500 {"error":"Failed to parse PR URL"}
+  gh pr create --title T --body 
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create gh fails -> 500 {"error":"gh: pr create failed\n"}
+  gh pr create --title T --body 
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create push fails -> 500 {"error":"fatal: '<REPO>/nowhere.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"}
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create bad title -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr create --title 5 --body 
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create no body -> 200 {"number":7,"url":"http://127.0.0.1:9/o/r/pull/7","title":"T é","body":"b","state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","headRefName":"feat","baseRefName":"main","additions":1,"deletions":2,"changedFiles":3,"reviewDecision":"APPROVED","checksStatus":"FAILURE"}
+  gh pr create --title [feat] Changes from Alma --body 
+  gh pr view 7 --json number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
+create not a worktree -> 400 {"error":"Workspace is not a worktree"}
+  row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main

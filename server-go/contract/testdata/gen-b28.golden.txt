@@ -1,0 +1,14 @@
+edit of the first message during a live second turn
+  ws message_added user <id5> parent=-
+  ws thread_generating true
+  ws message_added assistant <id7> parent=<id5>
+  ws generation_completed assistant=<id7> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id5> stopped=- parts=[text] text=ct-b28-edit-new
+  row assistant <id7> stopped=- parts=[text:done] text=edited reply
+  activePath=[<id5> <id7>]
+  savedTails[<id9>]=[<id11> <id13> <id3>]
+notice once idle: ok=true
+  row user <id5> stopped=- parts=[text] text=ct-b28-edit-new
+  row assistant <id7> stopped=- parts=[text:done] text=edited reply
+  row assistant <id15> stopped=- parts=[text] text=ct-b28 idle notice

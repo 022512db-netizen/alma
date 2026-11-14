@@ -1,0 +1,13 @@
+{
+  "mode": "chunks",
+  "chunks": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "nope",
+      "inputTextDelta": "x"
+    }
+  ]
+}

@@ -1,0 +1,384 @@
+package herdr
+
+// B62: GET /api/herdr/commands — listAgentCommands in
+// electron/herdr/commands.ts, read here. Only the pane's folder comes from
+// Node (the hub's snapshot); the walk, the frontmatter and the order are Go's.
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/workspaces"
+)
+
+const (
+	maxCommandEntries = 400
+	maxCommandHead    = 8 * 1024
+)
+
+// agentCommand is AgentCommand.
+type agentCommand struct {
+	name, description, hint, source string
+}
+
+type namedFile struct{ name, file string }
+
+// commandHead is head(): the first 8 KB as Buffer.toString('utf8'), "" when
+// the file cannot be read.
+func commandHead(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, maxCommandHead)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return ""
+	}
+	return workspaces.DecodeUTF8(buf[:n])
+}
+
+// jsLineTerminator is what JS `.` does not match.
+func jsLineTerminator(r rune) bool { return r == '\n' || r == '\r' || r == 0x2028 || r == 0x2029 }
+
+// splitLines is s.split(/\r?\n/).
+func splitLines(s string) []string {
+	parts := strings.Split(s, "\n")
+	for i := 0; i < len(parts)-1; i++ {
+		parts[i] = strings.TrimSuffix(parts[i], "\r")
+	}
+	return parts
+}
+
+// frontmatter is /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/: the group and the
+// match's length.
+func frontmatter(text string) (group string, length int, ok bool) {
+	var start int
+	switch {
+	case strings.HasPrefix(text, "---\n"):
+		start = 4
+	case strings.HasPrefix(text, "---\r\n"):
+		start = 5
+	default:
+		return "", 0, false
+	}
+	for i := start; i < len(text); i++ {
+		var end int
+		switch {
+		case strings.HasPrefix(text[i:], "\r\n---"):
+			end = i + 5
+		case strings.HasPrefix(text[i:], "\n---"):
+			end = i + 4
+		default:
+			continue
+		}
+		if strings.HasPrefix(text[end:], "\r") {
+			end++
+		}
+		if strings.HasPrefix(text[end:], "\n") {
+			end++
+		}
+		return text[start:i], end, true
+	}
+	return "", 0, false
+}
+
+var fieldKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*:`)
+
+// fieldLine is /^([A-Za-z][\w-]*):\s*(.*)$/ on one line.
+func fieldLine(line string) (key, value string, ok bool) {
+	k := fieldKey.FindString(line)
+	if k == "" {
+		return "", "", false
+	}
+	rest := strings.TrimLeftFunc(line[len(k):], jsonx.IsJSSpace)
+	if strings.IndexFunc(rest, jsLineTerminator) >= 0 {
+		return "", "", false
+	}
+	return k[:len(k)-1], rest, true
+}
+
+// unquote is s.trim().replace(/^(['"])(.*)\1$/, '$2').
+func unquote(s string) string {
+	s = jsonx.TrimJS(s)
+	if len(s) >= 2 && (s[0] == '\'' || s[0] == '"') && s[len(s)-1] == s[0] {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// utf16Prefix is s.slice(0, n); ok=false when the cut splits a surrogate
+// pair (a lone surrogate Go does not carry).
+func utf16Prefix(s string, n int) (string, bool) {
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if units+w > n {
+			return s[:i], units == n
+		}
+		units += w
+	}
+	return s, true
+}
+
+// describeCommand is describeCommand in commands.ts.
+func describeCommand(text string) (name, description, hint string, ok bool) {
+	body := text
+	fields := map[string]string{}
+	if group, n, found := frontmatter(text); found {
+		body = text[n:]
+		for _, line := range splitLines(group) {
+			k, v, m := fieldLine(line)
+			if m && v != "" && v[0] != '|' && v[0] != '>' {
+				fields[strings.ToLower(k)] = unquote(v)
+			}
+		}
+	}
+	desc, has := fields["description"]
+	if !has {
+		for _, l := range splitLines(body) {
+			l = jsonx.TrimJS(l)
+			if l != "" && !strings.HasPrefix(l, "#") && !strings.HasPrefix(l, "<!--") {
+				desc = l
+				break
+			}
+		}
+	}
+	desc, ok = utf16Prefix(desc, 200)
+	return fields["name"], desc, fields["argument-hint"], ok
+}
+
+// listCommandDir is listDir: readdirSync's entries (sorted, as libuv's
+// scandir is), none when the folder cannot be read.
+func listCommandDir(dir string) []os.DirEntry {
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	return es
+}
+
+func entryIsDir(dir string, e os.DirEntry) bool {
+	if e.IsDir() {
+		return true
+	}
+	if e.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && st.IsDir()
+}
+
+// markdownCommands is markdownCommands; ok=false for a name Go would not
+// spell as Node does.
+func markdownCommands(dir string, nested bool, prefix string, depth int) ([]namedFile, bool) {
+	var out []namedFile
+	for _, e := range listCommandDir(dir) {
+		n := e.Name()
+		if !utf8.ValidString(n) {
+			return nil, false
+		}
+		if strings.HasPrefix(n, ".") {
+			continue
+		}
+		if entryIsDir(dir, e) {
+			if nested && depth < 3 {
+				sub, ok := markdownCommands(filepath.Join(dir, n), nested, prefix+n+":", depth+1)
+				if !ok {
+					return nil, false
+				}
+				out = append(out, sub...)
+			}
+		} else if len(n) >= 3 && strings.EqualFold(n[len(n)-3:], ".md") {
+			out = append(out, namedFile{prefix + n[:len(n)-3], filepath.Join(dir, n)})
+		}
+	}
+	return out, true
+}
+
+// skillDirs is skills(): a folder each, with a SKILL.md.
+func skillDirs(dir string) ([]namedFile, bool) {
+	var out []namedFile
+	for _, e := range listCommandDir(dir) {
+		n := e.Name()
+		if strings.HasPrefix(n, ".") || !entryIsDir(dir, e) {
+			continue
+		}
+		if !utf8.ValidString(n) {
+			return nil, false
+		}
+		f := filepath.Join(dir, n, "SKILL.md")
+		if _, err := os.Stat(f); err == nil {
+			out = append(out, namedFile{n, f})
+		}
+	}
+	return out, true
+}
+
+var skillOwnName = regexp.MustCompile(`^[A-Za-z0-9_:.-]+$`)
+
+// commandRoots is CommandRoots.
+type commandRoots struct {
+	home, cwd, claudeConfigDir, codexHome string
+}
+
+// listAgentCommands is listAgentCommands; ok=false when Go would not give
+// Node's answer.
+func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) {
+	var found []agentCommand
+	ok := true
+	add := func(items []namedFile, good bool, source string, rename func(string) string) {
+		if !good {
+			ok = false
+		}
+		for _, it := range items {
+			if len(found) >= maxCommandEntries {
+				return
+			}
+			name, desc, hint, fine := describeCommand(commandHead(it.file))
+			if !fine {
+				ok = false
+			}
+			own := it.name
+			if source == "skill" && name != "" && skillOwnName.MatchString(name) {
+				own = name
+			}
+			if rename != nil {
+				own = rename(own)
+			}
+			found = append(found, agentCommand{own, desc, hint, source})
+		}
+	}
+	project := roots.cwd
+	switch agent {
+	case "claude":
+		var configs []string
+		for _, d := range []string{roots.claudeConfigDir, filepath.Join(roots.home, ".claude")} {
+			if d != "" && !contains(configs, d) {
+				configs = append(configs, d)
+			}
+		}
+		if project != "" {
+			cmds, g := markdownCommands(filepath.Join(project, ".claude", "commands"), true, "", 0)
+			add(cmds, g, "command", nil)
+			sk, g := skillDirs(filepath.Join(project, ".claude", "skills"))
+			add(sk, g, "skill", nil)
+		}
+		for _, dir := range configs {
+			cmds, g := markdownCommands(filepath.Join(dir, "commands"), true, "", 0)
+			add(cmds, g, "command", nil)
+			sk, g := skillDirs(filepath.Join(dir, "skills"))
+			add(sk, g, "skill", nil)
+		}
+	case "codex":
+		h := roots.codexHome
+		if h == "" {
+			h = filepath.Join(roots.home, ".codex")
+		}
+		cmds, g := markdownCommands(filepath.Join(h, "prompts"), false, "", 0)
+		add(cmds, g, "prompt", func(n string) string { return "prompts:" + n })
+	case "pi":
+		skill := func(n string) string { return "skill:" + n }
+		if project != "" {
+			cmds, g := markdownCommands(filepath.Join(project, ".pi", "prompts"), false, "", 0)
+			add(cmds, g, "prompt", nil)
+			sk, g := skillDirs(filepath.Join(project, ".pi", "skills"))
+			add(sk, g, "skill", skill)
+		}
+		cmds, g := markdownCommands(filepath.Join(roots.home, ".pi", "agent", "prompts"), false, "", 0)
+		add(cmds, g, "prompt", nil)
+		sk, g := skillDirs(filepath.Join(roots.home, ".pi", "agent", "skills"))
+		add(sk, g, "skill", skill)
+	}
+	seen := map[string]bool{}
+	out := found[:0]
+	for _, c := range found {
+		if seen[c.name] {
+			continue
+		}
+		seen[c.name] = true
+		out = append(out, c)
+	}
+	return out, ok
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.PaneCwd == nil {
+		return httpx.ErrDefer
+	}
+	q, ok := paneQuery(r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	agent := q["agent"]
+	if agent != "claude" && agent != "codex" && agent != "pi" {
+		// Node answers this without the hub, but only once the routes are
+		// registered: ask whether they are.
+		if _, found, err := s.PaneCwd(r.Context(), q["pane"]); err != nil || !found {
+			return httpx.ErrDefer
+		}
+		httpx.JSON(w, r, http.StatusOK, obj("commands", []any{}))
+		return nil
+	}
+	cwd, found, err := s.PaneCwd(r.Context(), q["pane"])
+	if err != nil || !found {
+		return httpx.ErrDefer
+	}
+	roots := commandRoots{cwd: cwd, claudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), codexHome: os.Getenv("CODEX_HOME")}
+	// Relative folders resolve against Node's working directory, not ours.
+	for _, d := range []string{roots.cwd, roots.claudeConfigDir, roots.codexHome} {
+		if d != "" && !filepath.IsAbs(d) {
+			return httpx.ErrDefer
+		}
+	}
+	if roots.home, err = os.UserHomeDir(); err != nil || roots.home == "" {
+		return httpx.ErrDefer
+	}
+	list, ok := listAgentCommands(agent, roots)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	out := make([]any, len(list))
+	for i, c := range list {
+		o := jsonx.NewObject()
+		o.Set("name", c.name)
+		o.Set("description", c.description)
+		if c.hint != "" {
+			o.Set("hint", c.hint)
+		}
+		o.Set("source", c.source)
+		out[i] = o
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("commands", out))
+	return nil
+}
+
+// obj builds an ordered object from key/value pairs.
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}

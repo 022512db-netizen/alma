@@ -1,0 +1,82 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_x"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 1,
+        "text": 1,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_x"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "conversation",
+        "details": "conversation and previousResponseId cannot be used together"
+      },
+      {
+        "type": "other",
+        "message": "system messages are removed for this model"
+      },
+      {
+        "type": "unsupported",
+        "feature": "reasoningEffort",
+        "details": "reasoningEffort is not supported for non-reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "reasoningSummary",
+        "details": "reasoningSummary is not supported for non-reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "serviceTier",
+        "details": "flex processing is only available for o3, o4-mini, and gpt-5 models"
+      }
+    ],
+    "response": {
+      "id": "resp_x",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"text\":{\"verbosity\":\"high\"},\"conversation\":\"conv_1\",\"max_tool_calls\":3,\"metadata\":{\"k\":\"v\"},\"parallel_tool_calls\":false,\"previous_response_id\":\"resp_prev\",\"user\":\"u1\",\"instructions\":\"Be nice\",\"include\":[\"message.output_text.logprobs\"],\"prompt_cache_key\":\"pck\",\"prompt_cache_options\":{\"mode\":\"explicit\",\"ttl\":\"30m\"},\"prompt_cache_retention\":\"24h\",\"safety_identifier\":\"sid\",\"top_logprobs\":5,\"truncation\":\"auto\",\"context_management\":[{\"type\":\"compaction\",\"compact_threshold\":1000}],\"tools\":[{\"type\":\"namespace\",\"name\":\"ns1\",\"description\":\"first ns\",\"tools\":[{\"type\":\"function\",\"name\":\"a\",\"parameters\":{\"type\":\"object\"}},{\"type\":\"function\",\"name\":\"b\",\"parameters\":{\"type\":\"object\"}}]},{\"type\":\"function\",\"name\":\"c\",\"parameters\":{\"type\":\"object\"}}],\"tool_choice\":{\"type\":\"allowed_tools\",\"mode\":\"required\",\"tools\":[{\"type\":\"function\",\"name\":\"a\"},{\"type\":\"function\",\"name\":\"c\"}]}}"
+    }
+  ]
+}

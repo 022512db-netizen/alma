@@ -1,0 +1,24 @@
+status none -> 200 {"installed":false}
+execute none -> 500 {"error":"Bun runtime not found"}
+execute {} -> 400 {"error":"Code is required"}
+execute {"code":""} -> 400 {"error":"Code is required"}
+execute {"code":["x"]} -> 400 {"error":"Code is required"}
+execute {"code":false} -> 400 {"error":"Code is required"}
+status fake -> 200 {"installed":true,"path":"<SANDBOX>/bun/bun"}
+execute live -> 200 {"executionId":"<EXEC>"}
+running -> 200 {"id":"<EXEC>","status":"running","startTime":<N>}
+  ws {"type":"stdout","data":"one\n"}
+  ws {"type":"stderr","data":"two\n"}
+  ws {"type":"exit","data":"{\"success\":false,\"stdout\":\"one\\n\",\"stderr\":\"two\\n\",\"exitCode\":3,\"duration\":<N>}"}
+done -> 200 {"id":"<EXEC>","status":"error","startTime":<N>,"endTime":<N>,"result":{"success":false,"stdout":"one\n","stderr":"two\n","exitCode":3,"duration":<N>}}
+  late ws {"type":"exit","data":"{\"success\":false,\"stdout\":\"one\\n\",\"stderr\":\"two\\n\",\"exitCode\":3,\"duration\":<N>}"}
+cancel done -> 404 {"error":"Execution not found or already completed"}
+execute ok -> 200 {"executionId":"<EXEC>"}
+ok -> 200 {"id":"<EXEC>","status":"completed","startTime":<N>,"endTime":<N>,"result":{"success":true,"stdout":"é€","stderr":"","exitCode":0,"duration":<N>}}
+execute timeout -> 200 {"executionId":"<EXEC>"}
+timeout -> 200 {"id":"<EXEC>","status":"timeout","startTime":<N>,"endTime":<N>,"result":{"success":false,"stdout":"","stderr":"","exitCode":-1,"duration":<N>,"error":"Execution timed out after 300ms"}}
+execute cancel -> 200 {"executionId":"<EXEC>"}
+cancel -> 200 {"cancelled":true}
+cancelled -> 200 {"id":"<EXEC>","status":"cancelled","startTime":<N>,"endTime":<N>,"result":{"success":false,"stdout":"","stderr":"","exitCode":-1,"duration":<N>,"error":"Process terminated by signal: SIGTERM"}}
+get unknown -> 404 {"error":"Execution not found"}
+cancel unknown -> 404 {"error":"Execution not found or already completed"}

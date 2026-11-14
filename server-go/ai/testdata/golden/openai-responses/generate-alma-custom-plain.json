@@ -1,0 +1,63 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_g"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 4,
+        "noCache": 4,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 6,
+        "text": 6,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_g"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "reasoningEffort",
+        "details": "reasoningEffort is not supported for non-reasoning models"
+      }
+    ],
+    "response": {
+      "id": "resp_g",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"qwen3-coder\",\"input\":[{\"role\":\"system\",\"content\":\"You are Alma.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"temperature\":0.3,\"store\":false}"
+    }
+  ]
+}

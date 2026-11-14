@@ -13,6 +13,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
 import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
+import { authEndpoint } from './auth-endpoint';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
@@ -117,7 +118,8 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 copilot = createOpenAI({
                     name: 'github-copilot',
                     apiKey: 'copilot-dynamic', // placeholder; real token set in fetch wrapper
-                    baseURL: provider.baseURL || 'https://api.githubcopilot.com',
+                    // Copilot's API; a test mock under ALMA_TEST_AUTH_BASE.
+                    baseURL: provider.baseURL || authEndpoint('https://api.githubcopilot.com'),
                     headers: COPILOT_REQUEST_HEADERS,
                     fetch: createCopilotFetch(openaiNetworkFetch, accountId),
                 });

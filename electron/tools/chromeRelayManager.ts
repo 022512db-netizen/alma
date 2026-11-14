@@ -23,16 +23,18 @@ turndown.use(gfm);
 const MAX_MARKDOWN_CHARS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Readability.js's source (the Go server's read injects it too, B71). */
+export const readabilitySource = (): string => readFileSync(_require.resolve('@mozilla/readability/Readability.js'), 'utf8');
+
 let readabilityBundle: string | null = null;
 const getReadabilityBundle = (): string => {
     if (readabilityBundle) return readabilityBundle;
-    const readabilityPath = _require.resolve('@mozilla/readability/Readability.js');
-    const source = readFileSync(readabilityPath, 'utf8');
+    const source = readabilitySource();
     readabilityBundle = `(() => { const module = { exports: {} }; const exports = module.exports; ${source} window.Readability = module.exports || exports; })();`;
     return readabilityBundle;
 };
 
-const htmlToMarkdown = (html: string): string => {
+export const htmlToMarkdown = (html: string): string => {
     const markdown = turndown.turndown(html);
     return markdown
         .split('\n')
@@ -201,12 +203,79 @@ class ChromeRelayManager {
     private attachedTabs: number[] = [];
     /** Per-tab ref → element map from the most recent readDom. */
     private refSnapshots: Map<number, RefSnapshot> = new Map();
+    /**
+     * Go mode (server-go/PLAN.md "B37"): the Go server owns the extension's
+     * socket, the token and the extension folder. Requests go to it through
+     * this post, and the connection state is a mirror of what it pushes.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private goPost: ((body: unknown) => Promise<any>) | null = null;
+    private goState = { seq: -1, connected: false, attachedTabs: [] as number[] };
+
+    /** Hands the socket, the token and the extension folder to the Go server. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    useGoServer(post: (body: unknown) => Promise<any>): void {
+        this.goPost = post;
+        post({ op: 'state' })
+            .then(state => this.applyGoState(state))
+            .catch(error => console.error('[ChromeRelay] Go bridge state failed:', error));
+    }
+
+    get goMode(): boolean {
+        return this.goPost !== null;
+    }
+
+    /** Go's {seq, connected, attachedTabs}; an older push than the mirror's is dropped. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    applyGoState(state: any): void {
+        if (!state || typeof state.seq !== 'number' || state.seq < this.goState.seq) return;
+        this.goState = {
+            seq: state.seq,
+            connected: state.connected === true,
+            attachedTabs: Array.isArray(state.attachedTabs) ? state.attachedTabs : [],
+        };
+    }
+
+    /** getToken() in go mode: the Go server's token. */
+    async getTokenAsync(): Promise<string> {
+        if (!this.goPost) return this.getToken();
+        const r = await this.goPost({ op: 'token' });
+        return r?.token;
+    }
+
+    /**
+     * Go mode: one of the routes that do not read the body (status, token,
+     * regenerate, launch, extension-path), answered by the Go server for a
+     * request its own route handed back here.
+     */
+    async goRoute(name: string): Promise<{ status: number; body: unknown }> {
+        if (!this.goPost) throw new Error('Chrome Relay is not in go mode');
+        const r = await this.goPost({ op: 'route', name });
+        return { status: r?.status, body: r?.body };
+    }
+
+    /**
+     * Go mode (B71): click, type, read and read-dom run in the Go server,
+     * which owns readDom's refs, so a ref minted by either side's readDom
+     * resolves for both. click and type always answer a result.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private async goElement(name: string, args: Record<string, unknown>): Promise<any> {
+        const r = await this.goPost!({ op: 'element', name, ...args });
+        if (r && typeof r.error === 'string') throw new Error(r.error);
+        return r?.result;
+    }
+
+    private notInGoMode(what: string): void {
+        if (this.goPost) throw new Error(`Chrome Relay ${what} belongs to the Go server`);
+    }
 
     // -------------------------
     // WebSocket connection management
     // -------------------------
 
     handleConnection(ws: WebSocket): void {
+        this.notInGoMode('socket');
         // If there is an existing connection, close it. Requests in flight
         // went out on that socket and can no longer be answered.
         const previous = this.ws;
@@ -290,10 +359,12 @@ class ChromeRelayManager {
     }
 
     isConnected(): boolean {
+        if (this.goPost) return this.goState.connected;
         return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
     }
 
     getAttachedTabs(): number[] {
+        if (this.goPost) return this.goState.attachedTabs;
         return this.attachedTabs;
     }
 
@@ -308,6 +379,13 @@ class ChromeRelayManager {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sendRequest(method: string, params?: any): Promise<any> {
+        if (this.goPost) {
+            const post = this.goPost;
+            return post({ op: 'request', method, params: params || {} }).then(r => {
+                if (typeof r?.error === 'string') throw new Error(r.error);
+                return r?.result;
+            });
+        }
         return new Promise((resolve, reject) => {
             if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
                 reject(new Error('Chrome extension is not connected'));
@@ -511,6 +589,7 @@ class ChromeRelayManager {
         openedTabs?: { id: number; url: string; title: string }[];
         note?: string;
     }> {
+        if (this.goPost) return this.goElement('click', { tabId, selector, index: opts.index, allowHidden: opts.allowHidden });
         try {
             const urlBefore = await this.currentUrl(tabId);
             const tabsBefore = await this.tabIdSet();
@@ -681,6 +760,7 @@ class ChromeRelayManager {
         text: string,
         pressEnter = false
     ): Promise<{ success: boolean; error?: string; reason?: string; target?: ElementFacts; value?: string; note?: string }> {
+        if (this.goPost) return this.goElement('type', { tabId, selector, text, pressEnter });
         try {
             let refObjectId: string | undefined;
             if (this.isRef(selector)) {
@@ -866,6 +946,7 @@ class ChromeRelayManager {
     }
 
     async readContent(tabId: number): Promise<{ url: string; title: string; markdown: string; truncated: boolean }> {
+        if (this.goPost) return this.goElement('read', { tabId });
         // Inject Readability bundle
         await this.sendCDP(tabId, 'Runtime.evaluate', {
             expression: getReadabilityBundle(),
@@ -966,6 +1047,7 @@ class ChromeRelayManager {
     }
 
     async readDom(tabId: number, filter: 'all' | 'interactive' = 'interactive'): Promise<{ url: string; title: string; elements: string; usage?: string }> {
+        if (this.goPost && filter === 'interactive') return this.goElement('read-dom', { tabId });
         // Use CDP Accessibility.getFullAXTree for a compact, token-efficient DOM representation
         // Inspired by actionbook/pinchtab approach
         const SKIP_ROLES = new Set(['none', 'generic', 'InlineTextBox', 'ignored']);
@@ -1443,12 +1525,14 @@ class ChromeRelayManager {
     // -------------------------
 
     generateToken(): string {
+        this.notInGoMode('token');
         authToken = randomBytes(32).toString('hex');
         this.persistToken(authToken);
         return authToken;
     }
 
     validateToken(token: string): boolean {
+        if (this.goPost) return false;
         if (!authToken) {
             this.loadToken();
         }
@@ -1457,6 +1541,7 @@ class ChromeRelayManager {
     }
 
     getToken(): string {
+        this.notInGoMode('token');
         if (!authToken) {
             this.loadToken();
         }
@@ -1495,6 +1580,11 @@ class ChromeRelayManager {
     // Extension path management
     // -------------------------
 
+    /** Where this install keeps the extension (the Go server copies it from here). */
+    bundledExtensionPath(): string {
+        return this.getBundledExtensionPath();
+    }
+
     private getBundledExtensionPath(): string {
         if (app.isPackaged) {
             return path.join(process.resourcesPath, 'chrome-extension');
@@ -1523,6 +1613,7 @@ class ChromeRelayManager {
     }
 
     getExtensionPath(): string {
+        this.notInGoMode('extension folder');
         // Always return the stable path (see getStablePath)
         // Auto-copy from bundled path if not yet copied
         const stablePath = this.getStablePath();
@@ -1533,6 +1624,7 @@ class ChromeRelayManager {
     }
 
     copyExtensionToStablePath(port: number): string {
+        this.notInGoMode('extension folder');
         const stablePath = this.getStablePath();
 
         const sourcePath = this.getBundledExtensionPath();
@@ -1582,6 +1674,7 @@ class ChromeRelayManager {
      * LOAD_EXTENSION_UNSUPPORTED so settings can steer to Load unpacked.
      */
     launchChromeWithExtension(): Promise<void> {
+        this.notInGoMode('launch');
         return new Promise((resolve, reject) => {
             const home = os.homedir();
             let loadable: string[] = [];

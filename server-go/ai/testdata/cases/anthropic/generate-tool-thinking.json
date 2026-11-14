@@ -1,0 +1,91 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-opus-4-1",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather?"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "weather"
+    },
+    "maxOutputTokens": 30000,
+    "providerOptions": {
+      "anthropic": {
+        "thinking": {
+          "type": "enabled",
+          "budgetTokens": 4000
+        },
+        "sendReasoning": true
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "msg_g2",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-opus-4-1",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Need weather",
+          "signature": "sig1"
+        },
+        {
+          "type": "redacted_thinking",
+          "data": "abc"
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_9",
+          "name": "weather",
+          "input": {
+            "city": "Rome",
+            "z": 1,
+            "a": [
+              1,
+              2
+            ]
+          }
+        }
+      ],
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 50,
+        "output_tokens": 40
+      }
+    }
+  }
+}

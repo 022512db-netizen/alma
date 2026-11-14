@@ -1,0 +1,70 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "x"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "pause_turn"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "outputTokens": {
+        "total": 1
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    },
+    "providerMetadata": {
+      "anthropic": {
+        "usage": {
+          "input_tokens": 1,
+          "output_tokens": 1
+        },
+        "stopSequence": null,
+        "iterations": null,
+        "container": null,
+        "contextManagement": null
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "temperature",
+        "details": "2 exceeds anthropic maximum of 1.0. clamped to 1.0"
+      },
+      {
+        "type": "unsupported",
+        "feature": "topP",
+        "details": "topP is not supported when temperature is set. topP is ignored."
+      }
+    ],
+    "response": {
+      "id": "msg_g5",
+      "modelId": "claude-haiku-4-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://proxy.example.com/v1/messages",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "authorization": "Bearer tok",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/anthropic/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"claude-haiku-4-5\",\"max_tokens\":64000,\"temperature\":1,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}]}"
+    }
+  ]
+}

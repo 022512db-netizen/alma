@@ -1,0 +1,222 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "thought",
+        "providerMetadata": {
+          "google": {
+            "thoughtSignature": "t1"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "id-0",
+        "toolName": "code_execution",
+        "input": "{\"language\":\"PYTHON\",\"code\":\"print(1)\"}",
+        "providerExecuted": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "id-0",
+        "toolName": "code_execution",
+        "result": {
+          "outcome": "OUTCOME_OK",
+          "output": "1\n"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "id-1",
+        "toolName": "code_execution",
+        "input": "{\"language\":\"PYTHON\",\"code\":\"x\"}",
+        "providerExecuted": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "id-1",
+        "toolName": "code_execution",
+        "result": {
+          "outcome": "OUTCOME_FAILED",
+          "output": ""
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "id-2",
+        "toolName": "f",
+        "input": "{\"a\":\"b\"}",
+        "providerMetadata": {
+          "google": {
+            "thoughtSignature": "fsig"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "given",
+        "toolName": "f",
+        "input": "{}",
+        "providerMetadata": {
+          "google": {
+            "thoughtSignature": "trail"
+          }
+        }
+      },
+      {
+        "type": "file",
+        "data": {
+          "type": "data",
+          "data": "AAAA"
+        },
+        "mediaType": "image/jpeg"
+      },
+      {
+        "type": "source",
+        "sourceType": "document",
+        "id": "id-3",
+        "mediaType": "application/pdf",
+        "title": "Report",
+        "filename": "report.pdf"
+      },
+      {
+        "type": "source",
+        "sourceType": "document",
+        "id": "id-4",
+        "mediaType": "text/markdown",
+        "title": "Unknown Document",
+        "filename": "notes.md"
+      },
+      {
+        "type": "source",
+        "sourceType": "document",
+        "id": "id-5",
+        "mediaType": "application/octet-stream",
+        "title": "Bin",
+        "filename": "data.bin"
+      },
+      {
+        "type": "source",
+        "sourceType": "url",
+        "id": "id-6",
+        "url": "https://docs.example.com/page",
+        "title": "Web doc"
+      },
+      {
+        "type": "source",
+        "sourceType": "document",
+        "id": "id-7",
+        "mediaType": "application/octet-stream",
+        "title": "Store",
+        "filename": "store-1"
+      },
+      {
+        "type": "source",
+        "sourceType": "url",
+        "id": "id-8",
+        "url": "https://img.example.com/p",
+        "title": "Img"
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "STOP"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 7,
+        "noCache": 7,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 9,
+        "text": 9,
+        "reasoning": 0
+      },
+      "raw": {
+        "promptTokenCount": 7,
+        "candidatesTokenCount": 9,
+        "totalTokenCount": 16
+      }
+    },
+    "providerMetadata": {
+      "google": {
+        "promptFeedback": null,
+        "groundingMetadata": {
+          "groundingChunks": [
+            {
+              "retrievedContext": {
+                "uri": "gs://bucket/a/report.pdf",
+                "title": "Report"
+              }
+            },
+            {
+              "retrievedContext": {
+                "uri": "gs://bucket/notes.md"
+              }
+            },
+            {
+              "retrievedContext": {
+                "uri": "gs://bucket/data.bin",
+                "title": "Bin"
+              }
+            },
+            {
+              "retrievedContext": {
+                "uri": "https://docs.example.com/page",
+                "title": "Web doc"
+              }
+            },
+            {
+              "retrievedContext": {
+                "title": "Store",
+                "fileSearchStore": "fileSearchStores/store-1"
+              }
+            },
+            {
+              "image": {
+                "sourceUri": "https://img.example.com/p",
+                "imageUri": "https://img.example.com/i.png",
+                "title": "Img"
+              }
+            }
+          ]
+        },
+        "urlContextMetadata": null,
+        "safetyRatings": null,
+        "usageMetadata": {
+          "promptTokenCount": 7,
+          "candidatesTokenCount": 9,
+          "totalTokenCount": 16
+        },
+        "finishMessage": null,
+        "serviceTier": null
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "combination of function and provider-defined tools"
+      },
+      {
+        "type": "unsupported",
+        "feature": "provider-defined tool google.file_search",
+        "details": "The file search tool is only supported with Gemini 2.5 models and Gemini 3 models."
+      }
+    ],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Run\"}]}],\"tools\":[{\"codeExecution\":{}}]}"
+    }
+  ]
+}

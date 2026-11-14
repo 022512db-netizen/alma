@@ -1,0 +1,51 @@
+rpc   -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express
+rpc application/json {} -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express
+rpc application/json {"method":5} -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express
+rpc application/json {"method":""} -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express
+rpc application/json {"method":"pane.kill"} -> 403 {"error":{"code":"forbidden","message":"pane.kill is not available from the phone"}}
+  access-control-allow-origin: *
+  content-length: 84
+  content-type: application/json; charset=utf-8
+  etag: W/"54-Ma7sAdSyXUNprgajrBXiEtn4Eqs"
+  x-powered-by: Express
+rpc application/json {"method":"agent.list_all"} -> 403 {"error":{"code":"forbidden","message":"agent.list_all is not available from the phone"}}
+  access-control-allow-origin: *
+  content-length: 89
+  content-type: application/json; charset=utf-8
+  etag: W/"59-nm9j0JQppjx4K1umVoJGmu8Yius"
+  x-powered-by: Express
+rpc application/json {"method":"ping"} -> 502 {"error":{"code":"herdr_unavailable","message":"connect ENOENT <SANDBOX>/.config/herdr/herdr.sock"}}
+rpc application/json {"method":"workspace.list","params":{"x":1}} -> 502 {"error":{"code":"herdr_unavailable","message":"connect ENOENT <SANDBOX>/.config/herdr/herdr.sock"}}
+rpc application/json {"method":"pane.send_text","params":null} -> 502 {"error":{"code":"herdr_unavailable","message":"connect ENOENT <SANDBOX>/.config/herdr/herdr.sock"}}
+rpc application/json [1] -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express
+rpc text/plain {"method":"ping"} -> 400 {"error":{"code":"bad_request","message":"expected {method, params}"}}
+  access-control-allow-origin: *
+  content-length: 70
+  content-type: application/json; charset=utf-8
+  etag: W/"46-HDTiEFb6kdKaX2uz3dNR2LuLAAs"
+  x-powered-by: Express

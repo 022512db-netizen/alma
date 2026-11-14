@@ -2,6 +2,8 @@
 # End-to-end test of the native app against a real headless alma-server.
 # Run from the repo root (it builds the server): on mac1,
 #   mac-run -C <repo> sh desktop-native/scripts/e2e.sh
+# E2E_SERVER=go runs the same suite against server-go's alma-server, which
+# starts bin/server.mjs as its child (ALMA_GO_ROUTES passes through).
 set -eu
 root=$(pwd)
 if [ ! -f bin/server.mjs ] || [ "${E2E_REBUILD:-}" = 1 ]; then
@@ -21,7 +23,19 @@ mkdir -p "$shots"
 # when the server starts.
 mkdir -p "$sandbox/.config/alma/plugins"
 cp -R "$root/desktop-native/internal/app/testdata/plugins/." "$sandbox/.config/alma/plugins/"
-HOME=$sandbox ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port node bin/server.mjs >"$sandbox/server.log" 2>&1 &
+case ${E2E_SERVER:-node} in
+node)
+	HOME=$sandbox ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port node bin/server.mjs >"$sandbox/server.log" 2>&1 &
+	;;
+go)
+	(cd server-go && go build -o "$sandbox/alma-server" ./cmd/alma-server) || exit 1
+	HOME=$sandbox ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_NODE_SERVER=$root/bin/server.mjs \
+		ALMA_GO_ROUTES=${ALMA_GO_ROUTES:-all} "$sandbox/alma-server" >"$sandbox/server.log" 2>&1 &
+	;;
+*)
+	echo "E2E_SERVER: node or go"; exit 2
+	;;
+esac
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf "$sandbox"' EXIT
 i=0

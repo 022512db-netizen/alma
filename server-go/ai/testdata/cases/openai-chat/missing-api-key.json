@@ -1,0 +1,22 @@
+{
+  "settings": {},
+  "modelId": "gpt-4o",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: [DONE]\n\n"
+    ]
+  }
+}

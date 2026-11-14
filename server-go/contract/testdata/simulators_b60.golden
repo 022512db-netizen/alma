@@ -1,0 +1,22 @@
+no simctl, no sdk: 200 {"devices":[]}
+ios only: 200 {"devices":[{"udid":"U4","name":"iPhone 17","state":"Booted","runtime":"iOS 26.3","family":"iPhone","platform":"ios"},{"udid":"U3","name":"alpha","state":"Shutdown","runtime":"iOS 26.3","family":"other","platform":"ios"},{"udid":"U5","name":"Alpha","state":"Shutdown","runtime":"iOS 26.3","family":"other","platform":"ios"},{"udid":"U2","name":"Zed","state":"Shutdown","runtime":"iOS 26.3","family":"iPad","platform":"ios"},{"udid":"U1","name":"iPhone 15","state":"Shutdown","runtime":"iOS 17.5","family":"iPhone","platform":"ios"},{"udid":"U6","name":"old","state":"Creating","runtime":"iOS 9.10","family":"other","platform":"ios"}]}
+ios, array devices: 200 {"devices":[]}
+ios, bad json: 200 {"devices":[]}
+avds, no sdk: 200 {"devices":[{"udid":"U7","name":"iPad mini","state":"Booted","runtime":"iOS 18.0","family":"iPad","platform":"ios"}]}
+avds, sdk: 200 {"devices":[{"udid":"U7","name":"iPad mini","state":"Booted","runtime":"iOS 18.0","family":"iPad","platform":"ios"},{"udid":"android:Tab","name":"My Tab","state":"Shutdown","runtime":"Android API 99","family":"Android","platform":"android","tablet":true},{"udid":"android:Pixel_9","name":"Pixel 9","state":"Shutdown","runtime":"Android 15","family":"Android","platform":"android","tablet":false},{"udid":"android:Small_Tab","name":"Small Tab","state":"Shutdown","runtime":"Android","family":"Android","platform":"android","tablet":true}]}
+one running: 200 {"devices":[{"udid":"U7","name":"iPad mini","state":"Booted","runtime":"iOS 18.0","family":"iPad","platform":"ios"},{"udid":"android:Tab","name":"My Tab","state":"Booted","runtime":"Android API 99","family":"Android","platform":"android","tablet":true},{"udid":"android:Pixel_9","name":"Pixel 9","state":"Shutdown","runtime":"Android 15","family":"Android","platform":"android","tablet":false},{"udid":"android:Small_Tab","name":"Small Tab","state":"Shutdown","runtime":"Android","family":"Android","platform":"android","tablet":true}]}
+bad id: 400 {"error":"bad request"}
+bad action: 400 {"error":"bad request"}
+lower/upper hex: 200 {"ok":true}
+boot: 200 {"ok":true}
+boot booting: 200 {"ok":true}
+boot stderr: 500 {"error":"broken"}
+boot silent fail: 500 {"error":"Command failed: xcrun simctl boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaC"}
+boot blank stderr: 500 {"error":"boot failed"}
+bootstatus fail: 500 {"error":"timed out"}
+shutdown: 200 {"ok":true}
+shutdown already: 200 {"ok":true}
+shutdown fails: 500 {"error":"Invalid device: x"}
+android bad name: 400 {"error":"bad request"}
+android bad action: 400 {"error":"bad request"}
+calls: boot FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFf | bootstatus FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFf -b | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0 | bootstatus aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0 -b | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA | bootstatus aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA -b | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaB | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaC | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaD | boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaE | bootstatus aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaE -b | shutdown aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0 | shutdown aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA | shutdown aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaB

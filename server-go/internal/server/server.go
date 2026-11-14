@@ -1,0 +1,1078 @@
+// Package server is the Go server's front door: it owns the public port,
+// answers the route groups ported to Go (see Registry) and proxies the rest
+// to the Node server it runs as a child.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"github.com/yetone/alma/server-go/internal/archiver"
+	"github.com/yetone/alma/server-go/internal/computeruse"
+	"github.com/yetone/alma/server-go/internal/speechtext"
+	"github.com/yetone/alma/server-go/internal/tts"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/acphost"
+	"github.com/yetone/alma/server-go/internal/activity"
+	"github.com/yetone/alma/server-go/internal/agents"
+	"github.com/yetone/alma/server-go/internal/attachments"
+	"github.com/yetone/alma/server-go/internal/browserrelay"
+	"github.com/yetone/alma/server-go/internal/bun"
+	"github.com/yetone/alma/server-go/internal/capturehost"
+	"github.com/yetone/alma/server-go/internal/channels"
+	"github.com/yetone/alma/server-go/internal/chatsend"
+	"github.com/yetone/alma/server-go/internal/chromerelay"
+	"github.com/yetone/alma/server-go/internal/claudesub"
+	"github.com/yetone/alma/server-go/internal/cloudsync"
+	"github.com/yetone/alma/server-go/internal/completions"
+	"github.com/yetone/alma/server-go/internal/copilot"
+	"github.com/yetone/alma/server-go/internal/cron"
+	"github.com/yetone/alma/server-go/internal/crystal"
+	"github.com/yetone/alma/server-go/internal/customthemes"
+	"github.com/yetone/alma/server-go/internal/dataexport"
+	"github.com/yetone/alma/server-go/internal/dataimport"
+	"github.com/yetone/alma/server-go/internal/discord"
+	"github.com/yetone/alma/server-go/internal/email"
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/feishu"
+	"github.com/yetone/alma/server-go/internal/fsbrowse"
+	"github.com/yetone/alma/server-go/internal/gallery"
+	"github.com/yetone/alma/server-go/internal/genreg"
+	"github.com/yetone/alma/server-go/internal/genui"
+	"github.com/yetone/alma/server-go/internal/ghstatus"
+	"github.com/yetone/alma/server-go/internal/groups"
+	"github.com/yetone/alma/server-go/internal/handoff"
+	"github.com/yetone/alma/server-go/internal/health"
+	"github.com/yetone/alma/server-go/internal/heartbeat"
+	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/hooks"
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/iabhost"
+	"github.com/yetone/alma/server-go/internal/iabstate"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmproxy"
+	"github.com/yetone/alma/server-go/internal/localembed"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/mcpmarketplace"
+	"github.com/yetone/alma/server-go/internal/mcpoauth"
+	"github.com/yetone/alma/server-go/internal/mcpservers"
+	"github.com/yetone/alma/server-go/internal/memories"
+	"github.com/yetone/alma/server-go/internal/mobilepush"
+	"github.com/yetone/alma/server-go/internal/mobilerelay"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/people"
+	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/plan"
+	"github.com/yetone/alma/server-go/internal/planmode"
+	"github.com/yetone/alma/server-go/internal/plugins"
+	"github.com/yetone/alma/server-go/internal/pluginspath"
+	"github.com/yetone/alma/server-go/internal/presentations"
+	"github.com/yetone/alma/server-go/internal/promptapps"
+	"github.com/yetone/alma/server-go/internal/prompts"
+	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/proxy"
+	"github.com/yetone/alma/server-go/internal/ptcstats"
+	"github.com/yetone/alma/server-go/internal/rearview"
+	"github.com/yetone/alma/server-go/internal/refs"
+	"github.com/yetone/alma/server-go/internal/remotehosts"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/rtkstats"
+	"github.com/yetone/alma/server-go/internal/secrets"
+	"github.com/yetone/alma/server-go/internal/settings"
+	"github.com/yetone/alma/server-go/internal/simulators"
+	"github.com/yetone/alma/server-go/internal/skills"
+	"github.com/yetone/alma/server-go/internal/skillspath"
+	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/support"
+	"github.com/yetone/alma/server-go/internal/system"
+	"github.com/yetone/alma/server-go/internal/team"
+	"github.com/yetone/alma/server-go/internal/teamhost"
+	"github.com/yetone/alma/server-go/internal/telegram"
+	"github.com/yetone/alma/server-go/internal/terminal"
+	"github.com/yetone/alma/server-go/internal/testworkspaceroute"
+	"github.com/yetone/alma/server-go/internal/themes"
+	"github.com/yetone/alma/server-go/internal/threadbriefs"
+	"github.com/yetone/alma/server-go/internal/threadlabels"
+	"github.com/yetone/alma/server-go/internal/threads"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/todos"
+	"github.com/yetone/alma/server-go/internal/toolanalysis"
+	"github.com/yetone/alma/server-go/internal/toolcookies"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/turns"
+	"github.com/yetone/alma/server-go/internal/updatehost"
+	"github.com/yetone/alma/server-go/internal/usage"
+	"github.com/yetone/alma/server-go/internal/vitals"
+	"github.com/yetone/alma/server-go/internal/voicesend"
+	"github.com/yetone/alma/server-go/internal/weixin"
+	"github.com/yetone/alma/server-go/internal/whisper"
+	"github.com/yetone/alma/server-go/internal/workspaces"
+	"github.com/yetone/alma/server-go/internal/worktrunk"
+	"github.com/yetone/alma/server-go/internal/wshub"
+)
+
+// Config is what the server needs to run.
+type Config struct {
+	PublicPort int    // the port this server listens on
+	Routes     string // ALMA_GO_ROUTES (router.ParseGroups)
+	DataDir    string // where chat_threads.db lives
+	Child      nodechild.Config
+}
+
+// Server is the running Go server.
+type Server struct {
+	cfg      Config
+	Registry *router.Registry
+	Child    *nodechild.Supervisor
+	Proxy    *proxy.Proxy
+	Bridge   *nodebridge.Client
+	Secret   string
+
+	Settings   *settings.Service
+	Archive    *archiver.Service
+	UsageMig   *usage.Migrator
+	MemSleep   *memories.Sleep  // B76
+	Plugins    *plugins.Service // B94
+	Health     *health.Service
+	SettingsW  *wshub.Channel
+	Threads    *threads.Service
+	Providers  *providers.Service
+	MCP        *mcpclient.Manager    // nil while Node owns the MCP connections
+	Cron       *cron.Service         // nil while Node runs its own CronService
+	Heartbeat  *heartbeat.Service    // nil while Node runs its own heartbeat timer
+	Email      *email.Manager        // nil while Node runs the IMAP runners
+	Terminal   *terminal.Manager     // nil while Node owns the terminal sessions
+	ClaudeSub  *claudesub.Service    // nil while Node owns the Claude subscription tokens
+	Copilot    *copilot.Service      // nil while Node owns the Copilot accounts
+	ACP        *acphost.Host         // nil while Node owns the ACP agents (B102)
+	Relay      *mobilerelay.Runtime  // nil while Node owns the mobile relay connection
+	RelayOAuth *mobilerelay.OAuth    // the relay sign-in flow (B80); nil while Node owns it
+	TeamHost   *teamhost.Runtime     // nil while Node owns the team listener and relay
+	Telegram   *telegram.Runtime     // the Telegram wire, poll and settings routes (B19)
+	Discord    *discord.Runtime      // the Discord gateway shards and REST wire (B20)
+	Crystal    *crystal.Service      // 结晶 routes and turn-end extractor (B21)
+	Briefs     *threadbriefs.Service // the brief pipeline (B85)
+	Activity   *activity.Service     // the activity-recorder routes (B34, B87a)
+	Personal   *personal.Service     // the personal agent: state.json, its routes and turn hooks (B86)
+	Refs       *refs.Service         // references; the scratch tray's clock runs here (B21)
+	Bun        *bun.Sandbox          // the bun executions started through /api/bun/execute (B33)
+	Chrome     *chromerelay.Hub      // the Chrome extension's socket and token (B37); nil while Node owns them
+	Iab        *iabhost.Hub          // the native app's in-app browser host (B66); nil while Node owns it
+	termWS     *terminal.WS
+	goTurns    bool // Go streams chat turns (turnsChildEnv)
+
+	dbMu sync.Mutex
+	db   *sql.DB
+}
+
+// NewSecret returns a random per-launch bridge secret.
+func NewSecret() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// New wires the server. cfg.Child.Env must already carry ALMA_PORT; New
+// adds ALMA_GO_BRIDGE_SECRET.
+func New(cfg Config) *Server {
+	s := &Server{cfg: cfg, Secret: NewSecret()}
+	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
+	s.Registry = router.New(cfg.Routes)
+	cfg.Child.Env = mcpChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = cronChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = authChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = relayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = teamChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = telegramChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = discordChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = crystalChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = refsChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = chromeRelayChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, iabhost.Group, "ALMA_GO_IAB_HOST_URL", cfg.PublicPort)    // B66
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
+	cfg.Child.Env = archiveChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)                                       // B54
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION")        // B55
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")                 // B76
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")                // B94
+	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
+	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
+	userReady := cfg.Child.OnReady
+	cfg.Child.OnReady = func(port int) {
+		s.openDB()
+		if userReady != nil {
+			userReady(port)
+		}
+	}
+	s.Child = nodechild.New(cfg.Child)
+	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
+	s.Bridge = nodebridge.New(s.Child.Addr, s.Secret)
+
+	s.Health = &health.Service{DB: s.DB, Ready: s.Child.Ready}
+	s.SettingsW = &wshub.Channel{
+		Name:      "settings",
+		Upstream:  func() string { return "ws://" + s.Child.Addr() + "/ws/settings" },
+		WaitReady: s.waitReady,
+		Admit:     s.admitWS,
+	}
+	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
+	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
+	s.SettingsW.OnUpstreamReconnect = s.Settings.Resync
+
+	r := s.Registry
+	r.Handle(http.MethodGet, "/api/health", health.Group, false, s.Health.Get)
+	r.Handle(http.MethodGet, "/api/settings", settings.Group, false, s.Settings.Get)
+	r.Handle(http.MethodPut, "/api/settings", settings.Group, true, s.Settings.Put)
+	r.Handle(http.MethodPost, "/api/settings/reset", settings.Group, false, s.Settings.Reset)
+	r.Handle(http.MethodPost, "/api/remote-launch", settings.RemoteLaunchGroup, true, s.Settings.RemoteLaunch)
+	r.HandleWS("/ws/settings", settings.Group, s.SettingsW)
+
+	s.Threads = threads.New(func() string { return "ws://" + s.Child.Addr() + "/ws/threads" }, s.Secret, s.waitReady, s.admitWS,
+		func(r *http.Request) bool { return isPhoneRequest(r.Header) })
+	if s.goTurns {
+		tr := turns.New(s.Bridge, s.DB, s.Threads)
+		// llmRequestHints: network.llmTimeout, no retry, the request log.
+		th := s.Threads
+		// B10: network.proxy type "system" uses the proxy Node's dispatcher
+		// resolves (Chromium's resolveProxy, through /turn/resolve-proxy).
+		tr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
+			Debug:              func(line string) { th.SSEDebug([]string{line}) },
+			ResolveSystemProxy: s.Bridge.ResolveProxy})
+		// B7: a turn runs its MCP calls on s.MCP (set further down, when Go
+		// owns the connections).
+		tr.MCP = func() turns.MCPHost {
+			if s.MCP == nil {
+				return nil
+			}
+			return s.MCP
+		}
+		// The claude-subscription fetch takes its tokens and cloaking from
+		// s.ClaudeSub (set further down, when Go owns the tokens).
+		tr.ClaudeSub = func() turns.ClaudeSubAuth {
+			if s.ClaudeSub == nil {
+				return nil
+			}
+			return s.ClaudeSub
+		}
+		// The copilot fetch takes its tokens from s.Copilot (set further
+		// down, when Go owns the accounts).
+		tr.Copilot = func() turns.CopilotAuth {
+			if s.Copilot == nil {
+				return nil
+			}
+			return s.Copilot
+		}
+		// B102: ACP turns run their agents in Go when the acp group is on.
+		if r.Enabled(acphost.Group) {
+			s.ACP = acphost.New(acphost.Deps{Hooks: s.Bridge, Threads: s.Threads, DB: s.DB,
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr})
+		}
+		tr.ACP = func() turns.ACPHost {
+			if s.ACP == nil {
+				return nil
+			}
+			return s.ACP
+		}
+		s.Threads.Turns = tr
+		// B24: the registry of running generations; stop / steer of a Go
+		// turn served in Go (threads/genctl.go).
+		gen := &genreg.Registry{}
+		tr.OnEnd = gen.EndGo
+		// B28: the steering queue is the registry's (Node mirrors it).
+		tr.SteerQueue = gen.Steers
+		// B30: and its bodies, which the take carries to Node.
+		tr.SteerBodies = gen.SteerSnapshot
+		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB})
+	}
+	// B23: /api/chat/completions (text-only requests on custom / openai /
+	// anthropic providers; Node's prepare hands the rest back). Its model is
+	// built like a turn's, on the same llmRequestHints fetch.
+	cr := turns.New(s.Bridge, s.DB, s.Threads)
+	cth := s.Threads
+	cr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
+		Debug:              func(line string) { cth.SSEDebug([]string{line}) },
+		ResolveSystemProxy: s.Bridge.ResolveProxy})
+	completions.Register(r, &completions.Service{Bridge: s.Bridge, Model: cr.CompletionModel})
+	threads.Register(r, s.Threads)
+	themes.Register(r)
+	secrets.Register(r, s.DB)
+	secrets.RegisterWrites(r, s.DB, s.Bridge.SecretsWritten) // B52
+	prompts.Register(r, s.DB)
+	customthemes.Register(r, s.DB)
+	(&agents.Service{DB: s.DB, Tasks: s.Bridge.AgentTasks, Task: s.Bridge.AgentTask}).Register(r) // B35
+	threadlabels.Register(r, s.DB, s.settingsChannel())
+	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.Bridge.AgentTasks,
+		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
+	if gen := s.Threads.Gen(); gen != nil {
+		ths.Busy = s.Threads.Busy
+		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
+		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row
+		ths.GoOwned = gen.GoOwned             // B26: GET while a Go turn generates
+		if os.Getenv("ALMA_CT_SHADOW_READS") == "1" {
+			ths.ShadowGet = s.Bridge.Get
+		}
+	}
+	threadshttp.Register(r, ths)
+	threadshttp.RegisterPromptAppExecute(r, ths) // B96
+	people.Register(r, s.Bridge.TeamRead, func(ctx context.Context, u string) ([]byte, bool) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, false
+		}
+		resp, err := providers.GlobalClient(s.DB).Do(req)
+		if err != nil {
+			return nil, false
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			return nil, false
+		}
+		b, err := providers.ReadBody(resp)
+		return b, err == nil
+	})
+	system.Register(r, func(ctx context.Context, u string, max int) (*system.Fetched, bool) { // B65
+		// site-icon.ts fetchLimited: bare fetch, redirects followed, 8 s
+		// for the whole answer.
+		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, false
+		}
+		req.Header.Set("User-Agent", system.UA)
+		req.Header.Set("Accept", "*/*")
+		resp, err := providers.GlobalClient(s.DB).Do(req)
+		if err != nil {
+			return nil, true
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 || resp.StatusCode == 204 || resp.StatusCode == 205 {
+			return nil, true // !res.ok, or a null-body status (!res.body)
+		}
+		b, err := providers.ReadBody(resp)
+		if errors.Is(err, providers.ErrUnportedFetch) && ctx.Err() == nil {
+			return nil, false
+		}
+		if err != nil || len(b) > max {
+			return nil, true
+		}
+		final := *resp.Request.URL
+		final.Fragment, final.RawFragment = "", ""
+		return &system.Fetched{Body: b, Type: strings.ToLower(resp.Header.Get("Content-Type")), FinalURL: final.String()}, true
+	})
+	usage.Register(r, s.DB)
+	usage.RegisterStats(r, s.DB, s.Bridge.UsagePricing)                                         // B53
+	todos.Register(r, s.Bridge.Todos)                                                           // B79: POST and ?threadId=
+	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings}).Register(r) // B81
+	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS}
+	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
+		// testProvider's getAIModel call sends no llmRequestHints: networkFetch.
+		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}).FetchFunc()
+		return cr.CompletionModelWith(net, providerID, modelID, &nodebridge.TurnProvider{ID: providerID, Type: typ, BaseURL: baseURL})
+	}
+	s.Providers.Register(r)
+	s.Providers.RegisterImage(r)                // B32
+	s.Providers.RegisterProxyTest(r)            // B58
+	worktrunk.Register(r, &worktrunk.Runtime{}) // B59
+	// B60; B96: Android emulators, Node's boot map through the bridge
+	simulators.Register(r, s.Bridge.AndroidBoot)
+	// B61
+	(&whisper.Service{DataDir: s.cfg.DataDir, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
+	s.Refs = &refs.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, CronDir: func() string {
+		if s.Cron == nil { // Node's CronService: its jobs.json, its routes
+			return ""
+		}
+		return s.Cron.Dir()
+	}, SearchRuntime: s.Bridge.RefsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84
+		Tasks: s.Bridge.AgentTasks, HasPlan: plan.HasPlanRoot}
+	s.Refs.Register(r)
+	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54
+	s.Archive.Register(r)
+	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
+	s.UsageMig.Register(r)
+	speechtext.Register(r) // B56
+	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
+	// runtime's ops in Node.
+	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
+		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }}).Register(r)
+	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS,
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+	wss.Register(r)
+	workspaces.RegisterAbs(r)
+	(&promptapps.Service{DB: s.DB}).Register(r)
+	toolgroupsummary.Register(r, s.DB)
+	toolmodel.Register(r, s.DB)
+	(&toolanalysis.Route{DB: s.DB, // B90
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Relay: func() (bool, bool) {
+			if s.Chrome == nil {
+				return false, false
+			}
+			return s.Chrome.Connected(), true
+		},
+		Pricing: s.Bridge.ModelPricing}).Register(r)
+	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
+	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
+	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
+	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
+	groups.Register(r)
+	handoff.Register(r, s.Bridge.Handoff) // B78
+	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
+	var teamSignIn team.SignInFunc
+	if r.Enabled(mobilerelay.Group) {
+		// B80: the relay sign-in begins and ends on this port.
+		s.RelayOAuth = mobilerelay.NewOAuth(cfg.PublicPort)
+		teamSignIn = func() *jsonx.Object { return s.RelayOAuth.Begin(true) }
+	}
+	team.Register(r, s.Bridge.TeamRead, s.Bridge.TeamWrite, teamSignIn)
+	if r.Enabled(teamhost.Group) {
+		// B18: the member listener's sockets and the team relay tunnel run
+		// here; Node keeps the team tables and the turn work.
+		s.TeamHost = teamhost.New(teamhost.Config{
+			RT:        s.Bridge.TeamHostRT,
+			Secret:    s.Secret,
+			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
+		})
+	}
+	if r.Enabled(mobilerelay.Group) {
+		// B17: the relay socket, its reconnects and the tunnels run here;
+		// phone requests come back in on the public port.
+		s.Relay = mobilerelay.NewRuntime(mobilerelay.RuntimeConfig{
+			LocalAddr: "127.0.0.1:" + strconv.Itoa(cfg.PublicPort),
+			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
+			RT:        s.Bridge.MobileRelayRT,
+			DialNode:  s.dialNodeWS,
+		})
+	}
+	// B19: Node's TelegramBot keeps its brain; its Bot API requests and its
+	// getUpdates poll run here (the wire is served only while the group is on).
+	s.Telegram = telegram.New(telegram.Config{DB: s.DB, RT: s.Bridge.TelegramRT, Gone: nodebridge.ErrTelegramGone, Logf: log.Printf})
+	s.Telegram.Register(r)
+	// B20: Node's DiscordBot and discord.js Client keep the brain; the
+	// gateway WebSocket and the REST requests run here (served only while
+	// the group is on).
+	s.Discord = discord.New(discord.Config{DB: s.DB, RT: s.Bridge.DiscordRT, Gone: nodebridge.ErrDiscordGone, Route: s.Bridge.DiscordRoute, Logf: log.Printf})
+	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
+	s.Discord.Register(r)
+	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {
+		ready, capable, err := s.Bridge.MobilePushStatus(ctx)
+		return mobilepush.Status{Ready: ready, PushCapable: capable}, err
+	}}
+	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.Bridge.MobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
+		Phones: &mobilerelay.Phones{ // B82
+			IsPhone: func(r *http.Request) bool { return isPhoneRequest(r.Header) },
+			Revoke:  pushSvc.RevokePhone,
+			Removed: s.Bridge.MobilePhoneRemoved,
+		},
+		Firewall: s.Bridge.LanFirewall, // B96
+	})
+	skillspath.Register(r)
+	pluginspath.Register(r)
+	s.Plugins = &plugins.Service{DB: s.DB, Host: s.Bridge.Plugins} // B94
+	plugins.Register(r, s.Plugins)
+	fsbrowse.Register(r)
+	rtkstats.Register(r)
+	ghstatus.Register(r)
+	(&updatehost.Service{}).Register(r)
+	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
+	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
+	(&skills.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
+	bun.Register(r, s.Bun)
+	gallery.Register(r, s.DB)
+	gallery.RegisterCache(r, s.cfg.DataDir) // B32
+	genui.Register(r)                       // B32
+	// B36: the Responses / Anthropic proxy routes over Chat Completions
+	// (Node's prepare keeps the provider lookup and hands the rest back).
+	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
+	(&presentations.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	cloudsync.Register(r, s.DB)
+	att := &attachments.Service{DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort}
+	att.Register(r)
+	att.RegisterVoice(r) // B99
+	planmode.Register(r)
+	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
+		Accept: &threadbriefs.AcceptHooks{ // B50
+			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,
+		},
+		Brief: &threadbriefs.Pipeline{ // B85
+			Material: s.Bridge.BriefMaterial, SmallText: s.Bridge.CrystalSmallText, ThreadRow: ths.ThreadRow, TagTodo: ths.TagTodo,
+		}}
+	s.Briefs.Register(r)
+	// B21: the crystal lifecycle and its extractor run here; Node answers
+	// the extractor's thread, model and embedding questions.
+	s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: s.Bridge, Logf: log.Printf}
+	s.Crystal.Register(r)
+	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
+	if r.Enabled(email.Group) {
+		s.Email = &email.Manager{DB: s.DB, DataDir: s.cfg.DataDir, ThreadSync: s.Bridge.ThreadSync, Parse: s.Bridge.EmailParse, Notify: s.Bridge.EmailNotify}
+		emailSvc.Mail = s.Email
+		emailSvc.SyncRunners = s.Email.Sync
+	}
+	emailSvc.Register(r)
+	// B16: the subscription token stores are Go's when their group is on.
+	claudeSvc := &claudesub.Service{DataDir: s.cfg.DataDir, DB: s.DB, ResolveProxy: s.Bridge.ResolveProxy}
+	if r.Enabled(claudesub.Group) {
+		s.ClaudeSub = claudeSvc
+	}
+	claudeSvc.Register(r)
+	copilotSvc := &copilot.Service{DataDir: s.cfg.DataDir, DB: s.DB}
+	if r.Enabled(copilot.Group) {
+		s.Copilot = copilotSvc
+	}
+	copilotSvc.Register(r)
+	channels.Register(r, s.DB)
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r)             // B93
+	(&voicesend.Service{DB: s.DB, Pending: s.Bridge.PendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
+	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
+	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
+	nodeUp := func() bool { return s.Child.Addr() != "" }
+	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, &feishu.CLI{}).Register(r)
+	(&weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}).Register(r)
+	ptcstats.Register(r)
+	(&toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}).Register(r)
+	pushSvc.Register(r)
+	rv := &rearview.Service{Sync: func(ctx context.Context) (rearview.State, error) {
+		enabled, dir, count, last, err := s.Bridge.RearviewSync(ctx)
+		return rearview.State{Enabled: enabled, Dir: dir, Count: count, LastMilestone: last}, err
+	}}
+	rv.Register(r)
+	s.Refs.Rearview = rv.SearchEntries        // B84
+	(&support.Service{Rearview: rv, DB: s.DB, // B75
+		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Chain:  s.Bridge.RearviewChain}).Register(r)
+	s.Activity = &activity.Service{DB: s.DB, State: s.Bridge.ActivityState, // B34, B87a, B87b
+		Control: s.Bridge.ActivityControl, OpenURL: activity.OpenExternal,
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Model: activity.Model{
+			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			MemoryPush: s.Bridge.ActivityMemoryPush,
+		}}
+	s.Activity.Register(r)
+	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
+	s.Personal = &personal.Service{Node: &personal.NodeHost{Call: s.Bridge.Personal}}
+	s.Personal.Register(r)
+	(&vitals.Service{}).Register(r)
+	if r.Enabled(iabhost.Group) {
+		s.Iab = iabhost.New(iabhost.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			Client:   func() *http.Client { return providers.GlobalClient(s.DB) },
+			Upstream: func(ctx context.Context) (*websocket.Conn, error) {
+				c, _, err := websocket.Dial(ctx, "ws://"+s.Child.Addr()+iabhost.HostPath, &websocket.DialOptions{
+					HTTPHeader:      http.Header{nodebridge.SecretHeader: {s.Secret}},
+					CompressionMode: websocket.CompressionDisabled,
+				})
+				return c, err
+			},
+			WaitReady: s.waitReady,
+			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
+			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
+			Logf:      log.Printf,
+		})
+		iabhost.Register(r, s.Iab)
+		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
+	}
+	if r.Enabled(chromerelay.Group) {
+		s.Chrome = chromerelay.New(chromerelay.Config{
+			Settings:        s.Settings,
+			PushState:       s.Bridge.ChromeRelayState,
+			ExtensionSource: s.Bridge.ChromeRelayExtensionSource,
+			Markdown:        &chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability},
+			PublicPort:      cfg.PublicPort,
+			DataDir:         cfg.DataDir,
+			WaitReady:       s.waitReady,
+			Revoked:         func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
+			IsPhone:         func(r *http.Request) bool { return isPhoneRequest(r.Header) },
+		})
+		chromerelay.Register(r, s.Chrome)
+		browserrelay.Register(r, s.Chrome.Config)
+	} else {
+		browserrelay.Register(r, nil)
+	}
+	testworkspaceroute.Register(r)
+	if r.Enabled(mcpclient.Group) {
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Publish: s.Bridge.MCPState, Emit: s.Bridge.MCPEvent}
+		mcpclient.Register(r, s.MCP)
+		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: s.Bridge.MCPMigrateOAuth})
+		// B74: the reconnect after sign-in needs Go to own the connections.
+		mcpoauth.Register(r, &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort, Reconnect: s.MCP.Reconnect})
+	}
+	mcpmarketplace.Register(r, s.DB)
+	if r.Enabled(cron.Group) {
+		s.Cron = &cron.Service{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			Node:     s.Bridge.Cron,
+			Notify: func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				if err := s.Bridge.ThreadSync(ctx, "cron_state_changed", jsonx.NewObject()); err != nil {
+					log.Printf("[CronService] State notification failed: %v", err)
+				}
+			},
+			WSURL: func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+		}
+		cron.Register(r, s.Cron)
+	}
+	if r.Enabled(heartbeat.Group) {
+		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody}
+		heartbeat.Register(r, s.Heartbeat)
+	}
+	if r.Enabled(terminal.Group) {
+		s.Terminal = terminal.NewManager(s.Bridge.Terminal)
+		terminal.Register(r, s.Terminal)
+		s.termWS = &terminal.WS{
+			M:         s.Terminal,
+			WaitReady: s.waitReady,
+			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
+			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
+		}
+	}
+	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.Bridge.MemorySleepEvent} // B76
+	(&memories.Service{
+		DB: s.DB, Ready: s.Bridge.MemoryReady,
+		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed),
+		Rewrite: memories.QueryRewriter(s.DB, memGen),
+		Sleep:   s.MemSleep,
+		Rebuild: &memories.Rebuild{
+			State:    s.Bridge.MemoryState,
+			Provider: func(ctx context.Context) (*embeddings.Provider, error) { return embeddings.Resolve(ctx, s.DB()) },
+			Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
+			Progress: s.Bridge.MemoryRebuildProgress,
+		},
+	}).Register(r)
+	(&dataexport.Service{DB: s.DB, MemoryReady: s.Bridge.MemoryReady}).Register(r)
+	dataimport.Register(r, s.DB)
+	return s
+}
+
+// settingsChannel is /ws/settings when the Go server serves it, else nil.
+func (s *Server) settingsChannel() *wshub.Channel {
+	if s.Registry.Enabled(settings.Group) {
+		return s.SettingsW
+	}
+	return nil
+}
+
+// DB is the shared database (nil until Node is first up).
+func (s *Server) DB() *sql.DB {
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	return s.db
+}
+
+func (s *Server) openDB() {
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	if s.db != nil {
+		return
+	}
+	db, err := store.Open(filepath.Join(s.cfg.DataDir, store.DBFile))
+	if err != nil {
+		log.Printf("[alma-server] open database: %v (Go routes defer to Node)", err)
+		return
+	}
+	s.db = db
+}
+
+// waitReady waits for the Node child and the database.
+func (s *Server) waitReady(ctx context.Context) error {
+	return s.Child.WaitReady(ctx)
+}
+
+// Run starts the child and the WebSocket upstreams; it returns when ctx
+// ends, after the child has stopped.
+func (s *Server) Run(ctx context.Context) error {
+	if s.Registry.Enabled(settings.Group) {
+		go s.SettingsW.RunUpstream(ctx)
+	}
+	threads.Run(ctx, s.Registry, s.Threads)
+	go s.Providers.Run(ctx)
+	if s.Registry.Enabled(refs.Group) {
+		go s.Refs.RunScratchClock(ctx, s.waitReady, 0)
+	}
+	if s.Registry.Enabled(archiver.Group) {
+		go s.Archive.Run(ctx, s.waitReady)
+	}
+	if s.Registry.Enabled(usage.MigrationGroup) {
+		go s.UsageMig.Run(ctx, s.waitReady)
+	}
+	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
+		go s.MemSleep.RunScheduler(ctx, s.waitReady)
+	}
+	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
+		go s.Plugins.Run(ctx, s.waitReady) // B94
+	}
+	err := s.Child.Run(ctx)
+	s.Bun.Close() // a bun child outlives nothing it was started for
+	if s.ACP != nil {
+		s.ACP.CleanupAll() // cleanupAllSessions: no agent outlives the app
+	}
+	if s.MCP != nil {
+		s.MCP.StopAll()
+	}
+	if s.Cron != nil {
+		s.Cron.Stop()
+		s.Cron.Drain(5 * time.Second) // its last writes land before the database closes
+	}
+	if s.Heartbeat != nil {
+		s.Heartbeat.Stop()
+	}
+	if s.Email != nil {
+		s.Email.StopAll() // the runners' last writes land before the database closes
+	}
+	if s.Terminal != nil {
+		s.Terminal.Shutdown()
+	}
+	if s.Relay != nil {
+		s.Relay.Close()
+	}
+	if s.TeamHost != nil {
+		s.TeamHost.Close()
+	}
+	if s.Telegram != nil {
+		s.Telegram.Close()
+	}
+	if s.Discord != nil {
+		s.Discord.Close()
+	}
+	if s.Chrome != nil {
+		s.Chrome.Close()
+	}
+	if s.Archive != nil {
+		s.Archive.Stop()
+		s.Archive.Wait() // a pass's reads end before the database closes
+	}
+	if s.UsageMig != nil {
+		s.UsageMig.Wait() // a migration stops at its next batch once ctx ends
+	}
+	s.dbMu.Lock()
+	if s.db != nil {
+		s.db.Close()
+		s.db = nil
+	}
+	s.dbMu.Unlock()
+	return err
+}
+
+var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
+
+// ServeHTTP routes one request.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.MCP != nil && r.Method == http.MethodPost && r.URL.Path == mcpclient.BridgePath && s.fromNode(r) {
+		s.MCP.ServeBridge(w, r)
+		return
+	}
+	// Node starts its cron and heartbeat services right after listen(),
+	// which can beat the child's ready signal (OnReady opens the
+	// database): the database Node already migrated is opened here first,
+	// or the scheduler would start without settings and threads.
+	if s.Cron != nil && r.Method == http.MethodPost && r.URL.Path == cron.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		s.Cron.ServeNode(w, r)
+		return
+	}
+	if s.Heartbeat != nil && r.Method == http.MethodPost && r.URL.Path == heartbeat.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		s.Heartbeat.ServeNode(w, r)
+		return
+	}
+	if s.Email != nil && r.Method == http.MethodPost && r.URL.Path == email.NodeBridgePath && s.fromNode(r) {
+		s.openDB() // Node's startRunners() can beat the ready signal too
+		s.Email.ServeNode(w, r)
+		return
+	}
+	if s.Terminal != nil && r.Method == http.MethodPost && r.URL.Path == terminal.NodeBridgePath && s.fromNode(r) {
+		s.Terminal.ServeNode(w, r)
+		return
+	}
+	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {
+		s.openDB() // the network settings
+		s.ClaudeSub.ServeNode(w, r)
+		return
+	}
+	if s.ACP != nil && r.Method == http.MethodPost && r.URL.Path == acphost.NodeBridgePath && s.fromNode(r) {
+		s.ACP.ServeNode(w, r)
+		return
+	}
+	if s.Copilot != nil && r.Method == http.MethodPost && r.URL.Path == copilot.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		s.Copilot.ServeNode(w, r)
+		return
+	}
+	if s.Relay != nil && r.Method == http.MethodPost && r.URL.Path == mobilerelay.NodeBridgePath && s.fromNode(r) {
+		s.openDB() // the relay dial reads the network settings
+		s.Relay.ServeNode(w, r)
+		return
+	}
+	if s.TeamHost != nil && r.Method == http.MethodPost && r.URL.Path == teamhost.NodeBridgePath && s.fromNode(r) {
+		s.openDB() // the relay dial reads the network settings
+		s.TeamHost.ServeNode(w, r)
+		return
+	}
+	if s.Telegram != nil && s.Registry.Enabled(telegram.Group) && (r.URL.Path == telegram.NodeBridgePath || r.URL.Path == telegram.WirePath) && s.fromNode(r) {
+		s.openDB() // the requests read the network settings
+		if r.URL.Path == telegram.WirePath {
+			s.Telegram.ServeWire(w, r)
+		} else if r.Method == http.MethodPost {
+			s.Telegram.ServeNode(w, r)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if s.Crystal != nil && s.Registry.Enabled(crystal.Group) && r.URL.Path == crystal.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		s.Crystal.ServeNode(w, r)
+		return
+	}
+	if s.Briefs != nil && s.Registry.Enabled(threadbriefs.Group) && r.URL.Path == threadbriefs.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		s.Briefs.ServeNode(w, r)
+		return
+	}
+	if s.Activity != nil && s.Registry.Enabled(activity.Group) && r.URL.Path == activity.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		s.Activity.ServeNode(w, r)
+		return
+	}
+	if s.Personal != nil && s.Registry.Enabled(personal.Group) && r.URL.Path == personal.NodeBridgePath && s.fromNode(r) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.Discord != nil && s.Registry.Enabled(discord.Group) && (r.URL.Path == discord.NodeBridgePath || r.URL.Path == discord.WirePath) && s.fromNode(r) {
+		s.openDB() // the requests read the network settings
+		if r.URL.Path == discord.WirePath {
+			s.Discord.ServeWire(w, r)
+		} else if r.Method == http.MethodPost {
+			s.Discord.ServeNode(w, r)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if s.Archive != nil && s.Registry.Enabled(archiver.Group) && r.Method == http.MethodPost && r.URL.Path == archiver.NodeBridgePath && s.fromNode(r) {
+		s.Archive.ServeNode(w, r)
+		return
+	}
+	if s.Chrome != nil && r.Method == http.MethodPost && r.URL.Path == chromerelay.NodeBridgePath && s.fromNode(r) {
+		s.openDB() // the token is in the settings row
+		s.Chrome.ServeNode(w, r)
+		return
+	}
+	if s.Iab != nil && r.Method == http.MethodPost && r.URL.Path == iabhost.NodeBridgePath && s.fromNode(r) {
+		s.Iab.ServeNode(w, r)
+		return
+	}
+	// The bridge is Go↔Node only.
+	if internalPrefix.MatchString(r.URL.Path) {
+		http.NotFound(w, r)
+		return
+	}
+	if isWebSocket(r) {
+		// Node matched its terminal socket on the URL's pathname prefix.
+		if s.termWS != nil && terminal.IsTerminalSocket(r) {
+			s.termWS.ServeHTTP(w, r)
+			return
+		}
+		// B33: the output socket of an execution Go started; Node keeps
+		// every other id (its PTC tool's) and the revoked-device close.
+		if p := terminal.Pathname(r.RequestURI); strings.HasPrefix(p, bun.WSPrefix) && s.Registry.Enabled(bun.Group) {
+			if id := strings.Replace(p, bun.WSPrefix, "", 1); s.Bun.Owns(id) && !s.revoked(r.Context(), r.Header) {
+				if isPhoneRequest(r.Header) {
+					s.Bridge.PhoneSeen()
+				}
+				s.Bun.ServeWS(w, r, id)
+				return
+			}
+		}
+		// B37: Node matched the extension's socket on the URL's pathname.
+		if s.Chrome != nil && terminal.Pathname(r.RequestURI) == chromerelay.WSPath {
+			if isPhoneRequest(r.Header) {
+				s.Bridge.PhoneSeen()
+			}
+			s.Chrome.ServeHTTP(w, r)
+			return
+		}
+		// B66: the native app's in-app browser host, and the phone's live
+		// browser while it is connected (Node matched both on the pathname).
+		if s.Iab != nil {
+			p := terminal.Pathname(r.RequestURI)
+			thread, ok := "", p == iabhost.HostPath
+			if !ok && strings.HasPrefix(p, iabhost.PhonePrefix) && s.Iab.Connected() {
+				thread, ok = iabhost.DecodeComponent(p[len(iabhost.PhonePrefix):])
+			}
+			if ok {
+				if isPhoneRequest(r.Header) {
+					s.Bridge.PhoneSeen()
+				}
+				if p == iabhost.HostPath {
+					s.Iab.ServeHost(w, r)
+				} else {
+					s.Iab.ServePhone(w, r, thread)
+				}
+				return
+			}
+		}
+		if rt := s.Registry.LookupWS(r); rt != nil {
+			if isPhoneRequest(r.Header) {
+				s.Bridge.PhoneSeen()
+			}
+			rt.Handler.ServeHTTP(w, r)
+			return
+		}
+		s.Proxy.ServeHTTP(w, r)
+		return
+	}
+	rt := s.Registry.Lookup(r)
+	if rt == nil {
+		s.Proxy.ServeHTTP(w, r)
+		return
+	}
+	var body []byte
+	var over bool
+	if rt.WantBody {
+		var err error
+		body, over, err = httpx.ReadBody(r, httpx.BodyLimit)
+		if err != nil {
+			return // the client went away mid-body
+		}
+	}
+	// The Express middleware every Node route runs behind.
+	if s.revoked(r.Context(), r.Header) {
+		if isPhoneRequest(r.Header) {
+			s.Bridge.PhoneSeen()
+		}
+		httpx.Error(w, r, http.StatusForbidden, "device_revoked")
+		return
+	}
+	if rt.Group != health.Group { // health answers "starting" itself
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		err := s.waitReady(ctx)
+		cancel()
+		if err != nil {
+			if r.Context().Err() == nil {
+				httpx.Error(w, r, http.StatusServiceUnavailable, "Alma server is starting")
+			}
+			return
+		}
+	}
+	if isPhoneRequest(r.Header) {
+		s.Bridge.PhoneSeen()
+	}
+	err := rt.Handler(w, r, body, over)
+	if errors.Is(err, httpx.ErrDefer) {
+		s.Proxy.ServeHTTP(w, r)
+		return
+	}
+	if err != nil {
+		log.Printf("[alma-server] %s %s: %v", r.Method, r.URL.Path, err)
+		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// admitWS runs Node's connection checks for a Go-owned WebSocket.
+func (s *Server) admitWS(c *wshub.Client) bool {
+	if s.revoked(c.Request.Context(), c.Request.Header) {
+		c.Close(4403, "device_revoked")
+		return false
+	}
+	return true
+}
+
+func isWebSocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && headerHasToken(r.Header, "Connection", "upgrade")
+}
+
+func headerHasToken(h http.Header, name, token string) bool {
+	for _, v := range h.Values(name) {
+		for _, t := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	iosClientRe = regexp.MustCompile(`(?i)^ios\b`)
+	cfNetworkRe = regexp.MustCompile(`\bCFNetwork/[\d.]+ Darwin/`)
+	deviceIDRe  = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+)
+
+// isPhoneRequest ports electron/mobile-client-presence.ts.
+func isPhoneRequest(h http.Header) bool {
+	if c := h.Values("X-Alma-Client"); len(c) > 0 && iosClientRe.MatchString(strings.Join(c, ", ")) {
+		return true
+	}
+	ua := h.Get("User-Agent")
+	return ua != "" && cfNetworkRe.MatchString(ua)
+}
+
+// revoked ports mobilePush.isRevoked for the x-alma-device header.
+func (s *Server) revoked(ctx context.Context, h http.Header) bool {
+	v := h.Values("X-Alma-Device")
+	if len(v) == 0 {
+		return false
+	}
+	id := strings.Join(v, ", ")
+	if !deviceIDRe.MatchString(id) {
+		return false
+	}
+	db := s.DB()
+	if db == nil {
+		return false
+	}
+	var one int
+	err := db.QueryRowContext(ctx, `SELECT 1 FROM mobile_revoked_devices WHERE key = ?`, "device:"+id).Scan(&one)
+	return err == nil
+}
+
+// childEnvValue is process.env[key] in the Node child (the last entry wins,
+// as in exec).
+func childEnvValue(env []string, key string) string {
+	v := ""
+	for _, kv := range env {
+		if k, val, ok := strings.Cut(kv, "="); ok && k == key {
+			v = val
+		}
+	}
+	return v
+}

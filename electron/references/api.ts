@@ -27,6 +27,7 @@ import {
     scratchProvider,
     sweepScratchReferences,
 } from './scratch';
+import { startScratchClock } from './scratchClock';
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
 import { translateSegments } from './translate';
@@ -43,6 +44,8 @@ export interface ReferenceApiDeps {
     broadcast: (type: string, data: unknown) => void;
     /** Small-model one-shot text generation (title/summary). Null when no tool model. */
     generateSmallText?: SmallTextGenerator | null;
+    /** Set when the Go server owns the scratch tray and runs its clock (B21). */
+    goRefsUrl?: string;
 }
 
 function str(v: unknown): string | undefined {
@@ -59,8 +62,6 @@ function parseKinds(raw: string | undefined): ReferenceKind[] | undefined {
         .filter((k): k is ReferenceKind => (REFERENCE_KINDS as readonly string[]).includes(k));
     return kinds.length ? kinds : undefined;
 }
-
-let scratchSweepTimer: ReturnType<typeof setInterval> | null = null;
 
 export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps): void {
     registerBuiltinReferenceProviders();
@@ -79,10 +80,7 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
             console.warn('[References] scratch sweep failed:', err instanceof Error ? err.message : err);
         }
     };
-    if (scratchSweepTimer) clearInterval(scratchSweepTimer);
-    scratchSweepTimer = setInterval(() => void sweep(), 60_000);
-    scratchSweepTimer.unref?.();
-    void sweep();
+    startScratchClock(sweep, deps.goRefsUrl ?? '');
 
     app.get('/api/refs/scratch', (_req: Request, res: Response) => {
         try {

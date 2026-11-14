@@ -1,0 +1,16 @@
+{
+  "mode": "generate",
+  "prompt": "x",
+  "maxRetries": 0,
+  "responses": [
+    {
+      "status": 401,
+      "json": {
+        "error": {
+          "message": "bad key",
+          "type": "auth"
+        }
+      }
+    }
+  ]
+}

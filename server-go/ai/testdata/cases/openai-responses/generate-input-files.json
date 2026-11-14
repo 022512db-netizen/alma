@@ -1,0 +1,21 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {"role": "system", "content": "Look.", "providerOptions": {"openai": {"promptCacheBreakpoint": {"type": "ephemeral"}}}},
+      {"role": "user", "content": [
+        {"type": "text", "text": "Describe these", "providerOptions": {"openai": {"promptCacheBreakpoint": {"type": "ephemeral"}}}},
+        {"type": "file", "mediaType": "image/png", "data": {"type": "url", "url": "https://example.com/cat.png"}, "providerOptions": {"openai": {"imageDetail": "low"}}},
+        {"type": "file", "mediaType": "image/jpeg", "data": {"type": "data", "data": "/9j/4AAQ"}},
+        {"type": "file", "mediaType": "image/png", "data": {"type": "data", "data": "file-img123"}},
+        {"type": "file", "mediaType": "image/*", "data": {"type": "data", "data": "iVBORw0KGgo="}},
+        {"type": "file", "mediaType": "application/pdf", "data": {"type": "data", "data": "JVBERi0x"}},
+        {"type": "file", "mediaType": "application/pdf", "filename": "doc.pdf", "data": {"type": "data", "data": "file-pdf999"}},
+        {"type": "file", "mediaType": "application/pdf", "data": {"type": "url", "url": "https://example.com/doc.pdf"}},
+        {"type": "file", "mediaType": "text/csv", "filename": "t.csv", "data": {"type": "data", "data": "YSxi"}}
+      ]}
+    ],
+    "providerOptions": {"openai": {"passThroughUnsupportedFiles": true}}
+  },
+  "response": {"json": {"id": "resp_x", "created_at": 1741257740, "model": "gpt-4o", "output": [{"id": "msg_x", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok", "annotations": []}]}], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+}

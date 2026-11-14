@@ -1025,7 +1025,7 @@ const promptProvider: ReferenceProvider = {
 // mcp
 // ---------------------------------------------------------------------------
 
-interface McpServerLike {
+export interface McpServerLike {
     id: string;
     name: string;
     status: string;
@@ -1039,7 +1039,7 @@ interface McpServerLike {
  * bridge servers that never got a mcp_servers row). Keyed by name so a
  * connected server that also has a DB row keeps its DB id.
  */
-function listMcpServers(): McpServerLike[] {
+export function listMcpServers(): McpServerLike[] {
     const byName = new Map<string, McpServerLike>();
     for (const s of databaseService.getAllMCPServers()) {
         byName.set(s.name, { id: s.id, name: s.name, status: s.status, enabled: s.enabled, description: s.description });
@@ -1619,7 +1619,7 @@ interface ModuleCatalogEntry {
     objectKind?: ReferenceKind;
 }
 
-const MODULE_CATALOG: ModuleCatalogEntry[] = [
+export const MODULE_CATALOG: ModuleCatalogEntry[] = [
     {
         id: 'themes',
         title: 'Themes',

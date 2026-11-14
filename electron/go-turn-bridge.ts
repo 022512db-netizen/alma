@@ -1,0 +1,1503 @@
+/**
+ * go-bridge(turns): the Node side of stage B2 of moving generation to Go
+ * (server-go/PLAN.md, "Design decision: how generation moves", "B1 result" ->
+ * "The B2 contract" and "B2 result").
+ *
+ * The Go server drives one thread turn's stream; this process keeps what only
+ * it can do: prepareTurn / prepareTurnRequest (context, memories, skills,
+ * system prompt, compaction, model messages), executing tools, and
+ * finalizeTurn / finalizeTurnError. Four endpoints, all behind the Go
+ * server's per-launch secret (X-Alma-Go-Secret), like every /__alma_go/ route:
+ *
+ *   POST /__alma_go/turn/prepare                 {threadId, model, userMessage, opts}
+ *   POST /__alma_go/turn/tool                    {turnId, toolCallId, toolName, input, messages}
+ *   POST /__alma_go/turn/finish                  {turnId, outcome} | {turnId, error}
+ *   POST /__alma_go/turn/broadcast-side-effects  {threadId, payload: {type, data}}
+ *   POST /__alma_go/turn/row                     {turnId, op, message?, reasoningEnded?}   (B3)
+ *   POST /__alma_go/turn/steering                {turnId, take}                            (B3)
+ *   POST /__alma_go/turn/validate                {turnId, toolName, input}                 (B4)
+ *   POST /__alma_go/turn/trace                   {turnId, step?, error?}                   (B4)
+ *   POST /__alma_go/turn/abort                   {turnId, reason}                          (B4)
+ *   POST /__alma_go/turn/persist-image           {turnId, base64, mediaType}               (B5)
+ *   POST /__alma_go/turn/compact                 {turnId, state, input}                    (B6)
+ *   POST /__alma_go/turn/tool-result             {turnId, toolCallId, toolName, input, ...} (B7)
+ *   POST /__alma_go/turn/resolve-proxy           {url} -> {uri|null}                       (B10)
+ *
+ * B3 (PLAN.md "B3 design"): a real turn reaches Go through the /ws/threads
+ * bridge socket. Node runs `begin()` in-process where it would have called
+ * generateChatResponse, and sends the `go` body to Go as `turn_run`; Go then
+ * streams, writes the assistant row through /turn/row (Node's addMessage keeps
+ * its tree / image / truncation rules), folds steering through /turn/steering
+ * and ends with /turn/finish.
+ *
+ * Ownership (ledger rule: one process owns a thread's turn from prepare to
+ * finish). `prepare` answers with one of
+ *
+ *   {kind:'node', reason}                 nothing happened; Go must delegate the
+ *                                         WHOLE turn to Node (generate_response)
+ *   {kind:'node', reason, adopted:true}   Node already started the turn (user message
+ *                                         saved, generation registered) and now runs it
+ *                                         to the end itself; Go must do nothing more
+ *   {kind:'done'}                         the image-generation shortcut ran the turn
+ *   {kind:'go', turnId, ...}              Go owns the stream; it must end the turn with
+ *                                         exactly one /turn/finish
+ *
+ * Stop and steer keep working unchanged: prepareTurn registered the turn's
+ * AbortController in activeGenerations, so stopGeneration() aborts it (and with
+ * it every in-flight /turn/tool), and steering queues into
+ * pendingSteeringMessages as for any live turn. An aborted turn answers
+ * `aborted:true` on /turn/tool and /turn/finish (finalize does not run: the stop
+ * path already settled the rows and broadcast) and is dropped after a grace
+ * period. A turn Go never finishes is stopped and dropped after an idle timeout.
+ *
+ * No credentials ever leave this process: the provider config is reduced to an
+ * allow-list of non-secret fields (Go reads the keys from the DB itself).
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
+import crypto from 'node:crypto';
+import { getErrorMessage } from '@ai-sdk/provider';
+import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
+import type { ModelMessage, UIMessage } from 'ai';
+import type {
+    AdoptedTurn,
+    GenerateChatResponseOptions,
+    PreparedTurnRequest,
+    StepCompactionInput,
+    StepCompactionResult,
+    StepCompactionState,
+    StreamTurnOutcome,
+    TurnAttempt,
+    TurnContext,
+} from './chat-turn-context';
+
+/** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
+export interface GoTurnHost {
+    /**
+     * Side-effect-free check run BEFORE prepareTurn: a reason the turn must run
+     * wholly in Node (ACP / CLI agents, plugin providers, Copilot, any provider
+     * type the Go stream does not serve, MCP or plugin tools), or null.
+     */
+    classifyTurn(threadId: string, model: string, opts: GenerateChatResponseOptions | undefined): string | null;
+    prepareTurn(
+        threadId: string,
+        model: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
+        opts: GenerateChatResponseOptions | undefined
+    ): Promise<TurnContext>;
+    prepareTurnRequest(turn: TurnContext, attempt: TurnAttempt): Promise<PreparedTurnRequest | null>;
+    /** Second check, once the request is built (the tool set, the effective SDK family). */
+    classifyPrepared(turn: TurnContext, prepared: PreparedTurnRequest): string | null | Promise<string | null>;
+    /** The stream's watchdog timeouts and the extra request headers (B3). */
+    streamSettings?(turn: TurnContext, prepared: PreparedTurnRequest): GoStreamSettings;
+    /** One assistant-row operation of a Go-driven turn (B3, /turn/row). */
+    writeRow?(turn: TurnContext, attempt: TurnAttempt, req: GoRowRequest): Record<string, unknown> | Promise<Record<string, unknown>>;
+    /** How many steering messages wait for this thread. */
+    pendingSteering?(threadId: string): number;
+    /**
+     * Takes the thread's steering messages for the running turn: settles the
+     * current bubble, moves the in-flight registration to a fresh assistant row
+     * and answers the steers as model messages. Null = nothing to take.
+     */
+    /** B30: `go` is Go's queue and the bodies it holds (the take's), when it sent them. */
+    takeSteering?(
+        turn: TurnContext,
+        attempt: TurnAttempt,
+        prepared: PreparedTurnRequest,
+        go?: { queue: string[]; bodies: unknown[] }
+    ): Promise<GoSteeringTake | null>;
+    /**
+     * B31: the async half of prepareTurn's registry set — resolves once Go
+     * has acked it (bounded; never rejects). Started when prepareTurn
+     * returns, awaited before the stream begins.
+     */
+    genSetAcked?(turn: TurnContext): Promise<void>;
+    /** B28: Go's steering queue (`site`: take / turn end) against Node's; logs and returns the verdict. */
+    steerMirrorCompare?(site: string, threadId: string, goIds: string[]): boolean;
+    /** Out-of-band parts queued for the in-flight assistant row (`alma send photo`). */
+    injectedParts?(attempt: TurnAttempt): unknown[];
+    /** Hands a started turn to Node's own retry shell (generateChatResponse with `adopted`). */
+    adoptTurn(adopted: AdoptedTurn): Promise<void>;
+    /**
+     * What streamTurn does before its first request: the assistant row id, the
+     * in-flight registration, tracing start, and the per-thread subagent / bash
+     * streaming contexts (their events reach Go as broadcasts on the bridge
+     * socket). Bash approval decisions go to `onApprovalDecision` instead of
+     * the row (Go owns the row).
+     */
+    beginStream(
+        turn: TurnContext,
+        attempt: TurnAttempt,
+        prepared: PreparedTurnRequest,
+        hooks: {
+            onApprovalDecision: (toolCallId: string, decision: Record<string, unknown>) => void;
+            /** Bash output / subagent events: the turn is alive (B3: resets Go's watchdog). */
+            onActivity?: () => void;
+        }
+    ): { uiMessageId: string; messageStorageId: string };
+    /** Runs fn with the turn's tool context (tool hooks context, workspace, todo thread). */
+    runInTurnContext<T>(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest | null, fn: () => Promise<T>): Promise<T>;
+    finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void;
+    finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown): void;
+    /** B3: streamTurn's onStepEnd trace capture (agentTracingService.recordStep), for a Go turn's steps. */
+    recordTraceSteps?(messageStorageId: string, steps: unknown[]): void;
+    /**
+     * B4: the rest of streamTurn's onStepEnd for one live step: the thinking
+     * signatures it produced, bound to this turn's system prompt.
+     */
+    recordStepSignatures?(prepared: PreparedTurnRequest, signatures: string[]): void;
+    /** B4: streamTurn's onError bookkeeping (recordRejection, agentTracingService.recordError). */
+    recordStreamError?(messageStorageId: string, prepared: PreparedTurnRequest, error: Error): void;
+    /** B4: streamText's onAbort for a watchdog abort: the trace ends aborted, naming the cause. */
+    finalizeTraceAborted?(messageStorageId: string, reason: string): void;
+    /**
+     * B10: the system proxy (network.proxy type 'system') Node's dispatcher
+     * would use for this URL — a proxy URL, or null to go direct.
+     */
+    resolveSystemProxy?(target: string): Promise<string | null>;
+    /** B5: withHostedProviderTools' persistImage (persistInlineDataUrlToCache) for a Go turn's hosted image result. */
+    persistHostedImage?(base64: string, mediaType: string): string | undefined;
+    /** B6: streamTurn's prepareStep compaction (prepareStepCompaction), for a Go turn's step. */
+    prepareStepCompaction?(
+        ctx: { prepared: PreparedTurnRequest; threadId: string; turnHistoryModelCount: number; heartbeat: () => void },
+        state: StepCompactionState,
+        input: StepCompactionInput
+    ): Promise<StepCompactionResult>;
+    /**
+     * B7: the settings of Go's direct MCP calls for this turn (timeouts, overflow),
+     * or null when MCP tools must go through /turn/tool (plugin tool hooks, the
+     * personal agent's turns, MCP connections not on the Go server).
+     */
+    mcpDirect?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
+    /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
+    toolSafetyMode?(toolName: string): string;
+    /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
+    cleanToolResult?(toolName: string, result: unknown, input: unknown): unknown;
+    /** B7: the rearview visits of Go's direct MCP calls (run in the turn's tool context). */
+    visitRearview?(visits: unknown): void;
+    /**
+     * generateChatResponse's `finally`: late-steering follow-up and the
+     * still-generating safety net. B28: `go.steerQueue` is Go's steering queue
+     * at the finish (after a fence), for the mirror compare.
+     */
+    settleTurnEnd(turn: TurnContext, go?: { steerQueue?: string[] }): void;
+    /** The per-thread contexts a stopped turn leaves behind (only when no newer turn owns the thread). `reason` names a watchdog abort (B4). */
+    releaseStoppedTurn(turn: TurnContext, attempt: TurnAttempt, reason?: string): void;
+    /** Whether this turn still owns its thread (activeGenerations points at its controller). */
+    ownsThread(turn: TurnContext): boolean;
+    stopGeneration(threadId: string): void;
+    /**
+     * B24: the per-thread tool contexts beginStream opens (subagent events, bash
+     * streaming) — /turn/tool-context/open.
+     */
+    openToolContext?(
+        turn: TurnContext,
+        attempt: TurnAttempt,
+        hooks: { onApprovalDecision: (toolCallId: string, decision: Record<string, unknown>) => void; onActivity?: () => void }
+    ): void;
+    /**
+     * B24: stopGeneration's first phase (abort the controller, drop the registry
+     * entry, the per-thread turn state, the foreground processes, the hooks) —
+     * /turn/tool-context/close. False when nothing was registered.
+     */
+    closeToolContext?(threadId: string): boolean;
+    /** B24: stopGeneration's row phase (markPartsStopped + message_updated), after Go's stop broadcasts. */
+    settleStoppedRows?(threadId: string): void;
+    /** B27: inflightAssistantMessages' row for the thread (regenerateRetryTarget's target), for a Go-executed supersede. */
+    inflightMessageStorageId?(threadId: string): string | null;
+    /**
+     * B24: a steer Go routed for a live Go turn — steerActiveGeneration, unless
+     * Node's own path would do something else (the personal main conversation's
+     * fork, a generate_response on a background-resume turn): then queued:false
+     * and Go hands the frame to Node unchanged.
+     */
+    steerAdd?(
+        turn: TurnContext,
+        type: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        metadata: Record<string, unknown> | undefined
+    ): { queued: boolean; reason?: string } | Promise<{ queued: boolean; reason?: string }>;
+    /** broadcastThreadSync's side effects without the socket sends; false = the broadcast is suppressed. */
+    threadSyncSideEffects(type: string, data: unknown): boolean;
+    /**
+     * B102: an ACP turn's permission-denial continuation (streamTurn's ACP
+     * AUTO-CONTINUATION): the 'continue' user row at the active path's tail
+     * and the next assistant row's ids and position — /turn/acp-continue.
+     */
+    acpContinue?(turn: TurnContext, attempt: TurnAttempt): { uiMessageId: string; messageStorageId: string; insertOptions: Record<string, unknown> };
+    /** B102: what the Go server's ACP agents ask this process (dialogs, stored tool parts) — /acp-hooks. */
+    acpHook?(op: string, body: unknown): unknown;
+}
+
+export interface GoStreamSettings {
+    streamTimeoutMs: number;
+    toolTimeoutMs: number;
+    /** The shorter timeout once the transport has shown activity; null = none. */
+    chattyTimeoutMs: number | null;
+    requestHeaders: Record<string, string>;
+    /** OVERFLOW_DIR: a pointer to it in context activates Read. */
+    overflowDir: string;
+    /** B4: history signatures thinkingBindingLedger calls stale for this turn's system prompt. */
+    staleThinkingSignatures?: string[];
+    /** B4: turn.thinkingDisabledForGeneration at handoff. */
+    thinkingDisabled?: boolean;
+}
+
+export type GoRowOp = 'first' | 'stream' | 'stopped' | 'read' | 'reindex';
+
+export interface GoRowRequest {
+    op: GoRowOp;
+    message?: UIMessage;
+    insertOptions: Record<string, unknown> | undefined;
+    reasoningEnded?: boolean;
+}
+
+export interface GoSteeringTake {
+    steers: ModelMessage[];
+    uiMessageId: string;
+    messageStorageId: string;
+    insertOptions: Record<string, unknown>;
+}
+
+export interface GoTurnBridgeOptions {
+    /** A turn with no bridge call for this long is stopped and dropped. */
+    idleTimeoutMs?: number;
+    /** How long an aborted turn stays known (so Go gets `aborted`, not `unknown turn`). */
+    abortedGraceMs?: number;
+}
+
+interface BridgedTurn {
+    id: string;
+    turn: TurnContext;
+    attempt: TurnAttempt;
+    prepared: PreparedTurnRequest;
+    /** The controller registered for this turn (turn.abortController may be replaced later only by Node's retry shell). */
+    controller: AbortController;
+    aborted: boolean;
+    approvalDecisions: Map<string, Record<string, unknown>>;
+    /** Date.now() - performance.now() at prepare: converts Go's epoch timestamps into finalizeTurn's performance.now() base. */
+    perfOffsetMs: number;
+    idleTimer: ReturnType<typeof setTimeout> | null;
+    onAbort: () => void;
+    /** Where the assistant row goes (the steering fold moves it to a fresh row). */
+    insertOptions: Record<string, unknown> | undefined;
+    /** B3: tells Go the turn was stopped (the bridge socket's turn_aborted). */
+    notifyAborted?: (turnId: string) => void;
+    /** B3: tells Go a tool is producing output (the bridge socket's turn_activity). */
+    notifyActivity?: (turnId: string) => void;
+    lastActivityAt: number;
+    /** B4: why Go aborted the turn (Node's streamAbortReasonRef): 'max_generation_time'. */
+    abortReason?: string;
+    /** B24: beginStream's tool-context hooks (tool-context/open reuses them). */
+    contextHooks?: { onApprovalDecision: (toolCallId: string, decision: Record<string, unknown>) => void; onActivity?: () => void };
+    /** B26: the per-thread tool contexts are open (tool-context/open, or the first tool). */
+    contextOpen?: boolean;
+    /** B24: Go is serving this turn's stop: the release waits for tool-context/close settle. */
+    stopHeld?: ReturnType<typeof setTimeout> | null;
+    /** B27: Go superseded this turn: the release waits for the new turn (releaseSuperseded). */
+    superseded?: boolean;
+}
+
+/** B24: how long a Go-served stop may hold the release before Node settles it alone. */
+const STOP_HOLD_MS = 15_000;
+
+/** B4: the watchdog reasons Go reports (streamAbortReasonRef's values). */
+const ABORT_REASONS: ReadonlySet<string> = new Set(['inactivity_timeout', 'tool_execution_timeout', 'max_generation_time']);
+
+/** In-process callers of begin() (B3). */
+export interface GoTurnBeginHooks {
+    notifyAborted?: (turnId: string) => void;
+    /** Throttled to one call a second per turn. */
+    notifyActivity?: (turnId: string) => void;
+}
+
+/** Bash / subagent activity reaches Go at most this often per turn. */
+const ACTIVITY_NOTIFY_MS = 1_000;
+
+const ROW_OPS: ReadonlySet<string> = new Set(['first', 'stream', 'stopped', 'read', 'reindex']);
+/** Row ops a stopped turn may still run (its settle and its reads). */
+const ROW_OPS_AFTER_ABORT: ReadonlySet<string> = new Set(['stopped', 'read', 'reindex']);
+
+export interface BridgeResponse {
+    status: number;
+    body: unknown;
+}
+
+const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60_000;
+const DEFAULT_ABORTED_GRACE_MS = 60_000;
+
+/** Provider fields Go may see. Everything else (apiKey, customHeaders, account ids, ACP env) stays here. */
+const PROVIDER_PUBLIC_FIELDS = ['id', 'name', 'type', 'baseURL', 'apiVersion', 'isResponseAPI', 'useMaxCompletionTokens', 'apiFormat', 'enabled'] as const;
+
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * go-bridge(turns) B5: whether Go reproduces getAIModel's customHeaders for
+ * a custom provider. Go parses the same JSON and passes it as the SDK's
+ * headers; it handles nothing (empty, unparsable, null — no headers) and a
+ * plain object of string values with valid header names and values. Any
+ * other shape (JS coercion of numbers / arrays, a fetch TypeError on a bad
+ * name) keeps the turn in Node.
+ */
+/**
+ * go-bridge(turns) B26: whether what Node's handler did with a send agrees
+ * with the decision the Go server took before forwarding it. `fold` (a user
+ * message while a turn ran) may also fork (the personal main conversation)
+ * or fall through to a turn (the generation had just ended, or a
+ * background-resume turn gives way).
+ */
+export function goClaimAgrees(decision: string, outcome: string): boolean {
+    if (outcome === 'error' || outcome === 'none') return true;
+    switch (decision) {
+        case 'turn':
+            return outcome === 'turn';
+        case 'supersede':
+            return outcome === 'supersede';
+        case 'fold':
+            return outcome === 'fold' || outcome === 'fork' || outcome === 'turn';
+    }
+    return false;
+}
+
+export function goTurnCustomHeadersPortable(raw: unknown): boolean {
+    if (raw == null || raw === '') return true;
+    if (typeof raw !== 'string') return false;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        return true;
+    }
+    if (parsed === null) return true;
+    if (typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value !== 'string' || !HTTP_TOKEN_RE.test(name) || name === '__proto__' || /[\r\n\0]/.test(value)) return false;
+    }
+    return true;
+}
+
+export function publicProviderConfig(provider: unknown): Record<string, unknown> | null {
+    if (!provider || typeof provider !== 'object') return null;
+    const p = provider as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of PROVIDER_PUBLIC_FIELDS) {
+        if (p[key] !== undefined) out[key] = p[key];
+    }
+    out.hasCustomHeaders = typeof p.customHeaders === 'string' && p.customHeaders.trim() !== '';
+    return out;
+}
+
+/**
+ * Deep copy into plain JSON: bytes become base64 strings (what the AI SDK
+ * accepts as DataContent), URLs strings, Maps objects, Sets arrays; functions
+ * and undefined are dropped, cycles cut.
+ */
+export function toWire(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+    if (value === null || value === undefined) return value ?? null;
+    const t = typeof value;
+    if (t === 'string' || t === 'boolean') return value;
+    if (t === 'number') return Number.isFinite(value) ? value : null;
+    if (t === 'bigint') return String(value);
+    if (t === 'function' || t === 'symbol') return undefined;
+    if (value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64');
+    if (value instanceof ArrayBuffer) return Buffer.from(value).toString('base64');
+    if (value instanceof URL) return value.href;
+    if (value instanceof Date) return value.toISOString();
+    const obj = value as object;
+    if (seen.has(obj)) return undefined;
+    seen.add(obj);
+    try {
+        if (Array.isArray(obj)) return obj.map(v => toWire(v, seen) ?? null);
+        if (obj instanceof Map) {
+            const out: Record<string, unknown> = {};
+            for (const [k, v] of obj) {
+                const w = toWire(v, seen);
+                if (w !== undefined) out[String(k)] = w;
+            }
+            return out;
+        }
+        if (obj instanceof Set) return [...obj].map(v => toWire(v, seen) ?? null);
+        if (obj instanceof Error) return serializeError(obj);
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(obj)) {
+            const w = toWire(v, seen);
+            if (w !== undefined) out[k] = w;
+        }
+        return out;
+    } finally {
+        seen.delete(obj);
+    }
+}
+
+function serializeError(error: unknown): { message: string; name?: string } {
+    if (error instanceof Error) return { message: error.message, name: error.name };
+    return { message: String(error) };
+}
+
+/** Rebuilds the error Go reports (`{message, name?, statusCode?, ..., originalError?}`) as an Error the error paths classify by message. */
+export function deserializeError(raw: unknown): Error {
+    if (raw instanceof Error) return raw;
+    if (typeof raw === 'string') return new Error(raw);
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const err = new Error(typeof r.message === 'string' ? r.message : 'Generation failed');
+    for (const [k, v] of Object.entries(r)) {
+        if (k === 'message' || k === 'stack') continue;
+        if (k === 'name' && typeof v === 'string') err.name = v;
+        else if (k === 'originalError' || k === 'cause') (err as any)[k] = deserializeError(v);
+        else (err as any)[k] = v;
+    }
+    return err;
+}
+
+function plainNumberMap(raw: unknown): Map<string, number> {
+    const out = new Map<string, number>();
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) out.set(k, v);
+    }
+    return out;
+}
+
+/**
+ * Go's outcome -> StreamTurnOutcome. Timestamps arrive as epoch ms and go back
+ * to the performance.now() base finalizeTurn measures against.
+ */
+export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: number): StreamTurnOutcome {
+    const toPerf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v - perfOffsetMs : null);
+    const tracker = (raw.toolTimingTracker && typeof raw.toolTimingTracker === 'object' ? raw.toolTimingTracker : {}) as Record<string, unknown>;
+    const startTimestamps = plainNumberMap(tracker.startTimestamps);
+    const startTimes = new Map<string, number>();
+    for (const [id, ts] of startTimestamps) startTimes.set(id, ts - perfOffsetMs);
+    return {
+        messageStorageId: String(raw.messageStorageId ?? ''),
+        uiMessageId: String(raw.uiMessageId ?? ''),
+        liveCompaction: (raw.liveCompaction as StreamTurnOutcome['liveCompaction']) ?? null,
+        toolTimingTracker: { startTimes, startTimestamps, durations: plainNumberMap(tracker.durations) },
+        firstTokenTimestamp: toPerf(raw.firstTokenAtMs),
+        lastStreamTimestamp: toPerf(raw.lastStreamAtMs),
+        almaNotificationOverview: typeof raw.almaNotificationOverview === 'string' ? raw.almaNotificationOverview : undefined,
+        totalUsage: (raw.totalUsage as StreamTurnOutcome['totalUsage']) ?? undefined,
+        allSteps: Array.isArray(raw.allSteps) ? raw.allSteps : [],
+        cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
+    };
+}
+
+/** B7: mcp-client.ts MCP_TOOL_META (Symbol.for, so this module needs no MCP import). */
+const MCP_TOOL_META = Symbol.for('alma.mcpTool');
+/** B10: pluginTools.ts PLUGIN_TOOL_META (Symbol.for, likewise). */
+const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
+
+/**
+ * go-bridge(turns) B10: the first selected tool a Go turn cannot run, as the
+ * `tool:<name>` reason, or null. Built-in tools and run_script run in Node
+ * through /turn/tool; MCP tools (B7) run in Go or through /turn/tool; plugin
+ * tools (B10) run through /turn/tool, i.e. the same wrapToolsWithHooks
+ * wrapper a Node turn's SDK calls. Anything else (an unknown tool object)
+ * keeps the turn in Node.
+ */
+export function goTurnToolBlocker(tools: Record<string, any> | undefined, builtInNames: ReadonlySet<string> | Record<string, unknown>): string | null {
+    const isBuiltIn = (name: string) => (builtInNames instanceof Set ? builtInNames.has(name) : Object.prototype.hasOwnProperty.call(builtInNames, name));
+    for (const name of Object.keys(tools ?? {})) {
+        if (name === 'run_script') continue;
+        const t = tools?.[name];
+        if (t && typeof t === 'object' && (t[MCP_TOOL_META] || t[PLUGIN_TOOL_META])) continue;
+        if (!isBuiltIn(name)) return `tool:${name}`;
+    }
+    return null;
+}
+
+/**
+ * One tool's definition as the model sees it (no execute closure). B7: with
+ * `safetyMode` (Go calls MCP directly this turn), an MCP tool carries
+ * `mcp: {server, tool | resource, safetyMode}`.
+ */
+export async function toolSchemas(
+    tools: Record<string, any> | undefined,
+    safetyMode?: (toolName: string) => string
+): Promise<Array<Record<string, unknown>>> {
+    if (!tools) return [];
+    const out: Array<Record<string, unknown>> = [];
+    for (const [name, t] of Object.entries(tools)) {
+        if (!t || typeof t !== 'object') continue;
+        const entry: Record<string, unknown> = { name, type: typeof t.type === 'string' ? t.type : 'function' };
+        if (typeof t.description === 'string') entry.description = t.description;
+        try {
+            entry.inputSchema = toWire(await asSchema(t.inputSchema).jsonSchema);
+        } catch (err) {
+            entry.inputSchema = { type: 'object', properties: {} };
+            console.warn(`[GoTurn] tool ${name}: input schema could not be converted:`, err);
+        }
+        if (t.type === 'provider') {
+            if (typeof t.id === 'string') entry.id = t.id;
+            if (t.args !== undefined) entry.args = toWire(t.args);
+        }
+        if (typeof t.strict === 'boolean') entry.strict = t.strict;
+        if (t.providerOptions !== undefined) entry.providerOptions = toWire(t.providerOptions);
+        const mcp = safetyMode ? t[MCP_TOOL_META] : undefined;
+        if (isRecord(mcp)) entry.mcp = { ...mcp, safetyMode: safetyMode!(name) };
+        out.push(entry);
+    }
+    return out;
+}
+
+/** The serializable PreparedTurnRequest fields (B1 result), with the provider reduced to public config. */
+function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): Record<string, unknown> {
+    return {
+        providerId: prepared.providerId,
+        modelId: prepared.modelId,
+        provider: publicProviderConfig(prepared.provider),
+        effectiveProviderType: prepared.effectiveProviderType,
+        effectiveToolKeys: prepared.effectiveToolKeys,
+        initialActiveTools: prepared.initialActiveTools ?? null,
+        usedMemories: toWire(prepared.usedMemories),
+        systemPrompt: prepared.systemPrompt,
+        systemWithCache: toWire(prepared.systemWithCache),
+        effectiveSkillIds: prepared.effectiveSkillIds,
+        turnStartedAtMs: prepared.turnStartedAtMs,
+        autoCompactSettings: toWire(prepared.autoCompactSettings),
+        contextWindow: prepared.contextWindow ?? null,
+        uiMessagesForCompaction: toWire(prepared.uiMessagesForCompaction),
+        turnVisionInput: prepared.turnVisionInput ?? null,
+        modelMessages: toWire(prepared.modelMessages),
+        insertOptions: toWire(prepared.insertOptions),
+        modelSupportsReasoning: prepared.modelSupportsReasoning,
+        modelServiceTiers: prepared.modelServiceTiers ?? null,
+        providerOptions: toWire(prepared.providerOptions),
+        usesNativeContextManagement: prepared.usesNativeContextManagement,
+        useWireSafeBinaryCompactionEstimate: prepared.useWireSafeBinaryCompactionEstimate,
+        isGeminiTextModel: prepared.isGeminiTextModel,
+        hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
+        isAcpProvider: prepared.isAcpProvider,
+        maxOutputTokens: prepared.maxOutputTokens ?? null,
+        // go-bridge(turns) B6: the openrouter model setting and whether mid-turn compaction can run.
+        disableParallelToolCalls: prepared.disableParallelToolCalls === true,
+        hasSummaryModel: !!prepared.summaryAiModel,
+        aihubmixResponses: prepared.aihubmixResponses === true,
+        // B102: an ACP turn's agent (the Go server spawns it).
+        ...(prepared.acp ? { acp: toWire(prepared.acp) } : {}),
+        ...(prepared.plugin ? { plugin: toWire(prepared.plugin) } : {}),
+        /** performance.now() base turned into epoch ms (time-to-first-token is measured from it). */
+        generationRequestedAtMs: prepared.generationRequestedAt + perfOffsetMs,
+    };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Options as JSON can carry them (sourceClient is a socket and never crosses). */
+function optsFromWire(raw: unknown): GenerateChatResponseOptions | undefined {
+    if (!isRecord(raw)) return undefined;
+    const { sourceClient: _drop, ...rest } = raw;
+    return rest as GenerateChatResponseOptions;
+}
+
+function toWireRecord(v: unknown): Record<string, unknown> {
+    const w = toWire(v);
+    return isRecord(w) ? w : {};
+}
+
+/** The Node loop's Recall bookkeeping: memories a Recall returned are the turn's used memories. */
+function recordRecalledMemories(prepared: PreparedTurnRequest, output: unknown): void {
+    const memories = isRecord(output) && Array.isArray(output.memories) ? output.memories : null;
+    if (!memories) return;
+    for (const m of memories) {
+        if (!isRecord(m) || typeof m.id !== 'string') continue;
+        if (!prepared.usedMemories.some(u => u.id === m.id)) {
+            prepared.usedMemories.push({ id: m.id, content: typeof m.content === 'string' ? m.content : String(m.content ?? '') });
+        }
+    }
+}
+
+function isAsyncIterable(v: unknown): v is AsyncIterable<unknown> {
+    return !!v && typeof (v as any)[Symbol.asyncIterator] === 'function';
+}
+
+export class GoTurnBridge {
+    private readonly turns = new Map<string, BridgedTurn>();
+    /** B28: every controller a bridged turn ran on (the mirror readers' "is this a Go turn"). */
+    private readonly bridgedControllers = new WeakSet<object>();
+
+    /** B28: whether this controller is (or was) a Go-bridged turn's. */
+    isBridgedController(controller: object | undefined): boolean {
+        return !!controller && this.bridgedControllers.has(controller);
+    }
+    /** B24: turns whose stop the Go server serves, held until its tool-context/close settle. */
+    private readonly held = new Map<string, BridgedTurn>();
+    private readonly idleTimeoutMs: number;
+    private readonly abortedGraceMs: number;
+
+    constructor(
+        private readonly host: GoTurnHost,
+        options: GoTurnBridgeOptions = {}
+    ) {
+        this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+        this.abortedGraceMs = options.abortedGraceMs ?? DEFAULT_ABORTED_GRACE_MS;
+    }
+
+    /** Live bridged turns (tests, diagnostics). */
+    get size(): number {
+        return this.turns.size;
+    }
+
+    has(turnId: string): boolean {
+        return this.turns.has(turnId);
+    }
+
+    /**
+     * B27: the bridged turn that owns this thread's live generation (not
+     * aborted, activeGenerations points at its controller), or null.
+     */
+    liveTurnId(threadId: string): string | null {
+        for (const bt of this.turns.values()) {
+            if (bt.turn.threadId === threadId && !bt.aborted && this.host.ownsThread(bt.turn)) return bt.id;
+        }
+        return null;
+    }
+
+    async prepare(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.threadId !== 'string' || !body.threadId || typeof body.model !== 'string' || !body.model) {
+            return { status: 400, body: { error: 'threadId and model are required' } };
+        }
+        const { threadId, model } = body;
+        let userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null = null;
+        if (body.userMessage != null) {
+            const um = body.userMessage;
+            if (!isRecord(um) || typeof um.role !== 'string' || !Array.isArray(um.parts)) {
+                return { status: 400, body: { error: 'userMessage must be {role, parts}' } };
+            }
+            userMessage = { role: um.role as UIMessage['role'], parts: um.parts as UIMessage['parts'] };
+        }
+        return this.begin(threadId, model, userMessage, optsFromWire(body.opts));
+    }
+
+    /**
+     * Starts a turn for Go (B3: called in-process where Node would call
+     * generateChatResponse; `prepare` is the HTTP form). The answer is
+     * prepare's.
+     */
+    async begin(
+        threadId: string,
+        model: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
+        opts: GenerateChatResponseOptions | undefined,
+        hooks: GoTurnBeginHooks = {}
+    ): Promise<BridgeResponse> {
+        const reason = this.host.classifyTurn(threadId, model, opts);
+        if (reason) return { status: 200, body: { kind: 'node', reason } };
+
+        const turn = await this.host.prepareTurn(threadId, model, userMessage, opts);
+        // B31: Go's ack of prepareTurn's set, in parallel with the request prep.
+        const setAcked = (this.host.genSetAcked?.(turn) ?? Promise.resolve()).catch(err => console.warn('[GoTurn] gen set ack failed:', err));
+        // executeGeneration's per-attempt resets.
+        turn.capturedStreamError = null;
+        turn.perf.phaseMark = Date.now();
+        const attempt: TurnAttempt = {
+            sentImages: false,
+            messageStorageId: undefined,
+            retryReplacementStorageId: null,
+            activeProviderId: undefined,
+            goDriven: true,
+        };
+
+        let prepared: PreparedTurnRequest | null;
+        try {
+            prepared = await this.host.runInTurnContext(turn, attempt, null, () => this.host.prepareTurnRequest(turn, attempt));
+        } catch (error) {
+            // Node's error path (finalizeTurnError + the retry shell) owns it from here.
+            this.adopt({ turn, attempt, first: { error } });
+            return { status: 200, body: { kind: 'node', reason: 'prepare-error', adopted: true } };
+        }
+        if (prepared === null) {
+            // The image shortcut ran the attempt; the shell's `finally` still has to run.
+            await this.host.adoptTurn({ turn, attempt, first: { prepared: null } }).catch(err => console.error('[GoTurn] image turn settle failed:', err));
+            return { status: 200, body: { kind: 'done', threadId, savedUserMessageId: turn.savedUserMessageId ?? null } };
+        }
+        let lateReason: string | null;
+        try {
+            lateReason = await this.host.classifyPrepared(turn, prepared);
+        } catch (error) {
+            console.warn('[GoTurn] classifyPrepared failed, the turn stays in Node:', error);
+            lateReason = 'classify-error';
+        }
+        if (lateReason) {
+            this.adopt({ turn, attempt, first: { prepared } });
+            return { status: 200, body: { kind: 'node', reason: lateReason, adopted: true } };
+        }
+
+        // B31: the stream starts on a generation Go has applied.
+        await setAcked;
+        const id = crypto.randomUUID();
+        const controller = turn.abortController;
+        this.bridgedControllers.add(controller);
+        const bt: BridgedTurn = {
+            id,
+            turn,
+            attempt,
+            prepared,
+            controller,
+            aborted: false,
+            approvalDecisions: new Map(),
+            perfOffsetMs: Date.now() - performance.now(),
+            idleTimer: null,
+            onAbort: () => this.onTurnAborted(bt),
+            insertOptions: prepared.insertOptions as Record<string, unknown> | undefined,
+            notifyAborted: hooks.notifyAborted,
+            notifyActivity: hooks.notifyActivity,
+            lastActivityAt: 0,
+        };
+        bt.contextHooks = {
+            onApprovalDecision: (toolCallId, decision) => bt.approvalDecisions.set(toolCallId, decision),
+            onActivity: () => this.onTurnActivity(bt),
+        };
+        const started = this.host.beginStream(turn, attempt, prepared, bt.contextHooks);
+        // B26: a host with openToolContext leaves the contexts to Go's
+        // tool-context/open (or the first tool); one without opened them above.
+        bt.contextOpen = !this.host.openToolContext;
+        this.turns.set(id, bt);
+        controller.signal.addEventListener('abort', bt.onAbort, { once: true });
+        this.touch(bt);
+        if (controller.signal.aborted) this.onTurnAborted(bt);
+        const mcpDirect = this.host.mcpDirect?.(turn, prepared) ?? null;
+
+        return {
+            status: 200,
+            body: {
+                kind: 'go',
+                turnId: id,
+                threadId,
+                savedUserMessageId: turn.savedUserMessageId ?? null,
+                messageStorageId: started.messageStorageId,
+                uiMessageId: started.uiMessageId,
+                retryReplacementStorageId: attempt.retryReplacementStorageId,
+                workspacePath: turn.workspacePath,
+                workspaceHostId: turn.workspaceHostId,
+                ...preparedForWire(prepared, bt.perfOffsetMs),
+                ...(this.host.streamSettings?.(turn, prepared) ?? {}),
+                ...(mcpDirect ? { mcpDirect } : {}),
+                tools: await toolSchemas(prepared.selectedTools, mcpDirect ? name => this.host.toolSafetyMode?.(name) ?? 'exact' : undefined),
+            },
+        };
+    }
+
+    async tool(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string' || typeof body.toolName !== 'string') {
+            return { status: 400, body: { error: 'turnId, toolCallId and toolName are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        await this.visitRearview(bt, body.rearview);
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        this.touch(bt);
+        const { toolCallId, toolName } = body;
+        const tool = bt.prepared.selectedTools?.[toolName];
+        if (!tool || typeof tool.execute !== 'function') {
+            return { status: 200, body: { error: `Tool ${toolName} is not available in this turn`, errorKind: 'no-such-tool' } };
+        }
+        // The AI SDK validates (and applies schema defaults / transforms) before execute.
+        // B4: Go validated it already through /turn/validate, in the SDK's parse position.
+        let input: unknown = body.input;
+        if (body.validated !== true) {
+            const validated = await safeValidateTypes({ value: body.input, schema: tool.inputSchema });
+            if (!validated.success) {
+                return { status: 200, body: { error: validated.error.message, errorKind: 'invalid-input' } };
+            }
+            input = validated.value;
+        }
+        const messages = (Array.isArray(body.messages) ? body.messages : []) as ModelMessage[];
+        const abortSignal = bt.controller.signal;
+        this.openContexts(bt, 'at first tool');
+        try {
+            const output = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
+                const result = tool.execute(input, { toolCallId, messages, abortSignal, context: undefined });
+                if (isAsyncIterable(result)) {
+                    // Streaming tool: preliminary results, the last one is final.
+                    let last: unknown;
+                    for await (const v of result) last = v;
+                    return last;
+                }
+                return await result;
+            });
+            if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+            this.touch(bt);
+            const answer: Record<string, unknown> = { output: toWire(output) ?? null };
+            if (typeof tool.toModelOutput === 'function') {
+                try {
+                    answer.modelOutput = toWire(await tool.toModelOutput({ toolCallId, input, output }));
+                } catch (err) {
+                    console.warn(`[GoTurn] ${toolName}.toModelOutput failed:`, err);
+                }
+            }
+            const decision = bt.approvalDecisions.get(toolCallId);
+            if (decision) answer.approvalDecision = toWire(decision);
+            if (toolName === 'Recall') recordRecalledMemories(bt.prepared, output);
+            const injected = this.host.injectedParts?.(bt.attempt);
+            if (injected && injected.length > 0) answer.injectedParts = toWire(injected);
+            return { status: 200, body: answer };
+        } catch (error) {
+            if (bt.aborted || abortSignal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+            this.touch(bt);
+            return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorKind: 'execution' } };
+        }
+    }
+
+    /** B7: the rearview visits Go queued for its direct MCP calls, before anything else of this call. */
+    private async visitRearview(bt: BridgedTurn, visits: unknown): Promise<void> {
+        if (!Array.isArray(visits) || visits.length === 0 || !this.host.visitRearview) return;
+        try {
+            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => this.host.visitRearview!(visits));
+        } catch (err) {
+            console.warn('[GoTurn] rearview visits failed:', err);
+        }
+    }
+
+    /**
+     * B7: a direct MCP call's raw result that Go cannot clean exactly (it may
+     * hold a secret: the masks register this process's secret refs). Runs
+     * wrapToolExecute's cleanToolResult and the tool's toModelOutput in the
+     * turn's context; answers like /turn/tool.
+     */
+    async toolResult(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string' || typeof body.toolName !== 'string') {
+            return { status: 400, body: { error: 'turnId, toolCallId and toolName are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        await this.visitRearview(bt, body.rearview);
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        this.touch(bt);
+        const { toolCallId, toolName } = body;
+        const tool = bt.prepared.selectedTools?.[toolName];
+        if (!tool || !this.host.cleanToolResult) {
+            return { status: 200, body: { error: `Tool ${toolName} is not available in this turn`, errorKind: 'no-such-tool' } };
+        }
+        const input = body.input;
+        return this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
+            const output = this.host.cleanToolResult!(toolName, body.result, input);
+            const answer: Record<string, unknown> = { output: toWire(output) ?? null };
+            if (typeof tool.toModelOutput === 'function') {
+                try {
+                    answer.modelOutput = toWire(await tool.toModelOutput({ toolCallId, input, output }));
+                } catch (err) {
+                    console.warn(`[GoTurn] ${toolName}.toModelOutput failed:`, err);
+                }
+            }
+            return { status: 200, body: answer };
+        });
+    }
+
+    /**
+     * B4: the AI SDK's tool-input validation (parseToolCall's safeValidateTypes
+     * against the tool's real schema). A failure answers the validator's cause;
+     * Go wraps it as the SDK's TypeValidationError / InvalidToolInputError and
+     * tries repairToolCall, as the SDK does.
+     */
+    async validate(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolName !== 'string') {
+            return { status: 400, body: { error: 'turnId and toolName are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const tool = bt.prepared.selectedTools?.[body.toolName];
+        if (!tool) return { status: 200, body: { success: true, value: toWire(body.input) } };
+        const validated = await safeValidateTypes({ value: body.input, schema: tool.inputSchema });
+        if (!validated.success) return { status: 200, body: { success: false, cause: getErrorMessage(validated.error.cause) } };
+        return { status: 200, body: { success: true, value: toWire(validated.value) } };
+    }
+
+    /**
+     * B5: a Go turn's hosted image result (withHostedProviderTools), written to
+     * the gallery cache by Node's persistInlineDataUrlToCache like a Node
+     * turn's. Accepted while the turn is known, aborted or not (the stream may
+     * still be draining).
+     */
+    persistImage(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.base64 !== 'string' || typeof body.mediaType !== 'string') {
+            return { status: 400, body: { error: 'turnId, base64 and mediaType are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (!bt.aborted) this.touch(bt);
+        const url = this.host.persistHostedImage?.(body.base64, body.mediaType);
+        return { status: 200, body: url ? { url } : {} };
+    }
+
+    /**
+     * B10: a Go turn's provider fetch under network.proxy type 'system' asks
+     * which proxy Chromium reports for the request's URL (resolveSystemProxyFor:
+     * the per-host cache Node's SystemProxyDispatcher uses). `{uri: null}` is
+     * direct. Not tied to a turn: the fetch does not know which turn it serves.
+     */
+    async resolveProxy(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.url !== 'string') {
+            return { status: 400, body: { error: 'url is required' } };
+        }
+        const uri = (await this.host.resolveSystemProxy?.(body.url)) ?? null;
+        return { status: 200, body: { uri } };
+    }
+
+    /**
+     * B6: prepareStep's mid-turn compaction for a Go turn's step. Go holds the
+     * per-turn compaction state (StepCompactionState) and sends it each time;
+     * Node runs the same prepareStepCompaction as its own stream loop — the
+     * summary call, the broadcasts and persistCompactionResult — so it stays
+     * the only writer. `lastCompactionStep: null` is -Infinity on the wire.
+     */
+    async compact(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || !isRecord(body.state) || !isRecord(body.input)) {
+            return { status: 400, body: { error: 'turnId, state and input are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted || !this.host.prepareStepCompaction) return { status: 200, body: { kind: 'none', state: body.state } };
+        this.touch(bt);
+        const w = body.state;
+        const state: StepCompactionState = {
+            lastCompactionStep: typeof w.lastCompactionStep === 'number' ? w.lastCompactionStep : -Infinity,
+            allowOneExtraStep: w.allowOneExtraStep === true,
+            rewroteModelList: w.rewroteModelList === true,
+            liveCompaction: isRecord(w.liveCompaction) ? (w.liveCompaction as unknown as StreamTurnOutcome['liveCompaction']) : null,
+            turnStepsBeforeThisCall: typeof w.turnStepsBeforeThisCall === 'number' ? w.turnStepsBeforeThisCall : 0,
+            streamCallIndex: typeof w.streamCallIndex === 'number' ? w.streamCallIndex : 0,
+        };
+        const i = body.input;
+        const input: StepCompactionInput = {
+            stepNumber: typeof i.stepNumber === 'number' ? i.stepNumber : 0,
+            stepCount: typeof i.stepCount === 'number' ? i.stepCount : 0,
+            usage: isRecord(i.usage) ? (i.usage as StepCompactionInput['usage']) : undefined,
+            lastStepToolMessages: (Array.isArray(i.lastStepToolMessages) ? i.lastStepToolMessages : []) as ModelMessage[],
+            messages: Array.isArray(i.messages) ? (i.messages as ModelMessage[]) : undefined,
+            activeToolNames: Array.isArray(i.activeToolNames) ? i.activeToolNames.filter((n): n is string => typeof n === 'string') : undefined,
+            quiet: i.quiet === true,
+        };
+        const result = await this.host.prepareStepCompaction(
+            {
+                prepared: bt.prepared,
+                threadId: bt.turn.threadId,
+                turnHistoryModelCount: bt.prepared.modelMessages.length,
+                heartbeat: () => {
+                    if (this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
+                },
+            },
+            state,
+            input
+        );
+        const wireState = {
+            ...state,
+            lastCompactionStep: Number.isFinite(state.lastCompactionStep) ? state.lastCompactionStep : null,
+        };
+        return { status: 200, body: { ...(toWireRecord(result) as Record<string, unknown>), state: toWire(wireState) } };
+    }
+
+    /**
+     * B4: streamTurn's onStepEnd / onError for one Go step or stream error, as it
+     * happens, so a stopped or timed-out turn keeps its steps. Accepted after an
+     * abort while the turn is still known (Node's own steps also land before
+     * its abort finalize).
+     */
+    trace(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const storageId = (typeof body.messageStorageId === 'string' && body.messageStorageId) || bt.attempt.messageStorageId;
+        if (!storageId) return { status: 200, body: { ok: false } };
+        if (isRecord(body.step)) {
+            try {
+                this.host.recordTraceSteps?.(storageId, [body.step]);
+            } catch (error) {
+                console.error('[GoTurn] recording a trace step failed:', error);
+            }
+        }
+        if (Array.isArray(body.signatures)) {
+            const signatures = body.signatures.filter((s): s is string => typeof s === 'string' && s !== '');
+            if (signatures.length > 0) this.host.recordStepSignatures?.(bt.prepared, signatures);
+        }
+        if (body.error != null) {
+            try {
+                this.host.recordStreamError?.(storageId, bt.prepared, deserializeError(body.error));
+            } catch (error) {
+                console.error('[GoTurn] recording a stream error failed:', error);
+            }
+        }
+        return { status: 200, body: { ok: true } };
+    }
+
+    /**
+     * B4: Go's 4 h cap fired. Node's watchdog sets the reason and aborts the
+     * turn's controller: running tools, bash and subagents stop, and the turn
+     * settles as a stopped one (onTurnAborted), its trace naming the reason.
+     */
+    abort(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted) return { status: 200, body: { ok: true, aborted: true } };
+        const reason = typeof body.reason === 'string' && ABORT_REASONS.has(body.reason) ? body.reason : undefined;
+        bt.abortReason = reason;
+        if (reason) console.error(`[Watchdog] Generation for thread ${bt.turn.threadId} exceeded its limit (${reason}), aborting`);
+        bt.controller.abort();
+        return { status: 200, body: { ok: true, aborted: true } };
+    }
+
+    async finish(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        if (!isRecord(body.outcome) && body.error === undefined) return { status: 400, body: { error: 'outcome or error is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        await this.visitRearview(bt, body.rearview);
+        this.drop(bt);
+        if (bt.aborted) return { status: 200, body: { ok: true, aborted: true } };
+        const { turn, attempt, prepared } = bt;
+
+        // B4: Go's inactivity watchdog ended the turn. Node's withInactivityTimeout
+        // aborts the turn's controller (its tools, bash, subagents stop; drop() took
+        // the stop listener off first, so this is not a user stop) and streamText's
+        // onAbort ends the trace naming the cause; then the timeout error goes to
+        // the error path / retry shell as below.
+        if (typeof body.abortReason === 'string' && ABORT_REASONS.has(body.abortReason)) {
+            const storageId = attempt.messageStorageId;
+            if (storageId) {
+                try {
+                    this.host.finalizeTraceAborted?.(storageId, body.abortReason);
+                } catch (error) {
+                    console.error('[GoTurn] finalizing the aborted trace failed:', error);
+                }
+            }
+            if (!bt.controller.signal.aborted) bt.controller.abort();
+        }
+
+        let failure: unknown = undefined;
+        let failed = false;
+        // B3: the steps Go finished, recorded before finalize stamps the op.
+        if (Array.isArray(body.traceSteps) && body.traceSteps.length > 0) {
+            const storageId = (isRecord(body.outcome) && typeof body.outcome.messageStorageId === 'string' && body.outcome.messageStorageId) || attempt.messageStorageId;
+            if (storageId) {
+                try {
+                    this.host.recordTraceSteps?.(storageId, body.traceSteps);
+                } catch (error) {
+                    console.error('[GoTurn] recording trace steps failed:', error);
+                }
+            }
+        }
+        // The turn's last stream error (B3): finalize reads it (an error that
+        // ended a turn with output still ends as generation_error).
+        if (body.capturedError != null) turn.capturedStreamError = deserializeError(body.capturedError);
+        // B4: a Go step sent an image (prepareStep's attempt.sentImages update) —
+        // the retry shell's image-rejection retry reads it.
+        if (body.sentImages === true) attempt.sentImages = true;
+        // B4: prepareStep's thinking-binding state (thinkingBindingRejectionError reads both).
+        if (body.thinkingDisabled === true) turn.thinkingDisabledForGeneration = true;
+        if (Array.isArray(body.lastSentModelMessages)) turn.lastSentModelMessages = body.lastSentModelMessages as ModelMessage[];
+        if (isRecord(body.outcome)) {
+            const outcome = deserializeOutcome(body.outcome, bt.perfOffsetMs);
+            if (outcome.messageStorageId) attempt.messageStorageId = outcome.messageStorageId;
+            else outcome.messageStorageId = attempt.messageStorageId ?? '';
+            try {
+                await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurn(turn, attempt, prepared, outcome));
+            } catch (error) {
+                // executeGeneration: a throw from finalize goes to the error path.
+                failure = error;
+                failed = true;
+            }
+        } else {
+            failure = deserializeError(body.error);
+            failed = true;
+        }
+        if (failed) {
+            try {
+                await this.host.runInTurnContext(turn, attempt, prepared, async () => this.host.finalizeTurnError(turn, attempt, failure));
+            } catch (rethrown) {
+                // A retryable / recoverable error: Node's retry shell takes the turn over
+                // (empty-stream, backoff, token-limit compaction), as it would for its own attempt.
+                this.adopt({ turn, attempt, first: { thrown: rethrown } });
+                return { status: 200, body: { ok: true, adopted: true } };
+            }
+        }
+        this.host.settleTurnEnd(turn, Array.isArray(body.steerQueue) ? { steerQueue: body.steerQueue.filter((x): x is string => typeof x === 'string') } : undefined);
+        return { status: 200, body: { ok: true } };
+    }
+
+    /**
+     * Bash output or a subagent event of a running turn: it is alive. Keeps the
+     * idle timer from dropping a long tool and resets Go's inactivity watchdog
+     * (Node's streamTurn resets its own through externalResetRef).
+     */
+    private onTurnActivity(bt: BridgedTurn): void {
+        if (bt.aborted || this.turns.get(bt.id) !== bt) return;
+        const now = Date.now();
+        if (now - bt.lastActivityAt < ACTIVITY_NOTIFY_MS) return;
+        bt.lastActivityAt = now;
+        this.touch(bt);
+        try {
+            bt.notifyActivity?.(bt.id);
+        } catch (err) {
+            console.warn('[GoTurn] turn_activity notify failed:', err);
+        }
+    }
+
+    /** B3: one assistant-row operation (see GoRowRequest). */
+    async row(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.op !== 'string' || !ROW_OPS.has(body.op)) {
+            return { status: 400, body: { error: 'turnId and op (first|stream|stopped|read|reindex) are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        const op = body.op as GoRowOp;
+        if (bt.aborted && !ROW_OPS_AFTER_ABORT.has(op)) return { status: 200, body: { aborted: true } };
+        if ((op === 'first' || op === 'stream' || op === 'stopped') && !isRecord(body.message)) {
+            return { status: 400, body: { error: `op ${op} needs a message` } };
+        }
+        if (!this.host.writeRow) return { status: 501, body: { error: 'row writes are not available' } };
+        if (!bt.aborted) this.touch(bt);
+        const out = await this.host.writeRow(bt.turn, bt.attempt, {
+            op,
+            message: isRecord(body.message) ? (body.message as unknown as UIMessage) : undefined,
+            insertOptions: bt.insertOptions,
+            reasoningEnded: body.reasoningEnded === true,
+        });
+        const injected = this.host.injectedParts?.(bt.attempt);
+        return {
+            status: 200,
+            body: { ...toWireRecord(out), ...(injected && injected.length > 0 ? { injectedParts: toWire(injected) } : {}), aborted: bt.aborted },
+        };
+    }
+
+    /** B102: /turn/acp-continue {turnId} — the turn moves to the next bubble. */
+    acpContinue(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted || bt.controller.signal.aborted) return { status: 200, body: { aborted: true } };
+        if (!this.host.acpContinue) return { status: 501, body: { error: 'ACP continuations are not available' } };
+        this.touch(bt);
+        const next = this.host.acpContinue(bt.turn, bt.attempt);
+        bt.insertOptions = next.insertOptions;
+        return { status: 200, body: { messageStorageId: next.messageStorageId, uiMessageId: next.uiMessageId } };
+    }
+
+    /** B102: /acp-hooks {op, body} — answers {result}. */
+    async acpHooks(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.op !== 'string') return { status: 400, body: { error: 'op is required' } };
+        if (!this.host.acpHook) return { status: 501, body: { error: 'ACP hooks are not available' } };
+        const result = await this.host.acpHook(body.op, body.body);
+        return { status: 200, body: { result: result === undefined ? null : toWire(result) } };
+    }
+
+    /** B3: peek at (take=false) or take (take=true) the thread's steering messages. */
+    async steering(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        if (body.add !== undefined) return this.steeringAdd(body.turnId, body.add);
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted) return { status: 200, body: { aborted: true, pending: 0 } };
+        // B28: the take carries Go's queue (genreg, after a fence).
+        if (body.take === true && Array.isArray(body.queue)) {
+            this.host.steerMirrorCompare?.(
+                'take',
+                bt.turn.threadId,
+                body.queue.filter((x): x is string => typeof x === 'string')
+            );
+        }
+        const pending = this.host.pendingSteering?.(bt.turn.threadId) ?? 0;
+        if (body.take !== true || pending === 0 || !this.host.takeSteering) return { status: 200, body: { pending } };
+        this.touch(bt);
+        // B30: the bodies Go holds for its queue, folded by the host (none
+        // sent: Go keeps no bodies for it, e.g. above the size cap).
+        const go = Array.isArray(body.queue)
+            ? { queue: body.queue.filter((x): x is string => typeof x === 'string'), bodies: Array.isArray(body.bodies) ? (body.bodies as unknown[]) : [] }
+            : undefined;
+        const taken = await this.host.takeSteering(bt.turn, bt.attempt, bt.prepared, go);
+        if (!taken) return { status: 200, body: { pending: this.host.pendingSteering?.(bt.turn.threadId) ?? 0 } };
+        bt.insertOptions = taken.insertOptions;
+        return {
+            status: 200,
+            body: {
+                steers: toWire(taken.steers),
+                uiMessageId: taken.uiMessageId,
+                messageStorageId: taken.messageStorageId,
+                pending: 0,
+            },
+        };
+    }
+
+    /**
+     * B24: a steer Go routed for this turn ({type, userMessage, userMessageMetadata}).
+     * queued:false (the turn is not live, or Node's own path differs) tells Go to
+     * hand the client's frame to Node unchanged.
+     */
+    private async steeringAdd(turnId: string, add: unknown): Promise<BridgeResponse> {
+        if (!isRecord(add) || typeof add.type !== 'string' || !isRecord(add.userMessage) || !Array.isArray(add.userMessage.parts)) {
+            return { status: 400, body: { error: 'add {type, userMessage} is required' } };
+        }
+        const bt = this.turns.get(turnId);
+        if (!bt || bt.aborted || !this.host.ownsThread(bt.turn)) return { status: 200, body: { queued: false, reason: 'not-live' } };
+        if (!this.host.steerAdd) return { status: 200, body: { queued: false, reason: 'unsupported' } };
+        const um = add.userMessage as { role?: unknown; parts: UIMessage['parts'] };
+        const role = (typeof um.role === 'string' ? um.role : 'user') as UIMessage['role'];
+        const metadata = isRecord(add.userMessageMetadata) ? add.userMessageMetadata : undefined;
+        const out = await this.host.steerAdd(bt.turn, add.type, { role, parts: um.parts }, metadata);
+        if (out.queued) this.touch(bt);
+        return { status: 200, body: out.reason ? { queued: out.queued, reason: out.reason } : { queued: out.queued } };
+    }
+
+    /**
+     * B26: opens the turn's per-thread tool contexts (subagent events, bash
+     * streaming) once — never for a stopped turn or one a newer turn replaced,
+     * so nothing a stop closed is reopened.
+     */
+    private openContexts(bt: BridgedTurn, via: string): boolean {
+        if (bt.aborted || !this.host.ownsThread(bt.turn)) return false;
+        if (bt.contextOpen) return true;
+        bt.contextOpen = true;
+        if (bt.contextHooks) this.host.openToolContext?.(bt.turn, bt.attempt, bt.contextHooks);
+        console.log(`[GoTurn] turn ${bt.id}: tool contexts opened ${via}`);
+        return true;
+    }
+
+    /**
+     * B24/B26: /turn/tool-context/open — Go opens the turn's per-thread tool
+     * contexts as its runner starts (prepare no longer does). Idempotent;
+     * answers open:false for a stopped turn (and opens nothing).
+     */
+    toolContextOpen(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (!this.openContexts(bt, 'by Go')) return { status: 200, body: { open: false, aborted: bt.aborted } };
+        return { status: 200, body: { open: true } };
+    }
+
+    /**
+     * B24: /turn/tool-context/close {turnId, reason:'stop'} — a user stop Go serves
+     * for a turn it streams. The first call is stopGeneration's context phase
+     * (abort, registry, processes, hooks) and answers stopped:false when the turn
+     * is not live any more (it finished: Go hands the stop to Node, which resets).
+     * Go then writes isGenerating:false and broadcasts thread_generating and
+     * generation_stopped; `settle:true` runs the row phase and releases the turn.
+     */
+    toolContextClose(body: unknown): BridgeResponse {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        if (body.reason === 'supersede') return this.supersedeClose(body.turnId);
+        if (body.reason !== 'stop') return { status: 400, body: { error: "reason must be 'stop' or 'supersede'" } };
+        if (body.settle === true) {
+            const held = this.held.get(body.turnId);
+            if (!held) return { status: 200, body: { settled: false } };
+            this.settleHeld(held);
+            return { status: 200, body: { settled: true } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt || bt.aborted || !this.host.ownsThread(bt.turn) || !this.host.closeToolContext) {
+            return { status: 200, body: { stopped: false } };
+        }
+        // Held before the abort: onTurnAborted must not release the turn yet.
+        bt.stopHeld = setTimeout(() => {
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}): Go's stop never settled — settling here`);
+            this.settleHeld(bt);
+        }, STOP_HOLD_MS);
+        bt.stopHeld.unref?.();
+        this.held.set(bt.id, bt);
+        if (!this.host.closeToolContext(bt.turn.threadId)) {
+            // Unreachable while ownsThread held; keep the turn unheld if it happens.
+            this.unhold(bt);
+            return { status: 200, body: { stopped: false } };
+        }
+        return { status: 200, body: { stopped: true, threadId: bt.turn.threadId } };
+    }
+
+    /**
+     * B27: /turn/tool-context/close {turnId, reason:'supersede'} — a retry, edit
+     * or regenerate Go claimed as `supersede` while this turn runs. Go executes
+     * stopGeneration(threadId, {superseded:true}): the context phase and the row
+     * phase here, at once, with no isGenerating write and no broadcast (the new
+     * turn sets it back itself). The release (releaseStoppedTurn + settleTurnEnd)
+     * waits until the new turn registers on the thread (releaseSuperseded, from
+     * activeGenerations' `set`), the claim ends, or STOP_HOLD_MS — so
+     * settleTurnEnd's safety net sees the thread taken over and never broadcasts
+     * a bare thread_generating:false between the two turns (rule 7). `inflight`
+     * is the turn's in-flight assistant row, for regenerateRetryTarget.
+     */
+    private supersedeClose(turnId: string): BridgeResponse {
+        const bt = this.turns.get(turnId);
+        if (!bt || bt.aborted || !this.host.ownsThread(bt.turn) || !this.host.closeToolContext) {
+            return { status: 200, body: { stopped: false } };
+        }
+        const threadId = bt.turn.threadId;
+        const inflight = this.host.inflightMessageStorageId?.(threadId) ?? null;
+        bt.stopHeld = setTimeout(() => {
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${threadId}): superseded, but no new turn registered — releasing it here`);
+            this.releaseHeld(bt);
+        }, STOP_HOLD_MS);
+        bt.stopHeld.unref?.();
+        bt.superseded = true;
+        this.held.set(bt.id, bt);
+        if (!this.host.closeToolContext(threadId)) {
+            this.unhold(bt);
+            bt.superseded = false;
+            return { status: 200, body: { stopped: false } };
+        }
+        try {
+            this.host.settleStoppedRows?.(threadId);
+        } catch (err) {
+            console.error(`[GoTurn] settling the superseded rows of thread ${threadId} failed:`, err);
+        }
+        console.log(`[GoTurn] thread ${threadId}: turn ${bt.id} superseded by the Go server (release held until the new turn registers)`);
+        return { status: 200, body: { stopped: true, threadId, inflight } };
+    }
+
+    /**
+     * B27: the new turn registered on this thread (or the superseding send's
+     * prepare ended): release the superseded turns held for it.
+     */
+    releaseSuperseded(threadId: string, why: string): void {
+        for (const bt of [...this.held.values()]) {
+            if (!bt.superseded || bt.turn.threadId !== threadId) continue;
+            console.log(`[GoTurn] thread ${threadId}: superseded turn ${bt.id} released (${why})`);
+            this.releaseHeld(bt);
+        }
+    }
+
+    private releaseHeld(bt: BridgedTurn): void {
+        if (!this.held.has(bt.id)) return;
+        this.unhold(bt);
+        setImmediate(() => {
+            this.host.releaseStoppedTurn(bt.turn, bt.attempt, bt.abortReason);
+            this.host.settleTurnEnd(bt.turn);
+        });
+    }
+
+    private unhold(bt: BridgedTurn): void {
+        if (bt.stopHeld) clearTimeout(bt.stopHeld);
+        bt.stopHeld = null;
+        this.held.delete(bt.id);
+    }
+
+    /** stopGeneration's row phase for a Go-served stop, then the release onTurnAborted deferred. */
+    private settleHeld(bt: BridgedTurn): void {
+        if (!this.held.has(bt.id)) return;
+        if (bt.superseded) {
+            // Its rows were settled at the close; only the release is left.
+            this.releaseHeld(bt);
+            return;
+        }
+        this.unhold(bt);
+        try {
+            this.host.settleStoppedRows?.(bt.turn.threadId);
+        } catch (err) {
+            console.error(`[GoTurn] settling the stopped rows of thread ${bt.turn.threadId} failed:`, err);
+        }
+        console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped by the Go server`);
+        setImmediate(() => {
+            this.host.releaseStoppedTurn(bt.turn, bt.attempt, bt.abortReason);
+            this.host.settleTurnEnd(bt.turn);
+        });
+    }
+
+    sideEffects(body: unknown): BridgeResponse {
+        if (!isRecord(body) || !isRecord(body.payload) || typeof body.payload.type !== 'string') {
+            return { status: 400, body: { error: 'payload {type, data} is required' } };
+        }
+        const { type, data } = body.payload;
+        const send = this.host.threadSyncSideEffects(type, data);
+        return { status: 200, body: { ok: true, send } };
+    }
+
+    /** Stops every bridged turn (server shutdown, Go bridge gone). */
+    dispose(reason?: string): void {
+        for (const bt of [...this.held.values()]) this.settleHeld(bt);
+        for (const bt of [...this.turns.values()]) {
+            if (!bt.aborted && this.host.ownsThread(bt.turn)) {
+                if (reason) console.log(`[GoTurn] thread ${bt.turn.threadId}: turn ${bt.id} stopped (${reason})`);
+                this.host.stopGeneration(bt.turn.threadId);
+            }
+            this.drop(bt);
+        }
+    }
+
+    private adopt(adopted: AdoptedTurn): void {
+        void this.host.adoptTurn(adopted).catch(err => console.error(`[GoTurn] adopted turn failed (thread ${adopted.turn.threadId}):`, err));
+    }
+
+    private touch(bt: BridgedTurn): void {
+        if (bt.idleTimer) clearTimeout(bt.idleTimer);
+        bt.idleTimer = setTimeout(() => this.onIdle(bt), bt.aborted ? this.abortedGraceMs : this.idleTimeoutMs);
+        bt.idleTimer.unref?.();
+    }
+
+    private onIdle(bt: BridgedTurn): void {
+        if (this.turns.get(bt.id) !== bt) return;
+        if (!bt.aborted) {
+            console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}) idle for ${this.idleTimeoutMs}ms — stopping it`);
+            // A stuck Go stream must not leave the thread generating: stop it the way the
+            // Stop button does when this turn still owns the thread, else just cut it loose.
+            if (this.host.ownsThread(bt.turn)) this.host.stopGeneration(bt.turn.threadId);
+            else bt.controller.abort();
+        }
+        this.drop(bt);
+    }
+
+    private onTurnAborted(bt: BridgedTurn): void {
+        if (bt.aborted) return;
+        bt.aborted = true;
+        if (this.turns.get(bt.id) === bt) {
+            try {
+                bt.notifyAborted?.(bt.id);
+            } catch (err) {
+                console.warn('[GoTurn] turn_aborted notify failed:', err);
+            }
+            // B24: a stop Go serves releases the turn once its broadcasts are out
+            // (tool-context/close settle).
+            if (this.held.has(bt.id)) {
+                this.touch(bt);
+                return;
+            }
+            // The abort fires inside stopGeneration before it resets the thread and
+            // broadcasts; settle after it so the safety net sees the settled state.
+            setImmediate(() => {
+                this.host.releaseStoppedTurn(bt.turn, bt.attempt, bt.abortReason);
+                this.host.settleTurnEnd(bt.turn);
+            });
+            this.touch(bt); // now the grace timer
+        }
+    }
+
+    private drop(bt: BridgedTurn): void {
+        if (bt.idleTimer) clearTimeout(bt.idleTimer);
+        bt.idleTimer = null;
+        bt.controller.signal.removeEventListener('abort', bt.onAbort);
+        if (this.turns.get(bt.id) === bt) this.turns.delete(bt.id);
+    }
+}
+
+type RouteApp = { post: (path: string, handler: (req: any, res: any) => unknown) => unknown };
+
+/** Mounts the endpoints. `authorized` checks X-Alma-Go-Secret. */
+export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, authorized: (req: any) => boolean): void {
+    const route = (path: string, run: (body: unknown) => BridgeResponse | Promise<BridgeResponse>) => {
+        app.post(path, async (req: any, res: any) => {
+            if (!authorized(req)) return res.status(403).end();
+            try {
+                const out = await run(req.body);
+                res.status(out.status).json(out.body);
+            } catch (error) {
+                console.error(`[GoTurn] ${path} failed:`, error);
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+    };
+    route('/__alma_go/turn/prepare', body => bridge.prepare(body));
+    route('/__alma_go/turn/tool', body => bridge.tool(body));
+    route('/__alma_go/turn/finish', body => bridge.finish(body));
+    route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
+    route('/__alma_go/turn/row', body => bridge.row(body));
+    route('/__alma_go/turn/steering', body => bridge.steering(body));
+    route('/__alma_go/turn/validate', body => bridge.validate(body));
+    route('/__alma_go/turn/trace', body => bridge.trace(body));
+    route('/__alma_go/turn/abort', body => bridge.abort(body));
+    route('/__alma_go/turn/persist-image', async body => bridge.persistImage(body));
+    route('/__alma_go/turn/compact', body => bridge.compact(body));
+    route('/__alma_go/turn/tool-result', body => bridge.toolResult(body));
+    route('/__alma_go/turn/resolve-proxy', body => bridge.resolveProxy(body));
+    route('/__alma_go/turn/tool-context/open', body => bridge.toolContextOpen(body));
+    route('/__alma_go/turn/tool-context/close', body => bridge.toolContextClose(body));
+    route('/__alma_go/turn/acp-continue', body => bridge.acpContinue(body));
+    route('/__alma_go/acp-hooks', body => bridge.acpHooks(body));
+}

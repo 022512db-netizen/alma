@@ -1,0 +1,218 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ap_1",
+      "toolName": "apply_patch"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_1",
+      "delta": "{\"callId\":\"call_ap_1\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\""
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_1",
+      "delta": "+hello\\n"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_1",
+      "delta": "+\\\"q\\\"\\n"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_1",
+      "delta": "\"}}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ap_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ap_1",
+      "toolName": "apply_patch",
+      "input": "{\"callId\":\"call_ap_1\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"+hello\\n+\\\"q\\\"\\n\"}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "ap_1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ap_2",
+      "toolName": "apply_patch"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_2",
+      "delta": "{\"callId\":\"call_ap_2\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\""
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_2",
+      "delta": "@@\\n-x\\n+y\\n"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_2",
+      "delta": "\"}}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ap_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ap_2",
+      "toolName": "apply_patch",
+      "input": "{\"callId\":\"call_ap_2\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\"@@\\n-x\\n+y\\n\"}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "ap_2"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ap_3",
+      "toolName": "apply_patch"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_3",
+      "delta": "{\"callId\":\"call_ap_3\",\"operation\":{\"type\":\"delete_file\",\"path\":\"a/old.txt\"}}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ap_3"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ap_3",
+      "toolName": "apply_patch",
+      "input": "{\"callId\":\"call_ap_3\",\"operation\":{\"type\":\"delete_file\",\"path\":\"a/old.txt\"}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "ap_3"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ap_4",
+      "toolName": "apply_patch"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_4",
+      "delta": "{\"callId\":\"call_ap_4\",\"operation\":{\"type\":\"update_file\",\"path\":\"a/b.txt\",\"diff\":\""
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_4",
+      "delta": "@@\\n-x\\n+y\\n"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_4",
+      "delta": "\"}}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ap_4"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ap_5",
+      "toolName": "apply_patch"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_5",
+      "delta": "{\"callId\":\"call_ap_5\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\""
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_5",
+      "delta": "+partial"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_ap_5",
+      "delta": "\"}}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ap_5"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ap_5",
+      "toolName": "apply_patch",
+      "input": "{\"callId\":\"call_ap_5\",\"operation\":{\"type\":\"create_file\",\"path\":\"a/new.txt\",\"diff\":\"+hello\\n+\\\"q\\\"\\n\"}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "ap_5"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

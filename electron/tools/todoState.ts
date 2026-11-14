@@ -69,6 +69,16 @@ export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: strin
     return todos;
 }
 
+/**
+ * go-bridge(b79): POST /api/todos once the Go server built the list (fields
+ * kept, one timestamp): store it and notify, as writeTodos does. An HTTP
+ * request has no tool-call context, so the thread is the body's or none.
+ */
+export function storeTodosFromGo(todos: TodoItem[], threadId: string | null): void {
+    if (threadId) todosByThread.set(threadId, todos);
+    onTodoChangeCallback?.({ todos, threadId });
+}
+
 export function getTodos(): TodoItem[] {
     const threadId = toolHooksContext.getContext()?.threadId;
     if (threadId) {

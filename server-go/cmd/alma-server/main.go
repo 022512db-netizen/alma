@@ -1,0 +1,272 @@
+// Command alma-server is the Go front of the Alma server. It has the
+// command line of electron/headless/server-entry.ts: `serve` (the default)
+// runs the Go server on the public port with the Node server behind it;
+// every other command (pair, unpair, status, chat, help, version, and
+// argument errors) is the Node CLI's, run as is.
+//
+// Environment, beyond the Node server's own (ALMA_PORT, ALMA_DATA_DIR, ...):
+//
+//	ALMA_NODE_SERVER  the Node server entry (default: server.mjs next to this
+//	                  binary, else bin/server.mjs in the working directory)
+//	ALMA_NODE_BIN     the node binary (default: node on PATH)
+//	ALMA_NODE_PORT    a fixed private port for the Node server (default: any)
+//	ALMA_GO_ROUTES    which route groups Go serves: all (default), off (pure
+//	                  proxy), a list ("settings,health") or exclusions
+//	                  ("-settings")
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/server"
+	"github.com/yetone/alma/server-go/internal/store"
+)
+
+const defaultPort = 23001
+
+var commands = map[string]bool{"serve": true, "pair": true, "unpair": true, "status": true, "chat": true, "help": true, "version": true}
+
+type options struct {
+	command string
+	port    int
+	dataDir string
+	err     bool
+}
+
+// parseArgs is enough of cli.ts parseArgs to tell `serve` (with its port
+// and data dir) from the rest; anything it is unsure of goes to Node.
+func parseArgs(argv []string) options {
+	o := options{command: "serve", port: defaultPort}
+	if p := leadingInt(os.Getenv("ALMA_PORT")); p > 0 {
+		o.port = p
+	}
+	o.dataDir = os.Getenv("ALMA_DATA_DIR")
+	commandSeen := false
+	for i := 0; i < len(argv); i++ {
+		arg := argv[i]
+		flag, inline, hasInline := arg, "", false
+		if strings.HasPrefix(arg, "--") && strings.Contains(arg, "=") {
+			flag, inline, _ = strings.Cut(arg, "=")
+			hasInline = true
+		}
+		value := func() (string, bool) {
+			if hasInline {
+				return inline, true
+			}
+			if i+1 >= len(argv) || strings.HasPrefix(argv[i+1], "--") {
+				return "", false
+			}
+			i++
+			return argv[i], true
+		}
+		switch flag {
+		case "-h", "--help":
+			o.command = "help"
+			return o
+		case "-v", "--version":
+			o.command = "version"
+			return o
+		case "-p", "--port":
+			v, _ := value()
+			p := leadingInt(v)
+			if p <= 0 || p > 65535 {
+				o.err = true
+				return o
+			}
+			o.port = p
+		case "--data-dir":
+			v, ok := value()
+			if !ok || v == "" {
+				o.err = true
+				return o
+			}
+			o.dataDir = v
+		case "--token", "--relay":
+			v, ok := value()
+			if !ok || v == "" {
+				o.err = true
+				return o
+			}
+		case "--no-e2e", "--new-code":
+		default:
+			if !strings.HasPrefix(arg, "-") && !commandSeen && commands[arg] {
+				o.command = arg
+				commandSeen = true
+			} else {
+				o.err = true
+				return o
+			}
+		}
+	}
+	return o
+}
+
+// leadingInt is Number.parseInt(s, 10) for the positive cases.
+func leadingInt(s string) int {
+	s = strings.TrimLeft(s, " \t\n\r\v\f")
+	s = strings.TrimPrefix(s, "+")
+	n, digits := 0, 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+		digits++
+		if n > 1<<20 {
+			return -1
+		}
+	}
+	if digits == 0 {
+		return 0
+	}
+	return n
+}
+
+func nodeScript() string {
+	if s := os.Getenv("ALMA_NODE_SERVER"); s != "" {
+		return s
+	}
+	if exe, err := os.Executable(); err == nil {
+		if p := filepath.Join(filepath.Dir(exe), "server.mjs"); fileExists(p) {
+			return p
+		}
+	}
+	return filepath.Join("bin", "server.mjs")
+}
+
+func nodeBin() string {
+	if s := os.Getenv("ALMA_NODE_BIN"); s != "" {
+		return s
+	}
+	return "node"
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// execNode runs the Node CLI with our arguments and exits with its status.
+func execNode(argv []string) {
+	cmd := exec.Command(nodeBin(), append([]string{nodeScript()}, argv...)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	signal.Ignore(os.Interrupt) // the child gets the terminal's ^C itself
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			os.Exit(ee.ExitCode())
+		}
+		fmt.Fprintf(os.Stderr, "alma-server: %v\n", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// listen binds 127.0.0.1:port, moving up while a port is taken (like the
+// Node server's findAvailablePort).
+func listen(port int) (net.Listener, int, error) {
+	var last error
+	for p := port; p <= 65535 && p < port+100; p++ {
+		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+		if err == nil {
+			return l, p, nil
+		}
+		last = err
+		log.Printf("Port %d is in use, trying %d...", p, p+1)
+	}
+	return nil, 0, fmt.Errorf("no free port from %d: %w", port, last)
+}
+
+func setEnv(env []string, key, value string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, key+"=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, key+"="+value)
+}
+
+func main() {
+	argv := os.Args[1:]
+	o := parseArgs(argv)
+	if o.err || o.command != "serve" {
+		execNode(argv)
+	}
+
+	l, port, err := listen(o.port)
+	if err != nil {
+		log.Fatalf("[alma-server] listen: %v", err)
+	}
+	env := setEnv(os.Environ(), "ALMA_PORT", strconv.Itoa(port))
+	dataDir := store.DataDir()
+	if o.dataDir != "" {
+		abs, err := filepath.Abs(o.dataDir)
+		if err == nil {
+			dataDir = abs
+		}
+		env = setEnv(env, "ALMA_DATA_DIR", dataDir)
+	}
+	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
+
+	srv := server.New(server.Config{
+		PublicPort: port,
+		Routes:     os.Getenv("ALMA_GO_ROUTES"),
+		DataDir:    dataDir,
+		Child: nodechild.Config{
+			Node:   nodeBin(),
+			Script: nodeScript(),
+			Args:   []string{"serve"},
+			Env:    env,
+			Port:   fixed,
+		},
+	})
+	routes, ws := srv.Registry.Routes()
+	var owned []string
+	for _, r := range routes {
+		if srv.Registry.Enabled(r.Group) {
+			owned = append(owned, r.Method+" "+r.Path)
+		}
+	}
+	for _, r := range ws {
+		if srv.Registry.Enabled(r.Group) {
+			owned = append(owned, "WS "+r.Path)
+		}
+	}
+	log.Printf("[alma-server] Go server on http://127.0.0.1:%d; Go routes: %d (%s); the rest goes to Node", port, len(owned), strings.Join(owned, ", "))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 30 * time.Second}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- hs.Serve(l) }()
+	runDone := make(chan struct{})
+	go func() {
+		_ = srv.Run(ctx)
+		close(runDone)
+	}()
+
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		log.Printf("[alma-server] serve: %v", err)
+		stop()
+	}
+	log.Printf("[alma-server] Shutting down...")
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = hs.Shutdown(sctx)
+	cancel()
+	<-runDone
+}

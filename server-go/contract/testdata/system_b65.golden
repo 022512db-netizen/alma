@@ -1,0 +1,17 @@
+fonts: nonempty=true quoted=0 dup=0 empty=0
+installed-apps: 200 {"supported":false,"apps":[]}
+icon: 404 
+icon no path: 404 
+site-icon redirect+manifest: 200 {"dataUrl":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4="}
+  fetched: /start ua=chrome, /home/ ua=chrome, /m.json ua=chrome, /home/big.png ua=chrome, /icons/a.svg ua=chrome
+site-icon too big, raster, then svg: 200 {"dataUrl":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4="}
+  fetched: /two/ ua=chrome, /two/small.png ua=chrome, /two/huge.svg ua=chrome, /two/ok.svg?v=1 ua=chrome
+site-icon 404 page, favicon by content: 200 {"dataUrl":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4="}
+  fetched: /nothing ua=chrome, /favicon.ico ua=chrome
+site-icon text page: 200 {"dataUrl":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4="}
+  fetched: /m.json ua=chrome, /favicon.ico ua=chrome
+site-icon no url: 404 {"error":"No icon found"}
+site-icon empty: 404 {"error":"No icon found"}
+site-icon no dot: 404 {"error":"No icon found"}
+site-icon two urls: 404 {"error":"No icon found"}
+site-icon ftp: 404 {"error":"No icon found"}

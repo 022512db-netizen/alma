@@ -1,0 +1,211 @@
+// Package handoff is B78: the loopback handoff routes of electron/server.ts,
+// GET and POST /api/handoff/user-questions and /api/handoff/tool-approvals
+// (handoffQuestionEndpoint.ts, handoffApprovalEndpoint.ts). They answer the
+// questions and tool approvals a turn is waiting on.
+//
+// Node mounts them only on the headless server (ALMA_HEADLESS=1), and the
+// Go server always runs with that server (electron/headless/server-entry.ts
+// sets it), so Go mounts them too. Go checks every body here; what is
+// pending lives with the turn that waits on it, in Node's tool-approval.ts
+// and user-question.ts, so the list and the answer are one narrow bridge op
+// each (nodebridge.Client.Handoff).
+//
+// Left to Node: a body express reads differently (not JSON, a JSON array or
+// other non-object, lone surrogates, compressed, over the body limit).
+package handoff
+
+import (
+	"context"
+	"net/http"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// Group is the route group's kill-switch name.
+const Group = "handoff"
+
+const (
+	questionPath = "/api/handoff/user-questions" // HANDOFF_QUESTION_PATH
+	approvalPath = "/api/handoff/tool-approvals" // HANDOFF_APPROVAL_PATH
+)
+
+// Bridge runs one op in Node: "questions" or "approvals" (the pending
+// list), "answer-question" or "answer-approval" (requestId and response).
+// The answer is the status and the exact body Node's Response.json sends.
+type Bridge func(ctx context.Context, op, requestID string, response *jsonx.Object) (*nodebridge.Answer, error)
+
+// Register adds the routes; a nil bridge leaves them to Node.
+func Register(r *router.Registry, b Bridge) {
+	if b == nil {
+		return
+	}
+	s := &service{b}
+	r.Handle(http.MethodGet, questionPath, Group, false, s.list("questions"))
+	r.Handle(http.MethodPost, questionPath, Group, true, s.question)
+	r.Handle(http.MethodGet, approvalPath, Group, false, s.list("approvals"))
+	r.Handle(http.MethodPost, approvalPath, Group, true, s.approval)
+}
+
+type service struct{ bridge Bridge }
+
+func errJSON(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	o := jsonx.NewObject()
+	o.Set("error", msg)
+	httpx.JSON(w, r, status, o)
+}
+
+func (s *service) send(w http.ResponseWriter, r *http.Request, op, id string, resp *jsonx.Object) error {
+	a, err := s.bridge(r.Context(), op, id, resp)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil // the client is gone
+		}
+		return httpx.ErrDefer
+	}
+	httpx.Send(w, r, a.Status, "application/json; charset=utf-8", []byte(a.Body))
+	return nil
+}
+
+func (s *service) list(op string) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		return s.send(w, r, op, "", nil)
+	}
+}
+
+// body is what the endpoint parses: express.json's object, re-stringified
+// by serve() in electron/server.ts ({} for no body). size is that text's
+// byte length, which the endpoints cap.
+func body(r *http.Request, raw []byte, over bool) (o *jsonx.Object, size int, ok bool) {
+	if len(raw) == 0 && !over {
+		return jsonx.NewObject(), 2, true
+	}
+	if hasSurrogateEscape(raw) || !utf8.Valid(raw) {
+		return nil, 0, false
+	}
+	if o, ok = httpx.JSONBody(r, raw, over); !ok {
+		return nil, 0, false
+	}
+	return o, len(jsonx.Marshal(o)), true
+}
+
+func hasSurrogateEscape(b []byte) bool {
+	for i := 0; i+3 < len(b); i++ {
+		if b[i] == '\\' && b[i+1] == 'u' && (b[i+2] == 'd' || b[i+2] == 'D') {
+			switch b[i+3] {
+			case '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'A', 'B', 'C', 'D', 'E', 'F':
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// requestAndResponse is the shared check: requestId a string, response a
+// plain object.
+func requestAndResponse(o *jsonx.Object) (string, *jsonx.Object, bool) {
+	id, ok := o.Val("requestId").(string)
+	if !ok {
+		return "", nil, false
+	}
+	resp, ok := jsonx.AsObject(o.Val("response"))
+	return id, resp, ok
+}
+
+// question is handleHandoffQuestionRequest's POST.
+func (s *service) question(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	o, size, ok := body(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if size > 65_536 {
+		errJSON(w, r, 400, "Invalid question response")
+		return nil
+	}
+	id, resp, ok := requestAndResponse(o)
+	if !ok {
+		errJSON(w, r, 400, "Invalid question response")
+		return nil
+	}
+	action := resp.Val("action")
+	if action != "accept" && action != "decline" && action != "cancel" {
+		errJSON(w, r, 400, "Invalid question action")
+		return nil
+	}
+	answers, has := resp.Get("answers")
+	list, isList := answers.([]any)
+	if action == "accept" && !isList {
+		errJSON(w, r, 400, "Answers required")
+		return nil
+	}
+	// Do not normalize malformed network answers into a successful empty answer.
+	if has && (!isList || !validAnswers(list)) {
+		errJSON(w, r, 400, "Invalid answers")
+		return nil
+	}
+	out := jsonx.NewObject()
+	out.Set("action", action)
+	if has {
+		out.Set("answers", answers)
+	}
+	return s.send(w, r, "answer-question", id, out)
+}
+
+func validAnswers(list []any) bool {
+	for _, a := range list {
+		o, ok := jsonx.AsObject(a)
+		if !ok {
+			return false
+		}
+		sel, ok := o.Val("selected").([]any)
+		if !ok {
+			return false
+		}
+		for _, l := range sel {
+			if _, ok := l.(string); !ok {
+				return false
+			}
+		}
+		if c, has := o.Get("custom"); has {
+			if _, ok := c.(string); !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var approvalActions = map[string]bool{"allow_once": true, "allow_always": true, "deny": true, "deny_with_reason": true}
+
+// approval is handleHandoffApprovalRequest's POST.
+func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	o, size, ok := body(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if size > 16_384 {
+		errJSON(w, r, 400, "Invalid approval response")
+		return nil
+	}
+	id, resp, ok := requestAndResponse(o)
+	if !ok {
+		errJSON(w, r, 400, "Invalid approval response")
+		return nil
+	}
+	action, _ := resp.Val("action").(string)
+	reason, hasReason := resp.Get("reason")
+	_, reasonOK := reason.(string)
+	if !approvalActions[action] || (hasReason && !reasonOK) {
+		errJSON(w, r, 400, "Invalid approval action")
+		return nil
+	}
+	out := jsonx.NewObject()
+	out.Set("action", action)
+	if hasReason {
+		out.Set("reason", reason)
+	}
+	return s.send(w, r, "answer-approval", id, out)
+}

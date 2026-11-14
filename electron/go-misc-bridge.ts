@@ -1,0 +1,123 @@
+// go-bridge(activity, B34): the activity-recorder read routes Go serves
+// (server-go/PLAN.md "B34 design" §1) read the shared SQLite file
+// themselves; the recorder, analyzer and embedder stay here, the tables'
+// only writers. This endpoint answers the in-memory state those routes
+// branch on, after the lazy init the semantic route runs. It always answers
+// 200 with an explicit shape, so a non-200 means "bridge failed" to Go.
+
+import type express from 'express';
+
+export interface GoActivityHost {
+    /** ensureActivityServices(); it throws when the database is not open. */
+    ensure: () => void;
+    hasStore: () => boolean;
+    /** getStatus() of the recorder service, or null when none exists. */
+    recorderStatus: () => Record<string, unknown> | null;
+    /** B87a: the recorder's native half (after ensure()). */
+    updateConfig: (config: Record<string, unknown>) => void;
+    start: () => void;
+    /** `?.stop()` of the recorder, analyzer and embedder; no ensure. */
+    stop: () => void;
+    /** Electron's systemPreferences (macOS). */
+    permissions: () => Promise<{ screen: string; accessibility: boolean }>;
+    /** B87b: the Go analyzer's memory push (pushActivityMemory with the tool
+     *  model rebuilt from its string). Runs after the reply. */
+    pushMemory?: (push: GoActivityMemoryPush) => Promise<void>;
+}
+
+export interface GoActivityMemoryPush {
+    sessionId: string;
+    project: string | null;
+    model: string;
+    candidates: Array<{ type: 'project' | 'feedback' | 'reference' | 'user'; content: string; why?: string }>;
+}
+
+const CANDIDATE_TYPES = new Set(['project', 'feedback', 'reference', 'user']);
+
+function parseMemoryPush(b: any): GoActivityMemoryPush | null {
+    if (!b || typeof b.sessionId !== 'string' || typeof b.model !== 'string') return null;
+    if (b.project !== null && typeof b.project !== 'string') return null;
+    if (!Array.isArray(b.candidates)) return null;
+    for (const c of b.candidates) {
+        if (!c || !CANDIDATE_TYPES.has(c.type) || typeof c.content !== 'string') return null;
+        if (c.why !== undefined && typeof c.why !== 'string') return null;
+    }
+    return b as GoActivityMemoryPush;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function registerMiscGoBridge(app: express.Express, authorized: (req: express.Request) => boolean, activity: GoActivityHost): void {
+    app.post('/__alma_go/activity/state', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        let ensureError: string | null = null;
+        if (req.body?.ensure === true) {
+            try {
+                activity.ensure();
+            } catch (error) {
+                ensureError = message(error);
+            }
+        }
+        try {
+            const status = activity.recorderStatus();
+            // Go reads totalBytes and sessionCount from the database itself.
+            if (status) {
+                delete status.totalBytes;
+                delete status.sessionCount;
+            }
+            res.json({ ensureError, store: activity.hasStore(), recorder: status });
+        } catch (error) {
+            res.status(500).json({ error: message(error) });
+        }
+    });
+
+    // go-bridge(activity, B87a): Go merges and normalizes the config, writes
+    // the summaries and deletes sessions; these ops are what only this
+    // process can do. ensureError: nothing ran (Go hands the route back);
+    // error: the op itself threw.
+    app.post('/__alma_go/activity/control', async (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const op = req.body?.op;
+        if (op === 'update-config' || op === 'start') {
+            try {
+                activity.ensure();
+            } catch (error) {
+                return res.json({ ensureError: message(error) });
+            }
+        }
+        try {
+            if (op === 'update-config') {
+                activity.updateConfig(req.body.config ?? {});
+            } else if (op === 'start') {
+                activity.start();
+            } else if (op === 'stop') {
+                activity.stop();
+            } else if (op === 'permissions') {
+                return res.json(await activity.permissions());
+            } else {
+                return res.status(400).json({ error: `unknown op ${String(op)}` });
+            }
+            res.json({ ok: true });
+        } catch (error) {
+            res.json({ error: message(error) });
+        }
+    });
+    app.post('/__alma_go/activity/memory-push', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const push = parseMemoryPush(req.body);
+        if (!push) return res.status(400).json({ error: 'bad memory push' });
+        res.json({ ok: true });
+        if (!activity.pushMemory) return;
+        activity.pushMemory(push).catch(err => console.error('[ActivityAnalyzer] memory push failed:', err));
+    });
+}
+
+/**
+ * go-bridge(activity, B87a): with ALMA_GO_ACTIVITY_URL the recorder's
+ * day-rollover summary is generated in Go. false when Go handed it back
+ * (the caller runs generateDailySummary itself).
+ */
+export async function goDailySummary(goUrl: string, post: (base: string, path: string, body: unknown) => Promise<unknown>, dateKey: string): Promise<boolean> {
+    const r = (await post(goUrl, '/__alma_go/activity-node', { op: 'daily-summary', dateKey })) as { ok?: boolean; defer?: boolean };
+    return r?.ok === true;
+}

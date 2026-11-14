@@ -1,0 +1,62 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_x"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 1,
+        "text": 1,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_x"
+      }
+    },
+    "warnings": [
+      {
+        "type": "other",
+        "message": "unsupported tool content part type: custom"
+      }
+    ],
+    "response": {
+      "id": "resp_x",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q1\"}]},{\"type\":\"item_reference\",\"id\":\"rs_1\"},{\"type\":\"item_reference\",\"id\":\"msg_1\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"fresh answer\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\",\\\"units\\\":\\\"c\\\"}\"},{\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\",\"namespace\":\"kb\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"{\\\"temp\\\":20,\\\"ok\\\":true}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_2\",\"output\":\"found\"},{\"type\":\"function_call_output\",\"call_id\":\"call_3\",\"output\":\"user said no\"},{\"type\":\"function_call_output\",\"call_id\":\"call_4\",\"output\":\"Tool call execution denied.\"},{\"type\":\"function_call_output\",\"call_id\":\"call_5\",\"output\":\"boom\"},{\"type\":\"function_call_output\",\"call_id\":\"call_6\",\"output\":\"{\\\"e\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_7\",\"output\":[{\"type\":\"input_text\",\"text\":\"here\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,iVBORw0KGgo=\"},{\"type\":\"input_image\",\"image_url\":\"https://example.com/i.png\",\"detail\":\"high\"},{\"type\":\"input_file\",\"filename\":\"r.pdf\",\"file_data\":\"data:application/pdf;base64,JVBERi0x\"},{\"type\":\"input_file\",\"file_url\":\"https://example.com/r.pdf\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Q2\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"weather\",\"parameters\":{\"type\":\"object\"}}]}"
+    }
+  ]
+}

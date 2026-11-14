@@ -1,0 +1,140 @@
+start missing -> 404 {"error":"Workspace not found"}
+stop missing -> 404 {"error":"Workspace not found"}
+start static -> 200 {"workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>","port":<PORT>,"url":"http://localhost:<PORT>","projectType":"static","command":"built-in static server","pid":null,"status":"running"}
+  ws static start: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"starting","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+  ws static start: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"running","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+GET / -> 200 <html><head><title>b73</title><script>
+(function(){
+    var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
+    window.addEventListener('keydown',function(e){
+        if(keys[e.key]&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            var t=e.target;
+            if(t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA'&&!t.isContentEditable){
+                e.preventDefault();
+            }
+        }
+    },{capture:true});
+})();
+</script></head><body>home</body></html>
+  Content-Type: text/html
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET /sub/a%20b.htm -> 200 <body class="x"><script>
+(function(){
+    var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
+    window.addEventListener('keydown',function(e){
+        if(keys[e.key]&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            var t=e.target;
+            if(t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA'&&!t.isContentEditable){
+                e.preventDefault();
+            }
+        }
+    },{capture:true});
+})();
+</script>sub page</body>
+  Content-Type: text/html
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET /s.css -> 200 a{}
+  Content-Type: text/css
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET /x.unknown -> 200 raw
+  Content-Type: application/octet-stream
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET /deep/route -> 200 <html><head><title>b73</title><script>
+(function(){
+    var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
+    window.addEventListener('keydown',function(e){
+        if(keys[e.key]&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            var t=e.target;
+            if(t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA'&&!t.isContentEditable){
+                e.preventDefault();
+            }
+        }
+    },{capture:true});
+})();
+</script></head><body>home</body></html>
+  Content-Type: text/html; charset=utf-8
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET /s.css/ -> 200 <html><head><title>b73</title><script>
+(function(){
+    var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
+    window.addEventListener('keydown',function(e){
+        if(keys[e.key]&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            var t=e.target;
+            if(t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA'&&!t.isContentEditable){
+                e.preventDefault();
+            }
+        }
+    },{capture:true});
+})();
+</script></head><body>home</body></html>
+  Content-Type: text/html; charset=utf-8
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+GET bad escape -> 400 Bad Request
+  Content-Type: 
+  Cache-Control: 
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+OPTIONS -> 204 
+  Content-Type: 
+  Cache-Control: 
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+status static -> 200 {"workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>","port":<PORT>,"url":"http://localhost:<PORT>","projectType":"static","command":"built-in static server","pid":null,"status":"running"}
+  ws late subscriber: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"running","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+restart one file -> 200 {"workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>","port":<PORT>,"url":"http://localhost:<PORT>/sub/a%20b.htm","projectType":"static","command":"built-in static server","pid":null,"status":"running"}
+  ws restart: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"stopped","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+  ws restart: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"starting","type":"preview_status","url":"http://localhost:<PORT>/sub/a%20b.htm","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+  ws restart: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"running","type":"preview_status","url":"http://localhost:<PORT>/sub/a%20b.htm","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
+start bad entry -> 500 {"error":"i.split is not a function"}
+status after bad entry -> 200 {"status":"stopped"}
+stop static -> 404 {"error":"No preview server running for this workspace"}
+stop again -> 404 {"error":"No preview server running for this workspace"}
+status stopped -> 200 {"status":"stopped"}
+start dev -> 200 {"workspaceId":"<DEV-ID>","workspacePath":"<DEV>","port":<PORT>,"url":"http://localhost:<PORT>","projectType":"bun-dev","command":"<SANDBOX>/bun/bun run dev --port 3000","pid":<PID>,"status":"running"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73-installed\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73-installed\n\nDependencies installed successfully!\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73-installed\n\nDependencies installed successfully!\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73-installed\n\nDependencies installed successfully!\nb73 dev PORT=3000 CI=true BROWSER=none\n","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73-installed\n\nDependencies installed successfully!\nb73 dev PORT=3000 CI=true BROWSER=none\nready on http://localhost:<PORT>/\n","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev start: {"command":"<SANDBOX>/bun/bun run dev --port 3000","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"running","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+status dev -> 200 {"workspaceId":"<DEV-ID>","workspacePath":"<DEV>","port":<PORT>,"url":"http://localhost:<PORT>","projectType":"bun-dev","command":"<SANDBOX>/bun/bun run dev --port 3000","pid":<PID>,"status":"running"}
+stop dev -> 200 {"success":true}
+  ws dev stop: {"command":"<SANDBOX>/bun/bun run dev --port 3000","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"stopped","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev stop: {"command":"<SANDBOX>/bun/bun run dev --port 3000","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"stopped","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+status dev stopped -> 200 {"status":"stopped"}
+start dev exits -> 500 {"error":"Process exited with code 3"}
+  ws dev exits: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev exits: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n\nDependencies installed successfully!\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev exits: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n\nDependencies installed successfully!\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev exits: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n\nDependencies installed successfully!\nb73 broken\n","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws dev exits: {"command":"<SANDBOX>/bun/bun run dev --port 3000","lastError":"Process exited with code 3","logOutput":"Installing dependencies...\n\nDependencies installed successfully!\nb73 broken\n","pid":<PID>,"port":<PORT>,"projectType":"bun-dev","status":"error","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+status dev exited -> 200 {"status":"stopped"}
+start install fails -> 500 {"error":"bun install failed with code 2: b73 install err\n"}
+  ws install fails: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws install fails: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73 install out\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws install fails: {"command":"<SANDBOX>/bun/bun run dev --port 3000","logOutput":"Installing dependencies...\nb73 install out\nb73 install err\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"installing","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+  ws install fails: {"command":"<SANDBOX>/bun/bun run dev --port 3000","lastError":"bun install failed with code 2: b73 install err\n","logOutput":"Installing dependencies...\nb73 install out\nb73 install err\n","pid":null,"port":<PORT>,"projectType":"bun-dev","status":"error","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<DEV-ID>","workspacePath":"<DEV>"}
+start empty -> 500 {"error":"Could not detect project type. Ensure you have a package.json with dependencies installed, or an index.html file."}
+  ws empty: {"command":"","lastError":"Could not detect project type. Ensure you have a package.json with dependencies installed, or an index.html file.","pid":null,"port":<PORT>,"projectType":"unknown","status":"error","type":"preview_status","url":"","workspaceId":"<EMPTY-ID>","workspacePath":"<EMPTY>"}
+stop empty -> 404 {"error":"No preview server running for this workspace"}

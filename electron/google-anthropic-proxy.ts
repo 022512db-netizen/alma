@@ -10,7 +10,10 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Request, Response as ExpressResponse } from 'express';
-import type { ProxyOptions } from './responses-api';
+import { clientAbortController, PROXY_ABORTED_MESSAGE, type ProxyOptions } from './responses-api';
+
+/** A Gemini stream that ended (cleanly) before any candidate carried a finishReason. */
+export const GEMINI_STREAM_TRUNCATED_MESSAGE = 'Upstream stream ended before a finish reason';
 import { anthropicMessagesRequestSchema, type AnthropicMessagesRequestInput } from './anthropic-api';
 
 // ============================================================================
@@ -396,7 +399,17 @@ function convertGeminiToAnthropic(geminiResponse: GeminiResponse, model: string,
 // Main Handler
 // ============================================================================
 
-export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
+export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResponse, base: ProxyOptions): Promise<void> {
+    // The upstream request is cancelled when the client goes away.
+    const abort = clientAbortController(res);
+    try {
+        await serveViaGoogle(req, res, { ...base, signal: abort.signal });
+    } finally {
+        abort.abort();
+    }
+}
+
+async function serveViaGoogle(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
     const startTime = Date.now();
     console.log(`[Google Anthropic Proxy] Request started at ${startTime}`);
     console.log(`[Google Anthropic Proxy] baseUrl: ${options.baseUrl}, hasCustomFetch: ${!!options.customFetch}`);
@@ -458,6 +471,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
                 method: 'POST',
                 headers,
                 body: JSON.stringify(geminiRequest),
+                signal: options.signal,
             });
 
             if (!response.ok) {
@@ -497,6 +511,10 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
             const decoder = new TextDecoder();
             let buffer = '';
             let readerDone = false;
+            let finished = false;
+            // A custom fetch may let go of the signal once headers arrive.
+            const cancelBody = () => void reader.cancel().catch(() => undefined);
+            options.signal?.addEventListener('abort', cancelBody);
 
             while (!readerDone) {
                 const { done, value } = await reader.read();
@@ -528,6 +546,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
 
                                 // Check finish reason
                                 if (candidate.finishReason) {
+                                    finished = true;
                                     if (candidate.finishReason === 'MAX_TOKENS') {
                                         stopReason = 'max_tokens';
                                     } else if (candidate.finishReason === 'STOP') {
@@ -610,6 +629,11 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
                 }
             }
 
+            options.signal?.removeEventListener('abort', cancelBody);
+            // An aborted or early-closed stream must not stop cleanly.
+            if (options.signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+            if (!finished) throw new Error(GEMINI_STREAM_TRUNCATED_MESSAGE);
+
             // Close text block if still open
             if (currentTextBlock) {
                 const blockStop: AnthropicStreamEvent = {
@@ -634,17 +658,12 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
             res.end();
         } catch (error) {
             console.error('[Google Anthropic Proxy] Stream error:', error);
-            const errorEvent: AnthropicStreamEvent = {
+            // The Messages API's in-stream error form (it used to send a bare message, with no error).
+            const errorEvent = {
                 type: 'error',
-                message: {
-                    id: messageId,
-                    type: 'message',
-                    role: 'assistant',
-                    content: [],
-                    model: body.model,
-                    stop_reason: null,
-                    stop_sequence: null,
-                    usage: { input_tokens: 0, output_tokens: 0 },
+                error: {
+                    type: 'api_error',
+                    message: error instanceof Error ? error.message : 'An error occurred',
                 },
             };
             res.write(`event: error\ndata: ${JSON.stringify(errorEvent)}\n\n`);
@@ -657,6 +676,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
                 method: 'POST',
                 headers,
                 body: JSON.stringify(geminiRequest),
+                signal: options.signal,
             });
 
             if (!response.ok) {

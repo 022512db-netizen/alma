@@ -1,0 +1,22 @@
+{
+  "mode": "chunks",
+  "streamError": "upstream broke",
+  "read": {
+    "terminateOnError": true
+  },
+  "chunks": [
+    {
+      "type": "start",
+      "messageId": "m3"
+    },
+    {
+      "type": "text-start",
+      "id": "t"
+    },
+    {
+      "type": "text-delta",
+      "id": "t",
+      "delta": "a"
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_sh_1",
+      "toolName": "shell",
+      "input": "{\"action\":{\"commands\":[\"ls -la\",\"echo \\\"x\\\"\"]}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "sh_1"
+        }
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_sh_1",
+      "toolName": "shell",
+      "result": {
+        "output": [
+          {
+            "stdout": "a\n",
+            "stderr": "",
+            "outcome": {
+              "type": "exit",
+              "exitCode": 0
+            }
+          },
+          {
+            "stdout": "",
+            "stderr": "slow",
+            "outcome": {
+              "type": "timeout"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_lsh_1",
+      "toolName": "local_shell",
+      "input": "{\"action\":{\"type\":\"exec\",\"command\":[\"ls\"],\"timeoutMs\":500,\"user\":\"me\",\"workingDirectory\":\"/tmp\",\"env\":{\"A\":\"1\"}}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "lsh_1"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_lsh_2",
+      "toolName": "local_shell",
+      "input": "{\"action\":{\"type\":\"exec\",\"command\":[\"pwd\"]}}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "lsh_2"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

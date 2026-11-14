@@ -1,0 +1,26 @@
+{
+  "modelId": "gpt-5",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {"role": "system", "content": "Think."},
+      {"role": "user", "content": [{"type": "text", "text": "2+2?"}]}
+    ],
+    "temperature": 0.3,
+    "topP": 0.5,
+    "providerOptions": {"openai": {"reasoningEffort": "low", "store": false, "include": ["file_search_call.results"]}}
+  },
+  "response": {
+    "json": {
+      "id": "resp_r", "created_at": 1741257731, "model": "gpt-5-2025",
+      "output": [
+        {"id": "rs_1", "type": "reasoning", "encrypted_content": "enc-abc", "summary": []},
+        {"id": "rs_2", "type": "reasoning", "summary": [{"type": "summary_text", "text": "first"}, {"type": "summary_text", "text": "second"}]},
+        {"id": "msg_2", "type": "message", "role": "assistant", "phase": "final_answer",
+         "content": [{"type": "output_text", "text": "4", "annotations": []}]}
+      ],
+      "reasoning": {"effort": "low", "context": "ctx-123"},
+      "usage": {"input_tokens": 20, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 3}, "output_tokens": 40, "output_tokens_details": {"reasoning_tokens": 32}}
+    }
+  }
+}

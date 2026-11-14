@@ -1,0 +1,246 @@
+// Package chatsend is the Go port of the generic chat send routes in
+// electron/server.ts (B93):
+//
+//	POST /api/chat/:chatId/send-photo
+//	POST /api/chat/:chatId/send-document
+//	POST /api/chat/:chatId/send-video
+//	POST /api/chat/:chatId/send-voice
+//	POST /api/chat/:chatId/send-audio   (Telegram only)
+//
+// Go owns the route: the body checks, the platform a chat id belongs to
+// (detectPlatformForChatId's channel_mappings lookup), WeChat's refusals,
+// the JS Number() parse of a Telegram chat id, and the answer's shape.
+//
+// The bots are Node's: their connections, the Telegram bot's topic and group
+// history, discord.js and the Feishu/Lark SDK clients. One narrow op,
+// POST /__alma_go/chat-send (electron/go-chat-send-bridge.ts), hands Node a
+// decided send — {platform, kind, chatId, filePath, caption} — and Node
+// answers whether that platform's bot is running and, if it is, what the
+// send returned or threw.
+package chatsend
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"math"
+	"net/http"
+	"regexp"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// Group is the route group's kill-switch name.
+const Group = "chat-send"
+
+// Send is the Node op: it returns Node's answer object, one of
+// {inactive:true}, {sent:true, messageId?} or {failed:true, message?}.
+type Send func(ctx context.Context, req *jsonx.Object) (*jsonx.Object, error)
+
+// Service serves the routes.
+type Service struct {
+	DB func() *sql.DB
+	// Send is nil when there is no Node bridge: every request is Node's.
+	Send Send
+	// NodeUp reports whether Node is running; a send is never started
+	// without it (nothing reached a bot yet, so Node may answer instead).
+	NodeUp func() bool
+}
+
+// kinds are the routes; noun is the WeChat refusal's word.
+var kinds = []struct {
+	name, kind, noun string
+}{
+	{"send-photo", "photo", "photos"},
+	{"send-document", "document", "documents"},
+	{"send-video", "video", "videos"},
+	{"send-voice", "voice", "voice"},
+}
+
+var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+
+// Register adds the routes.
+func (s *Service) Register(r *router.Registry) {
+	for _, k := range kinds {
+		k := k
+		r.Handle(http.MethodPost, "/api/chat/:chatId/"+k.name, Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+			return s.platformSend(w, r, raw, over, k.kind, k.noun)
+		})
+	}
+	r.Handle(http.MethodPost, "/api/chat/:chatId/send-audio", Group, true, s.audio)
+}
+
+// body is express.json's req.body: {} for an empty request, the object
+// for a JSON object; anything else is Node's (ok=false).
+func body(r *http.Request, raw []byte, over bool) (*jsonx.Object, bool) {
+	if len(raw) == 0 && !over && r.Header.Get("Content-Encoding") == "" {
+		return jsonx.NewObject(), true
+	}
+	o, ok := httpx.JSONBody(r, raw, over)
+	if !ok || loneSurrogate.Match(raw) {
+		return nil, false
+	}
+	return o, true
+}
+
+// platformSQL is detectPlatformForChatId's statement.
+const platformSQL = `SELECT platform FROM channel_mappings WHERE external_chat_id = ? AND is_active = 1 LIMIT 1`
+
+// Platform is detectPlatformForChatId: the active mapping's platform when
+// it is discord, feishu, lark or weixin, else telegram (a lookup error
+// included, as Node swallows it).
+func Platform(ctx context.Context, db *sql.DB, chatID string) string {
+	var v any
+	if err := db.QueryRowContext(ctx, platformSQL, chatID).Scan(&v); err != nil {
+		return "telegram"
+	}
+	if p, ok := v.(string); ok {
+		switch p {
+		case "discord", "feishu", "lark", "weixin":
+			return p
+		}
+	}
+	return "telegram"
+}
+
+// inactive is each platform's "bot not active" answer.
+var inactive = map[string]string{
+	"discord":  "Discord bot not active",
+	"feishu":   "Feishu bot not active",
+	"lark":     "Lark bot not active",
+	"telegram": "Telegram bot not active",
+}
+
+// telegramChat is `Number(raw)` with the route's `!chatId || isNaN(chatId)`
+// check: ok=false is the 400; defer=true is a value JSON cannot carry
+// (±Infinity, which Node passes on as is).
+func telegramChat(raw string) (n float64, ok, deferIt bool) {
+	n = jsonx.StringToNumber(raw)
+	if n == 0 || math.IsNaN(n) {
+		return 0, false, false
+	}
+	if math.IsInf(n, 0) {
+		return 0, true, true
+	}
+	return n, true, false
+}
+
+func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byte, over bool, kind, noun string) error {
+	if s.Send == nil || s.DB == nil {
+		return httpx.ErrDefer
+	}
+	in, ok := body(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	rawChat := router.Param(r, "chatId")
+	filePath, _ := in.Get("filePath")
+	if !jsonx.Truthy(filePath) {
+		httpx.Error(w, r, http.StatusBadRequest, "filePath required")
+		return nil
+	}
+	db := s.DB()
+	if db == nil {
+		return httpx.ErrDefer
+	}
+	platform := Platform(r.Context(), db, rawChat)
+	req := jsonx.NewObject()
+	req.Set("platform", platform)
+	req.Set("kind", kind)
+	switch platform {
+	case "weixin":
+		httpx.Error(w, r, http.StatusBadRequest, "WeChat does not support sending "+noun+" via this endpoint")
+		return nil
+	case "telegram":
+		n, ok, deferIt := telegramChat(rawChat)
+		if deferIt {
+			return httpx.ErrDefer
+		}
+		if !ok {
+			httpx.Error(w, r, http.StatusBadRequest, "Invalid chatId")
+			return nil
+		}
+		req.Set("chatId", n)
+	default:
+		req.Set("chatId", rawChat)
+	}
+	req.Set("filePath", filePath)
+	// send-voice passes no caption to any bot.
+	if c, has := in.Get("caption"); has && kind != "voice" {
+		req.Set("caption", c)
+	}
+	return s.send(w, r, platform, req)
+}
+
+// POST /api/chat/:chatId/send-audio: Telegram only, the chat id checked
+// before the body; Node converts the file to OGG/Opus (ffmpeg) and sends it
+// as a voice bubble.
+func (s *Service) audio(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	if s.Send == nil {
+		return httpx.ErrDefer
+	}
+	in, ok := body(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	n, ok, deferIt := telegramChat(router.Param(r, "chatId"))
+	if deferIt {
+		return httpx.ErrDefer
+	}
+	if !ok {
+		httpx.Error(w, r, http.StatusBadRequest, "Invalid chatId")
+		return nil
+	}
+	filePath, _ := in.Get("filePath")
+	if !jsonx.Truthy(filePath) {
+		httpx.Error(w, r, http.StatusBadRequest, "filePath required")
+		return nil
+	}
+	req := jsonx.NewObject()
+	req.Set("platform", "telegram")
+	req.Set("kind", "audio")
+	req.Set("chatId", n)
+	req.Set("filePath", filePath)
+	return s.send(w, r, "telegram", req)
+}
+
+func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, req *jsonx.Object) error {
+	if s.NodeUp != nil && !s.NodeUp() {
+		return httpx.ErrDefer // nothing sent: Node answers when it is back
+	}
+	out, err := s.Send(r.Context(), req)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil
+		}
+		// The send may have reached the bot: never hand it to Node again.
+		log.Printf("[chat-send] %s %s to %v: Node's send did not answer: %v", platform, req.Val("kind"), req.Val("chatId"), err)
+		httpx.Error(w, r, http.StatusInternalServerError, "Send failed")
+		return nil
+	}
+	switch {
+	case out.Val("inactive") == true:
+		httpx.Error(w, r, http.StatusBadRequest, inactive[platform])
+	case out.Val("sent") == true:
+		o := jsonx.NewObject()
+		o.Set("ok", true)
+		if id, has := out.Get("messageId"); has {
+			o.Set("messageId", id)
+		}
+		httpx.JSON(w, r, http.StatusOK, o)
+	case out.Val("failed") == true:
+		// res.status(500).json({ error: error.message }): no key when the
+		// thrown value has no message.
+		o := jsonx.NewObject()
+		if m, has := out.Get("message"); has {
+			o.Set("error", m)
+		}
+		httpx.JSON(w, r, http.StatusInternalServerError, o)
+	default:
+		log.Printf("[chat-send] %s %s: bad answer from Node", platform, req.Val("kind"))
+		httpx.Error(w, r, http.StatusInternalServerError, "Send failed")
+	}
+	return nil
+}

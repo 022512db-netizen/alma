@@ -1,0 +1,89 @@
+{
+  "mode": "stream",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Go"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "description": "City"
+            },
+            "units": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "c",
+                "f"
+              ]
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "opt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "nested": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "c": {
+              "const": "x"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        }
+      }
+    ],
+    "providerOptions": {
+      "google": {
+        "streamFunctionCallArguments": true
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"name\": \"get_weather\", \"willContinue\": true}}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"partialArgs\": [{\"jsonPath\": \"$.city\", \"stringValue\": \"Par\", \"willContinue\": true}], \"willContinue\": true}}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"partialArgs\": [{\"jsonPath\": \"$.city\", \"stringValue\": \"is \\\"x\\\"\"}], \"willContinue\": true}}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"partialArgs\": [{\"jsonPath\": \"$.days\", \"numberValue\": 3}, {\"jsonPath\": \"$.tags[0]\", \"stringValue\": \"a\"}, {\"jsonPath\": \"$.tags[1]\", \"boolValue\": true}, {\"jsonPath\": \"$.opt\", \"nullValue\": null}], \"willContinue\": true}}]}}]}\n\n",
+      "data: {\"candidates\": [{\"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {}}]}, \"finishReason\": \"STOP\"}], \"usageMetadata\": {\"promptTokenCount\": 1, \"candidatesTokenCount\": 1, \"totalTokenCount\": 2}}\n\n"
+    ]
+  }
+}

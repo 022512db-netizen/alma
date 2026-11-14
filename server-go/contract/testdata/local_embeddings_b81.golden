@@ -1,0 +1,18 @@
+models -> 200 application/json; charset=utf-8 {"models":[{"id":"all-MiniLM-L6-v2","name":"MiniLM L6 v2","huggingfaceId":"Xenova/all-MiniLM-L6-v2","dimensions":384,"sizeLabel":"~23 MB","description":"Fast and lightweight. Good for general use.","downloaded":false},{"id":"bge-small-en-v1.5","name":"BGE Small EN v1.5","huggingfaceId":"Xenova/bge-small-en-v1.5","dimensions":384,"sizeLabel":"~33 MB","description":"High quality English embeddings.","downloaded":true},{"id":"multilingual-e5-small","name":"Multilingual E5 Small","huggingfaceId":"Xenova/multilingual-e5-small","dimensions":384,"sizeLabel":"~118 MB","description":"Multilingual support (100+ languages).","downloaded":true},{"id":"paraphrase-multilingual-MiniLM-L12-v2","name":"Paraphrase Multilingual MiniLM","huggingfaceId":"Xenova/paraphrase-multilingual-MiniLM-L12-v2","dimensions":384,"sizeLabel":"~118 MB","description":"Good multilingual semantic similarity.","downloaded":false}]}
+delete all-MiniLM-L6-v2 (absent) -> 200 application/json; charset=utf-8 {"success":true}
+delete bge by id -> 200 application/json; charset=utf-8 {"success":true}
+bge on disk: no
+delete e5 by hf id -> 200 application/json; charset=utf-8 {"success":true}
+e5 on disk: no
+models after -> 200 application/json; charset=utf-8 {"models":[{"id":"all-MiniLM-L6-v2","name":"MiniLM L6 v2","huggingfaceId":"Xenova/all-MiniLM-L6-v2","dimensions":384,"sizeLabel":"~23 MB","description":"Fast and lightweight. Good for general use.","downloaded":false},{"id":"bge-small-en-v1.5","name":"BGE Small EN v1.5","huggingfaceId":"Xenova/bge-small-en-v1.5","dimensions":384,"sizeLabel":"~33 MB","description":"High quality English embeddings.","downloaded":false},{"id":"multilingual-e5-small","name":"Multilingual E5 Small","huggingfaceId":"Xenova/multilingual-e5-small","dimensions":384,"sizeLabel":"~118 MB","description":"Multilingual support (100+ languages).","downloaded":false},{"id":"paraphrase-multilingual-MiniLM-L12-v2","name":"Paraphrase Multilingual MiniLM","huggingfaceId":"Xenova/paraphrase-multilingual-MiniLM-L12-v2","dimensions":384,"sizeLabel":"~118 MB","description":"Good multilingual semantic similarity.","downloaded":false}]}
+delete ct-b81-none -> 404 application/json; charset=utf-8 {"error":"Unknown model: ct-b81-none"}
+delete nope%20x -> 404 application/json; charset=utf-8 {"error":"Unknown model: nope x"}
+delete %2E%2E -> 404 application/json; charset=utf-8 {"error":"Unknown model: .."}
+delete Xenova%2F..%2F..%2Fx -> 404 application/json; charset=utf-8 {"error":"Unknown model: Xenova/../../x"}
+delete ALL-MINILM-L6-V2 -> 404 application/json; charset=utf-8 {"error":"Unknown model: ALL-MINILM-L6-V2"}
+download {} -> 400 application/json; charset=utf-8 {"error":"modelId is required"}
+download {"modelId":""} -> 400 application/json; charset=utf-8 {"error":"modelId is required"}
+download {"modelId":null} -> 400 application/json; charset=utf-8 {"error":"modelId is required"}
+download {"modelId":0} -> 400 application/json; charset=utf-8 {"error":"modelId is required"}
+download {"modelId":false} -> 400 application/json; charset=utf-8 {"error":"modelId is required"}
+progress -> 200 application/json; charset=utf-8 {"status":"idle","modelId":null,"progress":0}

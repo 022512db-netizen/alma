@@ -1,0 +1,32 @@
+{
+  "prompt": "x",
+  "maxRetries": 1,
+  "responses": [
+    {
+      "status": 500,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after-ms": "1"
+      },
+      "json": {
+        "error": {
+          "message": "oops",
+          "type": "server"
+        }
+      }
+    },
+    {
+      "status": 500,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after-ms": "1"
+      },
+      "json": {
+        "error": {
+          "message": "oops",
+          "type": "server"
+        }
+      }
+    }
+  ]
+}

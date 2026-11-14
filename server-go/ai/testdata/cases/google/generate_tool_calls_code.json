@@ -1,0 +1,159 @@
+{
+  "mode": "generate",
+  "modelId": "gemini-2.0-flash",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Run"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "provider",
+        "id": "google.code_execution",
+        "name": "code_execution",
+        "args": {}
+      },
+      {
+        "type": "provider",
+        "id": "google.file_search",
+        "name": "file_search",
+        "args": {
+          "fileSearchStoreNames": [
+            "s1"
+          ]
+        }
+      },
+      {
+        "type": "function",
+        "name": "f",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "thought",
+                "thought": true,
+                "thoughtSignature": "t1"
+              },
+              {
+                "executableCode": {
+                  "language": "PYTHON",
+                  "code": "print(1)"
+                }
+              },
+              {
+                "codeExecutionResult": {
+                  "outcome": "OUTCOME_OK",
+                  "output": "1\n"
+                }
+              },
+              {
+                "executableCode": {
+                  "code": "x",
+                  "language": "PYTHON"
+                }
+              },
+              {
+                "codeExecutionResult": {
+                  "outcome": "OUTCOME_FAILED"
+                }
+              },
+              {
+                "functionCall": {
+                  "name": "f",
+                  "args": {
+                    "a": "b"
+                  }
+                },
+                "thoughtSignature": "fsig"
+              },
+              {
+                "functionCall": {
+                  "id": "given",
+                  "name": "f"
+                }
+              },
+              {
+                "text": "",
+                "thoughtSignature": "trail"
+              },
+              {
+                "inlineData": {
+                  "mimeType": "image/jpeg",
+                  "data": "AAAA"
+                }
+              }
+            ]
+          },
+          "finishReason": "STOP",
+          "groundingMetadata": {
+            "groundingChunks": [
+              {
+                "retrievedContext": {
+                  "uri": "gs://bucket/a/report.pdf",
+                  "title": "Report"
+                }
+              },
+              {
+                "retrievedContext": {
+                  "uri": "gs://bucket/notes.md"
+                }
+              },
+              {
+                "retrievedContext": {
+                  "uri": "gs://bucket/data.bin",
+                  "title": "Bin"
+                }
+              },
+              {
+                "retrievedContext": {
+                  "uri": "https://docs.example.com/page",
+                  "title": "Web doc"
+                }
+              },
+              {
+                "retrievedContext": {
+                  "fileSearchStore": "fileSearchStores/store-1",
+                  "title": "Store"
+                }
+              },
+              {
+                "image": {
+                  "sourceUri": "https://img.example.com/p",
+                  "imageUri": "https://img.example.com/i.png",
+                  "title": "Img"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "usageMetadata": {
+        "promptTokenCount": 7,
+        "candidatesTokenCount": 9,
+        "totalTokenCount": 16
+      }
+    }
+  }
+}

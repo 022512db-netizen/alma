@@ -1,0 +1,228 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "Planned the drawing",
+        "providerMetadata": {
+          "openrouter": {
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "Planned the drawing",
+                "format": "google-gemini-v1",
+                "index": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "detailed thought",
+        "providerMetadata": {
+          "openrouter": {
+            "reasoning_details": [
+              {
+                "type": "reasoning.text",
+                "text": "detailed thought",
+                "signature": null,
+                "id": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "text",
+        "text": "Here is a cat."
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "dup",
+        "toolName": "lookup",
+        "input": "{\"q\":\"cats\"}",
+        "providerMetadata": {
+          "openrouter": {
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "Planned the drawing",
+                "format": "google-gemini-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.text",
+                "text": "detailed thought",
+                "signature": null,
+                "id": null
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "E2"
+              },
+              {
+                "type": "reasoning.text",
+                "text": ""
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "0000000000000000",
+        "toolName": "lookup",
+        "input": "{}"
+      },
+      {
+        "type": "file",
+        "mediaType": "image/png",
+        "data": {
+          "type": "data",
+          "data": "iVBORw0KGgo="
+        }
+      },
+      {
+        "type": "file",
+        "mediaType": "image/jpeg",
+        "data": {
+          "type": "data",
+          "data": "https://example.com/raw.png"
+        }
+      },
+      {
+        "type": "source",
+        "sourceType": "url",
+        "id": "https://cats.example.com",
+        "url": "https://cats.example.com",
+        "title": "Cats",
+        "providerMetadata": {
+          "openrouter": {
+            "content": "about cats",
+            "startIndex": 3,
+            "endIndex": 9
+          }
+        }
+      },
+      {
+        "type": "source",
+        "sourceType": "url",
+        "id": "https://more.example.com",
+        "url": "https://more.example.com",
+        "title": "More",
+        "providerMetadata": {
+          "openrouter": {
+            "content": "",
+            "startIndex": 0,
+            "endIndex": 0
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "tool_calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 12,
+        "noCache": 12,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 40,
+        "text": 25,
+        "reasoning": 15
+      },
+      "raw": {
+        "prompt_tokens": 12,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens": 40,
+        "completion_tokens_details": {
+          "reasoning_tokens": 15
+        },
+        "total_tokens": 52,
+        "cost": 0.02,
+        "cost_details": {
+          "upstream_inference_cost": null
+        }
+      }
+    },
+    "providerMetadata": {
+      "openrouter": {
+        "provider": "Google",
+        "reasoning_details": [
+          {
+            "type": "reasoning.summary",
+            "summary": "Planned the drawing",
+            "format": "google-gemini-v1",
+            "index": 0
+          },
+          {
+            "type": "reasoning.text",
+            "text": "detailed thought",
+            "signature": null,
+            "id": null
+          },
+          {
+            "type": "reasoning.encrypted",
+            "data": "E2"
+          },
+          {
+            "type": "reasoning.text",
+            "text": ""
+          }
+        ],
+        "annotations": [
+          {
+            "type": "file",
+            "file": {
+              "hash": "h1",
+              "name": "doc.pdf",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pg1"
+                }
+              ],
+              "x": 1
+            }
+          }
+        ],
+        "usage": {
+          "promptTokens": 12,
+          "promptTokensDetails": {
+            "cachedTokens": 0
+          },
+          "completionTokens": 40,
+          "completionTokensDetails": {
+            "reasoningTokens": 15
+          },
+          "totalTokens": 52,
+          "cost": 0.02
+        }
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "gen-2",
+      "modelId": "google/gemini-2.5-flash-image"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://proxy.example.com/or/chat/completions",
+      "headers": {
+        "authorization": "Bearer or-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openrouter/3.0.0 ai-sdk/provider-utils/5.0.0",
+        "x-provider-api-keys": "{\"google\":\"g-key\"}"
+      },
+      "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"models\":[\"google/gemini-2.5-flash\",\"openai/gpt-4o\"],\"logprobs\":true,\"top_logprobs\":2,\"user\":\"u-1\",\"max_tokens\":999,\"temperature\":0.5,\"top_p\":0.8,\"seed\":3,\"stop\":[\"STOP\"],\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}},\"strict\":false,\"name\":\"cat\",\"description\":\"A cat\"}},\"top_k\":5,\"messages\":[{\"role\":\"user\",\"content\":\"Draw a cat and cite sources.\"}],\"transforms\":[\"middle-out\"],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"lookup\"}}}"
+    }
+  ]
+}

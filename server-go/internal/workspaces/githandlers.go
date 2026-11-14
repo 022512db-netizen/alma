@@ -1,0 +1,997 @@
+package workspaces
+
+// The git, worktree, rebase/conflict and worktree-cleanup handlers of
+// electron/server.ts. Validation order, status codes and messages follow
+// Node; the git work itself is in git.go.
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// gitWorkspace loads :id (404 when missing) and the git runner for it. It
+// defers for a remote workspace (Node runs git over ssh) and for a folder
+// that is not there (Node's spawn fails with its own error text).
+func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return nil, nil, err
+	}
+	if ws.Path() == "" {
+		return nil, nil, errDefer
+	}
+	if st, err := os.Stat(ws.Path()); err != nil || !st.IsDir() {
+		return nil, nil, errDefer
+	}
+	return ws, &git{cwd: ws.Path()}, nil
+}
+
+// fail answers a failed operation with 500 and prefix+message; a git that
+// could not be started is left to Node.
+func fail(w http.ResponseWriter, r *http.Request, prefix string, err error) error {
+	if errors.Is(err, errSpawn) {
+		return errDefer
+	}
+	httpx.Error(w, r, 500, prefix+err.Error())
+	return nil
+}
+
+// errArg (NODE-BUG, security): Node passes remote, branch and path values
+// from the request straight into git's argument list, so "--upload-pack=…"
+// as a fetch/pull remote or "--receive-pack=…" as a push remote runs an
+// arbitrary command. Go refuses a value git would read as an option.
+func errArg(v string) error { return &gitError{"Invalid git argument: " + v} }
+
+func optionLike(vs ...string) error {
+	for _, v := range vs {
+		if strings.HasPrefix(v, "-") {
+			return errArg(v)
+		}
+	}
+	return nil
+}
+
+// optStr is a destructured body field used as `if (x) args.push(x)`: "" when
+// falsy; ok=false for a truthy non-string (left to Node).
+func optStr(b *jsonx.Object, k string) (string, bool) {
+	v := b.Val(k)
+	if !jsonx.Truthy(v) {
+		return "", true
+	}
+	s, ok := v.(string)
+	return s, ok
+}
+
+// flag is `{ k = def }` read for truthiness.
+func flag(b *jsonx.Object, k string, def bool) bool {
+	if !b.Has(k) {
+		return def
+	}
+	return jsonx.Truthy(b.Val(k))
+}
+
+// reqBody is req.body for a route that destructures it; a missing body makes
+// Node throw (500 with V8's TypeError text), which is left to it.
+func reqBody(r *http.Request, raw []byte, over bool) (*jsonx.Object, bool) { return body(r, raw, over) }
+
+// ---- status, init -----------------------------------------------------------
+
+func (s *Service) gitStatus(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if qtrue(q, "fetch") {
+		g.run("fetch", "--all") //nolint:errcheck // Node ignores fetch failures
+	}
+	st, err := g.status()
+	if err != nil {
+		return fail(w, r, "Failed to get git status: ", err)
+	}
+	httpx.JSON(w, r, 200, st)
+	return nil
+}
+
+func (s *Service) gitIsRepo(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	ok, err := g.isRepo()
+	if err != nil {
+		return fail(w, r, "Failed to check git repo: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("isGitRepo", ok))
+	return nil
+}
+
+func (s *Service) gitInit(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if err := g.initRepo(); err != nil {
+		return fail(w, r, "Failed to initialize git repo: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+// ---- index ------------------------------------------------------------------
+
+func gitStage(g *git, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	_, err := g.run(append([]string{"add", "--"}, paths...)...)
+	return err
+}
+
+func hasHead(g *git) (bool, error) {
+	_, ok, err := g.head()
+	return ok, err
+}
+
+func gitUnstage(g *git, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	head, err := hasHead(g)
+	if err != nil {
+		return err
+	}
+	if head {
+		_, err = g.run(append([]string{"reset", "HEAD", "--"}, paths...)...)
+	} else {
+		_, err = g.run(append([]string{"rm", "--cached", "--"}, paths...)...)
+	}
+	return err
+}
+
+func gitUnstageAll(g *git) error {
+	head, err := hasHead(g)
+	if err != nil {
+		return err
+	}
+	if head {
+		_, err = g.run("reset", "HEAD")
+	} else {
+		_, err = g.run("rm", "--cached", "-r", ".")
+	}
+	return err
+}
+
+func gitDiscard(g *git, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	_, err := g.run(append([]string{"checkout", "--"}, paths...)...)
+	return err
+}
+
+func (s *Service) gitPaths(prefix string, fn func(*git, []string) error) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+		db := s.db("remote_hosts")
+		if db == nil {
+			return errDefer
+		}
+		b, ok := reqBody(r, raw, over)
+		if !ok {
+			return errDefer
+		}
+		arr, isArr := b.Val("paths").([]any)
+		if !isArr {
+			httpx.Error(w, r, 400, "paths array is required")
+			return nil
+		}
+		paths := make([]string, len(arr))
+		for i, v := range arr {
+			p, ok := v.(string)
+			if !ok {
+				return errDefer
+			}
+			paths[i] = p
+		}
+		_, g, err := s.gitWorkspace(w, r, db)
+		if err != nil || g == nil {
+			return err
+		}
+		if err := fn(g, paths); err != nil {
+			return fail(w, r, prefix, err)
+		}
+		httpx.JSON(w, r, 200, obj("success", true))
+		return nil
+	}
+}
+
+func (s *Service) gitSimple(prefix string, fn func(*git) error) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		db := s.db("remote_hosts")
+		if db == nil {
+			return errDefer
+		}
+		_, g, err := s.gitWorkspace(w, r, db)
+		if err != nil || g == nil {
+			return err
+		}
+		if err := fn(g); err != nil {
+			return fail(w, r, prefix, err)
+		}
+		httpx.JSON(w, r, 200, obj("success", true))
+		return nil
+	}
+}
+
+// ---- diff, log ----------------------------------------------------------------
+
+func (s *Service) gitDiff(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	file, _, rep := qone(q, "path")
+	if rep {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	d, err := g.diff(file, qtrue(q, "staged"))
+	if err != nil {
+		return fail(w, r, "Failed to get git diff: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("diff", d))
+	return nil
+}
+
+func (s *Service) gitDiffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	st, err := g.diffStats()
+	if err != nil {
+		return fail(w, r, "Failed to get git diff stats: ", err)
+	}
+	httpx.JSON(w, r, 200, st)
+	return nil
+}
+
+func (s *Service) gitCommit(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	msg, isStr := b.Val("message").(string)
+	if !isStr || msg == "" {
+		httpx.Error(w, r, 400, "Commit message is required")
+		return nil
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if _, err := g.run("commit", "-m", msg); err != nil {
+		return fail(w, r, "", err)
+	}
+	log, err := g.log("1", "0")
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	if len(log) == 0 {
+		return errDefer // res.json(undefined); not reachable after a commit
+	}
+	httpx.JSON(w, r, 200, log[0])
+	return nil
+}
+
+func (s *Service) gitLog(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	limit, has, rep := qone(q, "limit")
+	if rep {
+		return errDefer
+	}
+	if !has {
+		limit = "50"
+	}
+	skip, has, rep := qone(q, "skip")
+	if rep {
+		return errDefer
+	}
+	if !has {
+		skip = "0"
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	commits, err := g.log(jsNum(jsParseInt(limit)), jsNum(jsParseInt(skip)))
+	if err != nil {
+		return fail(w, r, "Failed to get git log: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("commits", commits))
+	return nil
+}
+
+func (s *Service) gitCommitDetail(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	hash := router.Param(r, "hash")
+	if strings.HasPrefix(hash, "-") {
+		// NODE-BUG (security): the hash reaches `git log` as an argument.
+		httpx.Error(w, r, 500, "Failed to get commit detail: Invalid commit hash")
+		return nil
+	}
+	d, err := g.commitDetail(hash)
+	if err != nil {
+		return fail(w, r, "Failed to get commit detail: ", err)
+	}
+	httpx.JSON(w, r, 200, d)
+	return nil
+}
+
+// ---- branches, remotes ----------------------------------------------------------
+
+func (s *Service) gitBranches(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	bs, err := g.branches()
+	if err != nil {
+		return fail(w, r, "Failed to get git branches: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("branches", bs))
+	return nil
+}
+
+// branchOp is checkout/create-branch/delete-branch: a required string field
+// (400 'Branch name is required'), then one git command.
+func (s *Service) branchOp(field string, args func(b *jsonx.Object, name string) []string) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+		db := s.db("remote_hosts")
+		if db == nil {
+			return errDefer
+		}
+		b, ok := reqBody(r, raw, over)
+		if !ok {
+			return errDefer
+		}
+		name, isStr := b.Val(field).(string)
+		if !isStr || name == "" {
+			httpx.Error(w, r, 400, "Branch name is required")
+			return nil
+		}
+		_, g, err := s.gitWorkspace(w, r, db)
+		if err != nil || g == nil {
+			return err
+		}
+		if err := optionLike(name); err != nil {
+			return fail(w, r, "", err)
+		}
+		if _, err := g.run(args(b, name)...); err != nil {
+			return fail(w, r, "", err)
+		}
+		httpx.JSON(w, r, 200, obj("success", true))
+		return nil
+	}
+}
+
+func (s *Service) gitCheckout(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.branchOp("branch", func(_ *jsonx.Object, n string) []string { return []string{"checkout", n} })(w, r, raw, over)
+}
+
+func (s *Service) gitCreateBranch(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.branchOp("name", func(b *jsonx.Object, n string) []string {
+		if flag(b, "checkout", true) {
+			return []string{"checkout", "-b", n}
+		}
+		return []string{"branch", n}
+	})(w, r, raw, over)
+}
+
+func (s *Service) gitDeleteBranch(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.branchOp("name", func(b *jsonx.Object, n string) []string {
+		if flag(b, "force", false) {
+			return []string{"branch", "-D", n}
+		}
+		return []string{"branch", "-d", n}
+	})(w, r, raw, over)
+}
+
+func (s *Service) gitRemotes(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	rs, err := g.remotes()
+	if err != nil {
+		return fail(w, r, "Failed to get git remotes: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("remotes", rs))
+	return nil
+}
+
+// ---- push, pull, fetch ------------------------------------------------------------
+
+// remoteOp is push/pull/fetch: optional remote (and branch) fields, then one
+// git command.
+func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, over bool, build func(b *jsonx.Object, remote, branch string) []string, withBranch bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	remote, ok1 := optStr(b, "remote")
+	branch, ok2 := "", true
+	if withBranch {
+		branch, ok2 = optStr(b, "branch")
+	}
+	if !ok1 || !ok2 {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if err := optionLike(remote, branch); err != nil {
+		return fail(w, r, "", err)
+	}
+	if _, err := g.run(build(b, remote, branch)...); err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+func appendIf(args []string, vs ...string) []string {
+	for _, v := range vs {
+		if v != "" {
+			args = append(args, v)
+		}
+	}
+	return args
+}
+
+func (s *Service) gitPush(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.remoteOp(w, r, raw, over, func(b *jsonx.Object, remote, branch string) []string {
+		args := []string{"push"}
+		if flag(b, "setUpstream", false) {
+			args = append(args, "-u")
+		}
+		return appendIf(args, remote, branch)
+	}, true)
+}
+
+func (s *Service) gitPull(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.remoteOp(w, r, raw, over, func(_ *jsonx.Object, remote, branch string) []string {
+		return appendIf([]string{"pull"}, remote, branch)
+	}, true)
+}
+
+func (s *Service) gitFetch(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	return s.remoteOp(w, r, raw, over, func(b *jsonx.Object, remote, _ string) []string {
+		args := []string{"fetch"}
+		if flag(b, "prune", false) {
+			args = append(args, "--prune")
+		}
+		if remote != "" {
+			return append(args, remote)
+		}
+		return append(args, "--all")
+	}, false)
+}
+
+// ---- stash ----------------------------------------------------------------------------
+
+func (s *Service) gitStashes(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	list, err := g.stashes()
+	if err != nil {
+		return fail(w, r, "Failed to get stashes: ", err)
+	}
+	httpx.JSON(w, r, 200, obj("stashes", list))
+	return nil
+}
+
+func (s *Service) gitStashPush(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	msg, ok := optStr(b, "message")
+	if !ok {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	args := []string{"stash", "push"}
+	if msg != "" {
+		args = append(args, "-m", msg)
+	}
+	if _, err := g.run(args...); err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+func (s *Service) gitStashIndex(op, _ string) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+		db := s.db("remote_hosts")
+		if db == nil {
+			return errDefer
+		}
+		b, ok := reqBody(r, raw, over)
+		if !ok {
+			return errDefer
+		}
+		_, g, err := s.gitWorkspace(w, r, db)
+		if err != nil || g == nil {
+			return err
+		}
+		args := []string{"stash", op}
+		if b.Has("index") {
+			// `stash@{${index}}`: String() of whatever JSON value came in.
+			args = append(args, "stash@{"+jsonx.ToString(b.Val("index"))+"}")
+		}
+		if _, err := g.run(args...); err != nil {
+			return fail(w, r, "", err)
+		}
+		httpx.JSON(w, r, 200, obj("success", true))
+		return nil
+	}
+}
+
+// ---- worktrees ----------------------------------------------------------------------
+
+func (s *Service) worktrees(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	list, err := g.worktrees()
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("worktrees", list))
+	return nil
+}
+
+// nodeDirname is path.dirname for a workspace path: trailing separators do
+// not count, and the parent is not otherwise normalized (path.join does that
+// next).
+func nodeDirname(p string) string {
+	trimmed := strings.TrimRight(p, string(filepath.Separator)+"/")
+	if trimmed == "" || trimmed == filepath.VolumeName(p) {
+		return p
+	}
+	return filepath.Dir(trimmed)
+}
+
+func (s *Service) createWorktree(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	if !jsonx.Truthy(b.Val("branch")) {
+		httpx.Error(w, r, 400, "Branch name is required")
+		return nil
+	}
+	branch, isStr := b.Val("branch").(string)
+	target, ok := optStr(b, "path")
+	if !isStr || !ok {
+		return errDefer
+	}
+	// worktrunk and the dependency setup (on unless runSetup is falsy) are
+	// Node's.
+	if flag(b, "useWorktrunk", false) || flag(b, "runSetup", true) {
+		return errDefer
+	}
+	createBranch := flag(b, "createBranch", true)
+	ws, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	final := target
+	if final == "" {
+		final = filepath.Join(nodeDirname(ws.Path()), strings.ReplaceAll(branch, "/", "-"))
+	}
+	if err := optionLike(branch, final); err != nil {
+		return fail(w, r, "", err)
+	}
+	args := []string{"worktree", "add"}
+	if createBranch {
+		args = append(args, "-b", branch, final)
+	} else {
+		args = append(args, final, branch)
+	}
+	if _, err := g.run(args...); err != nil {
+		return fail(w, r, "", err)
+	}
+	now := nowISO()
+	nw, err := insertWorkspace(r.Context(), db, newWorkspace{
+		path: final, name: ws.Name() + " (" + branch + ")", isTemporary: false, showInList: true,
+		isWorktree: true, parentID: ws.ID(), worktreeBranch: branch, createdAt: now, updatedAt: now,
+	})
+	if err != nil {
+		return err
+	}
+	// Other windows learn about it the same way as POST /api/workspaces.
+	s.effect("workspace_created", nw.obj)
+	httpx.JSON(w, r, 200, obj("workspace", nw.obj, "worktreePath", final, "branch", branch, "setupResult", nil))
+	return nil
+}
+
+func (s *Service) deleteWorktree(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts", "chat_threads")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	if !jsonx.Truthy(b.Val("worktreePath")) {
+		httpx.Error(w, r, 400, "Worktree path is required")
+		return nil
+	}
+	wtPath, isStr := b.Val("worktreePath").(string)
+	if !isStr {
+		return errDefer
+	}
+	ws, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	ctx := r.Context()
+	// The entry Node removes: the newest row of getAllWorkspaces({
+	// includeHiddenTemporary, includeWorktrees, includeArchived }) — every
+	// row — with this path and parent.
+	var entry *workspace
+	if flag(b, "deleteWorkspace", true) {
+		entry, err = queryOne(ctx, db, `"path" = ? AND "parent_workspace_id" = ? ORDER BY "created_at" DESC`, wtPath, ws.ID())
+		if err != nil {
+			return err
+		}
+		if entry != nil {
+			n, err := threadCount(ctx, db, entry.ID())
+			if err != nil {
+				return err
+			}
+			if removesFolder(entry, n) {
+				return errDefer
+			}
+		}
+	}
+	if err := optionLike(wtPath); err != nil {
+		return fail(w, r, "", err)
+	}
+	if err := g.deleteWorktree(wtPath, flag(b, "force", false)); err != nil {
+		return fail(w, r, "", err)
+	}
+	if entry != nil {
+		deleted, err := deleteRow(ctx, db, entry.ID())
+		if err != nil {
+			return err
+		}
+		if deleted {
+			s.effect("workspace_deleted", obj("id", entry.ID()))
+		}
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+// ---- rebase, conflicts ------------------------------------------------------------------
+
+func (s *Service) rebaseStatus(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	in := g.rebaseInProgress()
+	var progress any
+	if in {
+		progress = g.rebaseProgress()
+	}
+	httpx.JSON(w, r, 200, obj("inProgress", in, "progress", progress))
+	return nil
+}
+
+func (s *Service) rebaseStart(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	onto, ok := optStr(b, "onto")
+	if !ok {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if onto == "" {
+		remote, err := g.defaultRemote()
+		if err != nil {
+			return fail(w, r, "", err)
+		}
+		def := ""
+		if remote != "" {
+			if def, err = g.remoteDefaultBranch(remote); err != nil {
+				return fail(w, r, "", err)
+			}
+		}
+		onto = "origin/main"
+		if remote != "" && def != "" {
+			onto = remote + "/" + def
+		}
+		if remote != "" {
+			if _, err := g.run("fetch", remote); err != nil {
+				return fail(w, r, "", err)
+			}
+		}
+	} else if err := optionLike(onto); err != nil {
+		return fail(w, r, "", err)
+	}
+	res, err := g.rebaseResult("hasConflicts", "rebase", onto)
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, res)
+	return nil
+}
+
+func (s *Service) rebaseContinue(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	res, err := g.rebaseResult("hasMoreConflicts", "rebase", "--continue")
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, res)
+	return nil
+}
+
+func (s *Service) rebaseAbort(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	if _, err := g.run("rebase", "--abort"); err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+func (s *Service) conflicts(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	_, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	list, err := g.conflicts()
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("conflicts", list))
+	return nil
+}
+
+func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	ws, g, err := s.gitWorkspace(w, r, db)
+	if err != nil || g == nil {
+		return err
+	}
+	filePath, ok1 := b.Val("filePath").(string)
+	content, ok2 := b.Val("content").(string)
+	if filePath == "" || !ok1 || !ok2 {
+		httpx.Error(w, r, 400, "filePath and content are required")
+		return nil
+	}
+	// The path comes from the client and the tree from a git checkout
+	// (which can carry symlinks): it must land inside the repository.
+	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside || isRoot(ws.Path(), full) {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if err := os.WriteFile(full, []byte(content), 0o666); err != nil {
+		httpx.Error(w, r, 500, nodeErr(err, "open", full))
+		return nil
+	}
+	if _, err := g.run("add", "--", filePath); err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+// ---- worktree cleanup -----------------------------------------------------------------------
+
+func (s *Service) cleanup(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db("remote_hosts", "chat_threads")
+	if db == nil {
+		return errDefer
+	}
+	b, ok := reqBody(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	ws, err := s.lookup(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	if !ws.IsWorktree() || ws.ParentID() == "" {
+		httpx.Error(w, r, 400, "Workspace is not a worktree")
+		return nil
+	}
+	ctx := r.Context()
+	id := ws.ID()
+	switch b.Val("action") {
+	case "keep":
+		if _, err := updateRow(ctx, db, id, []string{"pr_number", "pr_url", "pr_state", "pr_base_branch"}, []any{nil, nil, nil, nil}); err != nil {
+			return err
+		}
+		httpx.JSON(w, r, 200, obj("success", true, "action", "keep"))
+		return nil
+	case "delete":
+	case "archive":
+		// Deletes the worktree's threads and their ACP sessions: Node's.
+		return errDefer
+	default:
+		httpx.Error(w, r, 400, "Invalid action. Must be keep, delete, or archive")
+		return nil
+	}
+	parent, err := byID(ctx, db, ws.ParentID())
+	if err != nil {
+		return err
+	}
+	n, err := threadCount(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	if removesFolder(ws, n) {
+		return errDefer
+	}
+	if parent != nil {
+		ok, err := local(ctx, db, parent)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errDefer
+		}
+		// Failures (including a parent folder that is gone) are ignored, as
+		// in Node.
+		g := &git{cwd: parent.Path()}
+		if optionLike(ws.Path()) == nil {
+			g.deleteWorktree(ws.Path(), true) //nolint:errcheck
+		}
+	}
+	deleted, err := deleteRow(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		s.effect("workspace_deleted", obj("id", id))
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "action", "delete"))
+	return nil
+}

@@ -1,0 +1,42 @@
+save expired: 200 {"success":true}
+status refresh: 200 {"authenticated":true,"tokenValid":true}
+status refresh req: POST /platform.claude.com/v1/oauth/token [content-type=application/json user-agent=claude-cli/V (external, cli)] {"grant_type":"refresh_token","refresh_token":"ct-r1","client_id":"9d1c250a-e61b-44d9-88ed-5944d1962f5e"}
+token file: {"access_token":"ct-a2","refresh_token":"ct-r2","expires_in":3600,"expires_at":MS,"token_type":"Bearer","scope":"user:inference user:profile","account_uuid":"acct-1"}
+profile: 200 {"email":"ct@example.invalid","name":"CT User"}
+profile req: GET /api.anthropic.com/api/oauth/profile [anthropic-beta=oauth-2025-04-20 authorization=Bearer ct-a2 content-type=application/json user-agent=claude-cli/V (external, cli)]
+profile 500: 200 {}
+quota: 200 {"fiveHour":{"utilization":13,"resetsAt":"2026-01-02T03:04:05Z"},"sevenDay":{"utilization":40,"resetsAt":null},"subscriptionType":null,"extraUsage":{"isEnabled":true,"monthlyLimit":100,"usedCredits":3.5,"utilization":3.5,"currency":"USD"}}
+quota req: GET /api.anthropic.com/api/oauth/usage [anthropic-beta=oauth-2025-04-20 authorization=Bearer ct-a2 content-type=application/json user-agent=claude-cli/V (external, cli)]
+quota 429: 200 {"fiveHour":{"utilization":1},"subscriptionType":null}
+quota 429 hits: 5
+quota cli: 200 {"fiveHour":{"utilization":13,"resetsAt":"2026-01-02T03:04:05Z"},"sevenDay":{"utilization":40,"resetsAt":null},"subscriptionType":"max","extraUsage":{"isEnabled":true,"monthlyLimit":100,"usedCredits":3.5,"utilization":3.5,"currency":"USD"}}
+quota cli req: GET /api.anthropic.com/api/oauth/usage [anthropic-beta=oauth-2025-04-20 authorization=Bearer cli-tok content-type=application/json user-agent=claude-cli/V (external, cli)]
+quota cli expired: 200 {"fiveHour":{"utilization":13,"resetsAt":"2026-01-02T03:04:05Z"},"sevenDay":{"utilization":40,"resetsAt":null},"subscriptionType":null,"extraUsage":{"isEnabled":true,"monthlyLimit":100,"usedCredits":3.5,"utilization":3.5,"currency":"USD"}}
+quota cli expired req: GET /api.anthropic.com/api/oauth/usage [anthropic-beta=oauth-2025-04-20 authorization=Bearer ct-a2 content-type=application/json user-agent=claude-cli/V (external, cli)]
+sub models fetch: 200 [claude-ct-a claude-ct-b claude-ct-c] claude-ct-a=CT A,claude-ct-b=claude-ct-b,claude-ct-c=CT C
+sub models req: GET /api.anthropic.com/v1/models?limit=1000 [anthropic-beta=oauth-2025-04-20 anthropic-version=2023-06-01 authorization=Bearer ct-a2 content-type=application/json user-agent=claude-cli/V (external, cli)]
+sub models req: GET /api.anthropic.com/v1/models?limit=1000&after_id=claude+ct%2Fb%2B [anthropic-beta=oauth-2025-04-20 anthropic-version=2023-06-01 authorization=Bearer ct-a2 content-type=application/json user-agent=claude-cli/V (external, cli)]
+status bad refresh: 200 {"authenticated":true,"tokenValid":false}
+status bad refresh req: POST /platform.claude.com/v1/oauth/token [content-type=application/json user-agent=claude-cli/V (external, cli)] {"grant_type":"refresh_token","refresh_token":"ct-bad","client_id":"9d1c250a-e61b-44d9-88ed-5944d1962f5e"}
+status after bad refresh: 200 {"authenticated":false,"tokenValid":false}
+token file after bad refresh: missing
+profile signed out: 200 {}
+copilot save no username: 200 {"id":"ct-gh-user","username":"ct-gh-user","avatar":"https://example.invalid/u.png"}
+copilot save req: GET /api.github.com/user [authorization=token gho_ct_user sec-fetch-dest=empty sec-fetch-site=none user-agent=GitHubCopilotChat/0.26.7]
+copilot save bad token: 500 {"error":"Failed to save token"}
+copilot save bad req: GET /api.github.com/user [authorization=token gho_wrong sec-fetch-dest=empty sec-fetch-site=none user-agent=GitHubCopilotChat/0.26.7]
+copilot account: {"avatar":"https://example.invalid/u.png","id":"ct-gh-user","username":"ct-gh-user"}
+copilot token file: gho_ct_user
+copilot models fetch: 200 [gpt-ct-2 gated model cat] gpt-ct-2=GPT CT,gated model=Gated,cat=Cat
+copilot models req: GET /api.github.com/copilot_internal/v2/token [authorization=token gho_ct_user content-type=application/json editor-plugin-version=copilot-chat/0.26.7 editor-version=vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]
+copilot models req: GET /api.githubcopilot.com/models [authorization=Bearer cop-tok copilot-integration-id=vscode-chat editor-plugin-version=copilot-chat/0.26.7, copilot-chat/0.26.7 editor-version=vscode/1.104.1, vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]
+copilot models req: POST /api.githubcopilot.com/models/gated%20model/policy [authorization=Bearer cop-tok content-type=application/json copilot-integration-id=vscode-chat editor-plugin-version=copilot-chat/0.26.7, copilot-chat/0.26.7 editor-version=vscode/1.104.1, vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7] {"state":"enabled"}
+copilot models req: GET /api.githubcopilot.com/models [authorization=Bearer cop-tok copilot-integration-id=vscode-chat editor-plugin-version=copilot-chat/0.26.7, copilot-chat/0.26.7 editor-version=vscode/1.104.1, vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]
+copilot models fetch again: 200 [gpt-ct-2 gated model cat]
+copilot models again req: GET /api.githubcopilot.com/models [authorization=Bearer cop-tok copilot-integration-id=vscode-chat editor-plugin-version=copilot-chat/0.26.7, copilot-chat/0.26.7 editor-version=vscode/1.104.1, vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]
+copilot 401 fetch: 500 {"error":"Failed to fetch provider models: Failed to get Copilot models"}
+copilot 401 req: GET /api.github.com/copilot_internal/v2/token [authorization=token gho_401 content-type=application/json editor-plugin-version=copilot-chat/0.26.7 editor-version=vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]
+copilot 401 account: map[]
+copilot none provider account: <nil>
+copilot none fetch: 200 [gpt-ct-2 gated model cat]
+copilot none req: GET /api.githubcopilot.com/models [authorization=Bearer cop-tok copilot-integration-id=vscode-chat editor-plugin-version=copilot-chat/0.26.7, copilot-chat/0.26.7 editor-version=vscode/1.104.1, vscode/1.104.1 user-agent=GitHubCopilotChat/0.26.7]

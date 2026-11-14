@@ -1,0 +1,14 @@
+resolve-ai string context: 200 {"filePath":"a.txt","resolvedContent":"a merged","explanation":"Took main.  trailing","confidence":"low"}
+prompt a (no context): max_tokens=8000 "Resolve this merge conflict in file: a.txt\n\n\nContext:\n- Branch: unknown\n- Target: main\n\n\n\n\n=== OURS VERSION (current branch) ===\nmain side\n\n\n=== THEIRS VERSION (incoming changes) ===\nfeature side\n\n\n\n\n=== FILE WITH CONFLICT MARKERS ===\n<<<<<<< HEAD\nmain side\n=======\nfeature side\n>>>>>>> <hash> (feature work)\n\n\nPlease resolve this conflict and output the complete resolved file content."
+a.txt after: "a merged"
+resolve-all-ai: 200 {"results":[{"filePath":"b.txt","resolvedContent":"<<<<<<< HEAD\nmain side\n=======\nfeature side\n>>>>>>> <hash> (feature work)\n","explanation":"Failed to resolve: ct-b63 refused","confidence":"low"},{"filePath":"c.txt","resolvedContent":"c only, no explanation","explanation":"AI resolved the conflict","confidence":"medium"}]}
+prompt b.txt: max_tokens=8000 "Resolve this merge conflict in file: b.txt\n\n\nContext:\n- Branch: unknown\n- Target: dev\n- PR Title: ct title\n\n\n\n=== OURS VERSION (current branch) ===\nmain side\n\n\n=== THEIRS VERSION (incoming changes) ===\nfeature side\n\n\n\n\n=== FILE WITH CONFLICT MARKERS ===\n<<<<<<< HEAD\nmain side\n=======\nfeature side\n>>>>>>> <hash> (feature work)\n\n\nPlease resolve this conflict and output the complete resolved file content."
+b.txt after: "<<<<<<< HEAD\nmain side\n=======\nfeature side\n>>>>>>> <hash> (feature work)\n"
+prompt c.txt: max_tokens=8000 "Resolve this merge conflict in file: c.txt\n\n\nContext:\n- Branch: unknown\n- Target: dev\n- PR Title: ct title\n\n\n\n=== OURS VERSION (current branch) ===\nmain side\n\n\n=== THEIRS VERSION (incoming changes) ===\nfeature side\n\n\n\n\n=== FILE WITH CONFLICT MARKERS ===\n<<<<<<< HEAD\nmain side\n=======\nfeature side\n>>>>>>> <hash> (feature work)\n\n\nPlease resolve this conflict and output the complete resolved file content."
+c.txt after: "c only, no explanation"
+conflicts after: 1
+resolve-ai none left: 404 {"error":"Conflict not found for the specified file"}
+resolve-ai non-string: 404 {"error":"Conflict not found for the specified file"}
+resolve-all-ai bad workspace: 404 {"error":"Workspace not found"}
+commit message: 200 {"message":"feat: add big file"}
+commit prompt: units=8088 head="Generate a conventional commit message for these staged changes:\n\n" tail="\n\n... (diff truncated)"

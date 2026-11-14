@@ -1,0 +1,6 @@
+{
+  "error": {
+    "name": "AI_MessageConversionError",
+    "message": "Unsupported role: tool"
+  }
+}

@@ -73,6 +73,9 @@ export interface AppshotCaptureResult {
 function resolveHelperBinary(): string | null {
     const candidates: string[] = [];
 
+    // Contract tests stand a fake daemon in for the helper.
+    if (process.env.ALMA_TEST_COMPUTER_USE_HELPER) candidates.push(process.env.ALMA_TEST_COMPUTER_USE_HELPER);
+
     // Packaged app (electron-builder copies to Contents/Resources/...)
     if (process.resourcesPath) {
         candidates.push(path.join(process.resourcesPath, 'Alma Computer Use.app', 'Contents', 'MacOS', 'AlmaComputerUse'));
@@ -295,6 +298,16 @@ class ComputerUseManager {
 
     helperPath(): string | null {
         return resolveHelperBinary();
+    }
+
+    /**
+     * go-bridge(computer-use): connect, spawning the daemon when none answers
+     * (the daemon is multi-client), and say where its socket is. The Go
+     * server then opens a connection of its own to that socket.
+     */
+    async ensureDaemon(): Promise<string> {
+        await this.ensureConnected();
+        return this.socketPath;
     }
 
     async ping(): Promise<{ version: string; uptime_s: number; pong: boolean }> {

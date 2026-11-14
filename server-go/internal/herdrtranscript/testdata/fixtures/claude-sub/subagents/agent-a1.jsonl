@@ -1,0 +1,4 @@
+{"type":"user","uuid":"s1","isSidechain":true,"message":{"role":"user","content":"look for x"}}
+{"type":"assistant","uuid":"s2","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"found x"},{"type":"tool_use","id":"st1","name":"Grep","input":{"pattern":"x"}}]}}
+{"type":"user","uuid":"s3","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"st1","content":"x.go:1"}]}}
+{"type":"assistant","uuid":"s4","message":{"role":"assistant","content":[{"type":"text","text":"main chain line"}]}}

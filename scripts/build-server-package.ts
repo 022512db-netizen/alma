@@ -8,6 +8,7 @@
  *
  *   alma-server-<version>-linux-<arch>/
  *     bin/alma-server      launcher (symlink it into PATH)
+ *     go/alma-server       the Go server, in front of Node (server-go)
  *     runtime/node         Node.js
  *     lib/                 server.mjs, tui.mjs, node_modules/
  *     resources/           laid out like Electron's Resources dir
@@ -172,7 +173,18 @@ copy(path.join(root, 'electron/chrome-extension'), path.join(resources, 'chrome-
 for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
 copy(path.dirname(webDist), path.join(resources, 'web'));
 
+// The Go server (server-go's cmd/alma-server) in front of Node, which it
+// runs as its child. Pure Go (SQLite through WebAssembly): CGO_ENABLED=0.
+const goServer = path.join(stage, 'go', 'alma-server');
+fs.mkdirSync(path.dirname(goServer), { recursive: true });
+execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w', '-o', goServer, './cmd/alma-server'], {
+    cwd: path.join(root, 'server-go'),
+    env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch === 'x64' ? 'amd64' : 'arm64' },
+    stdio: 'inherit',
+});
+
 // Launcher: resolves symlinks so `ln -s …/bin/alma-server /usr/local/bin/` works.
+// The Go server starts first; ALMA_GO_SERVER=0 starts Node alone.
 const launcher = path.join(stage, 'bin', 'alma-server');
 fs.mkdirSync(path.dirname(launcher), { recursive: true });
 fs.writeFileSync(
@@ -181,6 +193,9 @@ fs.writeFileSync(
 set -e
 self=$(readlink -f "$0")
 root=$(dirname "$(dirname "$self")")
+if [ -x "$root/go/alma-server" ] && [ "\${ALMA_GO_SERVER:-}" != 0 ]; then
+    ALMA_NODE_BIN="$root/runtime/node" ALMA_NODE_SERVER="$root/lib/server.mjs" exec "$root/go/alma-server" "$@"
+fi
 exec "$root/runtime/node" "$root/lib/server.mjs" "$@"
 `,
     { mode: 0o755 }

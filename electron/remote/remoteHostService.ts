@@ -241,6 +241,17 @@ export function reportHostStatus(hostId: string, state: 'connected' | 'error', e
     markStatus(hostId, state === 'error' ? { state, error } : { state });
 }
 
+/**
+ * B57: the Go server runs POST /api/remote-hosts/:id/test and GET .../browse
+ * over the same ssh/ControlMaster flags, then replays here, in order, the
+ * markStatus calls its run made (and the info a test caches), so status
+ * transitions and their broadcasts stay in this one map.
+ */
+export function applyGoHostReport(hostId: string, marks: Array<Omit<RemoteHostStatus, 'checkedAt'>>, info?: RemoteHostInfo): void {
+    if (info) hostInfoCache.set(hostId, info);
+    for (const mark of marks) markStatus(hostId, mark);
+}
+
 export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
     return hostInfoCache.get(hostId);
 }

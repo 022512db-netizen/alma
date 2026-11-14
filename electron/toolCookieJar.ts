@@ -12,6 +12,7 @@
  * persisted to <userData>/tool-cookies.json (0600).
  */
 import { app } from 'electron';
+import type { Express, Request } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -67,6 +68,15 @@ class ToolCookieJar {
         } catch (e) {
             console.error('[ToolCookies] Failed to save:', e);
         }
+    }
+
+    /**
+     * Drops the in-memory jar: the next use reads tool-cookies.json again.
+     * The Go server owns the file when it serves /api/tool-cookies and calls
+     * this after each write (registerToolCookieGoBridge).
+     */
+    invalidate(): void {
+        this.cookies = null;
     }
 
     list(domain?: string): ToolCookie[] {
@@ -144,3 +154,16 @@ class ToolCookieJar {
 }
 
 export const toolCookieJar = new ToolCookieJar();
+
+/**
+ * go-bridge(tool-cookies): the Go server wrote tool-cookies.json; drop this
+ * process's copy so headless WebFetch sends the new cookies
+ * (server-go/PLAN.md "B13").
+ */
+export function registerToolCookieGoBridge(app: Express, authorized: (req: Request) => boolean, jar: Pick<ToolCookieJar, 'invalidate'> = toolCookieJar): void {
+    app.post('/__alma_go/tool-cookies', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        jar.invalidate();
+        res.json({ ok: true });
+    });
+}

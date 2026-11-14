@@ -1,0 +1,222 @@
+{
+  "mode": "generate",
+  "modelId": "deepseek-chat",
+  "settings": {
+    "apiKey": "ds-test",
+    "headers": {
+      "X-Trace": "1"
+    },
+    "baseURL": "https://proxy.example.com/ds/"
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Earlier question"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "old thought"
+          },
+          {
+            "type": "text",
+            "text": "Earlier answer"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather in Paris?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "need "
+          },
+          {
+            "type": "reasoning",
+            "text": "tool"
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "c1",
+            "toolName": "weather",
+            "input": {
+              "city": "Paris"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "c1",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 20
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "c2",
+            "toolName": "weather",
+            "output": {
+              "type": "execution-denied"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "c3",
+            "toolName": "weather",
+            "output": {
+              "type": "error-text",
+              "value": "oops"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "and "
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/a.png"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Lyon?"
+          }
+        ]
+      }
+    ],
+    "responseFormat": {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "seed": 7,
+    "topP": 0.9,
+    "frequencyPenalty": 0.1,
+    "presencePenalty": 0.2,
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        },
+        "strict": true
+      },
+      {
+        "type": "function",
+        "name": "noop",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "type": "provider",
+        "id": "openai.web_search",
+        "name": "web_search",
+        "args": {}
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "weather"
+    },
+    "providerOptions": {
+      "deepseek": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "reasoningEffort": "high"
+      }
+    }
+  },
+  "response": {
+    "headers": {
+      "x-request-id": "req-1"
+    },
+    "json": {
+      "id": "g1",
+      "object": "chat.completion",
+      "created": 1700000600,
+      "model": "deepseek-chat",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "{\"city\":\"Lyon\"}",
+            "reasoning_content": "checking",
+            "tool_calls": [
+              {
+                "id": "call_9",
+                "type": "function",
+                "function": {
+                  "name": "weather",
+                  "arguments": "{\"city\":\"Lyon\"}"
+                }
+              }
+            ]
+          },
+          "finish_reason": "tool_calls"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 50,
+        "completion_tokens": 10,
+        "total_tokens": 60,
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": null,
+        "extra_field": 1
+      }
+    }
+  }
+}

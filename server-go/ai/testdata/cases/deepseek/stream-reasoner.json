@@ -1,0 +1,68 @@
+{
+  "mode": "stream",
+  "modelId": "deepseek-reasoner",
+  "settings": {
+    "apiKey": "ds-test",
+    "headers": {
+      "X-Trace": "1"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Why is the sky blue?"
+          }
+        ]
+      }
+    ],
+    "topK": 4,
+    "temperature": 0.3,
+    "maxOutputTokens": 200,
+    "stopSequences": [
+      "END"
+    ],
+    "includeRawChunks": true
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"d1\", \"object\": \"chat.completi",
+      "on.chunk\", \"created\": 1700000500, \"model\": ",
+      "\"deepseek-reasoner\", \"choices\": [{\"index\": ",
+      "0, \"delta\": {\"role\": \"assistant\", \"content\"",
+      ": null, \"reasoning_content\": \"Rayleigh\"}, \"",
+      "finish_reason\": null}]}\n\ndata: {\"id\": \"d1\",",
+      " \"object\": \"chat.completion.chunk\", \"create",
+      "d\": 1700000500, \"model\": \"deepseek-reasoner",
+      "\", \"choices\": [{\"index\": 0, \"delta\": {\"reas",
+      "oning_content\": \" scattering.\"}, \"finish_re",
+      "ason\": null}]}\n\ndata: {\"id\": \"d1\", \"object\"",
+      ": \"chat.completion.chunk\", \"created\": 17000",
+      "00500, \"model\": \"deepseek-reasoner\", \"choic",
+      "es\": [{\"index\": 0, \"delta\": {\"content\": \"Be",
+      "cause of \"}, \"finish_reason\": null}]}\n\ndata",
+      ": {\"id\": \"d1\", \"object\": \"chat.completion.c",
+      "hunk\", \"created\": 1700000500, \"model\": \"dee",
+      "pseek-reasoner\", \"choices\": [{\"index\": 0, \"",
+      "delta\": {\"content\": \"Rayleigh scattering.\"}",
+      ", \"finish_reason\": null}]}\n\ndata: {\"id\": \"d",
+      "1\", \"object\": \"chat.completion.chunk\", \"cre",
+      "ated\": 1700000500, \"model\": \"deepseek-reaso",
+      "ner\", \"choices\": [{\"index\": 0, \"delta\": {},",
+      " \"finish_reason\": \"stop\"}], \"usage\": {\"prom",
+      "pt_tokens\": 20, \"completion_tokens\": 15, \"t",
+      "otal_tokens\": 35, \"prompt_cache_hit_tokens\"",
+      ": 8, \"prompt_cache_miss_tokens\": 12, \"promp",
+      "t_tokens_details\": {\"cached_tokens\": 8}, \"c",
+      "ompletion_tokens_details\": {\"reasoning_toke",
+      "ns\": 5}}}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

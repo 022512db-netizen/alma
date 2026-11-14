@@ -1,0 +1,16 @@
+{
+  "mode": "convert",
+  "messages": [
+    {
+      "id": "u",
+      "role": "user",
+      "parts": [
+        {
+          "type": "file",
+          "url": "not a url",
+          "mediaType": "image/png"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "error": {
+    "name": "AI_APICallError",
+    "message": "Invalid model",
+    "statusCode": 400,
+    "isRetryable": false
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+    }
+  ]
+}

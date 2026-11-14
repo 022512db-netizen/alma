@@ -1,0 +1,73 @@
+{
+  "mode": "generate",
+  "modelId": "s-1",
+  "settings": {
+    "name": "my-provider",
+    "baseURL": "https://structured.example.com",
+    "supportsStructuredOutputs": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.2,
+    "reasoning": "medium",
+    "responseFormat": {
+      "type": "json",
+      "name": "result",
+      "description": "The result",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "providerOptions": {
+      "my-provider": {
+        "strictJsonSchema": false,
+        "temperature": 0.9,
+        "custom_param": "a"
+      },
+      "myProvider": {
+        "top_k": 4,
+        "custom_param": "b"
+      },
+      "openai-compatible": {
+        "user": "legacy"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "g2",
+      "created": 1700000200,
+      "model": "s-1",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "{\"ok\":true}",
+            "reasoning": "r"
+          },
+          "finish_reason": "stop"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,845 @@
+{
+  "parts": [],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_x",
+          "toolName": "weather",
+          "input": {
+            "city": "Paris"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_y",
+          "toolName": "broken",
+          "input": {
+            "city": "Rome"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_z",
+          "toolName": "missing",
+          "input": {},
+          "dynamic": true,
+          "invalid": true,
+          "error": {
+            "name": "AI_NoSuchToolError",
+            "message": "Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+          }
+        },
+        {
+          "type": "tool-error",
+          "toolCallId": "call_z",
+          "toolName": "missing",
+          "input": {},
+          "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken.",
+          "dynamic": true
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_x",
+          "toolName": "weather",
+          "input": {
+            "city": "Paris"
+          },
+          "output": {
+            "temp": 3
+          },
+          "dynamic": false
+        },
+        {
+          "type": "tool-error",
+          "toolCallId": "call_y",
+          "toolName": "broken",
+          "input": {
+            "city": "Rome"
+          },
+          "error": {
+            "name": "Error",
+            "message": "bad"
+          },
+          "dynamic": false
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 11,
+        "inputTokenDetails": {
+          "noCacheTokens": 11,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 7,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 2
+        },
+        "totalTokens": 18,
+        "raw": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-g1",
+        "timestamp": "2024-03-25T09:06:41.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call_x",
+                "toolName": "weather",
+                "input": {
+                  "city": "Paris"
+                }
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_y",
+                "toolName": "broken",
+                "input": {
+                  "city": "Rome"
+                }
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_z",
+                "toolName": "missing",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_x",
+                "toolName": "weather",
+                "output": {
+                  "type": "json",
+                  "value": {
+                    "temp": 3
+                  }
+                }
+              },
+              {
+                "type": "tool-result",
+                "toolCallId": "call_y",
+                "toolName": "broken",
+                "output": {
+                  "type": "error-text",
+                  "value": "Error: bad"
+                }
+              },
+              {
+                "type": "tool-result",
+                "toolCallId": "call_z",
+                "toolName": "missing",
+                "output": {
+                  "type": "error-text",
+                  "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    },
+    {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "Done."
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 11,
+        "inputTokenDetails": {
+          "noCacheTokens": 11,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 7,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 2
+        },
+        "totalTokens": 18,
+        "raw": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-g2",
+        "timestamp": "2024-03-25T09:06:41.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Done."
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "stepNumber": 1,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "stop",
+    "rawFinishReason": "stop",
+    "usage": {
+      "inputTokens": 22,
+      "inputTokenDetails": {
+        "noCacheTokens": 22,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 14,
+      "outputTokenDetails": {
+        "textTokens": 10,
+        "reasoningTokens": 4
+      },
+      "totalTokens": 36
+    },
+    "totalUsage": {
+      "inputTokens": 22,
+      "inputTokenDetails": {
+        "noCacheTokens": 22,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 14,
+      "outputTokenDetails": {
+        "textTokens": 10,
+        "reasoningTokens": 4
+      },
+      "totalTokens": 36
+    },
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_y",
+        "toolName": "broken",
+        "input": {
+          "city": "Rome"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_z",
+        "toolName": "missing",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+        }
+      },
+      {
+        "type": "tool-error",
+        "toolCallId": "call_z",
+        "toolName": "missing",
+        "input": {},
+        "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken.",
+        "dynamic": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        },
+        "output": {
+          "temp": 3
+        },
+        "dynamic": false
+      },
+      {
+        "type": "tool-error",
+        "toolCallId": "call_y",
+        "toolName": "broken",
+        "input": {
+          "city": "Rome"
+        },
+        "error": {
+          "name": "Error",
+          "message": "bad"
+        },
+        "dynamic": false
+      },
+      {
+        "type": "text",
+        "text": "Done."
+      }
+    ],
+    "text": "Done.",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_y",
+        "toolName": "broken",
+        "input": {
+          "city": "Rome"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_z",
+        "toolName": "missing",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+        }
+      }
+    ],
+    "staticToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_y",
+        "toolName": "broken",
+        "input": {
+          "city": "Rome"
+        }
+      }
+    ],
+    "dynamicToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_z",
+        "toolName": "missing",
+        "input": {},
+        "dynamic": true,
+        "invalid": true,
+        "error": {
+          "name": "AI_NoSuchToolError",
+          "message": "Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+        }
+      }
+    ],
+    "toolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        },
+        "output": {
+          "temp": 3
+        },
+        "dynamic": false
+      }
+    ],
+    "staticToolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_x",
+        "toolName": "weather",
+        "input": {
+          "city": "Paris"
+        },
+        "output": {
+          "temp": 3
+        },
+        "dynamic": false
+      }
+    ],
+    "dynamicToolResults": [],
+    "responseMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_x",
+            "toolName": "weather",
+            "input": {
+              "city": "Paris"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_y",
+            "toolName": "broken",
+            "input": {
+              "city": "Rome"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_z",
+            "toolName": "missing",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_x",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 3
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_y",
+            "toolName": "broken",
+            "output": {
+              "type": "error-text",
+              "value": "Error: bad"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_z",
+            "toolName": "missing",
+            "output": {
+              "type": "error-text",
+              "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Done."
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-g2",
+      "timestamp": "2024-03-25T09:06:41.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        }
+      ]
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_x",
+            "toolName": "weather",
+            "input": {
+              "city": "Paris"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_y",
+            "toolName": "broken",
+            "input": {
+              "city": "Rome"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_z",
+            "toolName": "missing",
+            "input": {},
+            "dynamic": true,
+            "invalid": true,
+            "error": {
+              "name": "AI_NoSuchToolError",
+              "message": "Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+            }
+          },
+          {
+            "type": "tool-error",
+            "toolCallId": "call_z",
+            "toolName": "missing",
+            "input": {},
+            "error": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken.",
+            "dynamic": true
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_x",
+            "toolName": "weather",
+            "input": {
+              "city": "Paris"
+            },
+            "output": {
+              "temp": 3
+            },
+            "dynamic": false
+          },
+          {
+            "type": "tool-error",
+            "toolCallId": "call_y",
+            "toolName": "broken",
+            "input": {
+              "city": "Rome"
+            },
+            "error": {
+              "name": "Error",
+              "message": "bad"
+            },
+            "dynamic": false
+          }
+        ],
+        "finishReason": "tool-calls",
+        "rawFinishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 11,
+          "inputTokenDetails": {
+            "noCacheTokens": 11,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 7,
+          "outputTokenDetails": {
+            "textTokens": 5,
+            "reasoningTokens": 2
+          },
+          "totalTokens": 18,
+          "raw": {
+            "prompt_tokens": 11,
+            "completion_tokens": 7,
+            "total_tokens": 18,
+            "completion_tokens_details": {
+              "reasoning_tokens": 2
+            }
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-g1",
+          "timestamp": "2024-03-25T09:06:41.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_x",
+                  "toolName": "weather",
+                  "input": {
+                    "city": "Paris"
+                  }
+                },
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_y",
+                  "toolName": "broken",
+                  "input": {
+                    "city": "Rome"
+                  }
+                },
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_z",
+                  "toolName": "missing",
+                  "input": {}
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": [
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_x",
+                  "toolName": "weather",
+                  "output": {
+                    "type": "json",
+                    "value": {
+                      "temp": 3
+                    }
+                  }
+                },
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_y",
+                  "toolName": "broken",
+                  "output": {
+                    "type": "error-text",
+                    "value": "Error: bad"
+                  }
+                },
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_z",
+                  "toolName": "missing",
+                  "output": {
+                    "type": "error-text",
+                    "value": "AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      },
+      {
+        "callId": "call-test",
+        "stepNumber": 1,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": "Done."
+          }
+        ],
+        "finishReason": "stop",
+        "rawFinishReason": "stop",
+        "usage": {
+          "inputTokens": 11,
+          "inputTokenDetails": {
+            "noCacheTokens": 11,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 7,
+          "outputTokenDetails": {
+            "textTokens": 5,
+            "reasoningTokens": 2
+          },
+          "totalTokens": 18,
+          "raw": {
+            "prompt_tokens": 11,
+            "completion_tokens": 7,
+            "total_tokens": 18,
+            "completion_tokens_details": {
+              "reasoning_tokens": 2
+            }
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-g2",
+          "timestamp": "2024-03-25T09:06:41.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Done."
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "Done."
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 11,
+        "inputTokenDetails": {
+          "noCacheTokens": 11,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 7,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 2
+        },
+        "totalTokens": 18,
+        "raw": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-g2",
+        "timestamp": "2024-03-25T09:06:41.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Done."
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    },
+    "toolsContext": {}
+  },
+  "text": "Done.",
+  "totalUsage": {
+    "inputTokens": 22,
+    "inputTokenDetails": {
+      "noCacheTokens": 22,
+      "cacheReadTokens": 0
+    },
+    "outputTokens": 14,
+    "outputTokenDetails": {
+      "textTokens": 10,
+      "reasoningTokens": 4
+    },
+    "totalTokens": 36
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\"}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather?\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_x\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}},{\"id\":\"call_y\",\"type\":\"function\",\"function\":{\"name\":\"broken\",\"arguments\":\"{\\\"city\\\":\\\"Rome\\\"}\"}},{\"id\":\"call_z\",\"type\":\"function\",\"function\":{\"name\":\"missing\",\"arguments\":\"{}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_x\",\"content\":\"{\\\"temp\\\":3}\"},{\"role\":\"tool\",\"tool_call_id\":\"call_y\",\"content\":\"Error: bad\"},{\"role\":\"tool\",\"tool_call_id\":\"call_z\",\"content\":\"AI_NoSuchToolError: Model tried to call unavailable tool 'missing'. Available tools: weather, broken.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"broken\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\"}"
+    }
+  ]
+}

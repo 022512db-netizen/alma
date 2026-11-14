@@ -1,0 +1,42 @@
+{
+  "modelId": "m-1",
+  "settings": {
+    "name": "example",
+    "baseURL": "https://api.example.com/v1/",
+    "apiKey": "sk-test",
+    "headers": {
+      "X-Custom": "yes"
+    },
+    "transform": true,
+    "extractor": true
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      }
+    ],
+    "includeRawChunks": true
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"c5\", \"created\":",
+      " 1700000000, \"model\": \"m-1\", ",
+      "\"choices\": [{\"index\": 0, \"del",
+      "ta\": {\"content\": \"partial\"}, ",
+      "\"finish_reason\": null}], \"sys",
+      "tem_fingerprint\": \"fp_1\"}\n\nda",
+      "ta: {\"error\": {\"message\": \"ov",
+      "erloaded\", \"type\": \"server_er",
+      "ror\", \"param\": null, \"code\": ",
+      "529, \"extra\": \"dropped\"}}\n\nda",
+      "ta: [DONE]\n\n"
+    ]
+  }
+}

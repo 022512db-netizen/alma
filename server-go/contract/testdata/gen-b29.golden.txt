@@ -1,0 +1,13 @@
+notify while generating: 409 {"error":"Thread is generating"}
+notify blank: 400 {"error":"text required"}
+notify missing thread: 404 {"error":"Thread not found"}
+goal while generating: started=false condition="ct-b29 goal held" paused=false turnsEvaluated=0
+goal paused: started=false condition="ct-b29 goal held" paused=true turnsEvaluated=0
+goal edited: started=false condition="ct-b29 goal edited" paused=true turnsEvaluated=0
+goal blank: 400 {"error":"condition is required"}
+batch delete: deletedCount=1 deleted=["idle"] skipped=["held"]
+batch delete empty: 400 {"error":"threadIds or titlePattern is required"}
+idle thread after batch delete: 404
+notify while idle: ok=true messageId=true
+  last row: role="assistant" text="ct-b29 notice idle"
+goal cleared: "ct-b29 goal edited"

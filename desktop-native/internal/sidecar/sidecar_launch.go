@@ -42,6 +42,7 @@ type Launch struct {
 //
 //	runtime/node[.exe]  the Node runtime the native modules were built for
 //	lib/server.mjs      the headless server (pnpm build:server)
+//	go/alma-server[.exe] the Go server, in front of Node (server-go)
 //	lib/node_modules    its native and external modules
 //	resources/          bundled skills, the alma CLI, tts, vendor tools
 func BundleDir(exe string) string {
@@ -117,6 +118,12 @@ func resolveBundle(dir string) *Launch {
 			// caltool/CalTool.app (calendarDateSources.ts) and dev fallbacks.
 			"ALMA_APP_PATH=" + dir,
 		}
+		// The Go server (server-go's alma-server) answers in front of Node
+		// and runs it as its child; ALMA_GO_SERVER=0 starts Node alone.
+		if goServer := GoServerPath(dir); goServer != "" && os.Getenv("ALMA_GO_SERVER") != "0" {
+			env = append(env, "ALMA_NODE_BIN="+node, "ALMA_NODE_SERVER="+server)
+			return &Launch{Name: goServer, Env: env, Bundled: true, Source: "bundle (Go): " + dir}
+		}
 		return &Launch{Name: node, Args: []string{server}, Env: env, Bundled: true, Source: "bundle: " + dir}
 	}
 	for _, name := range []string{"alma-server", "alma-server.cmd"} {
@@ -125,4 +132,17 @@ func resolveBundle(dir string) *Launch {
 		}
 	}
 	return nil
+}
+
+// GoServerPath is the bundle's Go server, go/alma-server[.exe], or "" when
+// the bundle has none.
+func GoServerPath(dir string) string {
+	p := filepath.Join(dir, "go", "alma-server")
+	if runtime.GOOS == "windows" {
+		p += ".exe"
+	}
+	if isFile(p) {
+		return p
+	}
+	return ""
 }

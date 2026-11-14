@@ -1,0 +1,90 @@
+{
+  "modelId": "gpt-5",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "You are Alma."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.5,
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "tool",
+      "toolName": "weather"
+    },
+    "providerOptions": {
+      "openai": {
+        "store": false,
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "reasoningSummary": "auto",
+        "promptCacheKey": "thread-9",
+        "reasoningEffort": "minimal",
+        "serviceTier": "flex",
+        "textVerbosity": "low",
+        "parallelToolCalls": false,
+        "user": "u-1",
+        "metadata": {
+          "a": "b"
+        },
+        "safetyIdentifier": "sid",
+        "truncation": "auto",
+        "maxToolCalls": 3,
+        "promptCacheRetention": "24h",
+        "strictJsonSchema": true,
+        "unknownKey": 1
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "id": "msg_g",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      },
+      "service_tier": "flex"
+    }
+  }
+}

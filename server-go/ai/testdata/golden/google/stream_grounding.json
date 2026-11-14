@@ -1,0 +1,139 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "other",
+          "message": "The 'vertex_rag_store' tool is only supported with the Google Vertex provider and might not be supported or could behave unexpectedly with the current Google provider (google.generative-ai)."
+        },
+        {
+          "type": "other",
+          "message": "'sharedRequestType' and 'requestType' are Vertex AI options and are ignored with the current Google provider (google.generative-ai)."
+        }
+      ]
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "id-0",
+      "url": "https://a.example.com/x",
+      "title": "A"
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "id-1",
+      "url": "https://b.example.com/y"
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "Hello"
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "id-3",
+      "url": "https://maps.example.com/p",
+      "title": "Place"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": " there"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "."
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "STOP"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 3,
+          "noCache": 3,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 3,
+          "text": 3,
+          "reasoning": 0
+        },
+        "raw": {
+          "promptTokenCount": 3,
+          "candidatesTokenCount": 3,
+          "totalTokenCount": 6
+        }
+      },
+      "providerMetadata": {
+        "google": {
+          "promptFeedback": null,
+          "groundingMetadata": {
+            "groundingChunks": [
+              {
+                "web": {
+                  "uri": "https://a.example.com/x",
+                  "title": "A"
+                }
+              },
+              {
+                "maps": {
+                  "uri": "https://maps.example.com/p",
+                  "title": "Place",
+                  "placeId": "p1"
+                }
+              }
+            ]
+          },
+          "urlContextMetadata": {
+            "urlMetadata": [
+              {
+                "retrievedUrl": "https://u.example.com/",
+                "urlRetrievalStatus": "URL_RETRIEVAL_STATUS_SUCCESS"
+              }
+            ]
+          },
+          "safetyRatings": [
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "probability": "NEGLIGIBLE"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 3,
+            "candidatesTokenCount": 3,
+            "totalTokenCount": 6
+          },
+          "finishMessage": null,
+          "serviceTier": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Search\"}]}],\"tools\":[{\"googleSearch\":{}},{\"urlContext\":{}},{\"retrieval\":{\"vertex_rag_store\":{\"rag_resources\":{\"rag_corpus\":\"projects/p/corpora/c\"},\"similarity_top_k\":3}}}],\"toolConfig\":{\"retrievalConfig\":{\"latLng\":{\"latitude\":1.5,\"longitude\":2}}},\"serviceTier\":\"flex\"}"
+    }
+  ]
+}

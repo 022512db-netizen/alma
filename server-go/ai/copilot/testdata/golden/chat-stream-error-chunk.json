@@ -1,0 +1,62 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "claude-sonnet-4",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "txt-0"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "par"
+    },
+    {
+      "type": "error",
+      "error": "upstream exploded"
+    },
+    {
+      "type": "text-end",
+      "id": "txt-0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "error"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {},
+        "raw": {
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "total_tokens": null
+        }
+      },
+      "providerMetadata": {
+        "copilot": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"stream\":true}"
+    }
+  ]
+}

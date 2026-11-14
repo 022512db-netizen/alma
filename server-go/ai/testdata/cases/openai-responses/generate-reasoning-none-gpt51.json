@@ -1,0 +1,11 @@
+{
+  "modelId": "gpt-5.1",
+  "mode": "generate",
+  "options": {
+    "prompt": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}],
+    "temperature": 0.2,
+    "reasoning": "none",
+    "providerOptions": {"openai": {"serviceTier": "priority", "reasoningMode": "pro", "reasoningContext": "current_turn", "forceReasoning": true}}
+  },
+  "response": {"json": {"id": "resp_x", "created_at": 1741257740, "model": "gpt-4o", "output": [{"id": "msg_x", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok", "annotations": []}]}], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+}

@@ -1,0 +1,41 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "text": "a"
+    },
+    {
+      "type": "abort",
+      "reason": "AbortError: This operation was aborted"
+    }
+  ],
+  "steps": [],
+  "errors": [],
+  "abort": {
+    "steps": 0
+  },
+  "rejection": {
+    "name": "AbortError",
+    "message": "This operation was aborted"
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

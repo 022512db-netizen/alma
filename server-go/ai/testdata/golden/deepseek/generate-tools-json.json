@@ -1,0 +1,86 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "checking"
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_9",
+        "toolName": "weather",
+        "input": "{\"city\":\"Lyon\"}"
+      },
+      {
+        "type": "text",
+        "text": "{\"city\":\"Lyon\"}"
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "tool_calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 50,
+        "noCache": 50,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 10,
+        "text": 10,
+        "reasoning": 0
+      },
+      "raw": {
+        "prompt_tokens": 50,
+        "completion_tokens": 10,
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": null,
+        "total_tokens": 60
+      }
+    },
+    "providerMetadata": {
+      "deepseek": {
+        "promptCacheHitTokens": 0,
+        "promptCacheMissTokens": null
+      }
+    },
+    "warnings": [
+      {
+        "type": "compatibility",
+        "feature": "responseFormat JSON schema",
+        "details": "JSON response schema is injected into the system message."
+      },
+      {
+        "type": "unsupported",
+        "feature": "user message part type: file"
+      },
+      {
+        "type": "unsupported",
+        "feature": "seed"
+      },
+      {
+        "type": "unsupported",
+        "feature": "provider-defined tool openai.web_search"
+      }
+    ],
+    "response": {
+      "id": "g1",
+      "timestamp": "2023-11-14T22:23:20.000Z",
+      "modelId": "deepseek-chat"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://proxy.example.com/ds/chat/completions",
+      "headers": {
+        "authorization": "Bearer ds-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/deepseek/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-trace": "1"
+      },
+      "body": "{\"model\":\"deepseek-chat\",\"top_p\":0.9,\"frequency_penalty\":0.1,\"presence_penalty\":0.2,\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"system\",\"content\":\"Return JSON that conforms to the following schema: {\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"city\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"city\\\"],\\\"additionalProperties\\\":false}\"},{\"role\":\"user\",\"content\":\"Earlier question\"},{\"role\":\"assistant\",\"content\":\"Earlier answer\"},{\"role\":\"user\",\"content\":\"Weather in Paris?\"},{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"{\\\"temp\\\":20}\"},{\"role\":\"tool\",\"tool_call_id\":\"c2\",\"content\":\"Tool call execution denied.\"},{\"role\":\"tool\",\"tool_call_id\":\"c3\",\"content\":\"oops\"},{\"role\":\"user\",\"content\":\"and Lyon?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}},\"strict\":true}},{\"type\":\"function\",\"function\":{\"name\":\"noop\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"weather\"}},\"thinking\":{\"type\":\"enabled\"},\"reasoning_effort\":\"high\"}"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+package workspaces
+
+import (
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+func TestFilesAbs(t *testing.T) {
+	reg := router.New("")
+	RegisterAbs(reg)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.ts")
+	if err := os.WriteFile(p, []byte("const x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	q := url.QueryEscape(p)
+
+	w, err := routetest.Do(t, reg, "GET", "/api/files-abs?path="+q, "")
+	if err != nil || w.Code != 200 {
+		t.Fatalf("content: %v %d %s", err, w.Code, w.Body)
+	}
+	want := `{"content":"const x = 1\n","language":"typescript","size":12,"tooLarge":false,"truncated":false,"path":` + strings.ReplaceAll(`"`+p+`"`, `\`, `\\`) + `}`
+	if w.Body.String() != want {
+		t.Fatalf("content body %s, want %s", w.Body, want)
+	}
+	o := routetest.Obj(t, reg, "GET", "/api/files-abs?path="+q+"&maxBytes=5", "", 200)
+	if o.Val("content") != "const" || o.Val("truncated") != true {
+		t.Fatalf("maxBytes: %v", o)
+	}
+	for _, target := range []string{"/api/files-abs", "/api/files-abs?path=rel.txt", "/api/files-abs?path=a&path=b", "/api/files-abs-binary?path="} {
+		if filepath.Separator == '\\' && strings.Contains(target, "rel.txt") {
+			continue
+		}
+		o := routetest.Obj(t, reg, "GET", target, "", 400)
+		if o.Val("error") != "Absolute file path is required" {
+			t.Fatalf("%s: %v", target, o)
+		}
+	}
+	missing := url.QueryEscape(filepath.Join(dir, "nope.txt"))
+	for _, route := range []string{"/api/files-abs", "/api/files-abs-binary"} {
+		o := routetest.Obj(t, reg, "GET", route+"?path="+missing, "", 404)
+		if o.Val("error") != "File not found" {
+			t.Fatalf("%s missing: %v", route, o)
+		}
+	}
+	// Directories, negative maxBytes and qs-bracketed keys are Node's.
+	for _, target := range []string{
+		"/api/files-abs?path=" + url.QueryEscape(dir),
+		"/api/files-abs?path=" + q + "&maxBytes=-1",
+		"/api/files-abs?path[a]=x&path=" + q,
+		"/api/files-abs-binary?path=" + url.QueryEscape(dir),
+	} {
+		if _, err := routetest.Do(t, reg, "GET", target, ""); !errors.Is(err, httpx.ErrDefer) {
+			t.Fatalf("%s: want defer, got %v", target, err)
+		}
+	}
+
+	png := filepath.Join(dir, "x.png")
+	if err := os.WriteFile(png, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pq := url.QueryEscape(png)
+	w, err = routetest.Do(t, reg, "GET", "/api/files-abs-binary?path="+pq, "")
+	if err != nil || w.Code != 200 || w.Body.String() != "0123456789" || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("binary: %v %d %q %v", err, w.Code, w.Body, w.Header())
+	}
+}

@@ -1,0 +1,28 @@
+{
+  "mode": "stream",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "bad"
+          }
+        ]
+      }
+    ],
+    "includeRawChunks": true,
+    "providerOptions": {
+      "google": {
+        "threshold": "BLOCK_ONLY_HIGH"
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"promptFeedback\": {\"blockReason\": \"SAFETY\", \"safetyRatings\": [{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\", \"probability\": \"HIGH\", \"blocked\": true}]}, \"usageMetadata\": {\"promptTokenCount\": 2, \"totalTokenCount\": 2}}\n\n",
+      "data: {\"candidates\": [{\"finishReason\": \"SAFETY\", \"finishMessage\": \"blocked\", \"safetyRatings\": [{\"category\": \"HARM_CATEGORY_DANGEROUS_CONTENT\", \"probability\": \"HIGH\", \"probabilityScore\": 0.9, \"severity\": \"HARM_SEVERITY_HIGH\", \"severityScore\": 0.8, \"blocked\": true}]}], \"promptFeedback\": {\"blockReason\": \"SAFETY\"}}\n\n"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+login > GET /discord.com/api/v10/gateway/bot [authorization=Bot ct-discord-token user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V]
+help > POST /discord.com/api/v10/channels/700/messages [authorization=Bot ct-discord-token content-type=application/json user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V] {"content":"👋 **Alma** here!\n\nSend me any message and I'll respond using AI.\n\n**Commands:**\n`/new [title]` - Start a new conversation\n`/stop` - Stop current generation\n`/model` - Show/switch current model","tts":false,"enforce_nonce":false}
+help > POST /discord.com/api/v10/channels/700/messages [authorization=Bot ct-discord-token content-type=application/json user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V] {"content":"👋 **Alma** here!\n\nSend me any message and I'll respond using AI.\n\n**Commands:**\n`/new [title]` - Start a new conversation\n`/stop` - Stop current generation\n`/model` - Show/switch current model","tts":false,"enforce_nonce":false}
+servers {"servers":[{"channels":[{"id":"700","name":"general","type":"text"}],"id":"800","memberCount":2,"name":"CT Guild"}]}
+servers > GET /discord.com/api/v10/users/@me/guilds [authorization=Bot ct-discord-token user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V]
+send {"messageId":"203","messageIds":["203"],"ok":true,"parts":1}
+send > POST /discord.com/api/v10/channels/700/messages [authorization=Bot ct-discord-token content-type=application/json user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V] {"content":"hello from the route","tts":false,"enforce_nonce":false}
+messages {"messages":[{"attachments":[],"author":"Owner","authorId":"901","content":"first","id":"50","timestamp":"2015-01-01T00:00:00.000Z"},{"attachments":[],"author":"Owner","authorId":"901","content":"second","id":"51","timestamp":"2015-01-01T00:00:00.000Z"}],"ok":true}
+messages > GET /discord.com/api/v10/channels/700/messages?limit=2 [authorization=Bot ct-discord-token user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V]
+reaction {"ok":true}
+reaction > PUT /discord.com/api/v10/channels/700/messages/100/reactions/%F0%9F%91%8D/@me [authorization=Bot ct-discord-token user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V]
+resume > POST /discord.com/api/v10/channels/700/messages [authorization=Bot ct-discord-token content-type=application/json user-agent=DiscordBot (https://discord.js.org, 2.6.0) discord.js/14.25.1 Node.js/V] {"content":"No active generation to stop.","tts":false,"enforce_nonce":false}
+gw 1 open /?v=10&encoding=json
+gw 1 > {"op":2,"d":{"token":"ct-discord-token","properties":{"browser":"@discordjs/ws 1.2.3","device":"@discordjs/ws 1.2.3","os":"OS"},"intents":38401,"compress":false,"shard":[0,1],"large_threshold":50,"presence":{"activities":[],"afk":false,"since":null,"status":"online"}}}
+gw 1 > {"op":3,"d":{"activities":[{"type":0,"name":"Alma"}],"afk":false,"since":null,"status":"online"}}
+gw 1 closed 4200
+gw 2 open /resume?v=10&encoding=json
+gw 2 > {"op":6,"d":{"token":"ct-discord-token","seq":3,"session_id":"ct-session"}}
+gw 2 closed 1000

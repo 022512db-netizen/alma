@@ -1,0 +1,57 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "ok",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_x"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 1,
+        "noCache": 1,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 1,
+        "text": 1,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_x"
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "resp_x",
+      "timestamp": "2025-03-06T10:42:20.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5.1\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"temperature\":0.2,\"service_tier\":\"priority\",\"reasoning\":{\"effort\":\"none\",\"mode\":\"pro\",\"context\":\"current_turn\"}}"
+    }
+  ]
+}

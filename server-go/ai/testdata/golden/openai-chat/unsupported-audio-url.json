@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_UnsupportedFunctionalityError",
+    "message": "'audio file parts with URLs' functionality not supported."
+  },
+  "requests": []
+}

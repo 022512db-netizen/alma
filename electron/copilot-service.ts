@@ -1,6 +1,7 @@
 import { app, net, safeStorage } from 'electron';
 import fs from 'fs';
 import path from 'path';
+import { authEndpoint, type GoBridgePost } from './auth-endpoint';
 
 // GitHub OAuth configuration for Copilot
 const CONFIG = {
@@ -132,11 +133,32 @@ class CopilotService {
     private modelsCacheTime: number = 0;
     private static readonly MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
     private migrationDone = false;
+    // go-bridge(copilot): when set, the Go server owns the account store,
+    // the Copilot token cache and the model cache (server-go/PLAN.md "B16").
+    private goPost: GoBridgePost | null = null;
 
     constructor() {
         this.headers = { ...CONFIG.DEFAULT_HEADERS };
         this.accountsDir = path.join(app.getPath('userData'), CONFIG.ACCOUNTS_DIR_NAME);
         this.legacyTokenFilePath = path.join(app.getPath('userData'), CONFIG.LEGACY_TOKEN_FILE_NAME);
+    }
+
+    /** Hand the account store to the Go server (ALMA_GO_COPILOT_URL). */
+    useGoServer(post: GoBridgePost): void {
+        this.goPost = post;
+        this.cachedCopilotTokens.clear();
+        this.cachedModels = null;
+    }
+
+    private async goCall<T>(op: string, extra?: Record<string, unknown>): Promise<T> {
+        const res = await this.goPost!({ op, ...extra });
+        if (res && typeof res.error === 'string') throw new CopilotServiceError(res.error);
+        return res?.value as T;
+    }
+
+    /** customHeaders for the bridge, with their key order. */
+    private static headerArgs(customHeaders?: Record<string, string>): Record<string, unknown> {
+        return customHeaders ? { customHeaders, headerOrder: Object.keys(customHeaders) } : {};
     }
 
     // =========================================================================
@@ -273,6 +295,7 @@ class CopilotService {
     }
 
     async getAccountMeta(accountId: string): Promise<CopilotAccountInfo | null> {
+        if (this.goPost) return this.goCall('getAccountMeta', { accountId });
         const metaPath = this.getAccountMetaPath(accountId);
         try {
             const data = await fs.promises.readFile(metaPath, 'utf8');
@@ -290,6 +313,7 @@ class CopilotService {
      * List all stored GitHub accounts.
      */
     async listAccounts(): Promise<CopilotAccountInfo[]> {
+        if (this.goPost) return this.goCall('listAccounts');
         await this.ensureAccountsDir();
         try {
             const files = await fs.promises.readdir(this.accountsDir);
@@ -315,6 +339,7 @@ class CopilotService {
      * Remove a specific account (token + metadata).
      */
     async removeAccount(accountId: string): Promise<void> {
+        if (this.goPost) return this.goCall('removeAccount', { accountId });
         this.cachedCopilotTokens.delete(accountId);
 
         const tokenPath = this.getAccountTokenPath(accountId);
@@ -336,6 +361,7 @@ class CopilotService {
      * Check if a specific account is authenticated (has a stored token).
      */
     async isAccountAuthenticated(accountId: string): Promise<boolean> {
+        if (this.goPost) return this.goCall('isAccountAuthenticated', { accountId });
         const tokenPath = this.getAccountTokenPath(accountId);
         try {
             await fs.promises.access(tokenPath);
@@ -366,7 +392,7 @@ class CopilotService {
     async getAuthMessage(customHeaders?: Record<string, string>): Promise<AuthResponse> {
         try {
             this.updateHeaders(customHeaders);
-            const response = await net.fetch(CONFIG.API_URLS.GITHUB_DEVICE_CODE, {
+            const response = await net.fetch(authEndpoint(CONFIG.API_URLS.GITHUB_DEVICE_CODE), {
                 method: 'POST',
                 headers: {
                     ...this.headers,
@@ -400,7 +426,7 @@ class CopilotService {
             await this.delay(currentDelay);
 
             try {
-                const response = await net.fetch(CONFIG.API_URLS.GITHUB_ACCESS_TOKEN, {
+                const response = await net.fetch(authEndpoint(CONFIG.API_URLS.GITHUB_ACCESS_TOKEN), {
                     method: 'POST',
                     headers: {
                         ...this.headers,
@@ -460,6 +486,7 @@ class CopilotService {
      * The accountId is the GitHub username.
      */
     async saveCopilotToken(accessToken: string, accountId?: string): Promise<CopilotAccountInfo> {
+        if (this.goPost) return this.goCall('saveCopilotToken', { accessToken, accountId: accountId || '' });
         try {
             // Get user info to determine the account ID
             const user = await this.getUser(accessToken);
@@ -485,6 +512,7 @@ class CopilotService {
      * native app runs the device flow itself and posts the result here).
      */
     async saveAccount(accessToken: string, user: UserResponse): Promise<CopilotAccountInfo> {
+        if (this.goPost) return this.goCall('saveAccount', { accessToken, login: user.login, avatar: user.avatar });
         const id = user.login;
         await this.ensureAccountsDir();
         await this.saveAccountToken(id, accessToken);
@@ -498,6 +526,7 @@ class CopilotService {
     // =========================================================================
 
     async isAuthenticated(): Promise<boolean> {
+        if (this.goPost) return this.goCall('isAuthenticated');
         await this.migrateLegacyToken();
         const accounts = await this.listAccounts();
         return accounts.length > 0;
@@ -512,6 +541,7 @@ class CopilotService {
      * If no accountId is provided, uses the first available account.
      */
     async getTokenForAccount(accountId: string, customHeaders?: Record<string, string>): Promise<CopilotTokenResponse> {
+        if (this.goPost) return this.goCall('getTokenForAccount', { accountId, ...CopilotService.headerArgs(customHeaders) });
         try {
             this.updateHeaders(customHeaders);
             const accessToken = await this.getAccountAccessToken(accountId);
@@ -529,7 +559,7 @@ class CopilotService {
                 }
             }
 
-            const response = await net.fetch(CONFIG.API_URLS.COPILOT_TOKEN, {
+            const response = await net.fetch(authEndpoint(CONFIG.API_URLS.COPILOT_TOKEN), {
                 method: 'GET',
                 headers: {
                     ...this.headers,
@@ -567,6 +597,7 @@ class CopilotService {
      * Prefer getTokenForAccount() with an explicit accountId.
      */
     async getToken(customHeaders?: Record<string, string>): Promise<CopilotTokenResponse> {
+        if (this.goPost) return this.goCall('getToken', CopilotService.headerArgs(customHeaders));
         await this.migrateLegacyToken();
         const accounts = await this.listAccounts();
         if (accounts.length === 0) {
@@ -581,7 +612,7 @@ class CopilotService {
 
     async getUser(accessToken: string): Promise<UserResponse> {
         try {
-            const response = await net.fetch(CONFIG.API_URLS.GITHUB_USER, {
+            const response = await net.fetch(authEndpoint(CONFIG.API_URLS.GITHUB_USER), {
                 method: 'GET',
                 headers: {
                     Connection: 'keep-alive',
@@ -618,6 +649,7 @@ class CopilotService {
      * Logout a specific account. If no accountId, removes all accounts (backward compat).
      */
     async logout(accountId?: string): Promise<void> {
+        if (this.goPost) return this.goCall('logout', { accountId: accountId || '' });
         try {
             if (accountId) {
                 await this.removeAccount(accountId);
@@ -643,6 +675,7 @@ class CopilotService {
      * Optionally specify an accountId to use a specific account's token.
      */
     async getModels(accountId?: string): Promise<CopilotModel[]> {
+        if (this.goPost) return this.goCall('getModels', { accountId: accountId || '' });
         const now = Date.now();
         // Never serve a cached empty list — an empty fetch result (transient API
         // hiccup or filter mismatch) must not blank out models for the whole TTL.
@@ -657,7 +690,7 @@ class CopilotService {
      * GET the raw model list from the Copilot API.
      */
     private async requestModelList(token: string): Promise<CopilotModelApiResponse[]> {
-        const response = await net.fetch(CONFIG.API_URLS.COPILOT_MODELS, {
+        const response = await net.fetch(authEndpoint(CONFIG.API_URLS.COPILOT_MODELS), {
             method: 'GET',
             headers: {
                 ...COPILOT_REQUEST_HEADERS,
@@ -680,7 +713,7 @@ class CopilotService {
      */
     private async enableModelPolicy(modelId: string, token: string): Promise<void> {
         try {
-            await net.fetch(`${CONFIG.API_URLS.COPILOT_MODELS}/${encodeURIComponent(modelId)}/policy`, {
+            await net.fetch(authEndpoint(`${CONFIG.API_URLS.COPILOT_MODELS}/${encodeURIComponent(modelId)}/policy`), {
                 method: 'POST',
                 headers: {
                     ...COPILOT_REQUEST_HEADERS,
@@ -699,6 +732,7 @@ class CopilotService {
      * Fetch fresh models from the API (bypasses cache, then repopulates it).
      */
     async fetchModels(accountId?: string): Promise<CopilotModel[]> {
+        if (this.goPost) return this.goCall('fetchModels', { accountId: accountId || '' });
         try {
             const copilotToken = accountId ? await this.getTokenForAccount(accountId) : await this.getToken();
 
@@ -761,6 +795,7 @@ class CopilotService {
      * Check if a model should use the Responses API.
      */
     async isModelUsingResponses(modelId: string): Promise<boolean> {
+        if (this.goPost) return this.goCall<boolean>('isModelUsingResponses', { modelId }).catch(() => false);
         try {
             const models = await this.getModels();
             const model = models.find(m => m.id === modelId);
@@ -774,6 +809,10 @@ class CopilotService {
      * Clear the models cache (call this after login/logout).
      */
     clearModelsCache(): void {
+        if (this.goPost) {
+            void this.goCall('clearModelsCache').catch(() => {});
+            return;
+        }
         this.cachedModels = null;
         this.modelsCacheTime = 0;
     }

@@ -1,0 +1,35 @@
+{
+  "mode": "generate",
+  "prompt": "Hi",
+  "system": "Be brief.",
+  "include": {
+    "requestMessages": true
+  },
+  "responses": [
+    {
+      "json": {
+        "id": "chatcmpl-g1",
+        "created": 1711357601,
+        "model": "gpt-4o-2024-08-06",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hello!"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      }
+    }
+  ]
+}

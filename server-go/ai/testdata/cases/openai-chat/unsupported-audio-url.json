@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "file",
+            "mediaType": "audio/wav",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/a.wav"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: [DONE]\n\n"
+    ]
+  }
+}

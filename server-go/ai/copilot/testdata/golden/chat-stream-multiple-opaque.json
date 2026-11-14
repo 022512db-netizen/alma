@@ -1,0 +1,43 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "claude-sonnet-4",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "a"
+    },
+    {
+      "type": "error",
+      "error": {
+        "name": "AI_InvalidResponseDataError",
+        "message": "Multiple reasoning_opaque values received in a single response. Only one thinking part per response is supported."
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"claude-sonnet-4\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"stream\":true}"
+    }
+  ]
+}

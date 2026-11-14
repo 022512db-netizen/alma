@@ -1,0 +1,11 @@
+dry, metadata JSON.parse throws -> 500 {"error":"Failed to clear inactive Telegram sessions: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+clear, metadata JSON.parse throws -> 500 {"error":"Failed to clear inactive Telegram sessions: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+after the 500s: mappings [ct-b35-tg-0=ct-b35-tg-a ct-b35-tg-1=ct-b35-tg-b ct-b35-tg-2=ct-b35-tg-b ct-b35-tg-3=ct-b35-tg-c ct-b35-tg-4=ct-b35-tg-a ct-b35-tg-5=ct-b35-tg-gone ct-b35-tg-6=ct-b35-tg-gen ct-b35-tg-7=ct-b35-tg-feishu ct-b35-tg-8=ct-b35-tg-bad] threads [ct-b35-tg-a ct-b35-tg-b ct-b35-tg-bad ct-b35-tg-c ct-b35-tg-feishu ct-b35-tg-gen] messages 6
+dry (query) -> 200 {"count":4,"threadIds":["ct-b35-tg-a","ct-b35-tg-c","ct-b35-tg-gen","ct-b35-tg-bad"]}
+dry (body) -> 200 {"count":4,"threadIds":["ct-b35-tg-a","ct-b35-tg-c","ct-b35-tg-gen","ct-b35-tg-bad"]}
+dry (query 1, body false) -> 200 {"count":4,"threadIds":["ct-b35-tg-a","ct-b35-tg-c","ct-b35-tg-gen","ct-b35-tg-bad"]}
+after the dry runs: mappings [ct-b35-tg-0=ct-b35-tg-a ct-b35-tg-1=ct-b35-tg-b ct-b35-tg-2=ct-b35-tg-b ct-b35-tg-3=ct-b35-tg-c ct-b35-tg-4=ct-b35-tg-a ct-b35-tg-5=ct-b35-tg-gone ct-b35-tg-6=ct-b35-tg-gen ct-b35-tg-7=ct-b35-tg-feishu ct-b35-tg-8=ct-b35-tg-bad] threads [ct-b35-tg-a ct-b35-tg-b ct-b35-tg-bad ct-b35-tg-c ct-b35-tg-feishu ct-b35-tg-gen] messages 6
+clear (query true, body 1: not dry runs) -> 200 {"deletedCount":3,"deleted":["ct-b35-tg-a","ct-b35-tg-c","ct-b35-tg-gen"]}
+after the clear: mappings [ct-b35-tg-1=ct-b35-tg-b ct-b35-tg-2=ct-b35-tg-b ct-b35-tg-5=ct-b35-tg-gone ct-b35-tg-7=ct-b35-tg-feishu ct-b35-tg-8=ct-b35-tg-bad] threads [ct-b35-tg-b ct-b35-tg-bad ct-b35-tg-feishu] messages 3
+clear again (no body) -> 200 {"deletedCount":0,"deleted":[]}
+lines 10

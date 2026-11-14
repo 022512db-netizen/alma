@@ -1,0 +1,124 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "srv-2",
+        "toolName": "server:GOOGLE_SEARCH",
+        "input": "{\"q\":\"y\"}",
+        "providerExecuted": true,
+        "dynamic": true,
+        "providerMetadata": {
+          "google": {
+            "thoughtSignature": "tc",
+            "serverToolCallId": "srv-2",
+            "serverToolType": "GOOGLE_SEARCH"
+          }
+        }
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "srv-2",
+        "toolName": "server:GOOGLE_SEARCH",
+        "result": {
+          "ok": true
+        },
+        "providerMetadata": {
+          "google": {
+            "serverToolCallId": "srv-2",
+            "serverToolType": "GOOGLE_SEARCH"
+          }
+        }
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "srv-3",
+        "toolName": "server:URL_CONTEXT",
+        "result": {},
+        "providerMetadata": {
+          "google": {
+            "serverToolCallId": "srv-3",
+            "serverToolType": "URL_CONTEXT"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "fc-1",
+        "toolName": "shot",
+        "input": "{\"n\":1}",
+        "providerMetadata": {
+          "google": {
+            "thoughtSignature": "fs1"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls",
+      "raw": "STOP"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 50,
+        "noCache": 50,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 40,
+        "text": 10,
+        "reasoning": 30
+      },
+      "raw": {
+        "thoughtsTokenCount": 30,
+        "promptTokenCount": 50,
+        "candidatesTokenCount": 10,
+        "totalTokenCount": 90,
+        "serviceTier": "priority"
+      }
+    },
+    "providerMetadata": {
+      "google": {
+        "promptFeedback": {
+          "safetyRatings": []
+        },
+        "groundingMetadata": null,
+        "urlContextMetadata": null,
+        "safetyRatings": null,
+        "usageMetadata": {
+          "thoughtsTokenCount": 30,
+          "promptTokenCount": 50,
+          "candidatesTokenCount": 10,
+          "totalTokenCount": 90,
+          "serviceTier": "priority"
+        },
+        "finishMessage": null,
+        "serviceTier": "priority"
+      }
+    },
+    "warnings": [
+      {
+        "type": "other",
+        "message": "Replayed 3 `functionCall` part(s) for a Gemini 3 model without a `thoughtSignature` (tools: `server:google_search`, `shot`). Injected the documented `skip_thought_signature_validator` sentinel to keep the request from failing with HTTP 400. The likely cause is application code that drops `providerOptions.google.thoughtSignature` when persisting or serializing assistant tool-call messages. See https://ai.google.dev/gemini-api/docs/thought-signatures."
+      },
+      {
+        "type": "compatibility",
+        "feature": "reasoning",
+        "details": "reasoning \"xhigh\" is not directly supported by this model. mapped to effort \"high\"."
+      }
+    ],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"high\"}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Shoot\"}]},{\"role\":\"model\",\"parts\":[{\"toolCall\":{\"toolType\":\"GOOGLE_SEARCH\",\"args\":{\"q\":\"x\"},\"id\":\"srv-1\"},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"toolResponse\":{\"toolType\":\"GOOGLE_SEARCH\",\"response\":{\"r\":1},\"id\":\"srv-1\"},\"thoughtSignature\":\"srs\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"shot\",\"args\":{}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"shot\",\"args\":{\"n\":2}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"get_weather\",\"args\":{\"city\":\"X\"}},\"thoughtSignature\":\"ok\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"shot\",\"response\":{\"name\":\"shot\",\"content\":\"a\\nb\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"shot\",\"response\":{\"name\":\"shot\",\"content\":\"Tool executed successfully.\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"QUJD\"}}]}},{\"functionResponse\":{\"id\":\"c3\",\"name\":\"get_weather\",\"response\":{\"name\":\"get_weather\",\"content\":\"sunny\"}}}]}],\"tools\":[{\"googleSearch\":{\"timeRangeFilter\":{\"startTime\":\"2026-01-01T00:00:00Z\"}}},{\"functionDeclarations\":[{\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"required\":[\"city\"],\"type\":\"object\",\"properties\":{\"city\":{\"description\":\"City\",\"type\":\"string\"},\"units\":{\"anyOf\":[{\"type\":\"string\"}],\"nullable\":true,\"enum\":[\"c\",\"f\"]},\"days\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"opt\":{\"nullable\":true,\"type\":\"string\"},\"nested\":{\"type\":\"object\"},\"c\":{\"enum\":[\"x\"]}}}},{\"name\":\"shot\",\"description\":\"\",\"parameters\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\"}}}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"VALIDATED\"},\"includeServerSideToolInvocations\":true}}"
+    }
+  ]
+}

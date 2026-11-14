@@ -1,0 +1,401 @@
+package herdr
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+// fakeHub is Node's herdr service as electron/go-b88-bridge.ts answers.
+type fakeHub struct {
+	mu       sync.Mutex
+	found    bool
+	online   bool
+	why      any
+	snap     any
+	followed []any
+	host     any
+	stops    bool
+	follower map[string]string
+	attach   *jsonx.Object // the attachments answer, without found
+	// calls answers a hub call: a result (nil for undefined) or an error.
+	calls map[string]func(p *jsonx.Object) (any, *jsonx.Object)
+	fail  map[string]error // op or "call <method>" → bridge error
+	log   []string
+	args  []*jsonx.Object
+}
+
+func newHub() *fakeHub {
+	return &fakeHub{found: true, online: true, why: nil, snap: nil, calls: map[string]func(*jsonx.Object) (any, *jsonx.Object){}, fail: map[string]error{}, follower: map[string]string{}}
+}
+
+func rpcE(code, msg string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("rpc", true)
+	o.Set("code", code)
+	o.Set("message", msg)
+	o.Set("text", "HerdrRpcError: "+msg)
+	return o
+}
+
+func (f *fakeHub) hub(_ context.Context, op string, args *jsonx.Object) (*jsonx.Object, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := op
+	if op == "call" {
+		key = "call " + args.Val("method").(string)
+	}
+	f.log = append(f.log, key)
+	f.args = append(f.args, args)
+	if err := f.fail[key]; err != nil {
+		return nil, false, err
+	}
+	if !f.found {
+		return nil, false, nil
+	}
+	o := jsonx.NewObject()
+	o.Set("found", true)
+	switch op {
+	case "state":
+		o.Set("online", f.online)
+		o.Set("why", f.why)
+		if args.Val("snapshot") == true {
+			o.Set("snapshot", jsonx.MarshalString(f.snap))
+		}
+		if args.Val("followed") == true {
+			o.Set("followed", append([]any{}, f.followed...))
+		}
+		if args.Val("host") == true {
+			o.Set("host", f.host)
+		}
+	case "snapshot":
+		o.Set("snapshot", jsonx.MarshalString(f.snap))
+	case "call":
+		fn := f.calls[args.Val("method").(string)]
+		if fn == nil {
+			o.Set("error", rpcE("unknown_method", "no "+args.Val("method").(string)))
+			break
+		}
+		p, _ := jsonx.AsObject(args.Val("params"))
+		res, e := fn(p)
+		if e != nil {
+			o.Set("error", e)
+		} else if res != nil {
+			o.Set("result", jsonx.MarshalString(res))
+		}
+	case "follower":
+		o.Set("stops", f.stops)
+		if fl, ok := f.follower[args.Val("thread").(string)]; ok {
+			o.Set("follower", fl)
+		} else {
+			o.Set("follower", nil)
+		}
+	case "attachments":
+		if f.attach == nil {
+			o.Set("has", false)
+		} else {
+			for _, k := range f.attach.Keys() {
+				o.Set(k, f.attach.Val(k))
+			}
+		}
+	}
+	return o, true, nil
+}
+
+func (f *fakeHub) ops() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.log, ",")
+}
+
+func (f *fakeHub) argsOf(key string) *jsonx.Object {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, k := range f.log {
+		if k == key {
+			return f.args[i]
+		}
+	}
+	return nil
+}
+
+func hubReg(f *fakeHub) (*router.Registry, *Service) {
+	reg := router.New("")
+	s := &Service{DataDir: "unused", Hub: f.hub}
+	s.sleep = func(int) {}
+	s.randName = func() string { return "1a2b3c4d" }
+	s.kill = func(float64, string) {}
+	s.Register(reg)
+	return reg, s
+}
+
+func js(v any) string { return jsonx.MarshalString(v) }
+
+func wantJSON(t *testing.T, got any, want string) {
+	t.Helper()
+	if s := js(got); s != want {
+		t.Fatalf("got  %s\nwant %s", s, want)
+	}
+}
+
+func wantDefer(t *testing.T, reg *router.Registry, method, target, body string) {
+	t.Helper()
+	if _, err := routetest.Do(t, reg, method, target, body); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("%s %s %s: %v, want ErrDefer", method, target, body, err)
+	}
+}
+
+var dialErr = &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+
+func testSnap() any {
+	v, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"w1","label":"Alma","worktree":{"checkout_path":"/u/alma"}}],
+		"tabs":[{"tab_id":"t1","label":"Main","number":1}],
+		"panes":[{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/u/alma"},
+		{"pane_id":"p2","tab_id":"t1","workspace_id":"w1","agent":"codex","agent_status":"working","cwd":"/u/alma"}]}`))
+	return v
+}
+
+func TestB88NotRegisteredWithoutHub(t *testing.T) {
+	reg := router.New("")
+	(&Service{DataDir: "unused"}).Register(reg)
+	if reg.Lookup(httptest.NewRequest("GET", "/api/herdr/info", nil)) != nil {
+		t.Fatal("info registered without a Hub")
+	}
+}
+
+func TestB88Info(t *testing.T) {
+	f := newHub()
+	f.host = "mac"
+	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"version": "1.2"}, nil }
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":true,"host":"mac","herdr":{"version":"1.2"}}`)
+	if a := f.argsOf("call ping"); js(a) != `{"method":"ping","params":{},"timeoutMs":3000}` {
+		t.Fatalf("ping args %s", js(a))
+	}
+	f.online, f.why = false, "socket gone"
+	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return nil, rpcE("herdr_unavailable", "herdr is not running")
+	}
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac","offline_reason":"socket gone","herdr_error":"herdr is not running"}`)
+	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
+	f.why = nil
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac"}`)
+	f.fail["call ping"] = dialErr
+	wantDefer(t, reg, "GET", "/api/herdr/info", "")
+	f.found = false
+	wantDefer(t, reg, "GET", "/api/herdr/info", "")
+}
+
+func TestB88Workspaces(t *testing.T) {
+	f := newHub()
+	reg, _ := hubReg(f)
+	f.online = false
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/workspaces", "", 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
+	f.online, f.snap, f.followed = true, testSnap(), []any{"p2"}
+	got := routetest.Obj(t, reg, "GET", "/api/herdr/workspaces", "", 200)
+	wantJSON(t, got, `{"workspaces":[{"workspace_id":"w1","label":"Alma","folder":"/u/alma","chats":[`+
+		`{"pane_id":"p1","tab_id":"t1","tab":"Main","agent":"claude","status":"idle","title":"","cwd":"/u/alma"},`+
+		`{"pane_id":"p2","tab_id":"t1","tab":"Main","agent":"codex","status":"working","title":"","cwd":"/u/alma","followed":true}]}]}`)
+	f.snap = map[string]any{"workspaces": "nope"}
+	wantDefer(t, reg, "GET", "/api/herdr/workspaces", "")
+}
+
+func TestB88LiveActivity(t *testing.T) {
+	f := newHub()
+	reg, _ := hubReg(f)
+	for _, body := range []string{"", "{}", `{"token":"abc"}`, `{"token":12}`, `{"token":"` + strings.Repeat("g", 64) + `"}`} {
+		wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/live-activity", body, 400), `{"error":{"code":"bad_request","message":"token is required"}}`)
+	}
+	tok := strings.Repeat("AB", 32)
+	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/live-activity", `{"token":"`+tok+`","environment":"development"}`, 200), `{"ok":true}`)
+	if a := f.argsOf("activity"); js(a) != `{"token":"`+strings.ToLower(tok)+`","environment":"development"}` {
+		t.Fatalf("activity %s", js(a))
+	}
+	wantJSON(t, routetest.Obj(t, reg, "DELETE", "/api/herdr/live-activity?token=ABC", "", 200), `{"ok":true}`)
+	if a := f.argsOf("activity-off"); js(a) != `{"token":"abc"}` {
+		t.Fatalf("activity-off %s", js(a))
+	}
+	wantDefer(t, reg, "DELETE", "/api/herdr/live-activity?token=a&token=b", "")
+	wantDefer(t, reg, "PUT", "/api/herdr/live-activity", `{"token":"\ud800"}`)
+	f.fail["activity"] = errors.New("node: 500")
+	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/live-activity", `{"token":"`+tok+`"}`, 502), `{"error":{"code":"herdr_unavailable","message":"Alma's server could not reach herdr"}}`)
+	f.fail["activity"] = dialErr
+	wantDefer(t, reg, "PUT", "/api/herdr/live-activity", `{"token":"`+tok+`"}`)
+}
+
+func TestB88Follow(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"  "}`, 400), `{"error":{"code":"bad_request","message":"expected {pane, task?, stop?, thread_id}"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"p1","stop":true}`, 200), `{"ok":true,"followed":false}`)
+	if js(f.argsOf("unwatch")) != `{"pane":"p1"}` {
+		t.Fatal(js(f.argsOf("unwatch")))
+	}
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"p1","task":"x"}`, 200),
+		`{"error":{"code":"missing_thread","message":"missing ALMA_THREAD_ID: this command was not run from an Alma conversation, so no conversation can follow the chat"}}`)
+	f.stops = true
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"p1","task":"x","thread_id":"t9"}`, 200),
+		`{"error":{"code":"not_followed","message":"only the personal agent's conversations follow herdr chats (this is t9)"}}`)
+	f.follower["t9"] = "main"
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"p1","task":"  ","thread_id":"t9"}`, 400), `{"error":{"code":"bad_request","message":"say what the chat is doing and what done means"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":"p7","task":"x","thread_id":"t9"}`, 200), `{"error":{"code":"pane_not_found","message":"no chat p7; see alma herdr chats"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/follow", `{"pane":" p1 ","task":" fix it ","thread_id":"t9"}`, 200), `{"ok":true,"followed":true}`)
+	if a := f.argsOf("watch"); js(a) != `{"watch":{"paneId":"p1","threadId":"main","task":"fix it","workspace":"Alma","workspaceId":"w1","agent":"claude"}}` {
+		t.Fatal(js(a))
+	}
+}
+
+const permScreen = `╭──────────────────────────────╮
+│ Do you want to proceed?      │
+│ ❯ 1. Yes                     │
+│   2. No                      │
+╰──────────────────────────────╯`
+
+func TestB88Answer(t *testing.T) {
+	f := newHub()
+	screen := permScreen
+	f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"read": map[string]any{"text": screen}}, nil
+	}
+	var sent []string
+	f.calls["pane.send_keys"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		sent = append(sent, js(p.Val("keys")))
+		screen = "done"
+		return map[string]any{}, nil
+	}
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{}`, 400), `{"error":{"code":"bad_request","message":"expected {pane, option?, text?, submit?}"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":5}`, 200),
+		`{"error":{"code":"bad_answer","message":"pick an option from 1 to 2"},"prompt":{"question":"Do you want to proceed?","options":[{"number":"1","label":"Yes","selected":true,"checked":null},{"number":"2","label":"No","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":"2"}`, 200), `{"ok":true,"chosen":"No","next":null}`)
+	if strings.Join(sent, " ") != `["down","enter"]` {
+		t.Fatal(sent)
+	}
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1}`, 200),
+		`{"error":{"code":"no_prompt","message":"no choice is waiting on p1's screen; to answer what it asked in its reply, use alma herdr send"}}`)
+	wantDefer(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1.5}`)
+	screen = permScreen
+	f.fail["call pane.read"] = dialErr
+	wantDefer(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1}`)
+	delete(f.fail, "call pane.read")
+	f.fail["call pane.send_keys"] = errors.New("node: 500")
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1}`, 502), `{"error":{"code":"herdr_unavailable","message":"Alma's server could not reach herdr"}}`)
+	delete(f.fail, "call pane.send_keys")
+	f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, rpcE("pane_not_found", "no pane p1") }
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1}`, 200), `{"error":{"code":"pane_not_found","message":"no pane p1"}}`)
+	f.online = false
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1"}`, 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
+}
+
+func TestB88Task(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	f.stops = true
+	f.follower["t1"] = "main"
+	var prompted string
+	f.calls["agent.prompt"] = func(p *jsonx.Object) (any, *jsonx.Object) { prompted = js(p); return map[string]any{}, nil }
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex or pi"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p2","text":"go"}`, 200), `{"error":{"code":"busy","message":"p2 is in the middle of a turn; pick a free chat or open a new one"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"  "}`, 200), `{"error":{"code":"bad_request","message":"the task is empty"}}`)
+	f.attach = jsonx.NewObject()
+	f.attach.Set("has", true)
+	a, _ := jsonx.Parse([]byte(`[{"path":"/u/a.png","mediaType":"image/png","size":2048}]`))
+	f.attach.Set("attachments", a)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"fix it","thread_id":"t1","message_id":"m1"}`, 200)
+	wantJSON(t, got, `{"result":{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","workspace":"Alma","agent":"claude","reused":true,"cwd":"/u/alma"},`+
+		`"line":"Herdr chat continued: p1 [claude] in \"Alma\"","followed":true}`)
+	if js(f.argsOf("attachments")) != `{"thread":"t1","message":"m1"}` {
+		t.Fatal(js(f.argsOf("attachments")))
+	}
+	if !strings.Contains(prompted, `"text":"fix it\n\n`) || !strings.Contains(prompted, "/u/a.png") {
+		t.Fatalf("prompt %s", prompted)
+	}
+	if w := f.argsOf("watch"); !strings.HasPrefix(js(w), `{"watch":{"paneId":"p1","threadId":"main","task":"fix it`) {
+		t.Fatal(js(w))
+	}
+	f.attach = nil
+	got = routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go","thread_id":"t2"}`, 200)
+	if js(got.Val("notFollowed")) != `{"code":"not_followed","message":"only the personal agent's conversations follow herdr chats (this is t2)"}` || got.Val("followed") != false {
+		t.Fatal(js(got))
+	}
+	// A failed write after the snapshot: 502, never Node a second time.
+	f.fail["call agent.prompt"] = errors.New("node: 500")
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 502), `{"error":{"code":"herdr_unavailable","message":"Alma's server could not reach herdr"}}`)
+	f.fail["call agent.prompt"] = dialErr
+	wantDefer(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`)
+	f.fail = map[string]error{}
+	wantDefer(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go","title":"`+strings.Repeat("a", 59)+`😀"}`)
+	f.snap = map[string]any{"panes": 3}
+	wantDefer(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`)
+}
+
+func TestB88Restart(t *testing.T) {
+	f := newHub()
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":3}`, 400), `{"error":{"code":"bad_request","message":"expected {pane_id, then_prompt?}"}}`)
+	f.fail["call pane.get"] = dialErr
+	wantDefer(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":"p1"}`)
+	delete(f.fail, "call pane.get")
+	f.calls["pane.get"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, rpcE("pane_not_found", "no pane p1") }
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":"p1"}`, 200), `{"error":{"code":"pane_not_found","message":"no pane p1"}}`)
+	if !strings.HasSuffix(f.ops(), "call pane.get,kick") {
+		t.Fatal(f.ops())
+	}
+}
+
+func TestB88RestartRuns(t *testing.T) {
+	f := newHub()
+	gets, procs := 0, 0
+	f.calls["pane.get"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		gets++
+		switch gets {
+		case 1:
+			return map[string]any{"pane": map[string]any{"agent": "claude", "agent_session": map[string]any{"agent": "claude", "value": "s1"}, "foreground_cwd": "/u/alma"}}, nil
+		case 2:
+			return map[string]any{"pane": map[string]any{"agent": nil, "foreground_cwd": "/u"}}, nil
+		}
+		return map[string]any{"pane": map[string]any{"agent": "claude", "agent_session": map[string]any{"agent": "claude", "value": "s2"}}}, nil
+	}
+	f.calls["pane.process_info"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		procs++
+		if procs == 1 {
+			return map[string]any{"process_info": map[string]any{"shell_pid": 50.0, "foreground_process_group_id": 100.0,
+				"foreground_processes": []any{map[string]any{"pid": 100.0, "argv": []any{"claude", "--model", "opus", "-r", "s0"}, "cwd": "/u/alma"}}}}, nil
+		}
+		return map[string]any{"process_info": map[string]any{"shell_pid": 50.0, "foreground_process_group_id": 50.0, "foreground_processes": []any{}}}, nil
+	}
+	var keys, texts []string
+	f.calls["pane.send_keys"] = func(p *jsonx.Object) (any, *jsonx.Object) { keys = append(keys, js(p.Val("keys"))); return nil, nil }
+	f.calls["pane.send_text"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		texts = append(texts, p.Val("text").(string))
+		return nil, nil
+	}
+	var start, prompt string
+	f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) { start = js(p); return map[string]any{}, nil }
+	f.calls["agent.prompt"] = func(p *jsonx.Object) (any, *jsonx.Object) { prompt = js(p); return map[string]any{}, nil }
+	reg, _ := hubReg(f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":"p1","then_prompt":" go on "}`, 200), `{"result":{"session_id":"s2"}}`)
+	if strings.Join(keys, " ") != `["esc"] ["ctrl+c"] ["ctrl+c"] ["enter"]` {
+		t.Fatalf("keys %v", keys)
+	}
+	if strings.Join(texts, "|") != `cd -- '/u/alma'` {
+		t.Fatalf("texts %q", texts)
+	}
+	if start != `{"name":"claude-1a2b3c4d","kind":"claude","pane_id":"p1","args":["--model","opus","--resume","s1"],"timeout_ms":60000}` {
+		t.Fatalf("start %s", start)
+	}
+	if prompt != `{"target":"claude-1a2b3c4d","text":" go on "}` {
+		t.Fatalf("prompt %s", prompt)
+	}
+}

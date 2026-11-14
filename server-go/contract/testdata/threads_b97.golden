@@ -1,0 +1,36 @@
+inject {"success":true,"messageId":"<mid3>"}
+inject row message={"id":"<row3>","role":"user","content":"","parts":[{"text":"ct b97","type":"text"}],"createdAt":"<iso>"} metadata={}
+inject default {"success":true,"messageId":"<mid5>"}
+inject default row message={"id":"<row5>","role":"assistant","content":"","parts":[],"createdAt":"<iso>"} metadata={}
+doc none 400 {"error":"filePath required"}
+doc relative 404 {"error":"File not found"}
+doc caption type 400 {"error":"caption must be a string of at most 2000 characters"}
+doc caption long 400 {"error":"caption must be a string of at most 2000 characters"}
+doc empty id 400 {"error":"Invalid messageId"}
+doc no thread 404 {"error":"Thread not found"}
+doc missing 404 {"error":"File not found"}
+doc dir 400 {"error":"Not a file"}
+doc stale 409 {"error":"File delivery turn is no longer active"}
+doc ok {"ok":true,"messageId":"<mid7>"}
+doc row message={"id":"<row7>","role":"assistant","parts":[]} metadata={"endResources":[{"type":"file","path":"<docdir>/ct-report.txt","title":"ct-report.txt","description":"ct caption"}]}
+photo none 400 {"error":"filePath required"}
+photo no thread 404 {"error":"Thread not found: ct-no-such-thread"}
+photo missing 404 {"error":"File not found: <pngdir>/ct-pixel.png.missing.png"}
+photo dir 400 {"error":"Not a file: <pngdir>"}
+photo type 400 {"error":"Unsupported image type: .txt"}
+photo ok {"ok":true,"messageId":"<mid9>"}
+photo row message={"id":"<row9>","role":"assistant","parts":[{"type":"file","filename":"ct-pixel.png","mediaType":"image/png","url":"http://localhost:<port>/api/gallery/cache/inline-63ef318d96b5d0d0.png"},{"type":"text","text":"ct pixel"}]} metadata={}
+photo bare {"ok":true,"messageId":"<mid11>"}
+photo bare row message={"id":"<row11>","role":"assistant","parts":[{"type":"file","filename":"ct-pixel.png","mediaType":"image/png","url":"http://localhost:<port>/api/gallery/cache/inline-63ef318d96b5d0d0.png"}]} metadata={}
+acp none 404 {"error":"Provider not found"}
+acp not acp 400 {"error":"Provider is not an ACP provider"}
+acp no command 400 {"error":"ACP command is not configured"}
+acp gemini 200 {"commands":[],"threadId":"<tid>","providerId":"<gemini>"}
+acp agy-acp 200 {"commands":[],"threadId":"<tid>","providerId":"<agy-acp>"}
+compact none 404 {"error":"Thread not found"}
+subagents live 200 []
+voice empty 400 {"success":false,"error":"Missing \"text\" field"}
+voice blank 400 {"success":false,"error":"Missing \"text\" field"}
+voice number 400 {"success":false,"error":"Missing \"text\" field"}
+voice no context 200 {"success":false,"error":"No active Telegram context and no bot token configured"}
+voice numeric chat 200 {"success":false,"error":"No active Telegram context and no bot token configured"}

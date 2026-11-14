@@ -638,6 +638,18 @@ export class FeishuBot {
         return { messageId: sentMessageId, delivery: 'sent' };
     }
 
+    /** go-bridge(b95): sendMessageWithOutcome's bookkeeping for a send the Go server made. */
+    recordGoReply(chatId: string, text: string, messageId: string | null): void {
+        this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, undefined, messageId || undefined);
+        this.lastBotReplyTime.set(chatId, Date.now());
+        this.saveState();
+    }
+
+    /** go-bridge(b95): the lark-cli profile the bot's own commands run under. */
+    getProfileArgs(): string[] {
+        return this.manager.profileArgs();
+    }
+
     async sendPhoto(chatId: string, filePath: string, caption?: string): Promise<string | null> {
         try {
             // lark-cli uploads the local image and sends it in one step

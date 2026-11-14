@@ -1,0 +1,9 @@
+{
+  "snapshots": [],
+  "readErrors": [
+    {
+      "name": "AI_UIMessageStreamError",
+      "message": "Received tool-input-delta for missing tool call with ID \"nope\". Ensure a \"tool-input-start\" chunk is sent before any \"tool-input-delta\" chunks."
+    }
+  ]
+}

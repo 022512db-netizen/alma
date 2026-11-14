@@ -1,0 +1,11 @@
+{
+  "prompt": "x",
+  "responses": [
+    {
+      "chunks": [
+        "data: {\"id\": \"chatcmpl-1\", \"object\": \"chat.completion.chunk\", \"created\": 1711357598, \"model\": \"gpt-4o-2024-08-06\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"par\"}, \"finish_reason\": null}]}\n\n",
+        "data: {\"error\": {\"message\": \"overloaded\", \"type\": \"server_error\"}}\n\n"
+      ]
+    }
+  ]
+}

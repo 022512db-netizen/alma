@@ -9,6 +9,8 @@
  */
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createServer, type Server } from 'http';
+import { timingSafeEqual } from 'crypto';
+import querystring from 'querystring';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { TeamCore, TeamSubmitFile } from './core';
 import { MAX_TEAM_FILES, MAX_TEAM_FILE_BYTES } from './core';
@@ -114,15 +116,42 @@ function sendError(res: Response, err: unknown): void {
     res.status(typeof e.status === 'number' ? e.status : 500).json({ error: e.message ?? String(err) });
 }
 
-export class TeamHostListener {
+/** What TeamCore drives: this listener, or the Go server's (go-bridge(team-host), B18). */
+export interface TeamHostLike {
+    readonly port: number;
+    start(): Promise<void>;
+    stop(): Promise<void>;
+    connectedMemberIds(): string[];
+    disconnectMember(memberId: string): void;
+    broadcast(raw: string): void;
+}
+
+export interface TeamHostListenerOptions {
+    /**
+     * go-bridge(team-host, B18): serve as the Go listener's backend — bind
+     * 127.0.0.1 on a free port, answer only requests carrying this secret
+     * (anything else has its socket destroyed) and take no WebSocket: the
+     * Go server holds the member sockets and the public port.
+     */
+    goSecret?: string;
+}
+
+export class TeamHostListener implements TeamHostLike {
     private server: Server | null = null;
     private wss: WebSocketServer | null = null;
     private sockets = new Map<WebSocket, svc.TeamMember>();
 
     constructor(
         private core: TeamCore,
-        readonly port: number
+        readonly port: number,
+        private opts: TeamHostListenerOptions = {}
     ) {}
+
+    /** host:port the server listens on (the backend's address for Go). */
+    address(): string | null {
+        const a = this.server?.address();
+        return a && typeof a === 'object' ? `${a.address}:${a.port}` : null;
+    }
 
     connectedMemberIds(): string[] {
         return Array.from(new Set(Array.from(this.sockets.values()).map(m => m.id)));
@@ -159,6 +188,19 @@ export class TeamHostListener {
     start(): Promise<void> {
         const app = express();
         app.disable('x-powered-by');
+        const goSecret = this.opts.goSecret;
+        if (goSecret !== undefined) {
+            const want = Buffer.from(goSecret);
+            app.use((req, _res, next) => {
+                const got = Buffer.from(String(req.headers['x-alma-go-secret'] ?? ''));
+                if (!goSecret || got.length !== want.length || !timingSafeEqual(got, want)) {
+                    req.socket.destroy();
+                    return;
+                }
+                delete req.headers['x-alma-go-secret'];
+                next();
+            });
+        }
         // Submissions carry images inline (base64); everything else is small.
         const smallJson = express.json({ limit: '256kb' });
         const submitJson = express.json({ limit: `${Math.ceil((MAX_TEAM_FILES * MAX_TEAM_FILE_BYTES * 1.4) / 1024 / 1024)}mb` });
@@ -296,9 +338,15 @@ export class TeamHostListener {
         return new Promise<void>((resolve, reject) => {
             const server = createServer(app);
             server.once('error', reject);
-            server.listen(this.port, '0.0.0.0', () => {
+            const backend = goSecret !== undefined;
+            server.listen(backend ? 0 : this.port, backend ? '127.0.0.1' : '0.0.0.0', () => {
                 server.off('error', reject);
                 this.server = server;
+                if (backend) {
+                    server.on('upgrade', (_req, socket) => socket.destroy());
+                    resolve();
+                    return;
+                }
                 this.wss = new WebSocketServer({ noServer: true });
                 server.on('upgrade', (req, socket, head) => {
                     const url = new URL(req.url || '', 'http://team');
@@ -352,4 +400,100 @@ export class TeamHostListener {
             s.closeAllConnections?.();
         });
     }
+}
+
+/**
+ * go-bridge(team-host, B18): what the Go member listener asks before it
+ * answers a request itself. `auth` is the /ws/team upgrade's token check;
+ * `view` is one read route behind the same `auth` middleware as above
+ * (authenticate, touch, read). B38: `join` redeems an invite and `me`
+ * changes the caller's profile (auth, touch, write); Go read the body and
+ * built the name, and this process stays the writer of the team tables.
+ * An answer with `defer: true` — or an error
+ * from a route that has no try/catch — sends the request on to this
+ * listener's backend, which produces Express's own answer.
+ */
+export function readTeamListenerForGo(core: TeamCore, body: Record<string, unknown>): Record<string, unknown> {
+    if (body.op === 'auth') {
+        const query = typeof body.query === 'string' ? body.query : '';
+        const member = svc.authenticateToken(new URL(`http://team/?${query}`).searchParams.get('token'));
+        if (member) svc.touchMember(member.id);
+        return { member: member ?? null };
+    }
+    if (body.op === 'join') {
+        // B38: POST /api/team/join, after Go's `code required`.
+        try {
+            const { token, member } = svc.redeemInvite(String(body.code), typeof body.name === 'string' ? body.name : '', cleanAvatar(body.avatar));
+            return { value: { token, member, teamName: core.hostName() } };
+        } catch (err) {
+            const e = err as { message?: unknown; status?: unknown };
+            return { error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
+        }
+    }
+    if (body.op === 'me') {
+        // B38: POST /api/team/me behind `auth`; Go read the body.
+        const h = body.authorization;
+        const member = svc.authenticateToken(typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : null);
+        if (!member) return { member: null };
+        svc.touchMember(member.id);
+        try {
+            const patch: { name?: string; avatar?: string | null } = {};
+            if (typeof body.name === 'string') patch.name = body.name;
+            if ('avatar' in body) patch.avatar = cleanAvatar(body.avatar);
+            const updated = svc.updateMemberProfile(member.id, patch);
+            svc.audit(member.id, 'member.profile', patch);
+            core.membersChanged();
+            return { member, value: { member: updated, teamName: core.hostName() } };
+        } catch (err) {
+            const e = err as { message?: unknown; status?: unknown };
+            return { member, error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
+        }
+    }
+    if (body.op !== 'view') throw new Error('unknown op');
+    const what = body.what;
+    if (what === 'name') return { teamName: core.hostName() };
+    const h = body.authorization;
+    const member = svc.authenticateToken(typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : null);
+    if (!member) return { member: null };
+    svc.touchMember(member.id);
+    const param = (v: unknown): string | null => {
+        try {
+            return typeof v === 'string' ? decodeURIComponent(v) : null;
+        } catch {
+            return null; // Express answers 400 itself
+        }
+    };
+    const caught = (read: () => unknown): Record<string, unknown> => {
+        try {
+            return { member, value: read() };
+        } catch (err) {
+            const e = err as { message?: unknown; status?: unknown };
+            return { member, error: { status: typeof e.status === 'number' ? e.status : 500, message: e.message ?? String(err) } };
+        }
+    };
+    switch (what) {
+        case 'me':
+            return { member, teamName: core.hostName() };
+        case 'members':
+            return { member, value: core.membersView() };
+        case 'channels':
+            return { member, value: core.channelsView() };
+        case 'policy':
+            return { member, value: core.policy() };
+        case 'search': {
+            const q = querystring.parse(typeof body.query === 'string' ? body.query : '').q;
+            return caught(() => core.search(typeof q === 'string' ? q : ''));
+        }
+        case 'messages': {
+            const id = param(body.id);
+            if (id === null) return { defer: true };
+            return caught(() => core.messagesView(id));
+        }
+        case 'file': {
+            const name = param(body.name);
+            if (name === null) return { defer: true };
+            return { member, value: core.teamFilePath(name) };
+        }
+    }
+    throw new Error('unknown view');
 }

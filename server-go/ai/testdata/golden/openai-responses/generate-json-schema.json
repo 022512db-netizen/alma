@@ -1,0 +1,57 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"name\":\"Ada\"}",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_j"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 9,
+        "noCache": 9,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 6,
+        "text": 6,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 9,
+        "output_tokens": 6
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_j"
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "resp_j",
+      "timestamp": "2025-03-06T10:42:14.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"JSON please\"}]}],\"text\":{\"format\":{\"type\":\"json_schema\",\"strict\":false,\"name\":\"person\",\"description\":\"A person\",\"schema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"additionalProperties\":false}},\"verbosity\":\"low\"}}"
+    }
+  ]
+}

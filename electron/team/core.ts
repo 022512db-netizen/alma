@@ -18,7 +18,7 @@ import type { UIMessage } from 'ai';
 import type { ChatMessage } from '../database-sqlite';
 import { databaseService } from '../database-sqlite';
 import * as svc from './service';
-import { TeamHostListener } from './host';
+import { TeamHostListener, type TeamHostLike } from './host';
 
 export interface TeamMessageView {
     id: string;
@@ -82,6 +82,8 @@ export interface TeamCoreDeps {
     broadcastLocal: (type: string, data: unknown) => void;
     /** Deliver a team envelope to this instance's own `/ws/team` subscribers. */
     emitLocal: (raw: string) => void;
+    /** go-bridge(team-host, B18): the member listener when not this process's own. */
+    createHost?: (core: TeamCore, port: number) => TeamHostLike;
 }
 
 /** Thread-sync event types that members are allowed to observe. */
@@ -91,7 +93,7 @@ const MAX_TEAM_QUOTE_CHARS = 2000;
 const FORWARDED_EVENTS = new Set(['message_added', 'message_updated', 'message_deleted', 'thread_generating', 'thread_updated', 'generation_error']);
 
 export class TeamCore {
-    private host: TeamHostListener | null = null;
+    private host: TeamHostLike | null = null;
 
     constructor(private deps: TeamCoreDeps) {}
 
@@ -108,7 +110,7 @@ export class TeamCore {
         if (svc.listChannels().length === 0) {
             this.createChannel('general');
         }
-        this.host = new TeamHostListener(this, port);
+        this.host = this.deps.createHost?.(this, port) ?? new TeamHostListener(this, port);
         await this.host.start();
         console.log(`[Team] host listening on 0.0.0.0:${port}`);
         this.deps.broadcastLocal('team_status', this.hostStatus());

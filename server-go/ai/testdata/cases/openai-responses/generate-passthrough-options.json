@@ -1,0 +1,39 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {"role": "system", "content": "removed"},
+      {"role": "user", "content": [{"type": "text", "text": "Hi"}]}
+    ],
+    "tools": [
+      {"type": "function", "name": "a", "inputSchema": {"type": "object"}, "providerOptions": {"openai": {"namespace": {"name": "ns1", "description": "first ns"}}}},
+      {"type": "function", "name": "b", "inputSchema": {"type": "object"}, "providerOptions": {"openai": {"namespace": {"name": "ns1", "description": "first ns"}}}},
+      {"type": "function", "name": "c", "inputSchema": {"type": "object"}}
+    ],
+    "toolChoice": {"type": "required"},
+    "providerOptions": {"openai": {
+      "systemMessageMode": "remove",
+      "conversation": "conv_1",
+      "previousResponseId": "resp_prev",
+      "maxToolCalls": 3,
+      "metadata": {"k": "v"},
+      "parallelToolCalls": false,
+      "user": "u1",
+      "instructions": "Be nice",
+      "serviceTier": "flex",
+      "include": ["message.output_text.logprobs"],
+      "logprobs": 5,
+      "promptCacheKey": "pck",
+      "promptCacheRetention": "24h",
+      "promptCacheOptions": {"mode": "explicit", "ttl": "30m"},
+      "safetyIdentifier": "sid",
+      "truncation": "auto",
+      "contextManagement": [{"type": "compaction", "compactThreshold": 1000}],
+      "reasoningEffort": "high",
+      "reasoningSummary": "auto",
+      "allowedTools": {"toolNames": ["a", "c"], "mode": "required"},
+      "textVerbosity": "high"
+    }}
+  },
+  "response": {"json": {"id": "resp_x", "created_at": 1741257740, "model": "gpt-4o", "output": [{"id": "msg_x", "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok", "annotations": []}]}], "usage": {"input_tokens": 1, "output_tokens": 1}}}
+}

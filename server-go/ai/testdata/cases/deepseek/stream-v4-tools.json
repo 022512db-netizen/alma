@@ -1,0 +1,128 @@
+{
+  "mode": "stream",
+  "modelId": "deepseek-v4-flash",
+  "settings": {
+    "apiKey": "ds-test",
+    "headers": {
+      "X-Trace": "1"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "kept"
+          },
+          {
+            "type": "text",
+            "text": "more"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Look up Rome"
+          }
+        ]
+      }
+    ],
+    "reasoning": "xhigh",
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "auto"
+    },
+    "responseFormat": {
+      "type": "json"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\": \"v4\", \"object\": \"c",
+      "hat.completion.chunk\", \"created",
+      "\": 1700000500, \"model\": \"deepse",
+      "ek-v4-flash\", \"choices\": [{\"ind",
+      "ex\": 0, \"delta\": {\"role\": \"assi",
+      "stant\", \"reasoning_content\": \"c",
+      "all tool\"}, \"finish_reason\": nu",
+      "ll}]}\n\ndata: {\"id\": \"v4\", \"obje",
+      "ct\": \"chat.completion.chunk\", \"",
+      "created\": 1700000500, \"model\": ",
+      "\"deepseek-v4-flash\", \"choices\":",
+      " [{\"index\": 0, \"delta\": {\"tool_",
+      "calls\": [{\"index\": 0, \"id\": \"ca",
+      "ll_r\", \"type\": \"function\", \"fun",
+      "ction\": {\"name\": \"weather\", \"ar",
+      "guments\": \"\"}}]}, \"finish_reaso",
+      "n\": null}]}\n\ndata: {\"id\": \"v4\",",
+      " \"object\": \"chat.completion.chu",
+      "nk\", \"created\": 1700000500, \"mo",
+      "del\": \"deepseek-v4-flash\", \"cho",
+      "ices\": [{\"index\": 0, \"delta\": {",
+      "\"tool_calls\": [{\"index\": 0, \"fu",
+      "nction\": {\"arguments\": \"{\\\"city",
+      "\\\":\"}}]}, \"finish_reason\": null",
+      "}]}\n\ndata: {\"id\": \"v4\", \"object",
+      "\": \"chat.completion.chunk\", \"cr",
+      "eated\": 1700000500, \"model\": \"d",
+      "eepseek-v4-flash\", \"choices\": [",
+      "{\"index\": 0, \"delta\": {\"tool_ca",
+      "lls\": [{\"index\": 0, \"function\":",
+      " {\"arguments\": \"\\\"Rome\\\"}\"}}]},",
+      " \"finish_reason\": null}]}\n\ndata",
+      ": {\"id\": \"v4\", \"object\": \"chat.",
+      "completion.chunk\", \"created\": 1",
+      "700000500, \"model\": \"deepseek-v",
+      "4-flash\", \"choices\": [{\"index\":",
+      " 0, \"delta\": {}, \"finish_reason",
+      "\": \"tool_calls\"}]}\n\ndata: {\"id\"",
+      ": \"v4\", \"object\": \"chat.complet",
+      "ion.chunk\", \"created\": 17000005",
+      "00, \"model\": \"deepseek-v4-flash",
+      "\", \"choices\": [], \"usage\": {\"pr",
+      "ompt_tokens\": 30, \"completion_t",
+      "okens\": 12, \"total_tokens\": 42,",
+      " \"prompt_cache_hit_tokens\": nul",
+      "l, \"prompt_cache_miss_tokens\": ",
+      "30, \"completion_tokens_details\"",
+      ": {\"reasoning_tokens\": 3}}}\n\nda",
+      "ta: [DONE]\n\n"
+    ]
+  }
+}

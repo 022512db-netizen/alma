@@ -1,0 +1,343 @@
+package personal
+
+import (
+	"context"
+	"io"
+	"log"
+	"net/http"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// NodeBridgePath is where Node's GoPersonalAgent (electron/personal/
+// goBridge.ts) reaches the agent: the turn hooks, thread events, the
+// notification watcher's batches and the cron observer. Node's own side,
+// the Host ops, is /__alma_go/personal-host (nodebridge.Personal).
+const NodeBridgePath = "/__alma_go/personal-node"
+
+// NodeHost is Host over Node's personal-host endpoint: one narrow op per
+// method, answered by the lambdas Node's initializePersonalAgent gave the
+// TS agent. Call is nodebridge.Client.Personal (long: no timeout).
+type NodeHost struct {
+	Call func(ctx context.Context, body any, long bool) (any, error)
+}
+
+func (h *NodeHost) op(ctx context.Context, name string, long bool, kv ...any) (any, error) {
+	body := obj(append([]any{"op", name}, kv...)...)
+	v, err := h.Call(ctx, body, long)
+	if err != nil {
+		log.Printf("[Personal] host op %s failed: %v", name, err)
+	}
+	return v, err
+}
+
+func (h *NodeHost) quick(ctx context.Context, name string, kv ...any) any {
+	v, _ := h.op(ctx, name, false, kv...)
+	return v
+}
+
+func (h *NodeHost) str(ctx context.Context, name string, kv ...any) string {
+	s, _ := h.quick(ctx, name, kv...).(string)
+	return s
+}
+
+func (h *NodeHost) ThreadExists(ctx context.Context, id string) bool {
+	return h.quick(ctx, "threadExists", "threadId", id) == true
+}
+
+func (h *NodeHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object {
+	o, _ := jsonx.AsObject(h.quick(ctx, "threadMetadata", "threadId", id))
+	return o
+}
+
+func (h *NodeHost) IsGenerating(ctx context.Context, id string) bool {
+	return h.quick(ctx, "isGenerating", "threadId", id) == true
+}
+
+func (h *NodeHost) ThreadModel(ctx context.Context, id string) string {
+	return h.str(ctx, "threadModel", "threadId", id)
+}
+
+func (h *NodeHost) DefaultModel(ctx context.Context) string { return h.str(ctx, "defaultModel") }
+
+func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error {
+	_, err := h.op(ctx, "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
+	return err
+}
+
+func (h *NodeHost) PostNotice(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) string {
+	return h.str(ctx, "postNotice", "threadId", threadID, "text", text, "meta", meta, "replyTo", replyTo)
+}
+
+func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object) {
+	h.quick(ctx, "updateNoticeMeta", "messageId", messageID, "meta", meta)
+}
+
+func (h *NodeHost) CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
+	v, err := h.op(ctx, "createThread", false, "title", title, "model", model, "metadata", meta)
+	if err != nil {
+		return "", err
+	}
+	id, _ := v.(string)
+	return id, nil
+}
+
+func (h *NodeHost) MessageText(ctx context.Context, messageID string) string {
+	return h.str(ctx, "messageText", "messageId", messageID)
+}
+
+func (h *NodeHost) PushPhone(ctx context.Context, threadID, title, body string) {
+	h.quick(ctx, "pushPhone", "threadId", threadID, "title", title, "body", body)
+}
+
+func (h *NodeHost) CostOf(ctx context.Context, model string, usage any) float64 {
+	f, _ := h.quick(ctx, "costOf", "model", model, "usage", usage).(float64)
+	return f
+}
+
+// SmallText holds the call open as long as the model takes; ctx carries
+// the caller's deadline.
+func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) string {
+	v, _ := h.op(ctx, "smallText", true, "system", system, "prompt", prompt, "model?", model)
+	s, _ := v.(string)
+	return s
+}
+
+func (h *NodeHost) RecentThreads(ctx context.Context) []TriageCandidate {
+	list, _ := h.quick(ctx, "recentThreads").([]any)
+	out := make([]TriageCandidate, 0, len(list))
+	for _, x := range list {
+		if o, ok := jsonx.AsObject(x); ok {
+			out = append(out, TriageCandidate{ID: sv(o, "id"), Title: sv(o, "title")})
+		}
+	}
+	return out
+}
+
+// Broadcast and StateChanged are fire-and-forget: never on the lock's path.
+func (h *NodeHost) Broadcast(typ string, data any) {
+	go h.quick(context.Background(), "broadcast", "type", typ, "data", data)
+}
+
+func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
+	go h.quick(context.Background(), "stateChanged", "snapshot", snapshot)
+}
+
+func (h *NodeHost) RecentUserText(ctx context.Context, threadID string) string {
+	return h.str(ctx, "recentUserText", "threadId", threadID)
+}
+
+func (h *NodeHost) ReplyTarget(ctx context.Context, threadID string, opts *jsonx.Object) any {
+	return h.quick(ctx, "replyTarget", "threadId", threadID, "opts", opts)
+}
+
+func (h *NodeHost) SetReplyTo(ctx context.Context, messageID string, replyTo any) {
+	h.quick(ctx, "setReplyTo", "messageId", messageID, "replyTo", replyTo)
+}
+
+func (h *NodeHost) VoiceReply(ctx context.Context, threadID, messageID string) {
+	h.quick(ctx, "voiceReply", "threadId", threadID, "messageId", messageID)
+}
+
+func (h *NodeHost) RepeatOf(ctx context.Context, threadID, messageID string) string {
+	return h.str(ctx, "repeatOf", "threadId", threadID, "messageId", messageID)
+}
+
+func (h *NodeHost) HideRepeat(ctx context.Context, messageID, ofID string) {
+	h.quick(ctx, "hideRepeat", "messageId", messageID, "ofId", ofID)
+}
+
+func (h *NodeHost) ConversationFile(ctx context.Context, threadID, name string) string {
+	return h.str(ctx, "conversationFile", "threadId", threadID, "name", name)
+}
+
+func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {
+	return h.quick(ctx, "herdrAvailable") != false
+}
+
+func (h *NodeHost) AckMessage(ctx context.Context, messageID, emoji string) bool {
+	return h.quick(ctx, "ackMessage", "messageId", messageID, "emoji", emoji) == true
+}
+
+func (h *NodeHost) HerdrChats(ctx context.Context) ([]any, error) {
+	v, err := h.op(ctx, "herdrChats", false)
+	if err != nil {
+		return nil, err
+	}
+	list, _ := v.([]any)
+	return list, nil
+}
+
+func (h *NodeHost) Cron(ctx context.Context, step *jsonx.Object) (any, error) {
+	return h.op(ctx, "cron", true, "step", step)
+}
+
+func (h *NodeHost) AttachTask(ctx context.Context, task, threadID, messageID string) string {
+	v, err := h.op(ctx, "attachTask", false, "task", task, "threadId", threadID, "messageId", messageID)
+	if s, ok := v.(string); ok && err == nil {
+		return s
+	}
+	return task
+}
+
+func (h *NodeHost) PollNotifications(ctx context.Context) *jsonx.Object {
+	o, _ := jsonx.AsObject(h.quick(ctx, "pollNotifications"))
+	return o
+}
+
+func (h *NodeHost) OpenAccess(ctx context.Context) error {
+	_, err := h.op(ctx, "openAccess", false)
+	return err
+}
+
+// ServeNode answers GoPersonalAgent: {op, ...} → {result} or {error}.
+// {op: 'start', dir} loads <dir>/state.json once and attaches the agent;
+// every other op before it answers {result: null}.
+func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
+	out := jsonx.NewObject()
+	status := http.StatusOK
+	data, err := io.ReadAll(r.Body)
+	var in *jsonx.Object
+	if err == nil {
+		var v any
+		if v, err = jsonx.Parse(data); err == nil {
+			var ok bool
+			if in, ok = jsonx.AsObject(v); !ok {
+				err = errBadBody
+			}
+		}
+	}
+	if err != nil {
+		status = http.StatusBadRequest
+		out.Set("error", err.Error())
+	} else {
+		res, err := s.nodeOp(context.WithoutCancel(r.Context()), in)
+		if err != nil {
+			out.Set("error", err.Error())
+			if pe, ok := err.(*Error); ok {
+				out.Set("status", float64(pe.Status))
+			}
+		} else {
+			out.Set("result", res)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(jsonx.Marshal(out))
+}
+
+var errBadBody = &Error{400, "bad body"}
+
+func optStr(o *jsonx.Object, k string) *string {
+	if s, ok := o.Val(k).(string); ok {
+		return &s
+	}
+	return nil
+}
+
+func strOrNil(s string, ok bool) any {
+	if !ok {
+		return nil
+	}
+	return s
+}
+
+func runOrNil(o *jsonx.Object) any {
+	if o == nil {
+		return nil
+	}
+	return o
+}
+
+func (s *Service) start(ctx context.Context, dir string) *Agent {
+	s.mu.Lock()
+	a := s.Agent
+	if a == nil {
+		a = New(dir, s.Node)
+		s.Agent = a
+	}
+	s.mu.Unlock()
+	a.Attach(ctx)
+	return a
+}
+
+func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
+	op := sv(in, "op")
+	if op == "start" {
+		return s.start(ctx, sv(in, "dir")).Snapshot(), nil
+	}
+	a := s.agent()
+	if a == nil {
+		return nil, nil
+	}
+	switch op {
+	case "snapshot":
+		return a.Snapshot(), nil
+	case "gate":
+		msg := a.Gate(ctx, sv(in, "toolName"), in.Val("input"), sv(in, "threadId"), sv(in, "source"))
+		return strOrNil(msg, msg != ""), nil
+	case "noteToolCall":
+		a.NoteToolCall(ctx, sv(in, "threadId"), sv(in, "source"), sv(in, "userMessageId"))
+	case "contextFor":
+		return strOrNil(a.ContextFor(ctx, sv(in, "threadId"), sv(in, "source"))), nil
+	case "sideReplyFor":
+		r, ok := a.SideReplyFor(ctx, sv(in, "userMessageId"), sv(in, "text"), sv(in, "context"))
+		if !ok {
+			return nil, nil
+		}
+		return obj("reply", r.Reply, "work", r.Work), nil
+	case "busyDispatchWords":
+		return strOrNil(a.BusyDispatchWords(ctx, sv(in, "userMessageId"), sv(in, "text"), sv(in, "sideReply"))), nil
+	case "dispatchWhileBusy":
+		return runOrNil(a.DispatchWhileBusy(ctx, sv(in, "threadId"), sv(in, "text"), sv(in, "contextFile"), sv(in, "userMessageId"))), nil
+	case "herdrStopped":
+		wo, _ := jsonx.AsObject(in.Val("watch"))
+		if wo == nil {
+			wo = jsonx.NewObject()
+		}
+		hw := HerdrWatch{ThreadID: sv(wo, "threadId"), PaneID: sv(wo, "paneId"), WorkspaceID: sv(wo, "workspaceId"), Workspace: sv(wo, "workspace"), Task: sv(wo, "task")}
+		return runOrNil(a.HerdrStopped(ctx, sv(in, "brief"), hw, sv(in, "contextFile"))), nil
+	case "threadEvent":
+		data, _ := jsonx.AsObject(in.Val("data"))
+		if data != nil {
+			a.ThreadEvent(ctx, sv(in, "type"), data)
+		}
+	case "inbound":
+		m := InboundMessage{Source: sv(in, "source"), From: sv(in, "from"), Subject: sv(in, "subject"), Text: sv(in, "text"), URL: sv(in, "url"), ThreadKey: sv(in, "threadKey")}
+		if m.Source == "" {
+			m.Source = "external"
+		}
+		run, decision, err := a.Inbound(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		return obj("run", run, "decision", decision), nil
+	case "onNotifications":
+		a.OnNotifications(ctx, NotificationBatch{BundleID: sv(in, "bundleId"), App: sv(in, "app"), Subject: sv(in, "subject"), Text: sv(in, "text"), ThreadKey: sv(in, "threadKey")})
+	case "setNotificationInfo":
+		if info, ok := jsonx.AsObject(in.Val("info")); ok {
+			a.SetNotificationInfo(info)
+		}
+	case "notifyChanged":
+		a.NotifyChanged()
+	case "cronBefore":
+		return strOrNil(a.BeforeRoutine(ctx)), nil
+	case "cronStart":
+		job, _ := jsonx.AsObject(in.Val("job"))
+		if job == nil {
+			job = jsonx.NewObject()
+		}
+		a.OnRoutineStart(sv(job, "id"), sv(job, "name"), sv(in, "runId"), sv(in, "threadId"))
+	case "cronEnd":
+		job, _ := jsonx.AsObject(in.Val("job"))
+		if job == nil {
+			job = jsonx.NewObject()
+		}
+		a.OnRoutineEnd(ctx, job, sv(in, "runId"), optStr(in, "result"), optStr(in, "error"), sv(in, "threadId"))
+	case "attachCron":
+		a.AttachCron(ctx)
+	default:
+		return nil, &Error{400, "unknown op " + op}
+	}
+	return nil, nil
+}

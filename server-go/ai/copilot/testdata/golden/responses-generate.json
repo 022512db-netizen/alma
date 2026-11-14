@@ -1,0 +1,115 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "rs_g",
+            "reasoningEncryptedContent": null
+          }
+        }
+      },
+      {
+        "type": "text",
+        "text": "Here.",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_g"
+          }
+        }
+      },
+      {
+        "type": "source",
+        "sourceType": "url",
+        "id": "0000000000000000",
+        "url": "https://example.com/a",
+        "title": "A"
+      },
+      {
+        "type": "source",
+        "sourceType": "document",
+        "id": "0000000000000000",
+        "mediaType": "text/plain",
+        "title": "notes.txt",
+        "filename": "notes.txt"
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_g",
+        "toolName": "get_weather",
+        "input": "{\"city\":\"Rome\"}",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "fc_g"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 20,
+        "noCache": 16,
+        "cacheRead": 4
+      },
+      "outputTokens": {
+        "total": 50,
+        "reasoning": 30
+      },
+      "raw": {
+        "input_tokens": 20,
+        "input_tokens_details": {
+          "cached_tokens": 4
+        },
+        "output_tokens": 50,
+        "output_tokens_details": {
+          "reasoning_tokens": 30
+        }
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_1",
+        "serviceTier": "flex"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "seed"
+      },
+      {
+        "type": "unsupported",
+        "feature": "temperature",
+        "details": "temperature is not supported for reasoning models"
+      },
+      {
+        "type": "unsupported",
+        "feature": "topP",
+        "details": "topP is not supported for reasoning models"
+      }
+    ],
+    "response": {
+      "id": "resp_1",
+      "timestamp": "2023-11-14T22:30:00.000Z",
+      "modelId": "gpt-5"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"developer\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Weather?\"}]}],\"max_output_tokens\":500,\"text\":{\"verbosity\":\"low\"},\"parallel_tool_calls\":false,\"instructions\":null,\"service_tier\":\"flex\",\"prompt_cache_key\":\"k1\",\"reasoning\":{\"effort\":\"low\"},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"strict\":true}],\"tool_choice\":{\"type\":\"function\",\"name\":\"get_weather\"}}"
+    }
+  ]
+}

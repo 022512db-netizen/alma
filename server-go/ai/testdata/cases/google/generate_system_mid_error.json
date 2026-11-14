@@ -1,0 +1,27 @@
+{
+  "mode": "generate",
+  "modelId": "gemini-3-flash-preview",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "system",
+        "content": "late"
+      }
+    ],
+    "reasoning": "none"
+  },
+  "response": {
+    "json": {
+      "candidates": []
+    }
+  }
+}

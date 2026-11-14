@@ -1,0 +1,86 @@
+{
+  "settings": {
+    "apiKey": "sk-test",
+    "organization": "org-1",
+    "project": "proj-1",
+    "headers": {
+      "x-custom": "one"
+    }
+  },
+  "modelId": "gpt-4o",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Be brief."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.5,
+    "maxOutputTokens": 100,
+    "stopSequences": [
+      "\n\n"
+    ],
+    "seed": 7,
+    "topP": 0.9,
+    "presencePenalty": 0.1,
+    "frequencyPenalty": 0.2,
+    "headers": {
+      "x-call": "c1"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\":\"chatcmpl-1\",\"object\":\"ch",
+      "at.completion.chunk\",\"created\":171135",
+      "7598,\"model\":\"gpt-4o-2024-08-06\",\"sys",
+      "tem_fingerprint\":\"fp_1\",\"choices\":[{\"",
+      "index\":0,\"delta\":{\"role\":\"assistant\",",
+      "\"content\":\"\"},\"logprobs\":null,\"finish",
+      "_reason\":null}]}\n\ndata: {\"id\":\"chatcm",
+      "pl-1\",\"object\":\"chat.completion.chunk",
+      "\",\"created\":1711357598,\"model\":\"gpt-4",
+      "o-2024-08-06\",\"system_fingerprint\":\"f",
+      "p_1\",\"choices\":[{\"index\":0,\"delta\":{\"",
+      "content\":\"Hello\"},\"logprobs\":null,\"fi",
+      "nish_reason\":null}]}\n\ndata: {\"id\":\"ch",
+      "atcmpl-1\",\"object\":\"chat.completion.c",
+      "hunk\",\"created\":1711357598,\"model\":\"g",
+      "pt-4o-2024-08-06\",\"system_fingerprint",
+      "\":\"fp_1\",\"choices\":[{\"index\":0,\"delta",
+      "\":{\"content\":\", “world”\"},\"logprobs\":",
+      "null,\"finish_reason\":null}]}\n\ndata: {",
+      "\"id\":\"chatcmpl-1\",\"object\":\"chat.comp",
+      "letion.chunk\",\"created\":1711357598,\"m",
+      "odel\":\"gpt-4o-2024-08-06\",\"system_fin",
+      "gerprint\":\"fp_1\",\"choices\":[{\"index\":",
+      "0,\"delta\":{\"content\":\"!\"},\"logprobs\":",
+      "null,\"finish_reason\":null}]}\n\ndata: {",
+      "\"id\":\"chatcmpl-1\",\"object\":\"chat.comp",
+      "letion.chunk\",\"created\":1711357598,\"m",
+      "odel\":\"gpt-4o-2024-08-06\",\"system_fin",
+      "gerprint\":\"fp_1\",\"choices\":[{\"index\":",
+      "0,\"delta\":{},\"logprobs\":null,\"finish_",
+      "reason\":\"stop\"}]}\n\ndata: {\"id\":\"chatc",
+      "mpl-1\",\"object\":\"chat.completion.chun",
+      "k\",\"created\":1711357598,\"model\":\"gpt-",
+      "4o-2024-08-06\",\"system_fingerprint\":\"",
+      "fp_1\",\"choices\":[],\"usage\":{\"prompt_t",
+      "okens\":10,\"completion_tokens\":5,\"tota",
+      "l_tokens\":15,\"prompt_tokens_details\":",
+      "{\"cached_tokens\":2,\"audio_tokens\":0},",
+      "\"completion_tokens_details\":{\"reasoni",
+      "ng_tokens\":0,\"accepted_prediction_tok",
+      "ens\":1,\"rejected_prediction_tokens\":2",
+      ",\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

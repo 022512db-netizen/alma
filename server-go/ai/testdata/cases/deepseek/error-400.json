@@ -1,0 +1,42 @@
+{
+  "mode": "stream",
+  "modelId": "deepseek-chat",
+  "settings": {
+    "apiKey": "ds-test",
+    "headers": {
+      "X-Trace": "1"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "x"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "deepseek": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "reasoningEffort": "high"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "error": {
+        "message": "Model Not Exist",
+        "type": "invalid_request_error",
+        "param": null,
+        "code": "invalid_request_error"
+      }
+    }
+  }
+}

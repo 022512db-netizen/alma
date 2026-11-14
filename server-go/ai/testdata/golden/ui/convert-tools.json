@@ -1,0 +1,377 @@
+{
+  "result": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "go"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "t1",
+          "toolName": "weather",
+          "input": {
+            "city": "B"
+          },
+          "providerOptions": {
+            "p": {
+              "m": 1
+            }
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t2",
+          "toolName": "weather",
+          "input": {
+            "city": "C"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t3",
+          "toolName": "weather",
+          "input": {
+            "city": "D"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t4",
+          "toolName": "weather",
+          "input": "{bad"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t5",
+          "toolName": "weather",
+          "input": {
+            "city": "E"
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t6",
+          "toolName": "weather",
+          "input": {
+            "city": "F"
+          }
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a6",
+          "toolCallId": "t6"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t7",
+          "toolName": "weather",
+          "input": {
+            "city": "G"
+          }
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a7",
+          "toolCallId": "t7"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t8",
+          "toolName": "weather",
+          "input": {
+            "city": "H"
+          }
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a8",
+          "toolCallId": "t8"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t9",
+          "toolName": "weather",
+          "input": {
+            "city": "I"
+          }
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a9",
+          "toolCallId": "t9"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t10",
+          "toolName": "weather",
+          "input": {
+            "city": "J"
+          }
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a10",
+          "toolCallId": "t10"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t11",
+          "toolName": "dyn",
+          "input": {
+            "q": 1
+          },
+          "providerOptions": {
+            "p": {
+              "d": 1
+            }
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t12",
+          "toolName": "search",
+          "input": {
+            "q": "x"
+          },
+          "providerExecuted": true,
+          "providerOptions": {
+            "p": {
+              "c": 1
+            }
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t12",
+          "toolName": "search",
+          "output": {
+            "type": "json",
+            "value": {
+              "hits": 1
+            }
+          },
+          "providerOptions": {
+            "p": {
+              "r": 1
+            }
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t13",
+          "toolName": "search",
+          "input": {
+            "q": "y"
+          },
+          "providerExecuted": true,
+          "providerOptions": {
+            "p": {
+              "c": 2
+            }
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t13",
+          "toolName": "search",
+          "output": {
+            "type": "error-json",
+            "value": "srv"
+          },
+          "providerOptions": {
+            "p": {
+              "c": 2
+            }
+          }
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t14",
+          "toolName": "search",
+          "input": {
+            "q": "z"
+          },
+          "providerExecuted": true
+        },
+        {
+          "type": "tool-approval-request",
+          "approvalId": "a14",
+          "toolCallId": "t14",
+          "isAutomatic": true,
+          "signature": "sg"
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "t15",
+          "toolName": "weather",
+          "input": {
+            "city": "K"
+          }
+        },
+        {
+          "type": "text",
+          "text": "after tools"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool-result",
+          "toolCallId": "t2",
+          "toolName": "weather",
+          "output": {
+            "type": "json",
+            "value": {
+              "t": 3
+            }
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t3",
+          "toolName": "weather",
+          "output": {
+            "type": "text",
+            "value": "sunny"
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t4",
+          "toolName": "weather",
+          "output": {
+            "type": "error-text",
+            "value": "parse failed"
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t5",
+          "toolName": "weather",
+          "output": {
+            "type": "error-text",
+            "value": "boom"
+          }
+        },
+        {
+          "type": "tool-approval-response",
+          "approvalId": "a7",
+          "approved": true
+        },
+        {
+          "type": "tool-approval-response",
+          "approvalId": "a8",
+          "approved": false,
+          "reason": "nope"
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t8",
+          "toolName": "weather",
+          "output": {
+            "type": "execution-denied",
+            "reason": "nope"
+          }
+        },
+        {
+          "type": "tool-approval-response",
+          "approvalId": "a9",
+          "approved": false,
+          "reason": "denied!"
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t9",
+          "toolName": "weather",
+          "output": {
+            "type": "error-text",
+            "value": "denied!"
+          }
+        },
+        {
+          "type": "tool-approval-response",
+          "approvalId": "a10",
+          "approved": false
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t10",
+          "toolName": "weather",
+          "output": {
+            "type": "error-text",
+            "value": "Tool call execution denied."
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t11",
+          "toolName": "dyn",
+          "output": {
+            "type": "json",
+            "value": [
+              1,
+              2
+            ]
+          },
+          "providerOptions": {
+            "p": {
+              "d": 1
+            }
+          }
+        },
+        {
+          "type": "tool-approval-response",
+          "approvalId": "a14",
+          "approved": true,
+          "reason": "ok",
+          "providerExecuted": true
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "t15",
+          "toolName": "weather",
+          "output": {
+            "type": "json",
+            "value": null
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "t16",
+          "toolName": "weather",
+          "input": {
+            "city": "L"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool-result",
+          "toolCallId": "t16",
+          "toolName": "weather",
+          "output": {
+            "type": "json",
+            "value": 7
+          }
+        }
+      ]
+    }
+  ]
+}

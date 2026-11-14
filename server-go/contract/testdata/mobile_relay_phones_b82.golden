@@ -1,0 +1,9 @@
+seeded: phones <name2> revocable=true,<name> revocable=false tokens 
+delete from a phone -> 403 application/json; charset=utf-8 {"error":"Only this computer can remove a paired phone"}
+delete unknown -> 404 application/json; charset=utf-8 {"error":"No such phone"}
+delete empty-ish -> 404 application/json; charset=utf-8 {"error":"No such phone"}
+delete id-less -> 200 ok=true revocable=false status.phones=true
+after: phones <name2> revocable=true tokens 
+delete again -> 404 application/json; charset=utf-8 {"error":"No such phone"}
+re-register A -> 403 application/json; charset=utf-8 {"error":"device_revoked"}
+re-register B -> 403 application/json; charset=utf-8 {"error":"device_revoked"}

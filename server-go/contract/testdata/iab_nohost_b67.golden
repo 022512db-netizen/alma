@@ -1,0 +1,91 @@
+info: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+info ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+reload: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+reload ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+back: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+back ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+forward: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+forward ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+screenshot: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+screenshot ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+cdp: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cdp ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+dom-click: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+dom-click ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+dom-type: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+dom-type ws: 500 {"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+click: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+click ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+type: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+type ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+eval: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+eval ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+scroll: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+scroll ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+read-dom: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+read-dom ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+read: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+read ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+viewport: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+viewport ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+locator: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+locator ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+upload: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+upload ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+download: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+download ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+download-media: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+download-media ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+export: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+export ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+export-gsuite: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+export-gsuite ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+get-visible-dom: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+get-visible-dom ws: 200 {"success":false,"error":"No in-app browser bound for workspace ct-ws. Open the Preview panel first."}
+workspace 0: 500 {"error":"No in-app browser bound for workspace 5. Open the Preview panel first."}
+workspace 0 (catch): 200 {"success":false,"error":"No in-app browser bound for workspace 5. Open the Preview panel first."}
+workspace 1: 500 {"error":"No in-app browser bound for workspace true. Open the Preview panel first."}
+workspace 1 (catch): 200 {"success":false,"error":"No in-app browser bound for workspace true. Open the Preview panel first."}
+workspace 2: 500 {"error":"No in-app browser bound for workspace a,,2. Open the Preview panel first."}
+workspace 2 (catch): 200 {"success":false,"error":"No in-app browser bound for workspace a,,2. Open the Preview panel first."}
+workspace 3: 500 {"error":"No in-app browser bound for workspace [object Object]. Open the Preview panel first."}
+workspace 3 (catch): 200 {"success":false,"error":"No in-app browser bound for workspace [object Object]. Open the Preview panel first."}
+workspace 4: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 4 (catch): 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 5: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 5 (catch): 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 6: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 6 (catch): 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 7: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+workspace 7 (catch): 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+no body: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+thread only: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "click": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "double_click": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "move": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "scroll": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "type": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "keypress": 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+cua "drag": 400 {"error":"Unknown cua action: drag"}
+cua "": 400 {"error":"Unknown cua action: "}
+cua null: 400 {"error":"Unknown cua action: null"}
+cua ["click"]: 400 {"error":"Unknown cua action: click"}
+cua 3: 400 {"error":"Unknown cua action: 3"}
+cua no action: 400 {"error":"Unknown cua action: undefined"}
+dialog "watch": 200 {"success":false,"error":"No in-app browser bound for workspace w. Open the Preview panel first."}
+dialog "get": 200 {"success":false,"error":"No in-app browser bound for workspace w. Open the Preview panel first."}
+dialog "accept": 200 {"success":false,"error":"No in-app browser bound for workspace w. Open the Preview panel first."}
+dialog "dismiss": 200 {"success":false,"error":"No in-app browser bound for workspace w. Open the Preview panel first."}
+dialog "stop": 200 {"success":true}
+dialog "STOP": 400 {"error":"Unknown dialog action: STOP"}
+dialog null: 400 {"error":"Unknown dialog action: null"}
+dialog ["stop"]: 400 {"error":"Unknown dialog action: stop"}
+dialog no action: 400 {"error":"Unknown dialog action: undefined"}
+status: 200 {"targets":[]}
+status slash: 200 {"targets":[]}
+status head: 200 0
+mixed case: 200 {"success":false,"error":"No in-app browser is open. Open the artifact Preview panel first."}
+trailing slash: 500 {"error":"No in-app browser is open. Open the artifact Preview panel first."}
+status post: 404 {"error":"Route not found","path":"/api/iab/status"}
+info get: 404 {"error":"Route not found","path":"/api/iab/info"}
+info put: 404 {"error":"Route not found","path":"/api/iab/info"}

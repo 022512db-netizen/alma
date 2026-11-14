@@ -1,0 +1,47 @@
+send: first turn
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-b26-first
+  row assistant <id5> stopped=- parts=[text:done] text=first reply
+  activePath=[<id3> <id5>]
+send: follow-up
+  ws message_added user <id7> parent=<id5>
+  ws thread_generating true
+  ws message_added assistant <id9> parent=<id7>
+  ws generation_completed assistant=<id9> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-b26-first
+  row assistant <id5> stopped=- parts=[text:done] text=first reply
+  row user <id7> stopped=- parts=[text] text=ct-b26-follow
+  row assistant <id9> stopped=- parts=[text:done] text=follow reply
+  activePath=[<id3> <id5> <id7> <id9>]
+send twice during a live turn
+  ws message_added user <id12> parent=-
+  ws thread_generating true
+  ws message_added assistant <id14> parent=<id12>
+  ws message_added user <id16> parent=<id14> steering
+  ws message_added user <id18> parent=<id16> steering
+  ws message_added assistant <id20> parent=<id18>
+  ws generation_completed assistant=<id20> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id12> stopped=- parts=[text] text=ct-b26-fold-base
+  row assistant <id14> stopped=- parts=[text:done] text=a slow answer that streams for a while
+  row user <id16> stopped=- parts=[text] text=ct-b26-steer one
+  row user <id18> stopped=- parts=[text] text=ct-b26-steer two
+  row assistant <id20> stopped=- parts=[text:done] text=steered reply
+  activePath=[<id12> <id14> <id16> <id18> <id20>]
+edit during a live turn
+  row user <id23> stopped=- parts=[text] text=ct-b26-sup-edit
+  row assistant <id25> stopped=- parts=[text:done] text=edited reply
+  activePath=[<id23> <id25>]
+  savedTails[<id27>]=[<id29>]
+send to the busy personal main thread
+  fork row <id32> steering=true personalBusy=true
+  row user <id34> stopped=- parts=[text] text=ct-b26-main-held
+  row assistant <id36> stopped=true parts=[text:done] text=held reply
+  row user <id32> stopped=- parts=[text] text=ct-b26-fork question
+  row assistant <id38> stopped=true parts=[text] text=side answer
+  activePath=[<id34> <id36> <id32> <id38>]

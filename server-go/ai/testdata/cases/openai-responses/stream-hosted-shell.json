@@ -1,0 +1,27 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_h\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-5-2025-08-07\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"shell_call\",\"id\":\"sh_1\",\"call_id\":\"call_sh_1\",\"status\":\"in_progress\",\"action\":{\"commands\":[\"ls -la\",\"echo \\\"x\\\"\"],\"timeout_ms\":1000}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"shell_call\",\"id\":\"sh_1\",\"call_id\":\"call_sh_1\",\"status\":\"completed\",\"action\":{\"commands\":[\"ls -la\",\"echo \\\"x\\\"\"],\"timeout_ms\":1000}}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"shell_call_output\",\"id\":\"sho_1\",\"call_id\":\"call_sh_1\",\"status\":\"in_progress\",\"output\":[{\"stdout\":\"a\\n\",\"stderr\":\"\",\"outcome\":{\"type\":\"exit\",\"exit_code\":0}},{\"stdout\":\"\",\"stderr\":\"slow\",\"outcome\":{\"type\":\"timeout\"}}]}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"shell_call_output\",\"id\":\"sho_1\",\"call_id\":\"call_sh_1\",\"status\":\"completed\",\"output\":[{\"stdout\":\"a\\n\",\"stderr\":\"\",\"outcome\":{\"type\":\"exit\",\"exit_code\":0}},{\"stdout\":\"\",\"stderr\":\"slow\",\"outcome\":{\"type\":\"timeout\"}}]}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"local_shell_call\",\"id\":\"lsh_1\",\"call_id\":\"call_lsh_1\",\"status\":\"completed\",\"action\":{\"type\":\"exec\",\"command\":[\"ls\"],\"timeout_ms\":500,\"user\":\"me\",\"working_directory\":\"/tmp\",\"env\":{\"A\":\"1\"}}}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":3,\"item\":{\"type\":\"local_shell_call\",\"id\":\"lsh_2\",\"call_id\":\"call_lsh_2\",\"status\":\"completed\",\"action\":{\"type\":\"exec\",\"command\":[\"pwd\"]}}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":2},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n"
+    ]
+  }
+}

@@ -1,0 +1,158 @@
+read-dom -> 200 {"url":"https://a.example/","title":"A page","elements":"  e0 button \"Go\" <button#go:now> type=submit sel=#go\\:now [focused]\n  e1 link \"Docs\" <a> href=https://d.example/x target=_blank sel=a[aria-label=\"Docs\"] [hidden: opacity:0]\n  e2 textbox val=\"abc\" <input> name=q sel=input[name=\"q\"] [disabled]\n  e3 checkbox \"Agree \"all\" terms and conditions of this very long label that keeps going\" <input> type=checkbox sel=input[data-testid=\"agree\"]\ne4 button\n","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:0ba3433b6a5e","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+click ref opens tab -> 200 {"success":true,"selector":"e1","element":{"tag":"a","visible":true,"editable":false,"href":"https://d.example/x","text":"Docs"},"matchCount":1,"matchedIndex":0,"openedTabs":[{"id":2,"url":"https://d.example/x","title":"D"}],"note":"This click opened 1 new tab(s). They are NOT attached to Alma — ask the user to attach one via the Alma extension before trying to read or drive it."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"DOM.resolveNode","params":{"backendNodeId":12},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"arguments":[],"awaitPromise":true,"functionDeclaration":"sha:5229f3297438","objectId":"obj-12","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"awaitPromise":true,"functionDeclaration":"sha:6f1e60ea5ee6","objectId":"obj-12","returnByValue":true,"userGesture":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+click ref gone -> 200 {"success":false,"error":"Ref \" e0 \" (button \"Go\") no longer exists in the page — it was captured <N>s ago and the DOM has changed since. Re-run ChromeRelayReadDom.","selector":" e0 "}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"DOM.resolveNode","params":{"backendNodeId":11},"tabId":1}
+click ref resolve fails -> 200 {"success":false,"error":"Ref \"e3\" could not be resolved: No node with given id found","selector":"e3"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"DOM.resolveNode","params":{"backendNodeId":14},"tabId":1}
+click ref unknown -> 200 {"success":false,"error":"Ref \"e9\" was not in the last ChromeRelayReadDom of this tab (it listed 5 refs). Re-read the DOM and use a ref from that output.","selector":"e9"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+click ref other tab -> 200 {"success":false,"error":"Ref \"e1\" is not known for this tab — call ChromeRelayReadDom first, then pass a ref it printed.","selector":"e1"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":2}
+  > tabs.list {}
+click hidden -> 200 {"success":false,"selector":"#hidden","matchCount":1,"matchedIndex":0,"element":{"tag":"div","visible":false,"hiddenReason":"display:none"},"error":"Refusing to click <div>: it is not visible to the user (display:none). A person could not click this. If the page really does drive this element from script, retry with allowHidden: true."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:97d9b7dcf20b","returnByValue":true},"tabId":1}
+click two matches -> 200 {"success":true,"selector":"#q","element":{"tag":"input","visible":true,"editable":true},"matchCount":2,"matchedIndex":0,"note":"#q matched 2 elements; clicked index 0. Pass index to choose another, or use a ref from ChromeRelayReadDom."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:9ffef603a20f","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:5b0b4f48a233","returnByValue":true,"userGesture":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+click none -> 200 {"success":false,"error":"The page did not answer the element query.","selector":"#none"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:230ae0da5f00","returnByValue":true},"tabId":1}
+click null -> 200 {"success":false,"selector":null,"error":"Cannot read properties of null (reading 'trim')"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+click number -> 200 {"success":false,"selector":5,"error":"<VAR>.trim is not a function"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+  > tabs.list {}
+click no body -> 200 {"success":false,"error":"Cannot read properties of undefined (reading 'trim')"}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true}}
+  > tabs.list {}
+type selector -> 200 {"success":true,"target":{"tag":"input","visible":true,"editable":true,"id":"q"},"value":"old hi","note":"The field now reads \"old hi\" — the text was appended to existing content rather than replacing it."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:67eead4ae818","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:216a34286753","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:318cbc806a08","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ab92d7298ac4","returnByValue":true},"tabId":1}
+type enter -> 200 {"success":true,"target":{"tag":"input","visible":true,"editable":true,"id":"q"},"value":"old hi","note":"Enter was pressed; the field may have been submitted and cleared."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:67eead4ae818","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:216a34286753","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:318cbc806a08","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyDown","windowsVirtualKeyCode":13},"tabId":1}
+  > cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyUp","windowsVirtualKeyCode":13},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ab92d7298ac4","returnByValue":true},"tabId":1}
+type ref -> 200 {"success":true,"target":{"tag":"input","visible":true,"editable":true,"name":"q"},"value":"abc-hi","note":"The field now reads \"abc-hi\" — the text was appended to existing content rather than replacing it."}
+  > cdp.send {"method":"DOM.resolveNode","params":{"backendNodeId":13},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"arguments":[],"awaitPromise":true,"functionDeclaration":"sha:5229f3297438","objectId":"obj-13","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:4935ce1ae2c1","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"arguments":[],"awaitPromise":true,"functionDeclaration":"sha:d6555875cbc7","objectId":"obj-13","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"arguments":[{"value":"-hi"}],"awaitPromise":true,"functionDeclaration":"sha:a838a057d0a0","objectId":"obj-13","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.callFunctionOn","params":{"arguments":[],"awaitPromise":true,"functionDeclaration":"sha:8f08912a8478","objectId":"obj-13","returnByValue":true},"tabId":1}
+type ref gone -> 200 {"success":false,"reason":"ref_unresolved","error":"Ref \"e0\" (button \"Go\") no longer exists in the page — it was captured <N>s ago and the DOM has changed since. Re-run ChromeRelayReadDom."}
+  > cdp.send {"method":"DOM.resolveNode","params":{"backendNodeId":11},"tabId":1}
+type none -> 200 {"success":false,"reason":"not_found","error":"No element matches #none. If this came from ChromeRelayReadDom, pass its ref (e.g. \"e10\") — refs are accepted here."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a4de2b9fe6ef","returnByValue":true},"tabId":1}
+type number -> 200 {"success":false,"reason":"exception","error":"<VAR>.trim is not a function"}
+type no text -> 200 {"success":true,"target":{"tag":"input","visible":true,"editable":true,"id":"q"},"value":"old hi","note":"The field now reads \"old hi\", which is not what was typed. The page may be reformatting or rejecting the input."}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:67eead4ae818","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:216a34286753","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:f0808ed45167","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ab92d7298ac4","returnByValue":true},"tabId":1}
+type no body -> 200 {"success":false,"reason":"exception","error":"Cannot read properties of undefined (reading 'trim')"}
+read -> 200 {"url":"https://a.example/","title":"Art","markdown":"x **y**","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read again (bundle cached) -> 200 {"url":"https://a.example/","title":"Art","markdown":"x **y**","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read {"content":""} -> 200 {"url":"https://a.example/","title":"A page","markdown":"# T\n\nbody","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:f6b271cb79e5","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read null -> 200 {"url":"https://a.example/","title":"A page","markdown":"# T\n\nbody","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:f6b271cb79e5","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read {"title":5,"content":"<p>a</p>"} -> 200 {"url":"https://a.example/","title":5,"markdown":"a","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read "str" -> 200 {"url":"https://a.example/","title":"A page","markdown":"# T\n\nbody","truncated":false}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:785be8315263","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:33f68961c076","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:f6b271cb79e5","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "error":{"message":"no ax"} -> 200 {"url":"https://a.example/","title":"A page","elements":"a \"x\" [button]"}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:5139601aa2d2","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":null -> 200 {"url":"https://a.example/","title":"A page","elements":"(no interactive elements found)","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":{"nodes":5} -> 200 {"url":"https://a.example/","title":"A page","elements":"a \"x\" [button]"}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:5139601aa2d2","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":{"nodes":[]} -> 200 {"url":"https://a.example/","title":"A page","elements":"(no interactive elements found)","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"B"},"backendDOMNodeId":11,"properties":"str"}]} -> 200 {"url":"https://a.example/","title":"A page","elements":"e0 button \"B\" <button#go:now> type=submit sel=#go\\:now\n","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:c2715c56a941","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":{"nodes":[{"nodeId":"1","role":{"value":"WebArea"},"childIds":["9"]}]} -> 200 {"url":"https://a.example/","title":"A page","elements":"(no interactive elements found)","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom ax "result":{"nodes":[{"nodeId":"1","role":{"value":"link"},"name":{"value":"L"}}]} -> 200 {"url":"https://a.example/","title":"A page","elements":"e0 link \"L\"\n","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{},"tabId":1}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true},"tabId":1}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true},"tabId":1}
+read-dom no tab -> 200 {"url":"https://a.example/","title":"A page","elements":"  e0 button \"Go\" <button#go:now> type=submit sel=#go\\:now [focused]\n  e1 link \"Docs\" <a> href=https://d.example/x target=_blank sel=a[aria-label=\"Docs\"] [hidden: opacity:0]\n  e2 textbox val=\"abc\" <input> name=q sel=input[name=\"q\"] [disabled]\n  e3 checkbox \"Agree \"all\" terms and conditions of this very long label that keeps going\" <input> type=checkbox sel=input[data-testid=\"agree\"]\ne4 button\n","usage":"Pass a ref (e.g. \"e4\") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them (a stale ref is reported as such instead of silently hitting the wrong element). Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are merely scrolled out of view are not marked: clicking scrolls to them."}
+  > cdp.send {"method":"Accessibility.getFullAXTree","params":{}}
+  > cdp.send {"method":"DOM.getDocument","params":{"depth":-1,"pierce":true}}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:0ba3433b6a5e","returnByValue":true}}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:a37bf3152178","returnByValue":true}}
+  > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:690111e4c32b","returnByValue":true}}
+read-dom bad json -> 400 <html error> SyntaxError: Expected double-quoted property name in JSON at position 11 (line 1 column 12)

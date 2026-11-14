@@ -1,0 +1,124 @@
+policy none bad mode -> 409 {"error":"Only the organizer sets the policy"}
+  access-control-allow-origin: *
+  content-length: 46
+  content-type: application/json; charset=utf-8
+  etag: W/"2e-sY2LyCLI9X+pZKDHwbfOeJtw4Vo"
+  x-powered-by: Express
+drafts {} -> 400 {"error":"threadId required"}
+drafts {"threadId":""} -> 400 {"error":"threadId required"}
+drafts {"threadId":5} -> 400 {"error":"threadId required"}
+drafts {"threadId":"nope","text":"x"} -> 409 {"error":"Not a member of any team"}
+drafts no body -> 400 {"error":"threadId required"}
+drafts text/plain -> 400 {"error":"threadId required"}
+drafts delete -> 200 {"draft":null}
+  access-control-allow-origin: *
+  content-length: 14
+  content-type: application/json; charset=utf-8
+  etag: W/"e-dAiYN+ZSloqiY+pbj1N8zGLTAhg"
+  x-powered-by: Express
+join {} -> 400 {"error":"hostUrl and code required"}
+join {"invite":"not a link"} -> 400 {"error":"Invite link not recognized"}
+join {"invite":5,"hostUrl":"x"} -> 400 {"error":"hostUrl and code required"}
+join {"hostUrl":"http://127.0.0.1:1","code":"  "} -> 400 {"error":"hostUrl and code required"}
+join {"hostUrl":"no link here"} -> 400 {"error":"hostUrl and code required"}
+join {"code":"c"} -> 400 {"error":"hostUrl and code required"}
+join {"name":5} -> 400 {"error":"hostUrl and code required"}
+leave -> 200 {"joined":false,"hostUrl":null,"memberId":null,"name":null,"email":null,"avatar":null,"teamName":null,"state":"idle","lastError":<E>}
+  access-control-allow-origin: *
+  content-type: application/json; charset=utf-8
+  x-powered-by: Express
+invites none -> 409 {"error":"Enable hosting first"}
+relay {} -> 400 {"error":"enabled must be a boolean"}
+relay {"enabled":"true"} -> 400 {"error":"enabled must be a boolean"}
+relay {"enabled":null} -> 400 {"error":"enabled must be a boolean"}
+archived none -> 409 {"error":"Enable hosting first"}
+revoke none -> 404 {"error":"No such member"}
+channels {} -> 400 {"error":"name required"}
+channels {"name":"  "} -> 400 {"error":"name required"}
+channels {"name":5} -> 400 {"error":"name required"}
+channels text/plain -> 400 {"error":"name required"}
+share {} -> 400 {"error":"threadId required"}
+share {"threadId":"  "} -> 400 {"error":"threadId required"}
+share {"threadId":[]} -> 400 {"error":"threadId required"}
+submit none -> 409 {"error":"Not a member of any team"}
+enable again -> 200 keys=enabled,port,name,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
+me hosting -> 200 keys=id,name,email,avatar
+me hosting -> 200 {"id":"organizer","name":"<TEAM>","email":"","avatar":null}
+policy {"mode":"bogus"} -> 400 {"error":"mode must be one of silent, on_mention, topics"}
+policy {"mode":null} -> 400 {"error":"mode must be one of silent, on_mention, topics"}
+policy {"topics":"a"} -> 400 {"error":"topics must be an array of strings"}
+policy {"topics":{}} -> 400 {"error":"topics must be an array of strings"}
+policy {"rate":null} -> 400 {"error":"rate must be an object"}
+policy {"rate":0} -> 400 {"error":"rate must be an object"}
+policy {"mode":"topics","topics":["a",1,"b"],"rate":{"perMember":2,"perChannel":null}} -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
+policy {"rate":[]} -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
+policy {} -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
+policy text/plain -> 200 {"policy":{"mode":"topics","topics":["a","b"],"rate":{"perMember":2,"perChannel":null},"updatedAt":"<T>"}}
+join hosting -> 409 {"error":"This instance is hosting a team; disable hosting to join another"}
+relay {"enabled":1} -> 400 {"error":"enabled must be a boolean"}
+relay {"enabled":false} -> 200 keys=enabled,port,name,email,avatar,relay,relayCode,running,connectedMembers,channels,members,lanAddresses
+invite -> 200 keys=code,expiresAt,hostUrls,link,viaRelay,reason,relayError
+invite name=<nil> viaRelay=false reason=relay_off relayError=<nil> link-has-code=true
+invite no name -> 200 keys=code,expiresAt,hostUrls,link,viaRelay,reason,relayError
+archived hosting -> 400 {"error":"archived required"}
+archived unknown -> 404 {"error":"Not a team channel"}
+revoke unknown -> 404 {"error":"No such member"}
+share unknown -> 404 {"error":"No such thread"}
+drafts unknown channel -> 404 {"error":"Not a team channel"}
+channel -> 200 keys=channel
+channel name="ct b38" kind=channel
+archive -> 200 {"channel":{"threadId":"<CH>","name":"ct b38","kind":"channel","createdAt":"<T>","archivedAt":"<T>"}}
+unarchive -> 200 {"channel":{"threadId":"<CH>","name":"ct b38","kind":"channel","createdAt":"<T>","archivedAt":null}}
+draft -> 200 {"draft":{"threadId":"<CH>","text":"hello","replyToSlotId":null,"createdAt":"<T>"}}
+draft clear -> 200 {"draft":null}
+unshare unknown -> 200 {"ok":true}
+  access-control-allow-origin: *
+  content-length: 11
+  content-type: application/json; charset=utf-8
+  etag: W/"b-Ai2R8hgEarLmHKwesT1qcY913ys"
+  x-powered-by: Express
+listener join {} -> 400 {"error":"code required"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 25
+  content-type: application/json; charset=utf-8
+  etag: W/"19-x1oRjsOW6+Bvk44WZ36OTxCPemg"
+listener join {"code":""} -> 400 {"error":"code required"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 25
+  content-type: application/json; charset=utf-8
+  etag: W/"19-x1oRjsOW6+Bvk44WZ36OTxCPemg"
+listener join {"code":5} -> 400 {"error":"code required"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 25
+  content-type: application/json; charset=utf-8
+  etag: W/"19-x1oRjsOW6+Bvk44WZ36OTxCPemg"
+listener join {"code":"no-such-code"} -> 403 {"error":"Invalid invite code"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 31
+  content-type: application/json; charset=utf-8
+  etag: W/"1f-OkjwfHC2U3T59DmbEOjC+q1ubL8"
+listener join no body -> 400 {"error":"code required"}
+listener join text/plain -> 400 {"error":"code required"}
+listener join -> 200 keys=token,member,teamName
+listener join member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct member avatar= role=member status=active teamName=<TEAM>
+listener me unauth -> 401 {"error":"Unauthorized"}
+  access-control-allow-headers: Authorization, Content-Type
+  access-control-allow-methods: GET, POST, OPTIONS
+  access-control-allow-origin: *
+  content-length: 24
+  content-type: application/json; charset=utf-8
+  etag: W/"18-XPDV80vbMk4yY1/PADG4jYM4rSI"
+listener me bad json unauth -> 401 {"error":"Unauthorized"}
+listener me {"name":"  ct renamed  "} -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct renamed avatar= role=member status=active teamName=<TEAM>
+listener me {"name":"   ","avatar":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct renamed avatar=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa role=member status=active teamName=<TEAM>
+listener me {"avatar":null} -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct renamed avatar= role=member status=active teamName=<TEAM>
+listener me {} -> 200 member=avatar,id,invitedAt,joinedAt,lastSeenAt,name,revokedAt,role,status name=ct renamed avatar= role=member status=active teamName=<TEAM>
+listener me no body -> 200 {"member":{"id":"<MID>","name":"ct renamed","avatar":null,"role":"member","status":"active","invitedAt":"<T>","joinedAt":"<T>","revokedAt":null,"lastSeenAt":"<T>"},"teamName":"<TEAM>"}

@@ -1,0 +1,16 @@
+get -> 200 {"tabs":[],"workspaces":[]} | no file
+ws w2 -> 200 {"tabs":[],"workspaces":["b77-w2"]} | file {"tabs":[],"workspaces":["b77-w2"]}
+ws w1 muted -> 200 {"tabs":[],"workspaces":["b77-w1","b77-w2"]} | file {"tabs":[],"workspaces":["b77-w1","b77-w2"]}
+ws emoji -> 200 {"tabs":[],"workspaces":["b77-w1","b77-w2","b77-😀"]} | file {"tabs":[],"workspaces":["b77-w1","b77-w2","b77-😀"]}
+ws fullwidth -> 200 {"tabs":[],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":[],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+tab wins -> 200 {"tabs":["b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":["b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+tab t0 -> 200 {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+unmute 0 -> 200 {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+unmute false -> 200 {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-😀","b77-～"]} | file {"tabs":["b77-t0","b77-t1"],"workspaces":["b77-w1","b77-😀","b77-～"]}
+unmute tab -> 200 {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-😀","b77-～"]} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-😀","b77-～"]}
+unmute missing -> 200 {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-😀","b77-～"]} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-😀","b77-～"]}
+empty tab falls to ws -> 200 {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+bad none -> 400 {"error":{"code":"bad_request","message":"workspace or tab is required"}} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+bad number -> 400 {"error":{"code":"bad_request","message":"workspace or tab is required"}} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+bad no body -> 400 {"error":{"code":"bad_request","message":"workspace or tab is required"}} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}
+get -> 200 {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]} | file {"tabs":["b77-t0"],"workspaces":["b77-w1","b77-w2","b77-😀","b77-～"]}

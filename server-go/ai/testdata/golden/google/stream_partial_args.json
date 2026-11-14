@@ -1,0 +1,99 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "other",
+          "message": "'streamFunctionCallArguments' is only supported on the Vertex AI API and will be ignored with the current Google provider (google.generative-ai). See https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/function-calling#streaming-fc"
+        }
+      ]
+    },
+    {
+      "type": "tool-input-start",
+      "id": "id-0",
+      "toolName": "get_weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "id-0",
+      "delta": "{\"city\":\"Par"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "id-0",
+      "delta": "is \\\"x\\\""
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "id-0",
+      "delta": "\",\"days\":3,\"tags\":[\"a\",true],\"opt\":null"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "id-0",
+      "delta": "}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "id-0"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "id-0",
+      "toolName": "get_weather",
+      "input": "{\"city\":\"Paris \\\"x\\\"\",\"days\":3,\"tags\":[\"a\",true],\"opt\":null}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "STOP"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 1,
+          "noCache": 1,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 1,
+          "text": 1,
+          "reasoning": 0
+        },
+        "raw": {
+          "promptTokenCount": 1,
+          "candidatesTokenCount": 1,
+          "totalTokenCount": 2
+        }
+      },
+      "providerMetadata": {
+        "google": {
+          "promptFeedback": null,
+          "groundingMetadata": null,
+          "urlContextMetadata": null,
+          "safetyRatings": null,
+          "usageMetadata": {
+            "promptTokenCount": 1,
+            "candidatesTokenCount": 1,
+            "totalTokenCount": 2
+          },
+          "finishMessage": null,
+          "serviceTier": null
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Go\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"required\":[\"city\"],\"type\":\"object\",\"properties\":{\"city\":{\"description\":\"City\",\"type\":\"string\"},\"units\":{\"anyOf\":[{\"type\":\"string\"}],\"nullable\":true,\"enum\":[\"c\",\"f\"]},\"days\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"opt\":{\"nullable\":true,\"type\":\"string\"},\"nested\":{\"type\":\"object\"},\"c\":{\"enum\":[\"x\"]}}}}]}]}"
+    }
+  ]
+}

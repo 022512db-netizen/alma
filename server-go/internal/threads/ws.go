@@ -1,0 +1,447 @@
+// Package threads owns the /ws/threads sockets (group "threads").
+//
+// Turns still run wholly in Node (see PLAN.md, "threads / chat"): the Go
+// server keeps one bridge connection to Node's /ws/threads, authenticated
+// with the per-launch secret, and multiplexes its own clients over it.
+// Node sees the bridge as one more broadcast target and, inside an
+// envelope, as each client's open / message / close:
+//
+//	Go → Node  {"type":"__alma_go","op":"open","clientId":"…","phone":bool}
+//	           {"type":"__alma_go","op":"message","clientId":"…","payload":"<client frame>"}
+//	           {"type":"__alma_go","op":"close","clientId":"…"}
+//	Node → Go  {"type":"__alma_go","op":"send","clientId":"…","payload":"<frame>"}
+//	           {"type":"__alma_go","op":"close","clientId":"…","code":4001,"reason":"…"}
+//
+// B3 (go-bridge(turns), ALMA_GO_TURNS=1) adds turns Go streams itself:
+//
+//	Node → Go  {"type":"__alma_go","op":"turn_run","turn":{…prepare answer…}}
+//	           {"type":"__alma_go","op":"turn_aborted","turnId":"…"}
+//	           {"type":"__alma_go","op":"turn_activity","turnId":"…"}  (bash/subagent output)
+//	           {"type":"__alma_go","op":"fence","id":"…"}           (echo)
+//	           {"type":"__alma_go","op":"sse_debug_state","active":bool}  (B4: the SSE debug panel)
+//	           {"type":"__alma_go","op":"row_insert","reqId":"…",…}       (B25: a new row, rowinsert.go)
+//	Go → Node  {"type":"__alma_go","op":"broadcast","payload":{type,data},"partTypes":[…]}
+//	           {"type":"__alma_go","op":"fence","id":"…"}
+//	           {"type":"__alma_go","op":"sse_debug","lines":[…]}     (B4: raw provider SSE lines)
+//	           {"type":"__alma_go","op":"row_inserted","reqId":"…","ok":bool}  (B25)
+//
+// B26: in TURNS mode a forwarded generate_response / steer_generation carries
+// "claimId" and "decision" (Go's claim on the thread, genctl.go), and Node
+// answers {"type":"__alma_go","op":"claim_end","claimId":"…","outcome":"…"}
+// once its prepare of that send ended.
+//
+// B27: a retry / edit / regenerate Go claimed as supersede while a Go turn
+// runs is forwarded after Go stopped that turn, with
+// "superseded":{"turnId":"…","inflight":"…"|null} (genctl.go serveSupersede).
+//
+// A Go turn's broadcasts go back through Node so they share its side
+// effects and its single ordered fan-out; a fence returns once Node has
+// handled everything sent before it (an HTTP call that must observe the
+// broadcasts waits for it).
+//
+// Anything else Node sends is a broadcast. A client joins the broadcast
+// fan-out with the first frame Node sends it — its generating_snapshot —
+// so, exactly as on a direct Node socket, it sees the snapshot first and
+// then every broadcast Node sent after it. Everything travels over one
+// ordered connection, so per-client replies and broadcasts keep Node's
+// order.
+package threads
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/wshub"
+)
+
+// Group is the router group name.
+const Group = "threads"
+
+// Service owns the /ws/threads channel.
+type Service struct {
+	Channel *wshub.Channel
+	// IsPhone reports whether a request comes from the paired phone app.
+	IsPhone func(r *http.Request) bool
+
+	// Turns runs the turns Node hands to Go (B3); nil = none are.
+	Turns TurnRunner
+
+	nextID atomic.Uint64
+	mu     sync.Mutex
+	ids    map[*wshub.Client]string
+	byID   map[string]*clientState
+
+	fenceID atomic.Uint64
+	fenceMu sync.Mutex
+	fences  map[string]chan struct{}
+
+	// sseDebug: Node's SSE debug stream has a listener (sse_debug_state).
+	sseDebug atomic.Bool
+
+	// ctl (B24): the generation registry and the Go-served controls; nil
+	// unless ALMA_GO_TURNS=1 (genctl.go).
+	ctl *Controls
+	// claimID numbers B26 claims.
+	claimID atomic.Uint64
+	// genMu/genVer (B28): the registry state frames to Node's mirror are
+	// built and written one at a time, in ver order (genmirror.go).
+	genMu  sync.Mutex
+	genVer uint64
+}
+
+// TurnRunner runs Go-driven turns. Both methods are called on the upstream
+// read goroutine and must not block.
+type TurnRunner interface {
+	// Run starts a turn from Node's prepare answer (turn_run).
+	Run(turn json.RawMessage)
+	// Abort reports that Node stopped the turn (turn_aborted).
+	Abort(turnID string)
+	// Activity reports that a tool of the turn is producing output in Node
+	// (turn_activity): bash output, subagent events.
+	Activity(turnID string)
+}
+
+type clientState struct {
+	c      *wshub.Client
+	joined bool          // only the upstream read goroutine touches it
+	ready  chan struct{} // closed with the first frame Node sends
+
+	// B24: frames waiting while one of this client's controls is served in
+	// Go, and the stop gates to open once they reached Node (genctl.go).
+	qmu   sync.Mutex
+	busy  bool
+	q     []queued
+	holds []func()
+}
+
+// openTimeout bounds the wait for Node to take a new client.
+var openTimeout = 10 * time.Second
+
+// New returns the service and its channel.
+func New(upstream func() string, secret string, waitReady func(context.Context) error, admit func(*wshub.Client) bool, isPhone func(*http.Request) bool) *Service {
+	s := &Service{IsPhone: isPhone, ids: map[*wshub.Client]string{}, byID: map[string]*clientState{}}
+	s.Channel = &wshub.Channel{
+		Name:      "threads",
+		Upstream:  upstream,
+		WaitReady: waitReady,
+		Admit:     admit,
+		UpstreamHeader: func() http.Header {
+			return http.Header{nodebridge.SecretHeader: []string{secret}}
+		},
+		// A turn streams many small frames; Node's own limit is by bytes
+		// (WS_BACKPRESSURE_*), so give a client room before dropping it.
+		QueueSize:         8192,
+		ManualJoin:        true,
+		OnClientOpen:      s.onOpen,
+		OnClientMessage:   s.onMessage,
+		OnClientClose:     s.onClose,
+		OnUpstreamMessage: s.onUpstream,
+		// Node forgets the bridge's clients when the bridge drops; each
+		// client reconnects and gets a fresh snapshot, as when Node
+		// itself restarts.
+		OnUpstreamDown: func() {
+			s.onBridgeDown()
+			s.Channel.CloseAll(websocket.StatusGoingAway, "")
+		},
+	}
+	return s
+}
+
+type envelope struct {
+	Type     string `json:"type"`
+	Op       string `json:"op"`
+	ClientID string `json:"clientId"`
+	Phone    *bool  `json:"phone,omitempty"`
+	Payload  string `json:"payload,omitempty"`
+	Code     *int   `json:"code,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	// B3 turn ops.
+	Turn   json.RawMessage `json:"turn,omitempty"`
+	TurnID string          `json:"turnId,omitempty"`
+	ID     string          `json:"id,omitempty"`
+	// B4 SSE debug ops.
+	Active *bool    `json:"active,omitempty"`
+	Lines  []string `json:"lines,omitempty"`
+	// B24 registry changes (op "gen").
+	Action   string   `json:"action,omitempty"`
+	ThreadID string   `json:"threadId,omitempty"`
+	IDs      []string `json:"ids,omitempty"`
+	// B26 claims: on a forwarded send (Go → Node) and on claim_end (Node → Go).
+	ClaimID  string `json:"claimId,omitempty"`
+	Decision string `json:"decision,omitempty"`
+	Outcome  string `json:"outcome,omitempty"`
+	// B27: on a forwarded send whose supersede Go already executed.
+	Superseded *supersededRef `json:"superseded,omitempty"`
+	// B28: Node's frame number on gen / steer / claim_end / turn_run (Ack),
+	// a gen set's generation id, a gen sync's ids' and a steer sync's queues.
+	Seq    uint64              `json:"seq,omitempty"`
+	Gid    uint64              `json:"gid,omitempty"`
+	Gids   []uint64            `json:"gids,omitempty"`
+	Queues map[string][]string `json:"queues,omitempty"`
+	// B30: a steer set's bodies (aligned with IDs) and a steer sync's.
+	Msgs   []json.RawMessage            `json:"msgs,omitempty"`
+	Bodies map[string][]json.RawMessage `json:"bodies,omitempty"`
+	// B31 (contract tests only): a gen set Go holds before applying it.
+	CtHold bool `json:"ctHold,omitempty"`
+}
+
+// supersededRef is the live Go turn a forwarded send superseded (B27).
+type supersededRef struct {
+	TurnID   string  `json:"turnId"`
+	Inflight *string `json:"inflight"`
+}
+
+func (s *Service) toNode(c *wshub.Client, env envelope) error {
+	env.Type = "__alma_go"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env))
+	if err != nil {
+		// Node never heard this client (or this frame): drop it so it
+		// reconnects rather than talk into the void.
+		c.Close(websocket.StatusGoingAway, "")
+	}
+	return err
+}
+
+// onOpen runs before the client's handshake completes and returns once
+// Node has registered the client (its snapshot is in the client's
+// queue). Only then may the client see an open socket: on a direct Node
+// socket, a request the client makes after the handshake is handled
+// after Node registered it, so its broadcasts reach the client. Answering
+// the handshake first would let e.g. a POST /api/threads overtake the
+// open envelope, and the thread_created it broadcasts would be lost.
+func (s *Service) onOpen(c *wshub.Client) error {
+	id := strconv.FormatUint(s.nextID.Add(1), 10)
+	st := &clientState{c: c, ready: make(chan struct{})}
+	s.mu.Lock()
+	s.ids[c] = id
+	s.byID[id] = st
+	s.mu.Unlock()
+	phone := s.IsPhone != nil && c.Request != nil && s.IsPhone(c.Request)
+	if err := s.toNode(c, envelope{Op: "open", ClientID: id, Phone: &phone}); err != nil {
+		return err
+	}
+	t := time.NewTimer(openTimeout)
+	defer t.Stop()
+	select {
+	case <-st.ready:
+		return nil
+	case <-t.C:
+		return errOpenTimeout
+	case <-c.Request.Context().Done():
+		return c.Request.Context().Err()
+	}
+}
+
+var errOpenTimeout = errors.New("threads: Node did not take the client")
+
+func (s *Service) onMessage(c *wshub.Client, msg []byte) {
+	s.mu.Lock()
+	id, ok := s.ids[c]
+	st := s.byID[id]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	cl := s.claim(msg)
+	if st != nil && s.intercept(st, id, msg, cl) {
+		return
+	}
+	s.forward(c, id, msg, cl)
+}
+
+func (s *Service) onClose(c *wshub.Client) {
+	s.mu.Lock()
+	id, ok := s.ids[c]
+	delete(s.ids, c)
+	delete(s.byID, id)
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = s.Channel.SendUpstream(ctx, jsonx.Marshal(envelope{Type: "__alma_go", Op: "close", ClientID: id}))
+}
+
+var envelopePrefix = []byte(`{"type":"__alma_go"`)
+
+// onUpstream routes Node's per-client frames; it runs on the upstream's
+// read goroutine, so frames reach each client's queue in Node's order.
+func (s *Service) onUpstream(msg []byte) bool {
+	if !bytes.HasPrefix(msg, envelopePrefix) {
+		return false
+	}
+	var env envelope
+	if err := json.Unmarshal(msg, &env); err != nil {
+		log.Printf("[threads] bad bridge frame: %v", err)
+		return true
+	}
+	switch env.Op {
+	case "gen":
+		if env.CtHold {
+			ctHoldGenSet(env.ThreadID) // B31 (rowinsert.go)
+		}
+		s.onGen(env)
+		s.ack(env)
+		return true
+	case "steer":
+		s.onSteer(env) // B28 (genmirror.go)
+		s.ack(env)
+		return true
+	case "claim_end":
+		s.onClaimEnd(env) // B26 (genctl.go)
+		s.ack(env)
+		return true
+	case "turn_run":
+		if s.Turns != nil {
+			s.onTurnRun(env.Turn, env.Gid)
+			s.ack(env)
+			s.Turns.Run(env.Turn)
+		} else {
+			log.Printf("[threads] turn_run without a turn runner")
+		}
+		return true
+	case "turn_aborted":
+		if s.Turns != nil {
+			s.Turns.Abort(env.TurnID)
+		}
+		return true
+	case "turn_activity":
+		if s.Turns != nil {
+			s.Turns.Activity(env.TurnID)
+		}
+		return true
+	case "sse_debug_state":
+		s.sseDebug.Store(env.Active != nil && *env.Active)
+		return true
+	case "row_insert":
+		s.onRowInsert(msg) // B25 (rowinsert.go)
+		return true
+	case "fence":
+		s.fenceMu.Lock()
+		ch := s.fences[env.ID]
+		delete(s.fences, env.ID)
+		s.fenceMu.Unlock()
+		if ch != nil {
+			close(ch)
+		}
+		return true
+	}
+	s.mu.Lock()
+	st := s.byID[env.ClientID]
+	s.mu.Unlock()
+	if st == nil {
+		return true // the client is gone
+	}
+	switch env.Op {
+	case "send":
+		if !st.joined {
+			// B27: the client's first frame, its generating_snapshot, from Go's registry.
+			st.c.Send(s.snapshotFrame(env.ClientID, env.Payload))
+		} else {
+			st.c.Send([]byte(env.Payload))
+		}
+		if !st.joined {
+			st.joined = true
+			s.Channel.Join(st.c)
+			close(st.ready)
+		}
+	case "close":
+		code := websocket.StatusNormalClosure
+		if env.Code != nil {
+			code = websocket.StatusCode(*env.Code)
+		}
+		st.c.CloseAfterQueued(code, env.Reason)
+	}
+	return true
+}
+
+type broadcastEnvelope struct {
+	Type      string           `json:"type"`
+	Op        string           `json:"op"`
+	Payload   broadcastPayload `json:"payload"`
+	PartTypes []string         `json:"partTypes,omitempty"`
+}
+
+type broadcastPayload struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
+}
+
+// Broadcast sends a thread-sync broadcast of a Go-driven turn through Node
+// (broadcastThreadSync: side effects, every socket). partTypes (message_delta
+// only) names each delta's part type for Node's broadcast truncation.
+func (s *Service) Broadcast(ctx context.Context, typ string, data any, partTypes []string) error {
+	return s.Channel.SendUpstream(ctx, jsonx.Marshal(broadcastEnvelope{
+		Type: "__alma_go", Op: "broadcast", Payload: broadcastPayload{Type: typ, Data: data}, PartTypes: partTypes,
+	}))
+}
+
+// SSEDebugActive reports whether Node's SSE debug stream has a listener.
+func (s *Service) SSEDebugActive() bool { return s.sseDebug.Load() }
+
+// SSEDebug sends a Go turn's raw provider SSE lines to Node's debug stream
+// (emitSSEDebug(line, 'api'), as createOpenAIStreamFixTransform does).
+func (s *Service) SSEDebug(lines []string) {
+	if len(lines) == 0 || !s.sseDebug.Load() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(envelope{Type: "__alma_go", Op: "sse_debug", Lines: lines})); err != nil {
+		log.Printf("[threads] sse_debug: %v", err)
+	}
+}
+
+// Fence returns once Node has handled every frame sent upstream before it.
+func (s *Service) Fence(ctx context.Context) error {
+	id := strconv.FormatUint(s.fenceID.Add(1), 10)
+	ch := make(chan struct{})
+	s.fenceMu.Lock()
+	if s.fences == nil {
+		s.fences = map[string]chan struct{}{}
+	}
+	s.fences[id] = ch
+	s.fenceMu.Unlock()
+	defer func() {
+		s.fenceMu.Lock()
+		delete(s.fences, id)
+		s.fenceMu.Unlock()
+	}()
+	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(envelope{Type: "__alma_go", Op: "fence", ID: id})); err != nil {
+		return err
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Register adds /ws/threads to the registry.
+func Register(r *router.Registry, s *Service) {
+	r.HandleWS("/ws/threads", Group, s.Channel)
+}
+
+// Run keeps the bridge connection to Node while the group is enabled.
+func Run(ctx context.Context, r *router.Registry, s *Service) {
+	if r.Enabled(Group) {
+		go s.Channel.RunUpstream(ctx)
+	}
+}

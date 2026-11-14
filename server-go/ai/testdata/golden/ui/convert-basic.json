@@ -1,0 +1,109 @@
+{
+  "result": [
+    {
+      "role": "system",
+      "content": "Be nice",
+      "providerOptions": {
+        "a": {
+          "x": 1
+        },
+        "b": {
+          "y": 2
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "hi",
+          "providerOptions": {
+            "o": {
+              "c": 1
+            }
+          }
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "filename": "a.png",
+          "data": {
+            "type": "url",
+            "url": "https://example.com/"
+          }
+        },
+        {
+          "type": "file",
+          "mediaType": "text/plain",
+          "data": {
+            "type": "url",
+            "url": "data:text/plain;base64,aGk="
+          }
+        },
+        {
+          "type": "file",
+          "mediaType": "image/png",
+          "data": {
+            "type": "reference",
+            "reference": {
+              "openai": "file-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "hmm",
+          "providerOptions": {
+            "anthropic": {
+              "signature": "sig"
+            }
+          }
+        },
+        {
+          "type": "reasoning-file",
+          "data": {
+            "type": "url",
+            "url": "https://example.com/x.png"
+          },
+          "mediaType": "image/png"
+        },
+        {
+          "type": "text",
+          "text": "hello"
+        },
+        {
+          "type": "file",
+          "mediaType": "application/pdf",
+          "data": {
+            "type": "url",
+            "url": "https://example.com/f.pdf"
+          }
+        },
+        {
+          "type": "custom",
+          "kind": "openai.compaction",
+          "providerOptions": {
+            "openai": {
+              "id": "c"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "second step"
+        }
+      ]
+    }
+  ]
+}

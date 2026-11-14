@@ -1,0 +1,159 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "tsc_1",
+      "toolName": "tool_search",
+      "providerExecuted": true
+    },
+    {
+      "type": "tool-input-end",
+      "id": "tsc_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "tsc_1",
+      "toolName": "tool_search",
+      "input": "{\"arguments\":{\"query\":\"weather\",\"limit\":2},\"call_id\":null}",
+      "providerExecuted": true,
+      "providerMetadata": {
+        "openai": {
+          "itemId": "tsc_1"
+        }
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "tsc_1",
+      "toolName": "tool_search",
+      "result": {
+        "tools": [
+          {
+            "type": "function",
+            "name": "weather",
+            "description": "w",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {
+          "itemId": "tso_1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_ts_2",
+      "toolName": "tool_search"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_ts_2"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ts_2",
+      "toolName": "tool_search",
+      "input": "{\"arguments\":\"plain\",\"call_id\":\"call_ts_2\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "tsc_2"
+        }
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_ts_2",
+      "toolName": "tool_search",
+      "result": {
+        "tools": []
+      },
+      "providerMetadata": {
+        "openai": {
+          "itemId": "tso_2"
+        }
+      }
+    },
+    {
+      "type": "text-start",
+      "id": "msg_ts",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_ts"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_ts",
+      "delta": "ok"
+    },
+    {
+      "type": "text-end",
+      "id": "msg_ts",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_ts"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

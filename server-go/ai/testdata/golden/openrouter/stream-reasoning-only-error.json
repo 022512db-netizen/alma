@@ -1,0 +1,182 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "gen-6"
+    },
+    {
+      "type": "response-metadata",
+      "modelId": "openai/o3"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "0000000000000000"
+    },
+    {
+      "type": "reasoning-delta",
+      "delta": "Step one",
+      "id": "0000000000000000"
+    },
+    {
+      "type": "response-metadata",
+      "id": "gen-6"
+    },
+    {
+      "type": "response-metadata",
+      "modelId": "openai/o3"
+    },
+    {
+      "type": "reasoning-delta",
+      "delta": "plain reasoning",
+      "id": "0000000000000000"
+    },
+    {
+      "type": "response-metadata",
+      "id": "gen-6"
+    },
+    {
+      "type": "response-metadata",
+      "modelId": "openai/o3"
+    },
+    {
+      "type": "source",
+      "sourceType": "url",
+      "id": "https://a.example.com",
+      "url": "https://a.example.com",
+      "title": "A",
+      "providerMetadata": {
+        "openrouter": {
+          "content": "",
+          "startIndex": 1,
+          "endIndex": 2
+        }
+      }
+    },
+    {
+      "type": "file",
+      "mediaType": "image/webp",
+      "data": {
+        "type": "data",
+        "data": "UklGRg=="
+      }
+    },
+    {
+      "type": "response-metadata",
+      "id": "gen-6"
+    },
+    {
+      "type": "response-metadata",
+      "modelId": "openai/o3"
+    },
+    {
+      "type": "response-metadata",
+      "id": "gen-6"
+    },
+    {
+      "type": "response-metadata",
+      "modelId": "openai/o3"
+    },
+    {
+      "type": "error",
+      "error": {
+        "code": 502,
+        "message": "upstream timeout",
+        "type": null,
+        "param": null,
+        "metadata": {
+          "provider_name": "OpenAI"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "0000000000000000",
+      "providerMetadata": {
+        "openrouter": {
+          "reasoning_details": [
+            {
+              "type": "reasoning.summary",
+              "summary": "Step one",
+              "format": "openai-responses-v1",
+              "index": 0
+            },
+            {
+              "type": "reasoning.summary",
+              "summary": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "error"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 5,
+          "noCache": 5,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 7,
+          "text": 7,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 5,
+          "completion_tokens": 7,
+          "total_tokens": 12
+        }
+      },
+      "providerMetadata": {
+        "openrouter": {
+          "usage": {
+            "promptTokens": 5,
+            "completionTokens": 7,
+            "totalTokens": 12
+          },
+          "provider": "OpenAI",
+          "reasoning_details": [
+            {
+              "type": "reasoning.summary",
+              "summary": "Step one",
+              "format": "openai-responses-v1",
+              "index": 0
+            },
+            {
+              "type": "reasoning.summary",
+              "summary": ""
+            }
+          ],
+          "annotations": [
+            {
+              "type": "file",
+              "file": {
+                "hash": "fh",
+                "name": "f.txt"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer or-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openrouter/3.0.0 ai-sdk/provider-utils/5.0.0"
+      },
+      "body": "{\"model\":\"openai/o3\",\"messages\":[{\"role\":\"user\",\"content\":\"Think.\"}],\"stream\":true}"
+    }
+  ]
+}

@@ -41,9 +41,9 @@ export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
     mergeGapMs: 5 * 60 * 1000,
 };
 
-type MemoryCandidateType = 'project' | 'feedback' | 'reference' | 'user';
+export type MemoryCandidateType = 'project' | 'feedback' | 'reference' | 'user';
 
-interface MemoryCandidate {
+export interface MemoryCandidate {
     type: MemoryCandidateType;
     content: string;
     why?: string;
@@ -71,7 +71,10 @@ export class ActivityAnalyzer {
         private readonly config: AnalyzerConfig = DEFAULT_ANALYZER_CONFIG,
         /** Optional: returns true while the user is actively interacting, so the
          *  periodic pass is skipped to keep the UI smooth. */
-        private readonly isUserActive?: () => boolean
+        private readonly isUserActive?: () => boolean,
+        /** go-bridge(activity, B87b): runs processSession in the Go server;
+         *  null means Go deferred and the session is analyzed here. */
+        private readonly delegate?: (sessionId: string) => Promise<'skipped' | 'analyzed' | 'failed' | null>
     ) {}
 
     start(): void {
@@ -135,52 +138,7 @@ export class ActivityAnalyzer {
     }
 
     private async pushToMemory(session: ActivitySessionRow, candidates: MemoryCandidate[], llmModel: LanguageModel): Promise<void> {
-        if (!memoryService.isReady()) return;
-        if (!candidates.length) return;
-
-        const importanceByType: Record<MemoryCandidateType, number> = {
-            feedback: 0.8,
-            user: 0.8,
-            project: 0.7,
-            reference: 0.7,
-        };
-
-        // Tag with the canonical project so recall can scope by codebase/workspace.
-        const projectTag = session.project?.trim();
-
-        for (const cand of candidates) {
-            // The stored memory is ONLY the clean, self-contained fact. The "why"
-            // is a durability rationale used by the extractor as a precision gate —
-            // it is metadata, not part of the recallable fact, so it must never
-            // pollute the memory body or its embedding.
-            const content = cand.content.trim();
-            if (!content) continue;
-            let embedding: number[] = [];
-            try {
-                embedding = await localEmbeddingService.generateEmbedding(content);
-            } catch (err) {
-                console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
-                return;
-            }
-            try {
-                const tags = projectTag ? [cand.type, `project:${projectTag}`] : [cand.type];
-                const { skipped, reason } = await memoryService.addMemoryWithLLMDedup(content, embedding, llmModel, {
-                    metadata: {
-                        source: 'auto',
-                        tags,
-                        importance: importanceByType[cand.type] ?? 0.7,
-                        rationale: cand.why?.trim() || undefined,
-                        activitySource: 'activity_session',
-                        activitySessionId: session.id,
-                    },
-                });
-                if (skipped) {
-                    console.log(`[ActivityAnalyzer] dedup skipped candidate (${cand.type}): ${reason ?? 'duplicate'}`);
-                }
-            } catch (err) {
-                console.error('[ActivityAnalyzer] addMemoryWithLLMDedup failed:', err);
-            }
-        }
+        await pushActivityMemory(session, candidates, llmModel);
     }
 
     /**
@@ -211,6 +169,10 @@ export class ActivityAnalyzer {
     }
 
     private async processSession(session: ActivitySessionRow): Promise<'skipped' | 'analyzed' | 'failed'> {
+        if (this.delegate) {
+            const outcome = await this.delegate(session.id);
+            if (outcome) return outcome;
+        }
         if (
             (session.durationMs ?? 0) < this.config.minDurationMs &&
             session.eventCount < this.config.minEventCount &&
@@ -406,6 +368,61 @@ ${ocrBody || '(no OCR text)'}`;
                 model: toolModel.model,
             });
             return 'failed';
+        }
+    }
+}
+
+/** pushToMemory: an analysed session's memory candidates into memoryService.
+ *  The Go analyzer (B87b) reaches it through /__alma_go/activity/memory-push. */
+export async function pushActivityMemory(
+    session: Pick<ActivitySessionRow, 'id' | 'project'>,
+    candidates: MemoryCandidate[],
+    llmModel: LanguageModel
+): Promise<void> {
+    if (!memoryService.isReady()) return;
+    if (!candidates.length) return;
+
+    const importanceByType: Record<MemoryCandidateType, number> = {
+        feedback: 0.8,
+        user: 0.8,
+        project: 0.7,
+        reference: 0.7,
+    };
+
+    // Tag with the canonical project so recall can scope by codebase/workspace.
+    const projectTag = session.project?.trim();
+
+    for (const cand of candidates) {
+        // The stored memory is ONLY the clean, self-contained fact. The "why"
+        // is a durability rationale used by the extractor as a precision gate —
+        // it is metadata, not part of the recallable fact, so it must never
+        // pollute the memory body or its embedding.
+        const content = cand.content.trim();
+        if (!content) continue;
+        let embedding: number[] = [];
+        try {
+            embedding = await localEmbeddingService.generateEmbedding(content);
+        } catch (err) {
+            console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
+            return;
+        }
+        try {
+            const tags = projectTag ? [cand.type, `project:${projectTag}`] : [cand.type];
+            const { skipped, reason } = await memoryService.addMemoryWithLLMDedup(content, embedding, llmModel, {
+                metadata: {
+                    source: 'auto',
+                    tags,
+                    importance: importanceByType[cand.type] ?? 0.7,
+                    rationale: cand.why?.trim() || undefined,
+                    activitySource: 'activity_session',
+                    activitySessionId: session.id,
+                },
+            });
+            if (skipped) {
+                console.log(`[ActivityAnalyzer] dedup skipped candidate (${cand.type}): ${reason ?? 'duplicate'}`);
+            }
+        } catch (err) {
+            console.error('[ActivityAnalyzer] addMemoryWithLLMDedup failed:', err);
         }
     }
 }

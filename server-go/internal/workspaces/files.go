@@ -1,0 +1,924 @@
+package workspaces
+
+import (
+	"database/sql"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+const (
+	treeMaxEntries   = 20_000
+	textPreviewLimit = 2 * 1024 * 1024
+	textPreviewCap   = 5 * 1024 * 1024
+)
+
+// localWorkspace loads :id (404 when missing) and defers for a workspace
+// whose files live on a remote host. ws is nil after a response was sent.
+func (s *Service) localWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, error) {
+	ws, err := s.lookup(w, r, db)
+	if err != nil || ws == nil {
+		return nil, err
+	}
+	ok, err := local(r.Context(), db, ws)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errDefer
+	}
+	return ws, nil
+}
+
+// ---- tree -----------------------------------------------------------------
+
+var treeCollator = collate.New(language.Und)
+
+var shadowRootNames = map[string]bool{"Users": true, "home": true, "private": true, "var": true, "tmp": true, "opt": true, "etc": true, "System": true, "Volumes": true, "usr": true}
+
+var alwaysSkipped = map[string]bool{"node_modules": true, "dist": true, "build": true, ".next": true, ".cache": true, ".alma-snapshots": true, ".git": true}
+
+type treeNode struct {
+	name     string
+	isDir    bool
+	obj      *jsonx.Object
+	children *[]*treeNode
+}
+
+func nodesJSON(ns []*treeNode) []any {
+	out := make([]any, len(ns))
+	for i, n := range ns {
+		if n.isDir {
+			n.obj.Set("children", nodesJSON(*n.children))
+		}
+		out[i] = n.obj
+	}
+	return out
+}
+
+// buildTree is fileWatcher.buildFileTree for a local workspace:
+// breadth-first, capped at 20000 entries, directories first and then by
+// localeCompare. ok=false when the root cannot be read (Node answers 500).
+func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
+	var top []*treeNode
+	type level struct {
+		rel   string
+		nodes *[]*treeNode
+	}
+	left := maxEntries
+	cur := []level{{"", &top}}
+	for len(cur) > 0 && left > 0 {
+		var next []level
+		for _, dir := range cur {
+			if left <= 0 {
+				break
+			}
+			full := filepath.Join(root, dir.rel)
+			entries, err := os.ReadDir(full)
+			if err != nil {
+				if dir.rel == "" {
+					return nil, false
+				}
+				continue
+			}
+			for _, e := range entries {
+				if left <= 0 {
+					break
+				}
+				name := e.Name()
+				if !showHidden && strings.HasPrefix(name, ".") {
+					continue
+				}
+				if alwaysSkipped[name] {
+					continue
+				}
+				t := e.Type()
+				if t.IsDir() && dir.rel == "" && shadowRootNames[name] {
+					continue
+				}
+				rel := filepath.Join(dir.rel, name)
+				switch {
+				case t.IsDir():
+					left--
+					children := []*treeNode{}
+					o := obj("name", name, "path", rel, "type", "directory")
+					*dir.nodes = append(*dir.nodes, &treeNode{name: name, isDir: true, obj: o, children: &children})
+					next = append(next, level{rel, &children})
+				case t.IsRegular():
+					left--
+					o := obj("name", name, "path", rel, "type", "file")
+					if st, err := os.Stat(filepath.Join(full, name)); err == nil {
+						o.Set("size", st.Size())
+						o.Set("modifiedAt", st.ModTime().UTC().Format("2006-01-02T15:04:05.000Z"))
+					}
+					*dir.nodes = append(*dir.nodes, &treeNode{name: name, obj: o})
+				}
+			}
+			ns := *dir.nodes
+			sort.SliceStable(ns, func(i, j int) bool {
+				if ns[i].isDir != ns[j].isDir {
+					return ns[i].isDir
+				}
+				return treeCollator.CompareString(ns[i].name, ns[j].name) < 0
+			})
+		}
+		cur = next
+	}
+	return nodesJSON(top), true
+}
+
+func (s *Service) files(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	tree, ok := buildTree(ws.Path(), qtrue(q, "showHiddenFiles"), treeMaxEntries)
+	if !ok {
+		return errDefer
+	}
+	httpx.JSON(w, r, 200, obj("files", tree, "workspacePath", ws.Path()))
+	return nil
+}
+
+// ---- reads ----------------------------------------------------------------
+
+var languages = map[string]string{
+	".ts": "typescript", ".tsx": "tsx", ".js": "javascript", ".jsx": "jsx", ".json": "json",
+	".html": "html", ".htm": "html", ".css": "css", ".scss": "scss", ".sass": "sass", ".less": "less",
+	".md": "markdown", ".mdx": "mdx", ".py": "python", ".rb": "ruby", ".go": "go", ".rs": "rust",
+	".java": "java", ".kt": "kotlin", ".swift": "swift", ".c": "c", ".cpp": "cpp", ".h": "c",
+	".hpp": "cpp", ".cs": "csharp", ".php": "php", ".sql": "sql", ".sh": "bash", ".bash": "bash",
+	".zsh": "bash", ".yaml": "yaml", ".yml": "yaml", ".toml": "toml", ".xml": "xml", ".svg": "svg",
+	".vue": "vue", ".svelte": "svelte",
+}
+
+// extname is path.extname: the last '.' of the base name, unless the base
+// starts with it.
+func extname(p string) string {
+	base := p
+	if i := strings.LastIndexAny(p, `/`+string(filepath.Separator)); i >= 0 {
+		base = p[i+1:]
+	}
+	i := strings.LastIndex(base, ".")
+	if i <= 0 {
+		return ""
+	}
+	return base[i:]
+}
+
+func detectLanguage(p string) string {
+	if l, ok := languages[strings.ToLower(extname(p))]; ok {
+		return l
+	}
+	return "plaintext"
+}
+
+// decodeUTF8 is Buffer.toString('utf8'): one U+FFFD per maximal subpart of
+// an ill-formed sequence (WHATWG), and the BOM is kept.
+func decodeUTF8(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var sb strings.Builder
+	sb.Grow(len(b))
+	for i := 0; i < len(b); {
+		r, size := utf8.DecodeRune(b[i:])
+		if r != utf8.RuneError || size > 1 {
+			sb.Write(b[i : i+size])
+			i += size
+			continue
+		}
+		sb.WriteRune(utf8.RuneError)
+		i += maximalSubpart(b[i:])
+	}
+	return sb.String()
+}
+
+// maximalSubpart is the length of the ill-formed prefix of b that WHATWG
+// replaces with a single U+FFFD.
+func maximalSubpart(b []byte) int {
+	c := b[0]
+	var need int
+	lo, hi := byte(0x80), byte(0xBF)
+	switch {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 1
+	case c == 0xE0:
+		need, lo = 2, 0xA0
+	case c >= 0xE1 && c <= 0xEC, c == 0xEE, c == 0xEF:
+		need = 2
+	case c == 0xED:
+		need, hi = 2, 0x9F
+	case c == 0xF0:
+		need, lo = 3, 0x90
+	case c >= 0xF1 && c <= 0xF3:
+		need = 3
+	case c == 0xF4:
+		need, hi = 3, 0x8F
+	default:
+		return 1
+	}
+	n := 1
+	for k := 0; k < need && n < len(b); k++ {
+		x := b[n]
+		if x < lo || x > hi {
+			break
+		}
+		lo, hi = 0x80, 0xBF
+		n++
+	}
+	return n
+}
+
+func (s *Service) fileContent(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	filePath := router.Param(r, "filePath")
+	if filePath == "" {
+		httpx.Error(w, r, 400, "File path is required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	maxBytes, ok := maxBytesParam(q)
+	if !ok {
+		return errDefer
+	}
+	if filepath.IsAbs(filePath) {
+		// Node reads an absolute path as an external file; left to it.
+		return errDefer
+	}
+	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	return textPreview(w, r, full, filePath, maxBytes)
+}
+
+// maxBytesParam is Node's maxBytes: parseInt of a single string, used when
+// finite (-1 when unset). ok=false for values Go does not reproduce.
+func maxBytesParam(q url.Values) (int, bool) {
+	maxBytes := -1
+	if v, present, rep := qone(q, "maxBytes"); present && !rep {
+		if f, ok := jsParseInt(v); ok {
+			if f < 0 || f > 1<<50 {
+				return 0, false
+			}
+			maxBytes = int(f)
+		}
+	}
+	return maxBytes, true
+}
+
+// textPreview answers fileWatcher.getFileContent for the file at full, with
+// filePath as the language source and the response's path.
+func textPreview(w http.ResponseWriter, r *http.Request, full, filePath string, maxBytes int) error {
+	res, missing, err := readPreview(full, filePath, maxBytes)
+	if missing {
+		httpx.Error(w, r, 404, "File not found")
+		return nil
+	}
+	if err != nil {
+		return errDefer
+	}
+	res.Set("path", filePath)
+	httpx.JSON(w, r, 200, res)
+	return nil
+}
+
+// readPreview is getFileContent's result for the file at full, with
+// langPath as the language source. missing reports a file that is not
+// there; err any other failure (or a file that is not regular).
+func readPreview(full, langPath string, maxBytes int) (res *jsonx.Object, missing bool, err error) {
+	st, err := os.Stat(full)
+	if isNotExist(err) {
+		return nil, true, err
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, false, errDefer
+	}
+	size := st.Size()
+	res = obj("content", "", "language", detectLanguage(langPath), "size", size, "tooLarge", false, "truncated", false)
+	toRead := size
+	if maxBytes < 0 {
+		if size > textPreviewLimit {
+			res.Set("tooLarge", true)
+			return res, false, nil
+		}
+	} else {
+		toRead = min(size, int64(maxBytes), textPreviewCap)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	var data []byte
+	if toRead >= size {
+		data, err = io.ReadAll(f)
+	} else {
+		data = make([]byte, toRead)
+		var n int
+		n, err = io.ReadFull(f, data)
+		data = data[:n]
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			err = nil
+		}
+		res.Set("truncated", true)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	res.Set("content", decodeUTF8(data))
+	return res, false, nil
+}
+
+var mimeTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+	".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bmp": "image/bmp",
+	".avif": "image/avif", ".pdf": "application/pdf", ".mp4": "video/mp4", ".webm": "video/webm",
+	".mov": "video/quicktime", ".avi": "video/x-msvideo", ".mkv": "video/x-matroska",
+	".m4v": "video/x-m4v", ".ogv": "video/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+	".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".aac": "audio/aac",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".xls":  "application/vnd.ms-excel",
+}
+
+var rangeRe = regexp.MustCompile(`^bytes=(\d{1,15})-(\d{0,15})$`)
+
+func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if r.Method != http.MethodGet {
+		return errDefer
+	}
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	filePath := router.Param(r, "filePath")
+	if filePath == "" {
+		httpx.Error(w, r, 400, "File path is required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	return serveBytes(w, r, full, filePath)
+}
+
+// serveBytes is Node's serveFileBytes after a 404 check for a missing file;
+// namePath picks the MIME type.
+func serveBytes(w http.ResponseWriter, r *http.Request, full, filePath string) error {
+	st, err := os.Stat(full)
+	if isNotExist(err) {
+		httpx.Error(w, r, 404, "File not found")
+		return nil
+	}
+	if err != nil || !st.Mode().IsRegular() {
+		return errDefer
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return errDefer
+	}
+	defer f.Close()
+	ct := mimeTypes[strings.ToLower(extname(filePath))]
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	size := st.Size()
+	h := w.Header()
+	rangeHdr := r.Header.Values("Range")
+	if len(rangeHdr) > 1 {
+		return errDefer
+	}
+	if len(rangeHdr) == 1 && rangeHdr[0] != "" {
+		m := rangeRe.FindStringSubmatch(rangeHdr[0])
+		if m == nil {
+			return errDefer
+		}
+		start, _ := strconv.ParseInt(m[1], 10, 64)
+		end := size - 1
+		if m[2] != "" {
+			end, _ = strconv.ParseInt(m[2], 10, 64)
+		}
+		if start > end || end >= size {
+			return errDefer
+		}
+		httpx.Common(h)
+		h.Set("Accept-Ranges", "bytes")
+		h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(size, 10))
+		h.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		h.Set("Content-Type", ct)
+		w.WriteHeader(http.StatusPartialContent)
+		if _, err := f.Seek(start, io.SeekStart); err == nil {
+			io.CopyN(w, f, end-start+1) //nolint:errcheck
+		}
+		return nil
+	}
+	httpx.Common(h)
+	h.Set("Accept-Ranges", "bytes")
+	h.Set("Content-Type", ct)
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
+	w.WriteHeader(http.StatusOK)
+	io.CopyN(w, f, size) //nolint:errcheck
+	return nil
+}
+
+// ---- writes ---------------------------------------------------------------
+
+// strField reads a body field the handler passes to path functions: absent
+// or falsy values report present=false; a truthy non-string defers.
+func strField(b *jsonx.Object, k string) (s string, truthy bool, ok bool) {
+	v := b.Val(k)
+	if !jsonx.Truthy(v) {
+		return "", false, true
+	}
+	str, isStr := v.(string)
+	if !isStr {
+		return "", true, false
+	}
+	return str, true, true
+}
+
+func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	b, ok := body(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	filePath := router.Param(r, "filePath")
+	if filePath == "" {
+		httpx.Error(w, r, 400, "File path is required")
+		return nil
+	}
+	content, isStr := b.Val("content").(string)
+	if !isStr {
+		httpx.Error(w, r, 400, "content must be a string")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	if strings.Contains(filePath, "%") {
+		// decodeURIComponent of the already-decoded path: left to Node.
+		return errDefer
+	}
+	full, inside, unsure := containedPath(ws.Path(), filePath, true, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
+		httpx.Error(w, r, 500, "Failed to save file: "+nodeErr(err, "mkdir", filepath.Dir(full)))
+		return nil
+	}
+	if err := os.WriteFile(full, []byte(content), 0o666); err != nil {
+		httpx.Error(w, r, 500, "Failed to save file: "+nodeErr(err, "open", full))
+		return nil
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "bytes", len(content)))
+	return nil
+}
+
+func (s *Service) touch(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	b, ok := body(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	filePath, truthy, ok := strField(b, "filePath")
+	if !truthy {
+		httpx.Error(w, r, 400, "File path is required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	if !ok {
+		return errDefer
+	}
+	full, inside, unsure := containedPath(ws.Path(), filePath, true, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	if _, err := os.Stat(full); err == nil {
+		httpx.JSON(w, r, 200, obj("created", false))
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
+		httpx.Error(w, r, 500, "Failed to create file: "+nodeErr(err, "mkdir", filepath.Dir(full)))
+		return nil
+	}
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		if isExist(err) {
+			httpx.JSON(w, r, 200, obj("created", false))
+			return nil
+		}
+		httpx.Error(w, r, 500, "Failed to create file: "+nodeErr(err, "open", full))
+		return nil
+	}
+	f.Close()
+	httpx.JSON(w, r, 200, obj("created", true))
+	return nil
+}
+
+func (s *Service) mkdir(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	b, ok := body(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	dirPath, truthy, ok := strField(b, "dirPath")
+	if !truthy {
+		httpx.Error(w, r, 400, "Directory path is required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	if !ok {
+		return errDefer
+	}
+	full, inside, unsure := containedPath(ws.Path(), dirPath, false, followAll)
+	if unsure {
+		return errDefer
+	}
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if st, err := os.Stat(full); err == nil && !st.IsDir() {
+		httpx.Error(w, r, 409, "Directory already exists")
+		return nil
+	}
+	if err := os.MkdirAll(full, 0o777); err != nil {
+		if isExist(err) {
+			httpx.Error(w, r, 409, "Directory already exists")
+			return nil
+		}
+		httpx.Error(w, r, 500, "Failed to create directory: "+nodeErr(err, "mkdir", full))
+		return nil
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "path", dirPath))
+	return nil
+}
+
+func (s *Service) rename(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	b, ok := body(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	oldPath, t1, ok1 := strField(b, "oldPath")
+	newName, t2, ok2 := strField(b, "newName")
+	if !t1 || !t2 {
+		httpx.Error(w, r, 400, "Old path and new name are required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	if !ok1 || !ok2 {
+		return errDefer
+	}
+	root := ws.Path()
+	oldFull, in1, u1 := containedPath(root, oldPath, false, leafAsIs)
+	if u1 {
+		return errDefer
+	}
+	// newName is joined to the old entry's directory, as Node does, and
+	// must stay in it (joinWithin(dirname(old), newName)).
+	newJoined := filepath.Join(filepath.Dir(oldFull), newName)
+	if !within(filepath.Dir(oldFull), newJoined) {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	newRel, err := filepath.Rel(mustAbs(root), newJoined)
+	if err != nil {
+		return errDefer
+	}
+	// A rename replaces the entry at the destination (a link is replaced,
+	// not followed), so only its parent is resolved.
+	newFull, in2, u2 := containedPath(root, newRel, false, leafAsIs)
+	if u2 {
+		return errDefer
+	}
+	if !in1 || !in2 || isRoot(root, oldFull) || isRoot(root, newFull) {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if err := os.Rename(oldFull, newFull); err != nil {
+		if isNotExist(err) {
+			httpx.Error(w, r, 404, "File not found")
+			return nil
+		}
+		httpx.Error(w, r, 500, "Failed to rename file: "+nodeErr(err, "rename", oldFull, newFull))
+		return nil
+	}
+	rel, err := filepath.Rel(root, newFull)
+	if err != nil {
+		rel = newFull
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "newPath", rel))
+	return nil
+}
+
+func mustAbs(p string) string {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return a
+}
+
+func (s *Service) copyOrMove(move bool) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+		db := s.db()
+		if db == nil {
+			return errDefer
+		}
+		b, ok := body(r, raw, over)
+		if !ok {
+			return errDefer
+		}
+		src, t1, ok1 := strField(b, "sourcePath")
+		dst, t2, ok2 := strField(b, "destinationPath")
+		if !t1 || !t2 {
+			httpx.Error(w, r, 400, "Source and destination paths are required")
+			return nil
+		}
+		ws, err := s.localWorkspace(w, r, db)
+		if err != nil || ws == nil {
+			return err
+		}
+		if !ok1 || !ok2 {
+			return errDefer
+		}
+		root := ws.Path()
+		srcMode, dstMode := followAll, followAll
+		if move {
+			srcMode, dstMode = leafAsIs, leafAsIs
+		}
+		srcFull, in1, u1 := containedPath(root, src, false, srcMode)
+		dstFull, in2, u2 := containedPath(root, dst, false, dstMode)
+		if u1 || u2 {
+			return errDefer
+		}
+		if !in1 || !in2 || isRoot(root, srcFull) || isRoot(root, dstFull) {
+			httpx.Error(w, r, 403, "Access denied: path traversal detected")
+			return nil
+		}
+		prefix, notFound := "Failed to copy file: ", "Source file not found"
+		if move {
+			prefix = "Failed to move file: "
+			if err := os.Rename(srcFull, dstFull); err != nil {
+				if isNotExist(err) {
+					httpx.Error(w, r, 404, notFound)
+					return nil
+				}
+				httpx.Error(w, r, 500, prefix+nodeErr(err, "rename", srcFull, dstFull))
+				return nil
+			}
+			httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
+			return nil
+		}
+		st, err := os.Stat(srcFull)
+		if isNotExist(err) {
+			httpx.Error(w, r, 404, notFound)
+			return nil
+		}
+		if err != nil {
+			return errDefer
+		}
+		if st.IsDir() {
+			if err := checkTreeCopy(srcFull, dstFull); err != nil {
+				return errDefer
+			}
+			if err := copyTree(srcFull, dstFull); err != nil {
+				if isNotExist(err) {
+					httpx.Error(w, r, 404, notFound)
+					return nil
+				}
+				httpx.Error(w, r, 500, prefix+err.Error())
+				return nil
+			}
+		} else {
+			if !st.Mode().IsRegular() {
+				return errDefer
+			}
+			if dst, err := os.Stat(dstFull); err == nil && dst.IsDir() {
+				return errDefer
+			}
+			if err := copyFile(srcFull, dstFull, st.Mode().Perm()); err != nil {
+				if isNotExist(err) {
+					httpx.Error(w, r, 404, notFound)
+					return nil
+				}
+				httpx.Error(w, r, 500, prefix+nodeErr(err, "copyfile", srcFull, dstFull))
+				return nil
+			}
+		}
+		httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
+		return nil
+	}
+}
+
+func copyFile(src, dst string, perm fs.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(dst, perm)
+}
+
+var errUnsupportedCopy = errors.New("unsupported copy")
+
+// checkTreeCopy refuses (so Node answers) what fs.cp handles in ways this
+// port does not reproduce: a destination inside the source, symlinks and
+// special files in the source, and destination entries of another kind.
+func checkTreeCopy(src, dst string) error {
+	if within(src, dst) {
+		return errUnsupportedCopy
+	}
+	if fi, err := os.Lstat(src); err != nil || fi.Mode()&fs.ModeSymlink != 0 {
+		return errUnsupportedCopy
+	}
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		t := d.Type()
+		if !t.IsDir() && !t.IsRegular() {
+			return errUnsupportedCopy
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		fi, err := os.Lstat(target)
+		if err == nil {
+			if fi.Mode()&fs.ModeSymlink != 0 || fi.IsDir() != t.IsDir() || (!fi.IsDir() && !fi.Mode().IsRegular()) {
+				return errUnsupportedCopy
+			}
+		} else if !isNotExist(err) {
+			return errUnsupportedCopy
+		}
+		return nil
+	})
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if err := os.Mkdir(target, info.Mode().Perm()); err != nil && !isExist(err) {
+				return errors.New(nodeErr(err, "mkdir", target))
+			}
+			return nil
+		}
+		if err := copyFile(p, target, info.Mode().Perm()); err != nil {
+			return errors.New(nodeErr(err, "copyfile", p, target))
+		}
+		return nil
+	})
+}
+
+func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	filePath := router.Param(r, "filePath")
+	if filePath == "" {
+		httpx.Error(w, r, 400, "File path is required")
+		return nil
+	}
+	ws, err := s.localWorkspace(w, r, db)
+	if err != nil || ws == nil {
+		return err
+	}
+	root := ws.Path()
+	full, inside, unsure := containedPath(root, filePath, false, leafAsIs)
+	if unsure {
+		return errDefer
+	}
+	if !inside || isRoot(root, full) {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	li, err := os.Lstat(full)
+	if isNotExist(err) {
+		httpx.Error(w, r, 404, "File not found")
+		return nil
+	}
+	if err != nil || li.Mode()&fs.ModeSymlink != 0 {
+		return errDefer
+	}
+	if li.IsDir() {
+		err = os.RemoveAll(full)
+		if err != nil {
+			httpx.Error(w, r, 500, "Failed to delete file: "+nodeErr(err, "rm", full))
+			return nil
+		}
+	} else if err := os.Remove(full); err != nil {
+		if isNotExist(err) {
+			httpx.Error(w, r, 404, "File not found")
+			return nil
+		}
+		httpx.Error(w, r, 500, "Failed to delete file: "+nodeErr(err, "unlink", full))
+		return nil
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}

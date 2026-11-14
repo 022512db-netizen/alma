@@ -1,0 +1,607 @@
+{
+  "chat": {
+    "modelToolResults": {
+      "call_b7_blob": {
+        "content": "[Binary content: application/octet-stream, 12 bytes base64 encoded]",
+        "role": "tool",
+        "tool_call_id": "call_b7_blob"
+      },
+      "call_b7_count": {
+        "content": "[{\"type\":\"text\",\"text\":\"n=number:7 label=seven\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_count"
+      },
+      "call_b7_echo": {
+        "content": "[{\"type\":\"text\",\"text\":\"echo: hi b7\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_echo"
+      },
+      "call_b7_embedded": {
+        "content": "[{\"type\":\"text\",\"text\":\"[ct://doc/hello]\\nembedded body\"},{\"type\":\"file\",\"mediaType\":\"application/pdf\",\"filename\":\"ct://doc/blob\",\"data\":{\"type\":\"data\",\"data\":\"JVBERi1jdA==\"}},{\"type\":\"text\",\"text\":\"[resource: ct://doc/linked]\"},{\"type\":\"file\",\"mediaType\":\"audio/wav\",\"data\":{\"type\":\"data\",\"data\":\"AAAA\"}}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_embedded"
+      },
+      "call_b7_empty": {
+        "content": "{\"content\":[]}",
+        "role": "tool",
+        "tool_call_id": "call_b7_empty"
+      },
+      "call_b7_fail": {
+        "content": "[{\"type\":\"text\",\"text\":\"it failed (isError)\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_fail"
+      },
+      "call_b7_image": {
+        "content": "[{\"type\":\"text\",\"text\":\"an image:\"},{\"type\":\"text\",\"text\":\"[image not loaded: the current model is not confirmed to support image input]\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_image"
+      },
+      "call_b7_list": {
+        "content": "[\n  {\n    \"uri\": \"ct://doc/hello\",\n    \"name\": \"<srv>-hello\",\n    \"description\": \"A text resource\",\n    \"mimeType\": \"text/plain\"\n  },\n  {\n    \"uri\": \"ct://doc/blob\",\n    \"name\": \"<srv>-blob\",\n    \"description\": \"A blob resource\",\n    \"mimeType\": \"application/octet-stream\"\n  }\n]",
+        "role": "tool",
+        "tool_call_id": "call_b7_list"
+      },
+      "call_b7_long": {
+        "content": "[{\"type\":\"text\",\"text\":\"red\\nline 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0\\nline 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n...[alma compacted 21693 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (401 lines, 23093 bytes) saved to <overflow>/<srv>__b7_long-text-<hash>.txt. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\\nine 399 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_long"
+      },
+      "call_b7_missing": {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "content": "Error reading resource: MCP error -32002: Resource not found: ct://doc/nope",
+        "role": "tool",
+        "tool_call_id": "call_b7_missing"
+      },
+      "call_b7_read": {
+        "content": "hello from <srv>",
+        "role": "tool",
+        "tool_call_id": "call_b7_read"
+      },
+      "call_b7_rpc": {
+        "content": "MCP error -32602: bad b7 args",
+        "role": "tool",
+        "tool_call_id": "call_b7_rpc"
+      },
+      "call_b7_secret": {
+        "content": "[{\"type\":\"text\",\"text\":\"here: api_key = \\\"sk-…[redacted 41 chars; write {{alma-secret:59203277d9}} in a tool argument to use the real value]\\\"\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_secret"
+      },
+      "call_b7_structured": {
+        "content": "[{\"type\":\"text\",\"text\":\"{\\\"a\\\":1}\"}]",
+        "role": "tool",
+        "tool_call_id": "call_b7_structured"
+      }
+    },
+    "persistedToolParts": {
+      "call_b7_blob": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/blob"
+        },
+        "output": "[Binary content: application/octet-stream, 12 bytes base64 encoded]",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_count": {
+        "input": {
+          "label": "seven",
+          "n": 7
+        },
+        "output": {
+          "content": [
+            {
+              "text": "n=number:7 label=seven",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_count"
+      },
+      "call_b7_echo": {
+        "input": {
+          "text": "hi b7"
+        },
+        "output": {
+          "content": [
+            {
+              "text": "echo: hi b7",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__echo"
+      },
+      "call_b7_embedded": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "resource": {
+                "mimeType": "text/plain",
+                "text": "embedded body",
+                "uri": "ct://doc/hello"
+              },
+              "type": "resource"
+            },
+            {
+              "resource": {
+                "blob": "JVBERi1jdA==",
+                "mimeType": "application/pdf",
+                "uri": "ct://doc/blob"
+              },
+              "type": "resource"
+            },
+            {
+              "name": "linked",
+              "type": "resource_link",
+              "uri": "ct://doc/linked"
+            },
+            {
+              "data": "AAAA",
+              "mimeType": "audio/wav",
+              "type": "audio"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_embedded"
+      },
+      "call_b7_empty": {
+        "input": {},
+        "output": {
+          "content": []
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_empty"
+      },
+      "call_b7_fail": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "it failed (isError)",
+              "type": "text"
+            }
+          ],
+          "isError": true
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_fail"
+      },
+      "call_b7_image": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "an image:",
+              "type": "text"
+            },
+            {
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+              "mimeType": "image/png",
+              "type": "image"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_image"
+      },
+      "call_b7_list": {
+        "input": {
+          "server_name": "<srv>"
+        },
+        "output": "[\n  {\n    \"uri\": \"ct://doc/hello\",\n    \"name\": \"<srv>-hello\",\n    \"description\": \"A text resource\",\n    \"mimeType\": \"text/plain\"\n  },\n  {\n    \"uri\": \"ct://doc/blob\",\n    \"name\": \"<srv>-blob\",\n    \"description\": \"A blob resource\",\n    \"mimeType\": \"application/octet-stream\"\n  }\n]",
+        "state": "output-available",
+        "type": "tool-mcp_list_resources"
+      },
+      "call_b7_long": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "red\nline 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0\nline 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...[alma compacted 21693 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (401 lines, 23093 bytes) saved to <overflow>/<srv>__b7_long-text-<hash>.txt. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\nine 399 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_long"
+      },
+      "call_b7_missing": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/nope"
+        },
+        "output": "Error reading resource: MCP error -32002: Resource not found: ct://doc/nope",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_read": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/hello"
+        },
+        "output": "hello from <srv>",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_rpc": {
+        "input": {},
+        "output": {
+          "__mcp_error": true,
+          "message": "MCP error -32602: bad b7 args"
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_rpc_error"
+      },
+      "call_b7_secret": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "here: api_key = \"sk-…[redacted 41 chars; write {{alma-secret:59203277d9}} in a tool argument to use the real value]\"",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_secret"
+      },
+      "call_b7_structured": {
+        "input": {},
+        "output": {
+          "_meta": {
+            "x": "y"
+          },
+          "content": [
+            {
+              "text": "{\"a\":1}",
+              "type": "text"
+            }
+          ],
+          "structuredContent": {
+            "a": 1
+          }
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_structured"
+      }
+    }
+  },
+  "anthropic": {
+    "modelToolResults": {
+      "call_b7_blob": {
+        "content": "[Binary content: application/octet-stream, 12 bytes base64 encoded]",
+        "tool_use_id": "call_b7_blob",
+        "type": "tool_result"
+      },
+      "call_b7_count": {
+        "content": [
+          {
+            "text": "n=number:7 label=seven",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_count",
+        "type": "tool_result"
+      },
+      "call_b7_echo": {
+        "content": [
+          {
+            "text": "echo: hi b7",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_echo",
+        "type": "tool_result"
+      },
+      "call_b7_embedded": {
+        "content": [
+          {
+            "text": "[ct://doc/hello]\nembedded body",
+            "type": "text"
+          },
+          {
+            "source": {
+              "data": "JVBERi1jdA==",
+              "media_type": "application/pdf",
+              "type": "base64"
+            },
+            "type": "document"
+          },
+          {
+            "text": "[resource: ct://doc/linked]",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_embedded",
+        "type": "tool_result"
+      },
+      "call_b7_empty": {
+        "content": "{\"content\":[]}",
+        "tool_use_id": "call_b7_empty",
+        "type": "tool_result"
+      },
+      "call_b7_fail": {
+        "content": [
+          {
+            "text": "it failed (isError)",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_fail",
+        "type": "tool_result"
+      },
+      "call_b7_image": {
+        "content": [
+          {
+            "text": "an image:",
+            "type": "text"
+          },
+          {
+            "text": "[image not loaded: the current model is not confirmed to support image input]",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_image",
+        "type": "tool_result"
+      },
+      "call_b7_list": {
+        "content": "[\n  {\n    \"uri\": \"ct://doc/hello\",\n    \"name\": \"<srv>-hello\",\n    \"description\": \"A text resource\",\n    \"mimeType\": \"text/plain\"\n  },\n  {\n    \"uri\": \"ct://doc/blob\",\n    \"name\": \"<srv>-blob\",\n    \"description\": \"A blob resource\",\n    \"mimeType\": \"application/octet-stream\"\n  }\n]",
+        "tool_use_id": "call_b7_list",
+        "type": "tool_result"
+      },
+      "call_b7_long": {
+        "content": [
+          {
+            "text": "red\nline 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0\nline 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...[alma compacted 21693 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (401 lines, 23093 bytes) saved to <overflow>/<srv>__b7_long-text-<hash>.txt. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\nine 399 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_long",
+        "type": "tool_result"
+      },
+      "call_b7_missing": {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "content": "Error reading resource: MCP error -32002: Resource not found: ct://doc/nope",
+        "tool_use_id": "call_b7_missing",
+        "type": "tool_result"
+      },
+      "call_b7_read": {
+        "content": "hello from <srv>",
+        "tool_use_id": "call_b7_read",
+        "type": "tool_result"
+      },
+      "call_b7_rpc": {
+        "content": "MCP error -32602: bad b7 args",
+        "is_error": true,
+        "tool_use_id": "call_b7_rpc",
+        "type": "tool_result"
+      },
+      "call_b7_secret": {
+        "content": [
+          {
+            "text": "here: api_key = \"sk-…[redacted 41 chars; write {{alma-secret:59203277d9}} in a tool argument to use the real value]\"",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_secret",
+        "type": "tool_result"
+      },
+      "call_b7_structured": {
+        "content": [
+          {
+            "text": "{\"a\":1}",
+            "type": "text"
+          }
+        ],
+        "tool_use_id": "call_b7_structured",
+        "type": "tool_result"
+      }
+    },
+    "persistedToolParts": {
+      "call_b7_blob": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/blob"
+        },
+        "output": "[Binary content: application/octet-stream, 12 bytes base64 encoded]",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_count": {
+        "input": {
+          "label": "seven",
+          "n": 7
+        },
+        "output": {
+          "content": [
+            {
+              "text": "n=number:7 label=seven",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_count"
+      },
+      "call_b7_echo": {
+        "input": {
+          "text": "hi b7"
+        },
+        "output": {
+          "content": [
+            {
+              "text": "echo: hi b7",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__echo"
+      },
+      "call_b7_embedded": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "resource": {
+                "mimeType": "text/plain",
+                "text": "embedded body",
+                "uri": "ct://doc/hello"
+              },
+              "type": "resource"
+            },
+            {
+              "resource": {
+                "blob": "JVBERi1jdA==",
+                "mimeType": "application/pdf",
+                "uri": "ct://doc/blob"
+              },
+              "type": "resource"
+            },
+            {
+              "name": "linked",
+              "type": "resource_link",
+              "uri": "ct://doc/linked"
+            },
+            {
+              "data": "AAAA",
+              "mimeType": "audio/wav",
+              "type": "audio"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_embedded"
+      },
+      "call_b7_empty": {
+        "input": {},
+        "output": {
+          "content": []
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_empty"
+      },
+      "call_b7_fail": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "it failed (isError)",
+              "type": "text"
+            }
+          ],
+          "isError": true
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_fail"
+      },
+      "call_b7_image": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "an image:",
+              "type": "text"
+            },
+            {
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+              "mimeType": "image/png",
+              "type": "image"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_image"
+      },
+      "call_b7_list": {
+        "input": {
+          "server_name": "<srv>"
+        },
+        "output": "[\n  {\n    \"uri\": \"ct://doc/hello\",\n    \"name\": \"<srv>-hello\",\n    \"description\": \"A text resource\",\n    \"mimeType\": \"text/plain\"\n  },\n  {\n    \"uri\": \"ct://doc/blob\",\n    \"name\": \"<srv>-blob\",\n    \"description\": \"A blob resource\",\n    \"mimeType\": \"application/octet-stream\"\n  }\n]",
+        "state": "output-available",
+        "type": "tool-mcp_list_resources"
+      },
+      "call_b7_long": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "red\nline 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0\nline 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...[alma compacted 21693 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (401 lines, 23093 bytes) saved to <overflow>/<srv>__b7_long-text-<hash>.txt. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\nine 399 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ünï 0",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_long"
+      },
+      "call_b7_missing": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/nope"
+        },
+        "output": "Error reading resource: MCP error -32002: Resource not found: ct://doc/nope",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_read": {
+        "input": {
+          "server_name": "<srv>",
+          "uri": "ct://doc/hello"
+        },
+        "output": "hello from <srv>",
+        "state": "output-available",
+        "type": "tool-mcp_read_resource"
+      },
+      "call_b7_rpc": {
+        "input": {},
+        "output": {
+          "__mcp_error": true,
+          "message": "MCP error -32602: bad b7 args"
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_rpc_error"
+      },
+      "call_b7_secret": {
+        "input": {},
+        "output": {
+          "content": [
+            {
+              "text": "here: api_key = \"sk-…[redacted 41 chars; write {{alma-secret:59203277d9}} in a tool argument to use the real value]\"",
+              "type": "text"
+            }
+          ]
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_secret"
+      },
+      "call_b7_structured": {
+        "input": {},
+        "output": {
+          "_meta": {
+            "x": "y"
+          },
+          "content": [
+            {
+              "text": "{\"a\":1}",
+              "type": "text"
+            }
+          ],
+          "structuredContent": {
+            "a": 1
+          }
+        },
+        "state": "output-available",
+        "type": "tool-<srv>__b7_structured"
+      }
+    }
+  }
+}

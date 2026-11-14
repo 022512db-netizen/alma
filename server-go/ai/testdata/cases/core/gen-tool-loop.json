@@ -1,0 +1,121 @@
+{
+  "mode": "generate",
+  "prompt": "Weather?",
+  "stopWhen": 3,
+  "tools": {
+    "weather": {
+      "description": "Get the weather",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "execute": {
+        "result": {
+          "temp": 3
+        }
+      }
+    },
+    "broken": {
+      "description": "Get the weather",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "execute": {
+        "throw": "bad"
+      }
+    }
+  },
+  "responses": [
+    {
+      "json": {
+        "id": "chatcmpl-g1",
+        "created": 1711357601,
+        "model": "gpt-4o-2024-08-06",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "call_x",
+                  "type": "function",
+                  "function": {
+                    "name": "weather",
+                    "arguments": "{\"city\":\"Paris\"}"
+                  }
+                },
+                {
+                  "id": "call_y",
+                  "type": "function",
+                  "function": {
+                    "name": "broken",
+                    "arguments": "{\"city\":\"Rome\"}"
+                  }
+                },
+                {
+                  "id": "call_z",
+                  "type": "function",
+                  "function": {
+                    "name": "missing",
+                    "arguments": "{}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      }
+    },
+    {
+      "json": {
+        "id": "chatcmpl-g2",
+        "created": 1711357601,
+        "model": "gpt-4o-2024-08-06",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Done."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 11,
+          "completion_tokens": 7,
+          "total_tokens": 18,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      }
+    }
+  ]
+}

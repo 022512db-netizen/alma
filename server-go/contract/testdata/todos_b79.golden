@@ -1,0 +1,19 @@
+post {} -> 400 application/json; charset=utf-8 {"error":"Missing \"todos\" array"}
+post {"todos":"nope"} -> 400 application/json; charset=utf-8 {"error":"Missing \"todos\" array"}
+post {"todos":null} -> 400 application/json; charset=utf-8 {"error":"Missing \"todos\" array"}
+post {"todos":{}} -> 400 application/json; charset=utf-8 {"error":"Missing \"todos\" array"}
+post {"threadId":"ct-b79-thread","todos":[{"status":"in_progress","extra":1,"content":"a","activeForm":"A"},5,"s",[],true,{"content":{"x":[1]},"activeForm":null}]} -> 200 application/json; charset=utf-8 {"count":6,"todos":[{"content":"a","activeForm":"A","status":"in_progress","updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"content":{"x":[1]},"activeForm":null,"updatedAt":"<ts>"}],"savedAt":"<ts>"}
+post {"todos":[{"content":"orphan","status":"pending"}]} -> 200 application/json; charset=utf-8 {"count":1,"todos":[{"content":"orphan","status":"pending","updatedAt":"<ts>"}],"savedAt":"<ts>"}
+post {"todos":[],"threadId":""} -> 200 application/json; charset=utf-8 {"count":0,"todos":[],"savedAt":"<ts>"}
+post {"todos":[],"threadId":null} -> 200 application/json; charset=utf-8 {"count":0,"todos":[],"savedAt":"<ts>"}
+post {"todos" : [ {"content" : "spaced"} ] , "threadId" : "ct-b79-other"} -> 200 application/json; charset=utf-8 {"count":1,"todos":[{"content":"spaced","updatedAt":"<ts>"}],"savedAt":"<ts>"}
+get  -> 200 application/json; charset=utf-8 {"todos":[]}
+get ?threadId=ct-b79-thread -> 200 application/json; charset=utf-8 {"todos":[{"content":"a","activeForm":"A","status":"in_progress","updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"updatedAt":"<ts>"},{"content":{"x":[1]},"activeForm":null,"updatedAt":"<ts>"}]}
+get ?threadId=ct-b79-other -> 200 application/json; charset=utf-8 {"todos":[{"content":"spaced","updatedAt":"<ts>"}]}
+get ?threadId=ct-b79-%6Fther -> 200 application/json; charset=utf-8 {"todos":[{"content":"spaced","updatedAt":"<ts>"}]}
+get ?threadId= -> 200 application/json; charset=utf-8 {"todos":[]}
+get ?threadId=ct-b79-thread&threadId=ct-b79-thread -> 200 application/json; charset=utf-8 {"todos":[]}
+get ?x=1 -> 200 application/json; charset=utf-8 {"todos":[]}
+get ?threadId=ct-b79-none -> 200 application/json; charset=utf-8 {"todos":[]}
+post clear -> 200 application/json; charset=utf-8 {"count":0,"todos":[],"savedAt":"<ts>"}
+get cleared -> 200 application/json; charset=utf-8 {"todos":[]}

@@ -1,0 +1,57 @@
+stop mid-stream text
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id5> stopped
+  row user <id3> stopped=- parts=[text] text=ct-b23-stop-text
+  row assistant <id5> stopped=true parts=[text:done] text=partial words here
+stop mid-tool-call
+  ws message_added user <id8> parent=-
+  ws thread_generating true
+  ws message_added assistant <id10> parent=<id8>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id10> stopped
+  row user <id8> stopped=- parts=[text] text=ct-b23-stop-toolinput
+  row assistant <id10> stopped=true parts=[text:done tool-Bash:output-error] text=running it
+stop during a node tool
+  ws message_added user <id13> parent=-
+  ws thread_generating true
+  ws message_added assistant <id15> parent=<id13>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id15> stopped
+  row user <id13> stopped=- parts=[text] text=ct-b23-stop-tool
+  row assistant <id15> stopped=true parts=[tool-Bash:output-error] text=
+steer mid-stream
+  ws message_added user <id18> parent=-
+  ws thread_generating true
+  ws message_added assistant <id20> parent=<id18>
+  ws message_added user <id22> parent=<id20> steering
+  ws message_added assistant <id24> parent=<id22>
+  ws generation_completed assistant=<id24> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id18> stopped=- parts=[text] text=ct-b23-steer-base
+  row assistant <id20> stopped=- parts=[text:done] text=a slow answer that streams for a while
+  row user <id22> stopped=- parts=[text] text=ct-b23-steer-in now
+  row assistant <id24> stopped=- parts=[text:done] text=steered answer
+stop after the turn finished
+  ws thread_generating false reason="reset"
+  row user <id27> stopped=- parts=[text] text=ct-b23-done
+  row assistant <id29> stopped=- parts=[text:done] text=all done
+double stop
+  ws message_added user <id32> parent=-
+  ws thread_generating true
+  ws message_added assistant <id34> parent=<id32>
+  ws thread_generating false
+  ws generation_stopped threadId
+  ws message_updated <id34> stopped
+  ws thread_generating false reason="reset"
+  row user <id32> stopped=- parts=[text] text=ct-b23-double
+  row assistant <id34> stopped=true parts=[text:done] text=held text
+stop racing completion
+  terminal=1 generating-false=1 rows=2
+  terminal=1 generating-false=1 rows=4
+  terminal=1 generating-false=1 rows=6

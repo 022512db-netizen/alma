@@ -11,6 +11,7 @@ import { z } from 'zod';
 import OpenAI from 'openai';
 import type {
     ChatCompletionCreateParamsStreaming,
+    ChatCompletionCreateParamsNonStreaming,
     ChatCompletionMessageParam,
     ChatCompletionTool,
     ChatCompletionContentPart,
@@ -20,7 +21,10 @@ import type { Request, Response as ExpressResponse } from 'express';
 import type { ModelCapabilities } from './model-capabilities';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { networkFetch, withStreamChunkTimeout, readWithTimeout } from './network';
-import type { ProxyOptions } from './responses-api';
+import { clientAbortController, PROXY_ABORTED_MESSAGE, PROXY_CHAT_TRUNCATED_MESSAGE, type ProxyOptions } from './responses-api';
+
+/** A Responses API stream that ended before its terminal event (response.completed / incomplete / failed). */
+export const PROXY_RESPONSES_TRUNCATED_MESSAGE = 'Upstream stream ended before response.completed';
 
 /**
  * Resolve model capabilities for a proxied request, honoring the user's per-model
@@ -207,11 +211,11 @@ function getModelCacheKey(baseUrl: string, model: string): string {
     return `${baseUrl}:${model}`;
 }
 
-function getModelApiType(baseUrl: string, model: string): ModelApiType | undefined {
+export function getModelApiType(baseUrl: string, model: string): ModelApiType | undefined {
     return modelApiTypeCache.get(getModelCacheKey(baseUrl, model));
 }
 
-function markModelAsChatCompletions(baseUrl: string, model: string): void {
+export function markModelAsChatCompletions(baseUrl: string, model: string): void {
     const key = getModelCacheKey(baseUrl, model);
     if (!modelApiTypeCache.has(key)) {
         modelApiTypeCache.set(key, 'chat');
@@ -219,7 +223,7 @@ function markModelAsChatCompletions(baseUrl: string, model: string): void {
     }
 }
 
-function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
+export function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
     const key = getModelCacheKey(baseUrl, model);
     modelApiTypeCache.set(key, 'responses');
     console.log(`[Anthropic API] Cached: model "${model}" requires Responses API`);
@@ -231,8 +235,17 @@ function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
 
 export async function handleAnthropicApiRequest(req: Request, res: ExpressResponse, optionsOrBaseUrl: ProxyOptions | string, apiKey?: string): Promise<void> {
     // Support both new ProxyOptions and legacy (baseUrl, apiKey) signatures
-    const options: ProxyOptions = typeof optionsOrBaseUrl === 'string' ? { baseUrl: optionsOrBaseUrl, apiKey: apiKey! } : optionsOrBaseUrl;
+    const base: ProxyOptions = typeof optionsOrBaseUrl === 'string' ? { baseUrl: optionsOrBaseUrl, apiKey: apiKey! } : optionsOrBaseUrl;
+    // The upstream request is cancelled when the client goes away.
+    const abort = clientAbortController(res);
+    try {
+        await serveAnthropicApiRequest(req, res, { ...base, signal: abort.signal });
+    } finally {
+        abort.abort();
+    }
+}
 
+async function serveAnthropicApiRequest(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
     const startTime = Date.now();
     console.log(`[Anthropic API] Request started at ${startTime}`);
     console.log(`[Anthropic API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
@@ -652,14 +665,25 @@ function convertToolChoice(
 // Default fallback for max tokens when model capabilities are not available
 const DEFAULT_MAX_TOKENS_FALLBACK = 16384;
 
-async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
-    const client = new OpenAI({
-        baseURL: options.baseUrl,
-        apiKey: options.apiKey,
-        fetch: options.customFetch,
-        ...(options.headers ? { defaultHeaders: options.headers } : {}),
-    });
-
+/**
+ * The Chat Completions request an Anthropic request becomes: streaming
+ * (with usage) for `stream`, else the plain completion request.
+ */
+export async function buildAnthropicChatPayload(
+    body: AnthropicMessagesRequestInput,
+    options: ProxyOptions,
+    stream: true
+): Promise<ChatCompletionCreateParamsStreaming>;
+export async function buildAnthropicChatPayload(
+    body: AnthropicMessagesRequestInput,
+    options: ProxyOptions,
+    stream: false
+): Promise<ChatCompletionCreateParamsNonStreaming>;
+export async function buildAnthropicChatPayload(
+    body: AnthropicMessagesRequestInput,
+    options: ProxyOptions,
+    stream: boolean
+): Promise<ChatCompletionCreateParamsStreaming | ChatCompletionCreateParamsNonStreaming> {
     const messages = convertToOpenAIMessages(body);
     const tools = convertToOpenAITools(body.tools);
 
@@ -673,7 +697,19 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
         console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${modelMaxTokens} (model: ${body.model})`);
     }
 
-    const payload: ChatCompletionCreateParamsStreaming = {
+    if (!stream) {
+        return {
+            model: body.model,
+            messages,
+            max_completion_tokens: maxTokens,
+            temperature: body.temperature,
+            top_p: body.top_p,
+            stop: body.stop_sequences,
+            tools,
+            tool_choice: convertToolChoice(body.tool_choice),
+        };
+    }
+    return {
         model: body.model,
         messages,
         stream: true,
@@ -685,6 +721,17 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
         tools,
         tool_choice: convertToolChoice(body.tool_choice),
     };
+}
+
+async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
+    const client = new OpenAI({
+        baseURL: options.baseUrl,
+        apiKey: options.apiKey,
+        fetch: options.customFetch,
+        ...(options.headers ? { defaultHeaders: options.headers } : {}),
+    });
+
+    const payload = await buildAnthropicChatPayload(body, options, true);
 
     console.log(`[Anthropic API] OpenAI payload:`, JSON.stringify(payload).slice(0, 1000));
 
@@ -707,12 +754,13 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
         },
     };
 
-    const stream = await client.chat.completions.create(payload);
+    const stream = await client.chat.completions.create(payload, { signal: options.signal });
 
     let currentContentIndex = -1;
     let currentToolCall: { id: string; name: string; arguments: string } | null = null;
     let hasTextContent = false;
     let finishReason: string | null = null;
+    let finished = false;
 
     for await (const chunk of withStreamChunkTimeout(stream)) {
         // Update usage
@@ -726,6 +774,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
 
         const delta = choice.delta;
         finishReason = choice.finish_reason;
+        if (finishReason) finished = true;
 
         // Handle text content
         if (delta.content) {
@@ -801,6 +850,10 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
             }
         }
     }
+    // The SDK's iterator ends quietly when the request was aborted, and a stream
+    // the upstream closed early ends like a finished one: neither may stop cleanly.
+    if (options.signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+    if (!finished) throw new Error(PROXY_CHAT_TRUNCATED_MESSAGE);
 
     // Close any open content block
     if (currentContentIndex >= 0) {
@@ -856,29 +909,8 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, option
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
-    const messages = convertToOpenAIMessages(body);
-    const tools = convertToOpenAITools(body.tools);
-
-    // Get model capabilities to determine max output tokens
-    const capabilities = await resolveProxyCapabilities(options, body.model);
-    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
-
-    // Cap max_tokens to model's limit to prevent errors
-    const maxTokens = Math.min(body.max_tokens, modelMaxTokens);
-    if (body.max_tokens > modelMaxTokens) {
-        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${modelMaxTokens} (model: ${body.model})`);
-    }
-
-    const response = await client.chat.completions.create({
-        model: body.model,
-        messages,
-        max_completion_tokens: maxTokens,
-        temperature: body.temperature,
-        top_p: body.top_p,
-        stop: body.stop_sequences,
-        tools,
-        tool_choice: convertToolChoice(body.tool_choice),
-    });
+    const payload = await buildAnthropicChatPayload(body, options, false);
+    const response = await client.chat.completions.create(payload, { signal: options.signal });
 
     const choice = response.choices?.[0];
     if (!choice) {
@@ -1079,11 +1111,15 @@ function convertToResponsesTools(tools?: AnthropicTool[]): Array<Record<string, 
 /**
  * Stream implementation using Responses API
  */
-async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
-    const messageId = generateUniqueId('msg');
-    let inputTokens = 0;
-    let outputTokens = 0;
-
+/**
+ * The Responses API request (networkFetch's url and init minus the signal)
+ * an Anthropic request becomes when its model is not a chat model.
+ */
+export async function buildAnthropicResponsesRequest(
+    body: AnthropicMessagesRequestInput,
+    options: ProxyOptions,
+    stream: boolean
+): Promise<{ url: string; headers: Record<string, string>; payload: Record<string, unknown> }> {
     // Build system/instructions from body.system
     let instructions: string | null = null;
     if (body.system) {
@@ -1095,7 +1131,7 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
     if (hasPrefill && prefillContent) {
         const prefillInstruction = `\n\nIMPORTANT: Your response must start with "${prefillContent}" and be valid JSON.`;
         instructions = (instructions || '') + prefillInstruction;
-        console.log(`[Anthropic API/Responses] Detected assistant prefill "${prefillContent}", moved to instructions`);
+        if (stream) console.log(`[Anthropic API/Responses] Detected assistant prefill "${prefillContent}", moved to instructions`);
     }
 
     const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
@@ -1114,22 +1150,34 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
         temperature: body.temperature,
         top_p: body.top_p,
         tools: convertToResponsesTools(body.tools),
-        stream: true,
+        stream,
     };
-
-    console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(payload).slice(0, 1000));
-
-    // Make request to Responses API
-    const fetchFn = options.customFetch ?? networkFetch;
-    const responsesUrl = `${options.baseUrl}/responses`;
-    const response = await fetchFn(responsesUrl, {
-        method: 'POST',
+    return {
+        url: `${options.baseUrl}/responses`,
         headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${options.apiKey}`,
             ...options.headers,
         },
-        body: JSON.stringify(payload),
+        payload,
+    };
+}
+
+async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
+    const messageId = generateUniqueId('msg');
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    const request = await buildAnthropicResponsesRequest(body, options, true);
+    console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(request.payload).slice(0, 1000));
+
+    // Make request to Responses API
+    const fetchFn = options.customFetch ?? networkFetch;
+    const response = await fetchFn(request.url, {
+        method: 'POST',
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
+        signal: options.signal,
     });
 
     if (!response.ok) {
@@ -1164,9 +1212,15 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
     let hasStartedText = false;
     let currentToolCall: { id: string; name: string; arguments: string } | null = null;
     let stopReason: AnthropicResponseMessage['stop_reason'] = null;
+    let terminal = false;
+    // networkFetch lets go of the caller's signal once headers arrive: the body
+    // is cancelled by hand when the client goes away.
+    const cancelBody = () => void reader.cancel().catch(() => undefined);
+    options.signal?.addEventListener('abort', cancelBody);
 
     try {
         while (true) {
+            if (options.signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
             const { done, value } = await readWithTimeout(reader);
             if (done) break;
 
@@ -1179,72 +1233,87 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
                 const data = line.slice(6).trim();
                 if (data === '[DONE]') continue;
 
+                let event: any;
                 try {
-                    const event = JSON.parse(data);
+                    event = JSON.parse(data);
+                } catch {
+                    // Ignore JSON parse errors
+                    continue;
+                }
+                // (A non-object event was dropped by the old catch-all too.)
+                if (!event || typeof event !== 'object') continue;
+                // An upstream failure surfaces as the stream's error, never as a clean stop.
+                if (event.type === 'response.failed') {
+                    throw new Error(event.response?.error?.message || 'Response failed');
+                }
+                if (event.type === 'error') {
+                    throw new Error(event.message || event.error?.message || 'Response stream error');
+                }
+                if (event.type === 'response.completed' || event.type === 'response.incomplete') terminal = true;
 
-                    // Handle different event types
-                    if (event.type === 'response.output_text.delta' && event.delta) {
-                        if (!hasStartedText) {
-                            hasStartedText = true;
-                            currentContentIndex++;
-                            yield {
-                                type: 'content_block_start',
-                                index: currentContentIndex,
-                                content_block: { type: 'text', text: '' },
-                            };
-                        }
-                        yield {
-                            type: 'content_block_delta',
-                            index: currentContentIndex,
-                            delta: { type: 'text_delta', text: event.delta },
-                        };
-                    } else if (event.type === 'response.function_call_arguments.delta' && event.delta) {
-                        if (currentToolCall) {
-                            currentToolCall.arguments += event.delta;
-                            yield {
-                                type: 'content_block_delta',
-                                index: currentContentIndex,
-                                delta: { type: 'input_json_delta', partial_json: event.delta },
-                            };
-                        }
-                    } else if (event.type === 'response.output_item.added' && event.item?.type === 'function_call') {
-                        // Close previous content block if needed
-                        if (hasStartedText) {
-                            yield { type: 'content_block_stop', index: currentContentIndex };
-                            hasStartedText = false;
-                        }
+                // Handle different event types
+                if (event.type === 'response.output_text.delta' && event.delta) {
+                    if (!hasStartedText) {
+                        hasStartedText = true;
                         currentContentIndex++;
-                        currentToolCall = {
-                            id: event.item.call_id || generateUniqueId('toolu'),
-                            name: event.item.name,
-                            arguments: '',
-                        };
                         yield {
                             type: 'content_block_start',
                             index: currentContentIndex,
-                            content_block: {
-                                type: 'tool_use',
-                                id: currentToolCall.id,
-                                name: currentToolCall.name,
-                                input: {},
-                            },
+                            content_block: { type: 'text', text: '' },
                         };
-                    } else if (event.type === 'response.output_item.done' && currentToolCall) {
-                        yield { type: 'content_block_stop', index: currentContentIndex };
-                        currentToolCall = null;
-                    } else if (event.type === 'response.completed' && event.response) {
-                        inputTokens = event.response.usage?.input_tokens || 0;
-                        outputTokens = event.response.usage?.output_tokens || 0;
-                        stopReason = event.response.status === 'completed' ? 'end_turn' : null;
                     }
-                } catch {
-                    // Ignore JSON parse errors
+                    yield {
+                        type: 'content_block_delta',
+                        index: currentContentIndex,
+                        delta: { type: 'text_delta', text: event.delta },
+                    };
+                } else if (event.type === 'response.function_call_arguments.delta' && event.delta) {
+                    if (currentToolCall) {
+                        currentToolCall.arguments += event.delta;
+                        yield {
+                            type: 'content_block_delta',
+                            index: currentContentIndex,
+                            delta: { type: 'input_json_delta', partial_json: event.delta },
+                        };
+                    }
+                } else if (event.type === 'response.output_item.added' && event.item?.type === 'function_call') {
+                    // Close previous content block if needed
+                    if (hasStartedText) {
+                        yield { type: 'content_block_stop', index: currentContentIndex };
+                        hasStartedText = false;
+                    }
+                    currentContentIndex++;
+                    currentToolCall = {
+                        id: event.item.call_id || generateUniqueId('toolu'),
+                        name: event.item.name,
+                        arguments: '',
+                    };
+                    yield {
+                        type: 'content_block_start',
+                        index: currentContentIndex,
+                        content_block: {
+                            type: 'tool_use',
+                            id: currentToolCall.id,
+                            name: currentToolCall.name,
+                            input: {},
+                        },
+                    };
+                } else if (event.type === 'response.output_item.done' && currentToolCall) {
+                    yield { type: 'content_block_stop', index: currentContentIndex };
+                    currentToolCall = null;
+                } else if (event.type === 'response.completed' && event.response) {
+                    inputTokens = event.response.usage?.input_tokens || 0;
+                    outputTokens = event.response.usage?.output_tokens || 0;
+                    stopReason = event.response.status === 'completed' ? 'end_turn' : null;
                 }
             }
         }
     } finally {
+        options.signal?.removeEventListener('abort', cancelBody);
         reader.releaseLock();
     }
+    if (options.signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+    if (!terminal) throw new Error(PROXY_RESPONSES_TRUNCATED_MESSAGE);
 
     // Close any open content block
     if (hasStartedText || currentToolCall) {
@@ -1266,50 +1335,43 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
 }
 
 /**
+ * response.text(), cancelled when `signal` aborts: networkFetch lets go of the
+ * caller's signal once headers arrive.
+ */
+async function readBodyText(response: Response, signal: AbortSignal | undefined): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) return '';
+    const cancelBody = () => void reader.cancel().catch(() => undefined);
+    signal?.addEventListener('abort', cancelBody);
+    const decoder = new TextDecoder();
+    let text = '';
+    try {
+        for (;;) {
+            if (signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+        }
+        if (signal?.aborted) throw new Error(PROXY_ABORTED_MESSAGE);
+        return text + decoder.decode();
+    } finally {
+        signal?.removeEventListener('abort', cancelBody);
+        reader.releaseLock();
+    }
+}
+
+/**
  * Non-streaming implementation using Responses API
  */
 async function runAnthropicNonStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): Promise<AnthropicResponseMessage> {
-    // Build system/instructions
-    let instructions: string | null = null;
-    if (body.system) {
-        instructions = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
-    }
-
-    // Handle assistant prefill
-    const { hasPrefill, prefillContent } = detectAssistantPrefill(body.messages);
-    if (hasPrefill && prefillContent) {
-        const prefillInstruction = `\n\nIMPORTANT: Your response must start with "${prefillContent}" and be valid JSON.`;
-        instructions = (instructions || '') + prefillInstruction;
-    }
-
-    const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
-
-    // Get model capabilities
-    const capabilities = await resolveProxyCapabilities(options, body.model);
-    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
-    const maxOutputTokens = Math.min(body.max_tokens, modelMaxTokens);
-
-    const payload = {
-        model: body.model,
-        input: convertToResponsesInput(messagesToConvert),
-        instructions,
-        max_output_tokens: maxOutputTokens,
-        temperature: body.temperature,
-        top_p: body.top_p,
-        tools: convertToResponsesTools(body.tools),
-        stream: false,
-    };
+    const request = await buildAnthropicResponsesRequest(body, options, false);
 
     const fetchFn = options.customFetch ?? networkFetch;
-    const responsesUrl = `${options.baseUrl}/responses`;
-    const response = await fetchFn(responsesUrl, {
+    const response = await fetchFn(request.url, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.apiKey}`,
-            ...options.headers,
-        },
-        body: JSON.stringify(payload),
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
+        signal: options.signal,
     });
 
     if (!response.ok) {
@@ -1317,7 +1379,7 @@ async function runAnthropicNonStreamViaResponses(body: AnthropicMessagesRequestI
         throw new Error(`Responses API error: ${response.status} ${errorText}`);
     }
 
-    const result = await response.json();
+    const result = JSON.parse(await readBodyText(response, options.signal));
     const content: AnthropicContentBlock[] = [];
 
     // Convert output to Anthropic format

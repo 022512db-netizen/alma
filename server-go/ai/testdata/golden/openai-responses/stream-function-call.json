@@ -1,0 +1,89 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_s",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_s",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_s",
+      "delta": "{\"city\":"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_s",
+      "delta": "\"SF\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_s",
+      "providerMetadata": {
+        "openai": {
+          "namespace": "geo"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_s",
+      "toolName": "weather",
+      "input": "{\"city\":\"SF\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_s",
+          "namespace": "geo"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 5,
+          "noCache": 5,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 7,
+          "text": 7,
+          "reasoning": 0
+        },
+        "raw": {
+          "input_tokens": 5,
+          "output_tokens": 7
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_s"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"weather\",\"description\":\"w\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}}],\"tool_choice\":\"auto\",\"stream\":true}"
+    }
+  ]
+}

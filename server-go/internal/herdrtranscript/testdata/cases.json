@@ -1,0 +1,644 @@
+{
+ "cases": [
+  {
+   "name": "claude-tools/before",
+   "op": "before",
+   "file": "claude-tools.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-queue/before",
+   "op": "before",
+   "file": "claude-queue.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-teammate/before",
+   "op": "before",
+   "file": "claude-teammate.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-commands/before",
+   "op": "before",
+   "file": "claude-commands.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-background/before",
+   "op": "before",
+   "file": "claude-background.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-sub/before",
+   "op": "before",
+   "file": "claude-sub.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-crlf/before",
+   "op": "before",
+   "file": "claude-crlf.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-weird/before",
+   "op": "before",
+   "file": "claude-weird.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-unsure/before",
+   "op": "before",
+   "file": "claude-unsure.jsonl",
+   "end": -1,
+   "want": 400,
+   "unsure": true
+  },
+  {
+   "name": "claude-tools/before-mid",
+   "op": "before",
+   "file": "claude-tools.jsonl",
+   "end": 2000,
+   "want": 1
+  },
+  {
+   "name": "claude-tools/before-past-end",
+   "op": "before",
+   "file": "claude-tools.jsonl",
+   "end": 1000000000,
+   "want": 60
+  },
+  {
+   "name": "claude-tools/before-zero",
+   "op": "before",
+   "file": "claude-tools.jsonl",
+   "end": 0,
+   "want": 60
+  },
+  {
+   "name": "claude-tools/from-0",
+   "op": "from",
+   "file": "claude-tools.jsonl",
+   "offset": 0
+  },
+  {
+   "name": "claude-tools/from-mid",
+   "op": "from",
+   "file": "claude-tools.jsonl",
+   "offset": 1500
+  },
+  {
+   "name": "claude-tools/from-past-end",
+   "op": "from",
+   "file": "claude-tools.jsonl",
+   "offset": 1000000000
+  },
+  {
+   "name": "claude-tools/since-0",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "claude-tools/since-line",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": "line:4",
+   "max": 2000
+  },
+  {
+   "name": "claude-tools/since-mid",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": 1500,
+   "max": 2000
+  },
+  {
+   "name": "claude-tools/since-few",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": 0,
+   "max": 3
+  },
+  {
+   "name": "claude-tools/since-bytes",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": 0,
+   "max": 2000,
+   "maxBytes": 100
+  },
+  {
+   "name": "claude-tools/since-past",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": 1000000000,
+   "max": 2000
+  },
+  {
+   "name": "claude-tools/since-neg",
+   "op": "since",
+   "file": "claude-tools.jsonl",
+   "since": -5,
+   "max": 2000
+  },
+  {
+   "name": "claude-weird/since-0",
+   "op": "since",
+   "file": "claude-weird.jsonl",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "claude-crlf/since-line",
+   "op": "since",
+   "file": "claude-crlf.jsonl",
+   "since": "line:1",
+   "max": 2000
+  },
+  {
+   "name": "claude-tools/follow",
+   "op": "follow",
+   "file": "claude-tools.jsonl",
+   "cuts": [
+    900,
+    2600,
+    4000
+   ]
+  },
+  {
+   "name": "claude-background/follow",
+   "op": "follow",
+   "file": "claude-background.jsonl",
+   "cuts": [
+    700,
+    1500
+   ]
+  },
+  {
+   "name": "codex/follow",
+   "op": "follow",
+   "file": "codex.jsonl",
+   "format": "codex",
+   "cuts": [
+    1200,
+    3000
+   ]
+  },
+  {
+   "name": "pi/follow",
+   "op": "follow",
+   "file": "pi.jsonl",
+   "format": "pi",
+   "cuts": [
+    600,
+    1500
+   ]
+  },
+  {
+   "name": "claude-sub/since-line",
+   "op": "since",
+   "file": "claude-sub.jsonl",
+   "since": "line:3",
+   "max": 2000
+  },
+  {
+   "name": "claude-queue/queue",
+   "op": "queue",
+   "file": "claude-queue.jsonl"
+  },
+  {
+   "name": "claude-queue-drained/queue",
+   "op": "queue",
+   "file": "claude-queue-drained.jsonl"
+  },
+  {
+   "name": "claude-tools/queue",
+   "op": "queue",
+   "file": "claude-tools.jsonl"
+  },
+  {
+   "name": "claude-weird/queue",
+   "op": "queue",
+   "file": "claude-weird.jsonl"
+  },
+  {
+   "name": "claude-settings-a/settings",
+   "op": "settings",
+   "file": "claude-settings-a.jsonl"
+  },
+  {
+   "name": "claude-settings-b/settings",
+   "op": "settings",
+   "file": "claude-settings-b.jsonl"
+  },
+  {
+   "name": "claude-settings-c/settings",
+   "op": "settings",
+   "file": "claude-settings-c.jsonl"
+  },
+  {
+   "name": "claude-settings-d/settings",
+   "op": "settings",
+   "file": "claude-settings-d.jsonl"
+  },
+  {
+   "name": "claude-commands/settings",
+   "op": "settings",
+   "file": "claude-commands.jsonl"
+  },
+  {
+   "name": "claude-weird/settings",
+   "op": "settings",
+   "file": "claude-weird.jsonl"
+  },
+  {
+   "name": "claude-sub/sidechain",
+   "op": "before",
+   "file": "claude-sub/subagents/agent-a1.jsonl",
+   "sidechain": true,
+   "end": -1,
+   "want": 200
+  },
+  {
+   "name": "claude-sub/settle",
+   "op": "settle",
+   "file": "claude-sub.jsonl",
+   "mtimes": {
+    "claude-sub/subagents/agent-c.jsonl": 60,
+    "claude-sub/subagents/agent-d.jsonl": 7200
+   }
+  },
+  {
+   "name": "claude-tools/settle-none",
+   "op": "settle",
+   "file": "claude-tools.jsonl"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_fg",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_fg"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_bg",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_bg"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_fresh",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_fresh"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_nofile",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_nofile"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_half",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_half"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_bom",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_bom"
+  },
+  {
+   "name": "claude-sub/subagent:toolu_none",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_none"
+  },
+  {
+   "name": "claude-sub/subagent:../x",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "../x"
+  },
+  {
+   "name": "claude-sub/subagent:",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": ""
+  },
+  {
+   "name": "claude-sub/subagent:aaaaaaaaaaaaaaaaaaaa",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "claude-sub/subagent-paged",
+   "op": "subagent",
+   "file": "claude-sub.jsonl",
+   "tool": "toolu_fg",
+   "before": 200,
+   "limit": 1
+  },
+  {
+   "name": "claude-tools/subagent-nodir",
+   "op": "subagent",
+   "file": "claude-tools.jsonl",
+   "tool": "toolu_fg"
+  },
+  {
+   "name": "pi/before",
+   "op": "before",
+   "file": "pi.jsonl",
+   "format": "pi",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "pi/since-line",
+   "op": "since",
+   "file": "pi.jsonl",
+   "format": "pi",
+   "since": "line:5",
+   "max": 2000
+  },
+  {
+   "name": "pi/queue",
+   "op": "queue",
+   "file": "pi.jsonl",
+   "format": "pi"
+  },
+  {
+   "name": "pi/settings",
+   "op": "settings",
+   "file": "pi.jsonl",
+   "format": "pi"
+  },
+  {
+   "name": "codex/before",
+   "op": "before",
+   "file": "codex.jsonl",
+   "format": "codex",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "codex/since-line",
+   "op": "since",
+   "file": "codex.jsonl",
+   "format": "codex",
+   "since": "line:5",
+   "max": 2000
+  },
+  {
+   "name": "codex/queue",
+   "op": "queue",
+   "file": "codex.jsonl",
+   "format": "codex"
+  },
+  {
+   "name": "codex/settings",
+   "op": "settings",
+   "file": "codex.jsonl",
+   "format": "codex"
+  },
+  {
+   "name": "codex/before-mid",
+   "op": "before",
+   "file": "codex.jsonl",
+   "format": "codex",
+   "end": 3000,
+   "want": 1
+  },
+  {
+   "name": "models/layers",
+   "op": "models",
+   "config": "models/config",
+   "project": "models/project",
+   "managed": "models/managed.json",
+   "env": {
+    "ANTHROPIC_MODEL": "sonnet[1m]",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "kimi-k2",
+    "ANTHROPIC_API_KEY": "sk-x"
+   }
+  },
+  {
+   "name": "models/argv",
+   "op": "models",
+   "config": "models/config",
+   "project": null,
+   "env": {},
+   "argv": " opus "
+  },
+  {
+   "name": "models/none",
+   "op": "models",
+   "config": "models/nothing",
+   "project": null,
+   "env": {}
+  },
+  {
+   "name": "models/alias-only",
+   "op": "models",
+   "config": "models/nothing",
+   "project": null,
+   "env": {
+    "ANTHROPIC_MODEL": "opus"
+   }
+  },
+  {
+   "name": "models/alias-to-alias",
+   "op": "models",
+   "config": "models/nothing",
+   "project": null,
+   "env": {
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "sonnet",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": " fable-x ",
+    "ANTHROPIC_MODEL": "Haiku"
+   }
+  },
+  {
+   "name": "models/custom",
+   "op": "models",
+   "config": "models/nothing",
+   "project": null,
+   "env": {
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "My-Model",
+    "ANTHROPIC_SMALL_FAST_MODEL": "my-model",
+    "ANTHROPIC_MODEL": "default"
+   }
+  },
+  {
+   "name": "models/bom",
+   "op": "models",
+   "config": "models/bom",
+   "project": null,
+   "env": {}
+  },
+  {
+   "name": "models/inline",
+   "op": "modelsInline",
+   "env": {
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "x1"
+   },
+   "layers": [
+    {
+     "env": {
+      "ANTHROPIC_DEFAULT_OPUS_MODEL": "x2",
+      "ANTHROPIC_MODEL": "opus"
+     }
+    },
+    {
+     "env": null,
+     "model": " best "
+    },
+    {
+     "availableModels": "nope"
+    },
+    {
+     "availableModels": [
+      "a",
+      "A",
+      "b"
+     ]
+    },
+    {
+     "env": [
+      "ANTHROPIC_MODEL"
+     ]
+    }
+   ],
+   "argv": null
+  },
+  {
+   "name": "procline/0",
+   "op": "procline",
+   "line": "/usr/local/bin/claude --model opus ANTHROPIC_MODEL=glm-4.6 PATH=/bin ANTHROPIC_API_KEY=sk HOME=/u"
+  },
+  {
+   "name": "procline/1",
+   "op": "procline",
+   "line": "claude --model=sonnet[1m] --dangerously-skip-permissions TERM=xterm ANTHROPIC_DEFAULT_OPUS_MODEL=kimi ANTHROPIC_DEFAULT_OPUS_MODEL=kimi2 ANTHROPIC_SMALL_FAST_MODEL="
+  },
+  {
+   "name": "procline/2",
+   "op": "procline",
+   "line": "node claude"
+  },
+  {
+   "name": "procline/3",
+   "op": "procline",
+   "line": "claude --model"
+  },
+  {
+   "name": "procline/4",
+   "op": "procline",
+   "line": "claude X=1 --model fake"
+  },
+  {
+   "name": "procline/5",
+   "op": "procline",
+   "line": "ANTHROPIC_MODEL=a claude"
+  },
+  {
+   "name": "procfiles/0",
+   "op": "procfiles",
+   "environ": "PATH=/bin\u0000ANTHROPIC_MODEL=glm\u0000ANTHROPIC_API_KEY=k\u0000=x\u0000ANTHROPIC_DEFAULT_SONNET_MODEL=a=b\u0000",
+   "cmdline": "node\u0000/x/claude\u0000--model\u0000opus\u0000--model=\u0000"
+  },
+  {
+   "name": "procfiles/1",
+   "op": "procfiles",
+   "environ": "",
+   "cmdline": "claude\u0000--model\u0000\u0000--model=haiku"
+  },
+  {
+   "name": "configdir/0",
+   "op": "configdir",
+   "path": "/u/.claude/projects/-repo/s.jsonl"
+  },
+  {
+   "name": "configdir/1",
+   "op": "configdir",
+   "path": "/u/.claude/other/-repo/s.jsonl"
+  },
+  {
+   "name": "configdir/2",
+   "op": "configdir",
+   "path": "s.jsonl"
+  },
+  {
+   "name": "configdir/3",
+   "op": "configdir",
+   "path": "/projects/a/b.jsonl"
+  },
+  {
+   "name": "summary/0",
+   "op": "summary",
+   "tool": "Bash",
+   "input": {
+    "command": "a\nb",
+    "description": "  "
+   }
+  },
+  {
+   "name": "summary/1",
+   "op": "summary",
+   "tool": "Read",
+   "input": {
+    "file_path": "/a/b/c.go"
+   }
+  },
+  {
+   "name": "summary/2",
+   "op": "summary",
+   "tool": "Edit",
+   "input": {
+    "file_path": 3
+   }
+  },
+  {
+   "name": "summary/3",
+   "op": "summary",
+   "tool": "Unknown",
+   "input": {
+    "x": "y"
+   }
+  },
+  {
+   "name": "summary/4",
+   "op": "summary",
+   "tool": "Grep",
+   "input": {
+    "pattern": "p",
+    "glob": "*.go"
+   }
+  },
+  {
+   "name": "summary/5",
+   "op": "summary",
+   "tool": "Agent",
+   "input": {
+    "description": "d",
+    "subagent_type": "t"
+   }
+  },
+  {
+   "name": "images",
+   "op": "images"
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"answer\":\"x\"}"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "STOP"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 100,
+        "noCache": 100,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 5,
+        "text": 5,
+        "reasoning": 0
+      },
+      "raw": {
+        "promptTokenCount": 100,
+        "candidatesTokenCount": 5,
+        "totalTokenCount": 105
+      }
+    },
+    "providerMetadata": {
+      "google": {
+        "promptFeedback": null,
+        "groundingMetadata": null,
+        "urlContextMetadata": null,
+        "safetyRatings": null,
+        "usageMetadata": {
+          "promptTokenCount": 100,
+          "candidatesTokenCount": 5,
+          "totalTokenCount": 105
+        },
+        "finishMessage": null,
+        "serviceTier": null
+      }
+    },
+    "warnings": [],
+    "response": {}
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "headers": {
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/google/4.0.17 ai-sdk/provider-utils/5.0.10",
+        "x-goog-api-key": "test-key"
+      },
+      "body": "{\"generationConfig\":{\"maxOutputTokens\":512,\"temperature\":0.7,\"topK\":40,\"topP\":0.9,\"frequencyPenalty\":0.1,\"presencePenalty\":-0.2,\"stopSequences\":[\"END\"],\"seed\":42,\"responseMimeType\":\"application/json\",\"responseSchema\":{\"required\":[\"answer\"],\"type\":\"object\",\"properties\":{\"answer\":{\"format\":\"date-time\",\"type\":\"string\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\"}}}},\"choice\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"all\":{\"allOf\":[{\"type\":\"string\",\"minLength\":2}]}}}},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Look\"},{\"fileData\":{\"mimeType\":\"application/pdf\",\"fileUri\":\"https://example.com/doc.pdf\"}},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}},{\"inlineData\":{\"mimeType\":\"text/markdown\",\"data\":\"IyBoaSDDvA==\"}},{\"fileData\":{\"mimeType\":\"application/pdf\",\"fileUri\":\"https://generativelanguage.googleapis.com/v1beta/files/abc\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"thinking\",\"thought\":true,\"thoughtSignature\":\"rs\"},{\"text\":\"Calling\",\"thoughtSignature\":\"ts\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"get_weather\",\"args\":{\"city\":\"Paris\"}},\"thoughtSignature\":\"fs\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"now\",\"args\":{}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"now\",\"args\":{}}}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"get_weather\",\"response\":{\"name\":\"get_weather\",\"content\":{\"temp\":20,\"ok\":true}}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"now\",\"response\":{\"name\":\"now\",\"content\":\"noon\"}}},{\"functionResponse\":{\"id\":\"c3\",\"name\":\"now\",\"response\":{\"name\":\"now\",\"content\":\"nope\"}}}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c4\",\"name\":\"shot\",\"response\":{\"name\":\"shot\",\"content\":\"see\"}}},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"}},{\"text\":\"Tool executed successfully and returned this image as a response\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Thanks\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"You are helpful.\"},{\"text\":\"Second system.\"}]},\"safetySettings\":[{\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_NONE\"}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"get_weather\",\"description\":\"Get weather\",\"parameters\":{\"required\":[\"city\"],\"type\":\"object\",\"properties\":{\"city\":{\"description\":\"City\",\"type\":\"string\"},\"units\":{\"anyOf\":[{\"type\":\"string\"}],\"nullable\":true,\"enum\":[\"c\",\"f\"]},\"days\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"opt\":{\"nullable\":true,\"type\":\"string\"},\"nested\":{\"type\":\"object\"},\"c\":{\"enum\":[\"x\"]}}}},{\"name\":\"now\",\"description\":\"\"}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"get_weather\"]}},\"cachedContent\":\"cachedContents/xyz\",\"labels\":{\"team\":\"alma\",\"env\":\"test\"}}"
+    }
+  ]
+}

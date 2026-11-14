@@ -1,0 +1,71 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": "{\"city\":\"SF\"}",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "fc_1"
+          }
+        }
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_2",
+        "toolName": "time",
+        "input": "{}",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "fc_2",
+            "namespace": "clock"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "tool-calls"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 30,
+        "noCache": 30,
+        "cacheRead": 0
+      },
+      "outputTokens": {
+        "total": 10,
+        "text": 10,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 30,
+        "output_tokens": 10
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_f"
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "resp_f",
+      "timestamp": "2025-03-06T10:42:12.000Z",
+      "modelId": "gpt-4o"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Weather in SF?\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"weather\",\"description\":\"Get weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false},\"strict\":true},{\"type\":\"function\",\"name\":\"time\",\"parameters\":{\"type\":\"object\",\"properties\":{}},\"defer_loading\":true}],\"tool_choice\":{\"type\":\"function\",\"name\":\"weather\"}}"
+    }
+  ]
+}

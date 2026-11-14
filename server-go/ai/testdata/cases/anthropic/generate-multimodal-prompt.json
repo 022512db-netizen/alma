@@ -1,0 +1,228 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-sonnet-4-5",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "A"
+      },
+      {
+        "role": "system",
+        "content": "B"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Look"
+          },
+          {
+            "type": "file",
+            "mediaType": "image/png",
+            "data": {
+              "type": "data",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "image/jpeg",
+            "data": {
+              "type": "url",
+              "url": "https://example.com/a.jpg"
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "application/pdf",
+            "filename": "doc.pdf",
+            "data": {
+              "type": "data",
+              "data": "JVBERi0xLjQK"
+            },
+            "providerOptions": {
+              "anthropic": {
+                "title": "My Doc",
+                "context": "ctx"
+              }
+            }
+          },
+          {
+            "type": "file",
+            "mediaType": "text/plain",
+            "data": {
+              "type": "data",
+              "data": "aGVsbG8gd29ybGQ="
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "thought",
+            "providerOptions": {
+              "anthropic": {
+                "signature": "s1"
+              }
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "",
+            "providerOptions": {
+              "anthropic": {
+                "redactedData": "rd"
+              }
+            }
+          },
+          {
+            "type": "text",
+            "text": "  calling  "
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t1",
+            "toolName": "weather",
+            "input": {
+              "city": "X"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t2",
+            "toolName": "weather",
+            "input": {
+              "city": "Y"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t3",
+            "toolName": "weather",
+            "input": {
+              "city": "Z"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "t4",
+            "toolName": "weather",
+            "input": {
+              "city": "W"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "t1",
+            "toolName": "weather",
+            "output": {
+              "type": "text",
+              "value": "sunny"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t2",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "t": 20,
+                "u": "C"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t3",
+            "toolName": "weather",
+            "output": {
+              "type": "error-text",
+              "value": "boom"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "t4",
+            "toolName": "weather",
+            "output": {
+              "type": "content",
+              "value": [
+                {
+                  "type": "text",
+                  "text": "img:"
+                },
+                {
+                  "type": "file-data",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                  "mediaType": "image/png"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "msg_g4",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-sonnet-4-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "ok"
+        }
+      ],
+      "stop_reason": "max_tokens",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 6
+      }
+    }
+  }
+}

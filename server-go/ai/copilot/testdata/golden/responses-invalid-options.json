@@ -1,0 +1,7 @@
+{
+  "error": {
+    "name": "AI_InvalidArgumentError",
+    "message": "invalid copilot provider options"
+  },
+  "requests": []
+}

@@ -1,0 +1,240 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "gpt-4o",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "Use tools."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather and time?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Let me check."
+          },
+          {
+            "type": "reasoning",
+            "text": "thinking"
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "input": {
+              "city": "SF"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_b",
+            "toolName": "time",
+            "input": {}
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_c",
+            "toolName": "weather",
+            "input": {
+              "city": "NY"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_d",
+            "toolName": "weather",
+            "input": {
+              "city": "LA"
+            }
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_e",
+            "toolName": "time",
+            "input": {
+              "tz": "UTC"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_a",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 18,
+                "unit": "C"
+              }
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_b",
+            "toolName": "time",
+            "output": {
+              "type": "text",
+              "value": "12:00"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_c",
+            "toolName": "weather",
+            "output": {
+              "type": "error-text",
+              "value": "boom"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_d",
+            "toolName": "weather",
+            "output": {
+              "type": "execution-denied",
+              "reason": "nope"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_e",
+            "toolName": "time",
+            "output": {
+              "type": "content",
+              "value": [
+                {
+                  "type": "text",
+                  "text": "UTC noon"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_f",
+            "toolName": "time",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_f",
+            "toolName": "time",
+            "output": {
+              "type": "error-json",
+              "value": {
+                "code": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "And now?"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "Get the weather",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      },
+      {
+        "type": "function",
+        "name": "time",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "required"
+    }
+  },
+  "response": {
+    "json": {
+      "id": "chatcmpl-gen2",
+      "created": 1711357601,
+      "model": "gpt-4o-2024-08-06",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_x",
+                "type": "function",
+                "function": {
+                  "name": "weather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                }
+              },
+              {
+                "id": "call_y",
+                "type": "function",
+                "function": {
+                  "name": "time",
+                  "arguments": ""
+                }
+              }
+            ]
+          },
+          "finish_reason": "tool_calls"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 100,
+        "completion_tokens": 20,
+        "total_tokens": 120
+      }
+    }
+  }
+}

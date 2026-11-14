@@ -1,0 +1,70 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "json": {
+      "id": "resp_g",
+      "created_at": 1741257740,
+      "model": "gpt-5",
+      "output": [
+        {
+          "type": "web_search_call",
+          "id": "ws_1",
+          "status": "completed",
+          "action": {
+            "type": "search",
+            "query": "weather sf",
+            "queries": [
+              "weather sf",
+              "sf forecast"
+            ],
+            "sources": [
+              {
+                "type": "url",
+                "url": "https://w.example/sf"
+              },
+              {
+                "type": "api",
+                "name": "oai-weather"
+              }
+            ]
+          }
+        },
+        {
+          "type": "image_generation_call",
+          "id": "ig_1",
+          "status": "completed",
+          "result": "IMG"
+        },
+        {
+          "id": "msg_g",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "ok",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 6
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "modelId": "o4-mini",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "providerOptions": {
+      "openai": {
+        "store": false,
+        "reasoningEffort": "medium"
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_s\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"o4-mini\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"rs_s\",\"type\":\"reasoning\",\"encrypted_content\":\"enc-0\",\"summary\":[]}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.added\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":0,\"part\":{\"type\":\"summary_text\",\"text\":\"\"}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Step one.\"}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.done\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":0,\"part\":{\"type\":\"summary_text\",\"text\":\"Step one.\"}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.added\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":1,\"part\":{\"type\":\"summary_text\",\"text\":\"\"}}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":1,\"delta\":\"Step two.\"}\n\n",
+      "data: {\"type\":\"response.reasoning_summary_part.done\",\"item_id\":\"rs_s\",\"output_index\":0,\"summary_index\":1,\"part\":{\"type\":\"summary_text\",\"text\":\"Step two.\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"rs_s\",\"type\":\"reasoning\",\"encrypted_content\":\"enc-final\",\"summary\":[]}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"id\":\"msg_r\",\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_r\",\"output_index\":1,\"content_index\":0,\"delta\":\"Done\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"id\":\"msg_r\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":2,\"item\":{\"id\":\"cmp_1\",\"type\":\"compaction\"}}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"id\":\"cmp_1\",\"type\":\"compaction\",\"encrypted_content\":\"cmp-enc\"}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":30,\"output_tokens_details\":{\"reasoning_tokens\":20}},\"reasoning\":{\"context\":\"rctx\"},\"service_tier\":\"flex\"}}\n\n"
+    ]
+  }
+}

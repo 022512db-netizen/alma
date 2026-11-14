@@ -1360,9 +1360,11 @@ export default _default;
     // ============================================================================
 
     /**
-     * Marketplace registry URL
+     * Marketplace registry URL. Test-only override (server-go contract runs):
+     * ALMA_TEST_PLUGIN_REGISTRY_URL, so no test reaches GitHub.
      */
-    private readonly MARKETPLACE_REGISTRY_URL = 'https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json';
+    private readonly MARKETPLACE_REGISTRY_URL =
+        process.env.ALMA_TEST_PLUGIN_REGISTRY_URL || 'https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json';
 
     /**
      * Last known result of checkForUpdates(). Lets late-connecting windows read
@@ -1372,6 +1374,17 @@ export default _default;
 
     getKnownUpdates(): PluginUpdateInfo[] {
         return this.knownUpdates;
+    }
+
+    /** Go server (B94): the result of an update check Go ran. */
+    setKnownUpdates(updates: PluginUpdateInfo[]): void {
+        this.knownUpdates = updates;
+    }
+
+    /** Go server (B94): uninstallPlugin's last step, once Go removed the files and rows. */
+    forgetPlugin(id: string): void {
+        this.plugins.delete(id);
+        this.knownUpdates = this.knownUpdates.filter(u => u.pluginId !== id);
     }
 
     /**

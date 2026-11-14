@@ -1,0 +1,762 @@
+package nodebridge
+
+// go-bridge(turns): stage B2 of moving generation to Go (PLAN.md "B2
+// result"). The Go server drives a thread turn's stream while Node keeps
+// prepare / tools / finalize, through four endpoints in
+// electron/go-turn-bridge.ts:
+//
+//	POST /__alma_go/turn/prepare                 TurnPrepareRequest  -> TurnPrepareResponse
+//	POST /__alma_go/turn/tool                    TurnToolRequest     -> TurnToolResponse
+//	POST /__alma_go/turn/finish                  TurnFinishRequest   -> TurnFinishResponse
+//	POST /__alma_go/turn/broadcast-side-effects  TurnSideEffectsRequest -> TurnSideEffectsResponse
+//
+// B10 adds POST /__alma_go/turn/resolve-proxy {url} -> {uri|null}
+// (ResolveProxy) for network.proxy type "system".
+//
+// B3 adds /turn/row and /turn/steering, and routes real turns through Go
+// when ALMA_GO_TURNS=1 (Node hands them over the /ws/threads bridge socket
+// as turn_run; see internal/turns).
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+)
+
+// TurnsEnabled reports whether Go may drive chat turns itself (B3). On by
+// default; ALMA_GO_TURNS=0 hands every turn back to Node's
+// generate_response. The server also needs the threads group on
+// (server.turnsChildEnv), and tells its Node child with ALMA_GO_TURNS=1.
+func TurnsEnabled() bool { return os.Getenv("ALMA_GO_TURNS") != "0" }
+
+// Prepare kinds.
+const (
+	TurnKindGo   = "go"   // Go owns the stream; end it with exactly one Finish
+	TurnKindNode = "node" // run the turn in Node (Adopted: Node already does)
+	TurnKindDone = "done" // the image shortcut ran the turn
+)
+
+// TurnUserMessage is the user message a turn answers ({role, parts}, UI shape).
+type TurnUserMessage struct {
+	Role  string          `json:"role"`
+	Parts json.RawMessage `json:"parts"`
+}
+
+// TurnPrepareRequest starts a turn: what generate_response carries.
+type TurnPrepareRequest struct {
+	ThreadID    string           `json:"threadId"`
+	Model       string           `json:"model"`
+	UserMessage *TurnUserMessage `json:"userMessage"`
+	// Opts is GenerateChatResponseOptions (chat-turn-context.ts) as JSON.
+	Opts json.RawMessage `json:"opts,omitempty"`
+}
+
+// TurnProvider is the provider config without credentials (Go reads the key
+// from the DB itself).
+type TurnProvider struct {
+	ID                     string `json:"id"`
+	Name                   string `json:"name,omitempty"`
+	Type                   string `json:"type"`
+	BaseURL                string `json:"baseURL,omitempty"`
+	APIVersion             string `json:"apiVersion,omitempty"`
+	IsResponseAPI          *bool  `json:"isResponseAPI,omitempty"`
+	UseMaxCompletionTokens *bool  `json:"useMaxCompletionTokens,omitempty"`
+	APIFormat              string `json:"apiFormat,omitempty"`
+	Enabled                bool   `json:"enabled"`
+	HasCustomHeaders       bool   `json:"hasCustomHeaders"`
+}
+
+// TurnTool is one tool as the model sees it; Go runs it through Tool.
+type TurnTool struct {
+	Name            string          `json:"name"`
+	Type            string          `json:"type"` // function | provider | dynamic
+	Description     string          `json:"description,omitempty"`
+	InputSchema     json.RawMessage `json:"inputSchema"`
+	ID              string          `json:"id,omitempty"`   // provider tools
+	Args            json.RawMessage `json:"args,omitempty"` // provider tools
+	Strict          *bool           `json:"strict,omitempty"`
+	ProviderOptions json.RawMessage `json:"providerOptions,omitempty"`
+	// MCP (B7) is set on an MCP tool when the turn has MCPDirect: Go calls
+	// the server itself instead of going through /turn/tool.
+	MCP *TurnMCPTool `json:"mcp,omitempty"`
+}
+
+// TurnMCPTool (B7) names what an MCP tool calls: Server's Tool, or, for the
+// resource tools, Resource 'list' | 'read'. SafetyMode is
+// getToolResultSafetyMode(name) at prepare: exact | compact | passthrough.
+type TurnMCPTool struct {
+	Server     string `json:"server,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Resource   string `json:"resource,omitempty"`
+	SafetyMode string `json:"safetyMode,omitempty"`
+}
+
+// TurnMCPDirect (B7) is what wrapToolExecute reads from the environment for a
+// direct MCP call: resolveToolTimeoutMs' three limits and whether
+// spillOverflow writes archives.
+type TurnMCPDirect struct {
+	TimeoutMs     float64 `json:"timeoutMs"`
+	LongTimeoutMs float64 `json:"longTimeoutMs"`
+	MaxTimeoutMs  float64 `json:"maxTimeoutMs"`
+	Overflow      bool    `json:"overflow"`
+}
+
+// RearviewVisit (B7) is one rearview.visit of a direct MCP call; Mark is
+// "\u2713" or "!".
+type RearviewVisit struct {
+	Tool string `json:"tool"`
+	Mark string `json:"mark"`
+}
+
+// TurnPrepareResponse is prepare's answer. For Kind "go" every field is set;
+// otherwise only Kind, Reason, Adopted (and for "done" ThreadID /
+// SavedUserMessageID).
+type TurnPrepareResponse struct {
+	Kind    string `json:"kind"`
+	Reason  string `json:"reason,omitempty"`
+	Adopted bool   `json:"adopted,omitempty"`
+
+	TurnID                    string  `json:"turnId,omitempty"`
+	ThreadID                  string  `json:"threadId,omitempty"`
+	SavedUserMessageID        *string `json:"savedUserMessageId,omitempty"`
+	MessageStorageID          string  `json:"messageStorageId,omitempty"`
+	UIMessageID               string  `json:"uiMessageId,omitempty"`
+	RetryReplacementStorageID *string `json:"retryReplacementStorageId,omitempty"`
+	WorkspacePath             *string `json:"workspacePath,omitempty"`
+	WorkspaceHostID           *string `json:"workspaceHostId,omitempty"`
+
+	ProviderID            string        `json:"providerId,omitempty"`
+	ModelID               string        `json:"modelId,omitempty"`
+	Provider              *TurnProvider `json:"provider,omitempty"`
+	EffectiveProviderType string        `json:"effectiveProviderType,omitempty"`
+	EffectiveToolKeys     []string      `json:"effectiveToolKeys,omitempty"`
+	// InitialActiveTools nil = every tool is active.
+	InitialActiveTools *[]string `json:"initialActiveTools,omitempty"`
+	SystemPrompt       string    `json:"systemPrompt,omitempty"`
+	// SystemWithCache is []SystemModelMessage (AI SDK shape).
+	SystemWithCache   json.RawMessage `json:"systemWithCache,omitempty"`
+	UsedMemories      json.RawMessage `json:"usedMemories,omitempty"`
+	EffectiveSkillIDs []string        `json:"effectiveSkillIds,omitempty"`
+	TurnStartedAtMs   float64         `json:"turnStartedAtMs,omitempty"`
+	// AutoCompactSettings, UIMessagesForCompaction, ModelMessages (AI SDK
+	// ModelMessage[], binary as base64), InsertOptions and ProviderOptions
+	// are passed through as JSON.
+	AutoCompactSettings                 json.RawMessage `json:"autoCompactSettings,omitempty"`
+	ContextWindow                       *float64        `json:"contextWindow,omitempty"`
+	UIMessagesForCompaction             json.RawMessage `json:"uiMessagesForCompaction,omitempty"`
+	TurnVisionInput                     *bool           `json:"turnVisionInput,omitempty"`
+	ModelMessages                       json.RawMessage `json:"modelMessages,omitempty"`
+	InsertOptions                       json.RawMessage `json:"insertOptions,omitempty"`
+	ModelSupportsReasoning              bool            `json:"modelSupportsReasoning,omitempty"`
+	ModelServiceTiers                   []string        `json:"modelServiceTiers,omitempty"`
+	ProviderOptions                     json.RawMessage `json:"providerOptions,omitempty"`
+	UsesNativeContextManagement         bool            `json:"usesNativeContextManagement,omitempty"`
+	UseWireSafeBinaryCompactionEstimate bool            `json:"useWireSafeBinaryCompactionEstimate,omitempty"`
+	IsGeminiTextModel                   bool            `json:"isGeminiTextModel,omitempty"`
+	HasCalledOtherToolsInSession        bool            `json:"hasCalledOtherToolsInSession,omitempty"`
+	IsAcpProvider                       bool            `json:"isAcpProvider,omitempty"`
+	MaxOutputTokens                     *float64        `json:"maxOutputTokens,omitempty"`
+	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
+	// passes parallelToolCalls:false to the openrouter model when set.
+	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
+	// HasSummaryModel: prepare resolved a summaryAiModel, so mid-turn
+	// compaction can run (B6).
+	HasSummaryModel bool `json:"hasSummaryModel,omitempty"`
+	// AihubmixResponses (B101): an aihubmix model AIHubMix's catalog lists
+	// with a responses endpoint (getAIModel's useResponsesApi).
+	AihubmixResponses bool `json:"aihubmixResponses,omitempty"`
+	// ACP (B102) is set for an ACP provider's turn: Go runs the agent.
+	ACP *TurnACP `json:"acp,omitempty"`
+	// Plugin (B103) is set for a plugin provider's turn: Go builds the
+	// model from the plugin's SDK config.
+	Plugin *TurnPlugin `json:"plugin,omitempty"`
+	// GenerationRequestedAtMs is epoch ms (time-to-first-token base).
+	GenerationRequestedAtMs float64    `json:"generationRequestedAtMs,omitempty"`
+	Tools                   []TurnTool `json:"tools,omitempty"`
+
+	// B3 stream settings (GoStreamSettings): the inactivity tiers and the
+	// request headers Node's streamTurn would send.
+	StreamTimeoutMs float64           `json:"streamTimeoutMs,omitempty"`
+	ToolTimeoutMs   float64           `json:"toolTimeoutMs,omitempty"`
+	ChattyTimeoutMs *float64          `json:"chattyTimeoutMs,omitempty"`
+	RequestHeaders  map[string]string `json:"requestHeaders,omitempty"`
+	// OverflowDir is Node's OVERFLOW_DIR: a pointer to it in the context
+	// activates Read.
+	OverflowDir string `json:"overflowDir,omitempty"`
+	// StaleThinkingSignatures (B4) are the signatures in ModelMessages that
+	// Node's thinkingBindingLedger calls stale for this turn's system prompt
+	// (prepareStep's dropUnboundThinking); ThinkingDisabled is
+	// turn.thinkingDisabledForGeneration at handoff.
+	StaleThinkingSignatures []string `json:"staleThinkingSignatures,omitempty"`
+	ThinkingDisabled        bool     `json:"thinkingDisabled,omitempty"`
+	// MCPDirect (B7) is set when Go runs this turn's MCP calls itself.
+	MCPDirect *TurnMCPDirect `json:"mcpDirect,omitempty"`
+}
+
+// TurnToolRequest runs one tool call of a Go-owned turn in Node.
+type TurnToolRequest struct {
+	TurnID     string          `json:"turnId"`
+	ToolCallID string          `json:"toolCallId"`
+	ToolName   string          `json:"toolName"`
+	Input      json.RawMessage `json:"input"`
+	// Messages is the step's ModelMessage[] (ToolExecutionOptions.messages).
+	Messages json.RawMessage `json:"messages,omitempty"`
+	// Validated (B4): Input already went through /turn/validate (the SDK's
+	// parse position), so Node runs the tool on it as is.
+	Validated bool `json:"validated,omitempty"`
+	// Rearview (B7): the direct MCP calls' visits since the last Node call.
+	Rearview []RearviewVisit `json:"rearview,omitempty"`
+}
+
+// TurnToolResultRequest (B7) hands Node a direct MCP call's raw result to
+// clean (cleanToolResult) and convert (toModelOutput) in the turn's context.
+// The answer is a TurnToolResponse.
+type TurnToolResultRequest struct {
+	TurnID     string          `json:"turnId"`
+	ToolCallID string          `json:"toolCallId"`
+	ToolName   string          `json:"toolName"`
+	Input      json.RawMessage `json:"input"`
+	Result     json.RawMessage `json:"result"`
+	Rearview   []RearviewVisit `json:"rearview,omitempty"`
+}
+
+// TurnValidateRequest (B4) checks a tool call's input against the tool's
+// real input schema in Node (safeValidateTypes), as the AI SDK does when it
+// parses the call.
+type TurnValidateRequest struct {
+	TurnID   string          `json:"turnId"`
+	ToolName string          `json:"toolName"`
+	Input    json.RawMessage `json:"input"`
+}
+
+// TurnValidateResponse: Success with the (transformed) Value, or Cause, the
+// message of the validator's error (TypeValidationError.cause).
+type TurnValidateResponse struct {
+	Success bool            `json:"success"`
+	Value   json.RawMessage `json:"value,omitempty"`
+	Cause   string          `json:"cause,omitempty"`
+}
+
+// TurnTraceRequest (B4) records one finished step of a Go-owned turn
+// (streamTurn's onStepEnd), as it finishes.
+type TurnTraceRequest struct {
+	TurnID string          `json:"turnId"`
+	Step   json.RawMessage `json:"step,omitempty"`
+	// MessageStorageID is the row the step belongs to (it moves on a
+	// steering fold).
+	MessageStorageID string `json:"messageStorageId,omitempty"`
+	// Signatures: the step's thinking signatures, for thinkingBindingLedger.
+	Signatures []string `json:"signatures,omitempty"`
+	// Error: streamTurn's onError (recordRejection + recordError).
+	Error *TurnError `json:"error,omitempty"`
+	// Step is omitted for an error-only post.
+}
+
+// TurnAbortRequest (B4) stops a Go-owned turn's Node side (running tools,
+// bash, subagents) with Node's watchdog reason.
+type TurnAbortRequest struct {
+	TurnID string `json:"turnId"`
+	Reason string `json:"reason"`
+}
+
+// Tool error kinds.
+const (
+	ToolErrNoSuchTool   = "no-such-tool"
+	ToolErrInvalidInput = "invalid-input"
+	ToolErrExecution    = "execution"
+)
+
+// TurnToolResponse is the tool's result. Error set = the tool failed (feed
+// it to the model as a tool error); Aborted = the turn was stopped, end the
+// stream without Finish.
+type TurnToolResponse struct {
+	Output           json.RawMessage `json:"output,omitempty"`
+	ModelOutput      json.RawMessage `json:"modelOutput,omitempty"`
+	ApprovalDecision json.RawMessage `json:"approvalDecision,omitempty"`
+	Error            string          `json:"error,omitempty"`
+	ErrorKind        string          `json:"errorKind,omitempty"`
+	Aborted          bool            `json:"aborted,omitempty"`
+	// InjectedParts (B3) is the out-of-band parts queued for the assistant
+	// row ([{afterToolCallId?, part}]).
+	InjectedParts json.RawMessage `json:"injectedParts,omitempty"`
+}
+
+// TurnToolTiming is ToolCallTimingTracker as Go reports it (epoch ms).
+type TurnToolTiming struct {
+	StartTimestamps map[string]float64 `json:"startTimestamps"`
+	Durations       map[string]float64 `json:"durations"`
+}
+
+// TurnOutcome is StreamTurnOutcome (chat-turn-context.ts) with timestamps in
+// epoch ms.
+type TurnOutcome struct {
+	MessageStorageID         string          `json:"messageStorageId"`
+	UIMessageID              string          `json:"uiMessageId"`
+	LiveCompaction           json.RawMessage `json:"liveCompaction,omitempty"`
+	ToolTimingTracker        TurnToolTiming  `json:"toolTimingTracker"`
+	FirstTokenAtMs           *float64        `json:"firstTokenAtMs,omitempty"`
+	LastStreamAtMs           *float64        `json:"lastStreamAtMs,omitempty"`
+	AlmaNotificationOverview *string         `json:"almaNotificationOverview,omitempty"`
+	TotalUsage               json.RawMessage `json:"totalUsage,omitempty"`
+	AllSteps                 json.RawMessage `json:"allSteps,omitempty"`
+	CacheWriteInputTokens    *float64        `json:"cacheWriteInputTokens,omitempty"`
+}
+
+// TurnError is a failed attempt as Node's error path classifies it.
+type TurnError struct {
+	Message       string     `json:"message"`
+	Name          string     `json:"name,omitempty"`
+	Code          string     `json:"code,omitempty"`
+	StatusCode    int        `json:"statusCode,omitempty"`
+	ResponseBody  string     `json:"responseBody,omitempty"`
+	OriginalError *TurnError `json:"originalError,omitempty"`
+	// B3: what Node's error classification reads off an AI SDK error.
+	IsRetryable *bool      `json:"isRetryable,omitempty"`
+	URL         string     `json:"url,omitempty"`
+	LastError   *TurnError `json:"lastError,omitempty"`
+	Cause       *TurnError `json:"cause,omitempty"`
+	// StreamInactivityTimeoutError's fields.
+	ThresholdMs *float64 `json:"thresholdMs,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	DuringTool  *bool    `json:"duringTool,omitempty"`
+}
+
+// TurnFinishRequest ends a Go-owned turn: exactly one of Outcome or Error.
+type TurnFinishRequest struct {
+	TurnID  string       `json:"turnId"`
+	Outcome *TurnOutcome `json:"outcome,omitempty"`
+	Error   *TurnError   `json:"error,omitempty"`
+	// CapturedError (B3) is the turn's last stream error even when the turn
+	// produced output (finalize ends such a turn as generation_error).
+	CapturedError *TurnError `json:"capturedError,omitempty"`
+	// TraceSteps (B3) is every finished step of the turn, in the shape
+	// agentTracingService.recordStep reads (streamTurn's onStepEnd).
+	TraceSteps json.RawMessage `json:"traceSteps,omitempty"`
+	// AbortReason (B4) is set when Go's inactivity watchdog or the 4 h cap
+	// ended the turn: 'inactivity_timeout' | 'tool_execution_timeout' |
+	// 'max_generation_time'. Node finalizes the trace as aborted with it and
+	// aborts the turn's tools.
+	AbortReason string `json:"abortReason,omitempty"`
+	// SteerQueue (B28) is the registry's steering queue at the finish
+	// (after a fence); settleTurnEnd compares it with Node's late steers.
+	SteerQueue *[]string `json:"steerQueue,omitempty"`
+	// SentImages (B4): a step sent an image (prepareStep's
+	// attempt.sentImages update); the retry shell's image-rejection retry
+	// reads it.
+	SentImages bool `json:"sentImages,omitempty"`
+	// ThinkingDisabled (B4) is turn.thinkingDisabledForGeneration after this
+	// attempt: a step dropped the open tool loop's thinking.
+	ThinkingDisabled bool `json:"thinkingDisabled,omitempty"`
+	// LastSentModelMessages (B4) is turn.lastSentModelMessages, sent when
+	// the attempt failed: the thinking-binding rejection retry reads it.
+	LastSentModelMessages json.RawMessage `json:"lastSentModelMessages,omitempty"`
+	// Rearview (B7): the direct MCP calls' visits not yet sent.
+	Rearview []RearviewVisit `json:"rearview,omitempty"`
+}
+
+// Row ops (B3, /turn/row).
+const (
+	RowFirst   = "first"   // insert the assistant row, broadcast message_added
+	RowStream  = "stream"  // throttled upsert of the streaming row
+	RowStopped = "stopped" // settle a stopped turn's last snapshot
+	RowRead    = "read"    // the stored assistant row (same-bubble continuation)
+	RowReindex = "reindex" // settle-time search reindex
+)
+
+// TurnRowRequest is one assistant-row operation of a Go-driven turn.
+type TurnRowRequest struct {
+	TurnID         string          `json:"turnId"`
+	Op             string          `json:"op"`
+	Message        json.RawMessage `json:"message,omitempty"` // UIMessage
+	ReasoningEnded bool            `json:"reasoningEnded,omitempty"`
+}
+
+// TurnRowResponse: Parts (first) is the stored row's parts; Message (read)
+// is the stored UIMessage or null.
+type TurnRowResponse struct {
+	Parts         json.RawMessage `json:"parts,omitempty"`
+	Message       json.RawMessage `json:"message,omitempty"`
+	InjectedParts json.RawMessage `json:"injectedParts,omitempty"`
+	Aborted       bool            `json:"aborted,omitempty"`
+}
+
+// TurnSteeringRequest peeks at (Take false) or takes the thread's steering
+// messages.
+type TurnSteeringRequest struct {
+	TurnID string `json:"turnId"`
+	Take   bool   `json:"take"`
+	// Queue (B28) is the registry's steering queue at the take (after a
+	// fence); Node compares it with its own.
+	Queue []string `json:"queue,omitempty"`
+	// Bodies (B30) are the queued messages Go holds, aligned with Queue
+	// (nil when Go has none for it): Node folds these.
+	Bodies []json.RawMessage `json:"bodies,omitempty"`
+}
+
+// TurnSteeringResponse: Steers (ModelMessage[]) set = the fold happened and
+// the assistant row moved to MessageStorageID / UIMessageID.
+type TurnSteeringResponse struct {
+	Pending          int             `json:"pending"`
+	Steers           json.RawMessage `json:"steers,omitempty"`
+	UIMessageID      string          `json:"uiMessageId,omitempty"`
+	MessageStorageID string          `json:"messageStorageId,omitempty"`
+	Aborted          bool            `json:"aborted,omitempty"`
+}
+
+// TurnFinishResponse: Adopted = Node's retry shell took the turn over (a
+// retryable error); Aborted = the turn had been stopped, nothing ran.
+type TurnFinishResponse struct {
+	OK      bool `json:"ok"`
+	Adopted bool `json:"adopted,omitempty"`
+	Aborted bool `json:"aborted,omitempty"`
+}
+
+// TurnBroadcast is one thread-sync broadcast ({type, data}).
+type TurnBroadcast struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+// TurnSideEffectsRequest runs broadcastThreadSync's in-process side effects
+// for a broadcast Go sends.
+type TurnSideEffectsRequest struct {
+	ThreadID string        `json:"threadId,omitempty"`
+	Payload  TurnBroadcast `json:"payload"`
+}
+
+// TurnSideEffectsResponse: Send false = suppress the broadcast (a
+// channel-mapped thread's thread_created/updated).
+type TurnSideEffectsResponse struct {
+	OK   bool `json:"ok"`
+	Send bool `json:"send"`
+}
+
+// TurnHTTPError is a non-200 answer (404 = unknown turn, 400 = malformed).
+type TurnHTTPError struct {
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *TurnHTTPError) Error() string {
+	return fmt.Sprintf("nodebridge: %s: HTTP %d %s", e.Path, e.Status, e.Body)
+}
+
+// turnHTTP has no client timeout: a tool call runs as long as the tool
+// does; the caller's context bounds it (and cancels it on stop).
+var turnHTTP = &http.Client{Transport: &http.Transport{Proxy: nil}}
+
+func (c *Client) callJSON(ctx context.Context, path string, body, out any) error {
+	addr := c.Addr()
+	if addr == "" {
+		return fmt.Errorf("nodebridge: Node server is not running")
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+path, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(SecretHeader, c.Secret)
+	resp, err := turnHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		if len(data) > 4096 {
+			data = data[:4096]
+		}
+		return &TurnHTTPError{Path: path, Status: resp.StatusCode, Body: string(data)}
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("nodebridge: %s: %w", path, err)
+	}
+	return nil
+}
+
+// TurnPrepare asks Node to start a turn.
+func (c *Client) TurnPrepare(ctx context.Context, req TurnPrepareRequest) (*TurnPrepareResponse, error) {
+	var out TurnPrepareResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/prepare", req, &out); err != nil {
+		return nil, err
+	}
+	switch out.Kind {
+	case TurnKindGo:
+		if out.TurnID == "" {
+			return nil, fmt.Errorf("nodebridge: turn/prepare: kind go without a turnId")
+		}
+	case TurnKindNode, TurnKindDone:
+	default:
+		return nil, fmt.Errorf("nodebridge: turn/prepare: unknown kind %q", out.Kind)
+	}
+	return &out, nil
+}
+
+// TurnTool runs one tool call in Node.
+func (c *Client) TurnTool(ctx context.Context, req TurnToolRequest) (*TurnToolResponse, error) {
+	if len(req.Input) == 0 {
+		req.Input = json.RawMessage("{}")
+	}
+	var out TurnToolResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/tool", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnToolResult (B7) cleans a direct MCP call's result in Node.
+func (c *Client) TurnToolResult(ctx context.Context, req TurnToolResultRequest) (*TurnToolResponse, error) {
+	if len(req.Input) == 0 {
+		req.Input = json.RawMessage("{}")
+	}
+	var out TurnToolResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/tool-result", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ResolveProxy (B10) asks Node which proxy its dispatcher uses for url under
+// network.proxy type "system": a proxy URL, or "" to go direct.
+func (c *Client) ResolveProxy(ctx context.Context, url string) (string, error) {
+	var out struct {
+		URI *string `json:"uri"`
+	}
+	if err := c.callJSON(ctx, "/__alma_go/turn/resolve-proxy", map[string]any{"url": url}, &out); err != nil {
+		return "", err
+	}
+	if out.URI == nil {
+		return "", nil
+	}
+	return *out.URI, nil
+}
+
+// TurnFinish ends a Go-owned turn.
+func (c *Client) TurnFinish(ctx context.Context, req TurnFinishRequest) (*TurnFinishResponse, error) {
+	if (req.Outcome == nil) == (req.Error == nil) {
+		return nil, fmt.Errorf("nodebridge: turn/finish needs exactly one of outcome or error")
+	}
+	var out TurnFinishResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/finish", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnRow runs one assistant-row operation in Node.
+func (c *Client) TurnRow(ctx context.Context, req TurnRowRequest) (*TurnRowResponse, error) {
+	var out TurnRowResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/row", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnValidate validates a tool call's input in Node.
+func (c *Client) TurnValidate(ctx context.Context, req TurnValidateRequest) (*TurnValidateResponse, error) {
+	if len(req.Input) == 0 {
+		req.Input = json.RawMessage("{}")
+	}
+	var out TurnValidateResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/validate", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnTrace records a finished step in Node's agent trace.
+func (c *Client) TurnTrace(ctx context.Context, req TurnTraceRequest) error {
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	return c.callJSON(ctx, "/__alma_go/turn/trace", req, &out)
+}
+
+// TurnAbort aborts the Node side of a turn (Node's 4 h watchdog path).
+func (c *Client) TurnAbort(ctx context.Context, req TurnAbortRequest) error {
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	return c.callJSON(ctx, "/__alma_go/turn/abort", req, &out)
+}
+
+// TurnSteering peeks at or takes the thread's steering messages.
+func (c *Client) TurnSteering(ctx context.Context, req TurnSteeringRequest) (*TurnSteeringResponse, error) {
+	var out TurnSteeringResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/steering", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnSideEffects runs Node's side effects of a thread-sync broadcast and
+// reports whether Go should send it.
+func (c *Client) TurnSideEffects(ctx context.Context, req TurnSideEffectsRequest) (*TurnSideEffectsResponse, error) {
+	if len(req.Payload.Data) == 0 {
+		req.Payload.Data = json.RawMessage("null")
+	}
+	var out TurnSideEffectsResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/broadcast-side-effects", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnPersistImageRequest (B5) is withHostedProviderTools' persistImage for
+// a Go turn: Node writes the hosted image to the gallery cache
+// (persistInlineDataUrlToCache) and answers its URL.
+type TurnPersistImageRequest struct {
+	TurnID    string `json:"turnId"`
+	Base64    string `json:"base64"`
+	MediaType string `json:"mediaType"`
+}
+
+// TurnPersistImage persists a hosted image result; "" = not persisted.
+func (c *Client) TurnPersistImage(ctx context.Context, req TurnPersistImageRequest) (string, error) {
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := c.callJSON(ctx, "/__alma_go/turn/persist-image", req, &out); err != nil {
+		return "", err
+	}
+	return out.URL, nil
+}
+
+// TurnCompactState (B6) is streamTurn's mid-turn compaction state
+// (StepCompactionState). Go holds it for the turn and sends it with every
+// /turn/compact; Node answers it updated. LastCompactionStep nil = -Infinity.
+type TurnCompactState struct {
+	LastCompactionStep      *float64        `json:"lastCompactionStep"`
+	AllowOneExtraStep       bool            `json:"allowOneExtraStep"`
+	RewroteModelList        bool            `json:"rewroteModelList"`
+	LiveCompaction          json.RawMessage `json:"liveCompaction,omitempty"`
+	TurnStepsBeforeThisCall int             `json:"turnStepsBeforeThisCall"`
+	StreamCallIndex         int             `json:"streamCallIndex"`
+}
+
+// TurnCompactInput is StepCompactionInput. Messages is omitted (nil) when
+// the previous step's usage is known: Node then answers need-messages
+// exactly when compaction triggers.
+type TurnCompactInput struct {
+	StepNumber           int      `json:"stepNumber"`
+	StepCount            int      `json:"stepCount"`
+	Usage                any      `json:"usage,omitempty"`
+	LastStepToolMessages any      `json:"lastStepToolMessages"`
+	Messages             any      `json:"messages,omitempty"`
+	ActiveToolNames      []string `json:"activeToolNames,omitempty"`
+	Quiet                bool     `json:"quiet,omitempty"`
+}
+
+// TurnCompactRequest is POST /__alma_go/turn/compact.
+type TurnCompactRequest struct {
+	TurnID string           `json:"turnId"`
+	State  TurnCompactState `json:"state"`
+	Input  TurnCompactInput `json:"input"`
+}
+
+// TurnCompactResponse is StepCompactionResult plus the updated state. Kind
+// is "none", "need-messages" or "compacted" (Messages: the step's new
+// AI SDK ModelMessage[]; StaleSignatures: thinking the compaction unbound).
+type TurnCompactResponse struct {
+	Kind            string           `json:"kind"`
+	Messages        json.RawMessage  `json:"messages,omitempty"`
+	StaleSignatures []string         `json:"staleSignatures,omitempty"`
+	State           TurnCompactState `json:"state"`
+}
+
+// TurnCompact runs prepareStep's compaction for one step of a Go turn.
+func (c *Client) TurnCompact(ctx context.Context, req TurnCompactRequest) (*TurnCompactResponse, error) {
+	var out TurnCompactResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/compact", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// B24: the controls Go serves for the turns it streams (go-turn-bridge.ts).
+
+// TurnToolContextCloseRequest: Reason "stop" or "supersede" (B27). For a
+// stop, Settle false is stopGeneration's context phase (abort, registry,
+// processes, hooks); Settle true is its row phase and releases the turn,
+// after Go's stop broadcasts. "supersede" is stopGeneration(threadId,
+// {superseded:true}) at once (both phases, no isGenerating write, no
+// broadcast); Node releases the turn when the superseding turn registers.
+type TurnToolContextCloseRequest struct {
+	TurnID string `json:"turnId"`
+	Reason string `json:"reason"`
+	Settle bool   `json:"settle,omitempty"`
+}
+
+// TurnToolContextCloseResponse: Stopped false = the turn is not live any more
+// (Go hands the client's stop to Node); Settled answers a settle call.
+type TurnToolContextCloseResponse struct {
+	Stopped  bool   `json:"stopped"`
+	ThreadID string `json:"threadId,omitempty"`
+	Settled  bool   `json:"settled"`
+	// Inflight (supersede): the turn's in-flight assistant row, or nil.
+	Inflight *string `json:"inflight,omitempty"`
+}
+
+// TurnToolContextClose runs a phase of a Go-served stop in Node.
+func (c *Client) TurnToolContextClose(ctx context.Context, req TurnToolContextCloseRequest) (*TurnToolContextCloseResponse, error) {
+	var out TurnToolContextCloseResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/tool-context/close", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnToolContextOpenResponse: Open = the turn's tool contexts are open.
+type TurnToolContextOpenResponse struct {
+	Open    bool `json:"open"`
+	Aborted bool `json:"aborted,omitempty"`
+}
+
+// TurnToolContextOpen reports whether a turn's tool contexts are open.
+func (c *Client) TurnToolContextOpen(ctx context.Context, turnID string) (*TurnToolContextOpenResponse, error) {
+	var out TurnToolContextOpenResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/tool-context/open", map[string]string{"turnId": turnID}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnSteeringAdd is a client's steer for a live Go turn: Type is the frame's
+// (steer_generation / generate_response), UserMessage and Metadata its data.
+type TurnSteeringAdd struct {
+	Type                string          `json:"type"`
+	UserMessage         json.RawMessage `json:"userMessage"`
+	UserMessageMetadata json.RawMessage `json:"userMessageMetadata,omitempty"`
+}
+
+// TurnSteeringAddResponse: Queued false = Node's own handler must run the
+// frame (the turn is not live, or Node's path forks / does not fold).
+type TurnSteeringAddResponse struct {
+	Queued bool   `json:"queued"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// TurnSteeringAdd queues a steer into a live Go turn (steerActiveGeneration).
+func (c *Client) TurnSteeringAdd(ctx context.Context, turnID string, add TurnSteeringAdd) (*TurnSteeringAddResponse, error) {
+	var out TurnSteeringAddResponse
+	body := struct {
+		TurnID string          `json:"turnId"`
+		Add    TurnSteeringAdd `json:"add"`
+	}{turnID, add}
+	if err := c.callJSON(ctx, "/__alma_go/turn/steering", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

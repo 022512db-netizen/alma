@@ -1,0 +1,97 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "unsupported",
+          "feature": "topK"
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "c2",
+      "modelId": "m-1",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "Think"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "ing..."
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": " more"
+    },
+    {
+      "type": "reasoning-end",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "text-start",
+      "id": "txt-0"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "Answer"
+    },
+    {
+      "type": "text-end",
+      "id": "txt-0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "length",
+        "raw": "length"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 3,
+          "noCache": 3,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 9,
+          "text": 3,
+          "reasoning": 6
+        },
+        "raw": {
+          "prompt_tokens": 3,
+          "completion_tokens": 9,
+          "completion_tokens_details": {
+            "reasoning_tokens": 6
+          }
+        }
+      },
+      "providerMetadata": {
+        "example": {}
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"r-1\",\"reasoning_effort\":\"high\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}"
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Hi there!",
+        "providerMetadata": {
+          "openai": {
+            "itemId": "msg_1"
+          }
+        }
+      }
+    ],
+    "finishReason": {
+      "unified": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 12,
+        "noCache": 8,
+        "cacheRead": 4
+      },
+      "outputTokens": {
+        "total": 5,
+        "text": 5,
+        "reasoning": 0
+      },
+      "raw": {
+        "input_tokens": 12,
+        "input_tokens_details": {
+          "cached_tokens": 4
+        },
+        "output_tokens": 5,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "responseId": "resp_1",
+        "serviceTier": "default"
+      }
+    },
+    "warnings": [
+      {
+        "type": "unsupported",
+        "feature": "topK"
+      },
+      {
+        "type": "unsupported",
+        "feature": "seed"
+      },
+      {
+        "type": "unsupported",
+        "feature": "presencePenalty"
+      },
+      {
+        "type": "unsupported",
+        "feature": "frequencyPenalty"
+      },
+      {
+        "type": "unsupported",
+        "feature": "stopSequences"
+      }
+    ],
+    "response": {
+      "id": "resp_1",
+      "timestamp": "2025-03-06T10:42:10.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-extra": "1"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hello\"}]}],\"temperature\":0.5,\"top_p\":0.9,\"max_output_tokens\":100}"
+    }
+  ]
+}

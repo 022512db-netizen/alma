@@ -1,0 +1,48 @@
+{
+  "settings": {
+    "apiKey": "sk-ant-test"
+  },
+  "modelId": "claude-opus-4-20250514",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "maxOutputTokens": 32000,
+    "topK": 5,
+    "providerOptions": {
+      "anthropic": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "metadata": {
+          "userId": "u1"
+        },
+        "effort": "high"
+      }
+    }
+  },
+  "response": {
+    "json": {
+      "id": "msg_g6",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-opus-4",
+      "content": [],
+      "stop_reason": "model_context_window_exceeded",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 0
+      }
+    }
+  }
+}

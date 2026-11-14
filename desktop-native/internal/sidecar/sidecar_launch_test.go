@@ -55,6 +55,25 @@ func TestResolveBundle(t *testing.T) {
 	if !strings.Contains(strings.Join(l.Env, "\n"), "ALMA_RESOURCES_PATH="+filepath.Join(dir, "resources")) || !slices.Contains(l.Env, "ALMA_APP_PATH="+dir) {
 		t.Fatalf("env %v", l.Env)
 	}
+
+	// With the Go server bundled, it starts and runs Node; ALMA_GO_SERVER=0
+	// starts Node alone.
+	goServer := filepath.Join(dir, "go", "alma-server")
+	if runtime.GOOS == "windows" {
+		goServer += ".exe"
+	}
+	os.MkdirAll(filepath.Dir(goServer), 0o755)
+	os.WriteFile(goServer, nil, 0o755)
+	l = resolveBundle(dir)
+	if l == nil || !l.Bundled || l.Name != goServer || len(l.Args) != 0 ||
+		!slices.Contains(l.Env, "ALMA_NODE_BIN="+node) || !slices.Contains(l.Env, "ALMA_NODE_SERVER="+filepath.Join(dir, "lib", "server.mjs")) ||
+		!slices.Contains(l.Env, "ALMA_APP_PATH="+dir) {
+		t.Fatalf("Go launch %+v", l)
+	}
+	t.Setenv("ALMA_GO_SERVER", "0")
+	if l = resolveBundle(dir); l == nil || l.Name != node {
+		t.Fatalf("ALMA_GO_SERVER=0 launch %+v", l)
+	}
 }
 
 func TestBundleDir(t *testing.T) {

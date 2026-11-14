@@ -10,7 +10,8 @@ import * as fs from 'fs';
 import { BoundedSeenSet } from './inbound-dedupe';
 import * as path from 'path';
 import * as os from 'os';
-import { networkFetch } from '../network';
+// go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
+import { telegramFetch as networkFetch, goTelegramEnabled, startGoPoll, stopGoPoll } from './telegram-wire';
 import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 
@@ -294,14 +295,58 @@ export class TelegramBot {
         this.initGroupMetaFromLogs().catch(err => {
             console.error('[TelegramBot] Failed to init group meta:', err);
         });
+        if (goTelegramEnabled()) {
+            // go-bridge(telegram): Go runs the getUpdates long poll and hands
+            // each batch to ingestGoUpdates, in order.
+            const generation = ++this.pollGeneration;
+            startGoPoll(this, this.token, this.offset)
+                .then(id => {
+                    if (!this.running || generation !== this.pollGeneration) {
+                        stopGoPoll(id).catch(() => {});
+                        return;
+                    }
+                    this.goPollId = id;
+                })
+                .catch(err => {
+                    console.error('[TelegramBot] Go poll did not start, polling from here:', err);
+                    if (this.running && generation === this.pollGeneration) this.pollLoop();
+                });
+            return;
+        }
         this.pollLoop();
     }
 
     async stop(): Promise<void> {
         this.running = false;
+        this.pollGeneration++;
         this.abortController?.abort();
         this.abortController = null;
+        if (this.goPollId) {
+            const id = this.goPollId;
+            this.goPollId = null;
+            stopGoPoll(id).catch(err => console.warn('[TelegramBot] Go poll stop failed:', err));
+        }
         console.log('[TelegramBot] Stopped');
+    }
+
+    private goPollId: string | null = null;
+    private pollGeneration = 0;
+
+    /** go-bridge(telegram): one getUpdates batch from Go's poll — pollLoop's loop body. */
+    ingestGoUpdates(updates: unknown[]): number | null {
+        if (!this.running) return null;
+        for (const update of updates as TelegramUpdate[]) {
+            this.offset = update.update_id + 1;
+            if (this.seenUpdates.checkAndMark(String(update.update_id))) continue;
+            this.handleUpdate(update);
+        }
+        return this.offset;
+    }
+
+    /** go-bridge(telegram): Go cannot poll for this bot; poll from here. */
+    pollFromNode(): void {
+        this.goPollId = null;
+        if (this.running) this.pollLoop();
     }
 
     isRunning(): boolean {
@@ -1434,7 +1479,6 @@ export class TelegramBot {
             const fileUrl = await this.getFileUrl(largest.file_id);
             if (!fileUrl) return null;
 
-            const { networkFetch } = await import('../network');
             const resp = await networkFetch(fileUrl);
             if (!resp.ok) return null;
             const buffer = Buffer.from(await resp.arrayBuffer());

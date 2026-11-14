@@ -1,0 +1,21 @@
+{
+  "error": {
+    "name": "AI_APICallError",
+    "message": "failed mid-way",
+    "statusCode": 400,
+    "isRetryable": false
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.githubcopilot.com/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "copilot-integration-id": "vscode-chat",
+        "user-agent": "ai-sdk/openai-compatible/0.1.0 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}]}"
+    }
+  ]
+}

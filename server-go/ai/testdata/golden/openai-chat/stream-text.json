@@ -1,0 +1,96 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "gpt-4o-2024-08-06",
+      "timestamp": "2024-03-25T09:06:38.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": ""
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "Hello"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": ", “world”"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "!"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 5,
+          "text": 5,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15,
+          "prompt_tokens_details": {
+            "cached_tokens": 2
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "accepted_prediction_tokens": 1,
+            "rejected_prediction_tokens": 2
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "acceptedPredictionTokens": 1,
+          "rejectedPredictionTokens": 2
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "openai-organization": "org-1",
+        "openai-project": "proj-1",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10",
+        "x-call": "c1",
+        "x-custom": "one"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"max_tokens\":100,\"temperature\":0.5,\"top_p\":0.9,\"frequency_penalty\":0.2,\"presence_penalty\":0.1,\"stop\":[\"\\n\\n\"],\"seed\":7,\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"Hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

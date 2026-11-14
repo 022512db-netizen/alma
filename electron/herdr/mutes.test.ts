@@ -42,4 +42,15 @@ describe('HerdrMutes', () => {
         fs.writeFileSync(file, JSON.stringify(['w1']));
         expect(new HerdrMutes(file).list()).toEqual({ workspaces: ['w1'], tabs: [] });
     });
+
+    it('takes the list the Go server wrote (B77)', () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-mutes-')), 'muted.json');
+        const a = new HerdrMutes(file);
+        a.set('w1', true);
+        a.replace({ workspaces: ['w2'], tabs: ['t9'] });
+        expect(a.has('w1')).toBe(false);
+        expect(a.has('w2')).toBe(true);
+        expect(a.has('w3', 't9')).toBe(true);
+        expect(a.list()).toEqual({ workspaces: ['w2'], tabs: ['t9'] });
+    });
 });

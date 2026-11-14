@@ -1,0 +1,79 @@
+send: first turn
+  ws message_added user <id3> parent=-
+  ws thread_generating true
+  ws message_added assistant <id5> parent=<id3>
+  ws generation_completed assistant=<id5> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-b25-first
+  row assistant <id5> stopped=- parts=[text:done] text=first reply
+  activePath=[<id3> <id5>]
+send: follow-up
+  ws message_added user <id7> parent=<id5>
+  ws thread_generating true
+  ws message_added assistant <id9> parent=<id7>
+  ws generation_completed assistant=<id9> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id3> stopped=- parts=[text] text=ct-b25-first
+  row assistant <id5> stopped=- parts=[text:done] text=first reply
+  row user <id7> stopped=- parts=[text] text=ct-b25-follow
+  row assistant <id9> stopped=- parts=[text:done] text=follow reply
+  activePath=[<id3> <id5> <id7> <id9>]
+send during a live turn
+  ws message_added user <id12> parent=-
+  ws thread_generating true
+  ws message_added assistant <id14> parent=<id12>
+  ws message_added user <id16> parent=<id14> steering
+  ws message_added assistant <id18> parent=<id16>
+  ws generation_completed assistant=<id18> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id12> stopped=- parts=[text] text=ct-b25-live-base
+  row assistant <id14> stopped=- parts=[text:done] text=a slow answer that streams for a while
+  row user <id16> stopped=- parts=[text] text=ct-b25-live-next now
+  row assistant <id18> stopped=- parts=[text:done] text=next reply
+  activePath=[<id12> <id14> <id16> <id18>]
+send on the personal main thread
+  ws message_added user <id21> parent=-
+  ws thread_generating true
+  ws message_added assistant <id23> parent=<id21>
+  ws generation_completed assistant=<id23> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id21> stopped=- parts=[text] text=ct-b25-personal
+  row assistant <id23> stopped=- parts=[text:done] text=personal reply
+  activePath=[<id21> <id23>]
+retry
+  ws thread_generating true
+  ws message_added assistant <id26> parent=<id28>
+  ws generation_completed assistant=<id26> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id28> stopped=- parts=[text] text=ct-b25-retry
+  row assistant <id26> stopped=- parts=[text:done] text=retry two
+  activePath=[<id28> <id26>]
+  savedTails[<id30>]=[]
+edit
+  ws message_added user <id33> parent=-
+  ws thread_generating true
+  ws message_added assistant <id35> parent=<id33>
+  ws generation_completed assistant=<id35> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id33> stopped=- parts=[text] text=ct-b25-edit-new
+  row assistant <id35> stopped=- parts=[text:done] text=edited reply
+  activePath=[<id33> <id35>]
+  savedTails[<id37>]=[<id39> <id41> <id43>]
+retry during a live turn
+  ws message_added user <id46> parent=-
+  ws thread_generating true
+  ws message_added assistant <id48> parent=<id46>
+  ws message_updated <id48> stopped
+  ws message_added assistant <id50> parent=<id46>
+  ws generation_completed assistant=<id50> turnEndReason=stop toolCalls=0
+  ws thread_generating false
+  row user <id46> stopped=- parts=[text] text=ct-b25-midretry
+  row assistant <id50> stopped=- parts=[text:done] text=fresh reply
+  activePath=[<id46> <id50>]
+  savedTails[<id48>]=[]
+retry with an empty first attempt
+  final assistant rows added=1
+  row user <id53> stopped=- parts=[text] text=ct-b25-empty
+  row assistant <id55> stopped=- parts=[text:done] text=second try
+  activePath=[<id53> <id55>]
+  savedTails[<id57>]=[]

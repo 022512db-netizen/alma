@@ -1,0 +1,34 @@
+{
+  "mode": "stream",
+  "modelId": "anthropic/claude-sonnet-4",
+  "settings": {
+    "apiKey": "or-test"
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "error": {
+        "code": 400,
+        "message": "Provider returned error",
+        "metadata": {
+          "provider_name": "Anthropic",
+          "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long\"}}"
+        }
+      },
+      "user_id": "u1"
+    }
+  }
+}

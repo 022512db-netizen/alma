@@ -1,0 +1,226 @@
+package turns
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func TestStripNotification(t *testing.T) {
+	text, n := stripNotification("hello <alma_notification> done! </alma_notification>world<alma_no")
+	if text != "hello world" || n != "done!" {
+		t.Fatalf("got %q %q", text, n)
+	}
+	text, n = stripNotification("a <alma_notification>still streaming")
+	if text != "a " || n != "" {
+		t.Fatalf("got %q %q", text, n)
+	}
+}
+
+func TestMergeInjectedParts(t *testing.T) {
+	id := "c1"
+	parts := []ai.UIMessagePart{{Type: "text", Text: "a"}, {Type: "tool-X", ToolCallID: "c1"}, {Type: "text", Text: "b"}}
+	inj := []injectedPart{{Part: ai.UIMessagePart{Type: "file", URL: "u2"}}, {AfterToolCallID: &id, Part: ai.UIMessagePart{Type: "file", URL: "u1"}}}
+	out := mergeInjectedParts(parts, inj)
+	var got []string
+	for _, p := range out {
+		got = append(got, p.Type+p.URL)
+	}
+	if strings.Join(got, ",") != "text,tool-X,fileu1,text,fileu2" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestToolSelectionPayload(t *testing.T) {
+	if !isToolSelectionPayloadText("```json\n{\"tools\": [\"Bash\"], \"reasoning\": \"x\"}\n```") {
+		t.Fatal("fenced payload not detected")
+	}
+	if isToolSelectionPayloadText(`{"tools": ["Bash"], "answer": 1}`) || isToolSelectionPayloadText("hello") {
+		t.Fatal("false positive")
+	}
+}
+
+func TestFindCutOffToolInput(t *testing.T) {
+	parts := []ai.UIMessagePart{{Type: "tool-Write", State: ai.ToolStateInputStreaming}, {Type: "step-start"}}
+	if got := findCutOffToolInput(parts); got != "Write" {
+		t.Fatalf("got %q", got)
+	}
+	parts = append(parts, ai.UIMessagePart{Type: "text", Text: "x"})
+	if got := findCutOffToolInput(parts); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDropHollowAssistant(t *testing.T) {
+	msgs := []ai.ModelMessage{{Role: "user", Content: "hi"}, {Role: "assistant", Parts: []ai.ModelPart{{Type: "reasoning", Text: "t"}}}, {Role: "assistant", Content: "ok"}}
+	if got := dropHollowAssistantModelMessages(msgs); len(got) != 2 || got[1].Content != "ok" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func decodeDeltas(t *testing.T, raw []json.RawMessage) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, r := range raw {
+		var m map[string]any
+		if err := json.Unmarshal(r, &m); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func TestTrackerDeltas(t *testing.T) {
+	tr := &tracker{}
+	tr.init([]ai.UIMessagePart{{Type: "text", Text: "He", State: "streaming"}})
+	if tr.seq != 1 {
+		t.Fatalf("seq after init = %d, want 1 (Node's discarded part_add)", tr.seq)
+	}
+	ds := decodeDeltas(t, tr.deltas("m", "t", []ai.UIMessagePart{
+		{Type: "text", Text: "Hello", State: "done"},
+		{Type: "tool-Bash", ToolCallID: "c1", State: ai.ToolStateInputStreaming, Input: jsjson.Obj("command", "ls")},
+	}))
+	if len(ds) != 3 {
+		t.Fatalf("deltas = %v", ds)
+	}
+	if ds[0]["type"] != "part_add" || ds[0]["seq"].(float64) != 2 {
+		t.Fatalf("first = %v", ds[0])
+	}
+	if ds[1]["type"] != "text_append" || ds[1]["text"] != "llo" || ds[2]["type"] != "text_done" {
+		t.Fatalf("deltas = %v", ds)
+	}
+	ds = decodeDeltas(t, tr.deltas("m", "t", []ai.UIMessagePart{
+		{Type: "text", Text: "Hello", State: "done"},
+		{Type: "tool-Bash", ToolCallID: "c1", State: ai.ToolStateOutputAvailable, Input: jsjson.Obj("command", "ls -la", "timeout", 5.0), Output: "ok"},
+	}))
+	var types []string
+	for _, d := range ds {
+		types = append(types, d["type"].(string))
+	}
+	if strings.Join(types, ",") != "tool_input_append,part_update,tool_output_set" {
+		t.Fatalf("types = %v (%v)", types, ds)
+	}
+	if ds[0]["text"] != " -la" || ds[2]["output"] != "ok" || ds[2]["state"] != "output-available" {
+		t.Fatalf("deltas = %v", ds)
+	}
+}
+
+func TestFixSSELine(t *testing.T) {
+	var activity int
+	on := func() { activity++ }
+	cases := map[string]string{
+		"data: 42\n":      ": dropped non-object data\n",
+		"data: [DONE]\n":  "data: [DONE]\n",
+		": keepalive\r\n": ": keepalive\r\n",
+		"\n":              "\n",
+		`data: {"object":"chat.completion.chunk","usage":{"total_tokens":1}}` + "\n": `data: {"object":"chat.completion.chunk","usage":{"total_tokens":1},"choices":[]}` + "\n",
+		`data: {"object":"chat.completion.chunk","choices":[]}` + "\n":               `data: {"object":"chat.completion.chunk","choices":[]}` + "\n",
+	}
+	for in, want := range cases {
+		if got := string(fixSSELine([]byte(in), on)); got != want {
+			t.Errorf("fix(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if activity != 5 {
+		t.Fatalf("activity = %d, want 5 (every non-empty line)", activity)
+	}
+}
+
+func TestSSEFixReader(t *testing.T) {
+	body := "data: 1\n\ndata: {\"a\":1}\n\ntrailing"
+	base := func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	resp, err := withSSE(base, nil, nil)(&http.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	if string(got) != ": dropped non-object data\n\ndata: {\"a\":1}\n\ntrailing" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+type debugSink struct {
+	active bool
+	lines  []string
+}
+
+func (d *debugSink) SSEDebugActive() bool    { return d.active }
+func (d *debugSink) SSEDebug(lines []string) { d.lines = append(d.lines, lines...) }
+
+// The SSE debug stream sees each raw, non-empty line before the fix-ups,
+// and nothing while no one listens.
+func TestSSEFixDebugLines(t *testing.T) {
+	body := "data: null\r\n\ndata: {\"object\":\"chat.completion.chunk\"}\n\ndata: [DONE]\n\ntrailing"
+	for _, active := range []bool{true, false} {
+		base := func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+		sink := &debugSink{active: active}
+		resp, err := withSSE(base, nil, sink)(&http.Request{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.ReadAll(resp.Body)
+		want := []string{"data: null\r", `data: {"object":"chat.completion.chunk"}`, "data: [DONE]"}
+		if !active {
+			want = nil
+		}
+		if fmt.Sprint(sink.lines) != fmt.Sprint(want) {
+			t.Fatalf("active=%v: lines = %q", active, sink.lines)
+		}
+	}
+}
+
+func TestShouldAutoContinue(t *testing.T) {
+	call := ai.StreamPart{Type: "tool-call"}
+	cases := []struct {
+		finish string
+		parts  []ai.StreamPart
+		cut    string
+		want   bool
+	}{
+		{"stop", nil, "", false},
+		{"tool-calls", nil, "", true},
+		{"length", nil, "", true},
+		{"other", []ai.StreamPart{call}, "", true},
+		{"other", nil, "", false},
+		{"stop", []ai.StreamPart{call}, "", true}, // unfinished tools
+		{"stop", nil, "Write", true},
+	}
+	for _, c := range cases {
+		if got := shouldAutoContinue(&ai.StepResult{FinishReason: c.finish, Content: c.parts}, c.cut); got != c.want {
+			t.Errorf("%s %d %q: got %v", c.finish, len(c.parts), c.cut, got)
+		}
+	}
+}
+
+func TestToTurnError(t *testing.T) {
+	e := toTurnError("boom")
+	if e.Message != "boom" || e.Name != "Error" {
+		t.Fatalf("got %+v", e)
+	}
+	e = toTurnError(&ai.RetryError{Message: "retries", LastError: io.EOF})
+	if e.Name != "AI_RetryError" || e.LastError == nil || e.LastError.Message != "EOF" {
+		t.Fatalf("got %+v", e)
+	}
+}
+
+func TestTurnHeadersNameTheSession(t *testing.T) {
+	h := turnHeaders(&nodebridge.TurnPrepareResponse{ThreadID: "th-1", RequestHeaders: map[string]string{"service_tier": "priority"}})
+	if h["x-session-id"] != "th-1" || h["service_tier"] != "priority" || len(h) != 2 {
+		t.Fatalf("headers %v", h)
+	}
+	if h := turnHeaders(&nodebridge.TurnPrepareResponse{}); len(h) != 0 {
+		t.Fatalf("no thread: %v", h)
+	}
+}

@@ -1,0 +1,95 @@
+package iabhost
+
+import (
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// HostOps is HOST_OPS: the routes the host answers.
+var HostOps = []string{
+	"status", "info", "navigate", "reload", "back", "forward", "screenshot", "click", "type", "eval",
+	"scroll", "read-dom", "read", "viewport", "locator", "cdp", "upload", "download", "download-media",
+	"dialog", "export", "export-gsuite", "cua", "get-visible-dom", "dom-click", "dom-type",
+}
+
+// Register adds GET /api/iab/host and the forwarded /api/iab/<op> routes
+// (app.all; GET routes answer HEAD too).
+func Register(r *router.Registry, h *Hub) {
+	r.Handle(http.MethodGet, "/api/iab/host", Group, false, h.hostState)
+	for _, op := range HostOps {
+		for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+			r.Handle(m, "/api/iab/"+op, Group, m != http.MethodGet, h.forward(op))
+		}
+	}
+}
+
+// hostState is GET /api/iab/host.
+func (h *Hub) hostState(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	o := jsonx.NewObject()
+	o.Set("connected", h.Connected())
+	o.Set("targets", h.Targets())
+	o.Set("live", true)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// rawPath is req.path: the request target's path, undecoded.
+func rawPath(requestURI string) string {
+	if i := strings.IndexAny(requestURI, "?#"); i >= 0 {
+		return requestURI[:i]
+	}
+	return requestURI
+}
+
+// forward is the app.all('/api/iab/{*path}') branch for one op, after the
+// app.post middleware that picks the thread's workspace for navigate. A
+// request the branch would pass on (no host, another op once the path is
+// read as Express reads it) or whose body Go does not read as
+// express.json does goes to Node.
+func (h *Hub) forward(op string) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		if !h.Connected() {
+			return h.noHost(op, w, r, body, over)
+		}
+		p := rawPath(r.RequestURI)
+		const prefix = "/api/iab/"
+		if len(p) < len(prefix) || !strings.EqualFold(p[:len(prefix)], prefix) || p[len(prefix):] != op {
+			return httpx.ErrDefer
+		}
+		if r.Method == http.MethodGet {
+			// GET sends {}; a body express.json might reject stays Node's.
+			n, _ := io.ReadFull(r.Body, make([]byte, 1))
+			if n > 0 || r.ContentLength > 0 {
+				return httpx.ErrDefer
+			}
+			status, out := h.Request(r.Context(), op, jsonx.NewObject())
+			httpx.JSON(w, r, status, out)
+			return nil
+		}
+		var req *jsonx.Object
+		if len(body) == 0 && !over {
+			req = jsonx.NewObject()
+		} else {
+			o, ok := httpx.JSONBody(r, body, over)
+			if !ok {
+				return httpx.ErrDefer
+			}
+			req = o
+			if thread, ok := o.Val("thread").(string); ok && !jsonx.Truthy(o.Val("workspace")) {
+				if ws, err := threadWorkspace(r.Context(), h.cfg.DB, thread); err == nil && ws != "" {
+					if (r.Method == http.MethodPost && p == "/api/iab/navigate") || h.hasTarget(ws) {
+						o.Set("workspace", ws)
+					}
+				}
+			}
+		}
+		status, out := h.Request(r.Context(), op, req)
+		httpx.JSON(w, r, status, out)
+		return nil
+	}
+}

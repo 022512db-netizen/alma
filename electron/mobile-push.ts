@@ -21,6 +21,7 @@
 // those to FCM with its service-account key instead of to APNs.
 
 import { createHash } from 'crypto';
+import type { Express, Request } from 'express';
 
 export type MobilePushEnvironment = 'production' | 'development';
 export type MobilePushPlatform = 'ios' | 'android';
@@ -50,6 +51,12 @@ export interface MobilePushStore {
     /** Revocation keys: `device:<deviceId>` or `token:<apns token>`. */
     listRevokedMobileDevices(): string[];
     addRevokedMobileDevice(key: string, deviceName: string | null): void;
+    /**
+     * Runs fn in one IMMEDIATE SQLite transaction. The Go server writes
+     * mobile_push_devices too (go-bridge(mobile-push)), so a read-then-write
+     * here must not interleave with its register.
+     */
+    mobilePushTransaction?<T>(fn: () => T): T;
 }
 
 /** Thrown by registerDevice for a phone this desktop removed. */
@@ -235,6 +242,21 @@ export class MobilePushService {
         appVersion?: unknown;
         deviceId?: unknown;
     }): MobilePushDevice {
+        return this.atomic(() => this.registerDeviceNow(input));
+    }
+
+    private atomic<T>(fn: () => T): T {
+        return this.store.mobilePushTransaction ? this.store.mobilePushTransaction(fn) : fn();
+    }
+
+    private registerDeviceNow(input: {
+        token: unknown;
+        platform?: unknown;
+        environment?: unknown;
+        deviceName?: unknown;
+        appVersion?: unknown;
+        deviceId?: unknown;
+    }): MobilePushDevice {
         if (input.platform !== undefined && input.platform !== 'ios' && input.platform !== 'android') throw new Error('Unsupported platform');
         const platform: MobilePushPlatform = input.platform === 'android' ? 'android' : 'ios';
         if (platform === 'ios' ? !isValidDeviceToken(input.token) : !isValidFcmToken(input.token)) throw new Error('Invalid device token');
@@ -299,6 +321,12 @@ export class MobilePushService {
      * no longer register. Returns false for an unknown id.
      */
     revokePairedPhone(id: string): { removed: boolean; revocable: boolean } {
+        const result = this.atomic(() => this.revokeNow(id));
+        if (result.removed) this.revoked = null;
+        return result;
+    }
+
+    private revokeNow(id: string): { removed: boolean; revocable: boolean } {
         const all = this.store.listMobilePushDevices();
         const target = all.find(d => rowId(d) === id);
         if (!target) return { removed: false, revocable: false };
@@ -312,8 +340,12 @@ export class MobilePushService {
             this.store.addRevokedMobileDevice(d.deviceId ? `device:${d.deviceId}` : `token:${d.token}`, d.deviceName);
             this.store.deleteMobilePushDevice(d.token);
         }
-        this.revoked = null;
         return { removed: true, revocable: !!target.deviceId };
+    }
+
+    /** Forget the cached revoked list: the Go server revoked a phone in SQLite. */
+    dropRevokedCache(): void {
+        this.revoked = null;
     }
 
     /** True for a device id this desktop removed. */
@@ -426,4 +458,40 @@ export class MobilePushService {
             }
         }
     }
+}
+
+/** What the Go server needs from Node to serve /api/mobile/push-devices. */
+export interface MobilePushGoStatus {
+    /** False until the server's init created the MobilePushService (Node answers 503 / an empty list). */
+    ready: boolean;
+    /** `mobileRelay?.getStatus().state === 'connected'`. */
+    pushCapable: boolean;
+}
+
+/**
+ * go-bridge(mobile-push): POST /__alma_go/mobile-push answers the push
+ * service's readiness and whether a push can travel, read at call time.
+ * The Go server writes the device rows itself; the revoked list stays
+ * Node's (revokePairedPhone), which the Go server reads from SQLite.
+ */
+export function registerMobilePushGoBridge(
+    app: Express,
+    authorized: (req: Request) => boolean,
+    status: () => MobilePushGoStatus,
+    phoneRemoved: () => void = () => {}
+): void {
+    app.post('/__alma_go/mobile-push', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        try {
+            // B82: {op:'phone-removed'} after the Go server revoked a paired
+            // phone (DELETE /api/mobile-relay/phones/:id).
+            if ((req.body as { op?: unknown } | undefined)?.op === 'phone-removed') {
+                phoneRemoved();
+                return res.json({ ok: true });
+            }
+            res.json(status());
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
 }

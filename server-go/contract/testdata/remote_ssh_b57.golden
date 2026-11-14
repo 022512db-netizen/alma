@@ -1,0 +1,34 @@
+test ok 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+  ws {"hostId":"<ok>","status":{"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}}
+  status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}
+test ok again 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+  status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}
+browse proj 200 {"path":"<home>/ct-b57","parent":"<home>","entries":[{"name":".hidden","isDirectory":false},{"name":"a.txt","isDirectory":false},{"name":"sub dir","isDirectory":true}]}
+  status {"checkedAt":<t>,"state":"connected"}
+browse home (two paths) 200 path <home>
+  status {"checkedAt":<t>,"state":"connected"}
+browse missing 500 {"error":"Directory not found on remote host: ~/ct-b57/nope"}
+  status {"checkedAt":<t>,"state":"connected"}
+browse abs 200 {"path":"<home>/ct-b57/sub dir","parent":"<home>/ct-b57","entries":[]}
+  status {"checkedAt":<t>,"state":"connected"}
+test down 200 {"ok":false,"latencyMs":<n>,"error":"SSH connection to B57 down failed: ssh: connect to host down port 22: Connection refused — the host is unreachable (network down, VPN off, or sshd not running)."}
+  ws {"hostId":"<down>","status":{"checkedAt":<t>,"error":"ssh: connect to host down port 22: Connection refused","state":"error"}}
+  status {"checkedAt":<t>,"error":"SSH connection to B57 down failed: ssh: connect to host down port 22: Connection refused — the host is unreachable (network down, VPN off, or sshd not running).","state":"error"}
+browse down 500 {"error":"SSH connection to B57 down failed: ssh: connect to host down port 22: Connection refused — the host is unreachable (network down, VPN off, or sshd not running)."}
+  status {"checkedAt":<t>,"error":"ssh: connect to host down port 22: Connection refused","state":"error"}
+test deny 200 {"ok":false,"latencyMs":<n>,"error":"SSH connection to B57 deny failed: u@deny: Permission denied (publickey). — authentication failed. Remote projects require key-based auth (password prompts are disabled); check ssh-agent / IdentityFile for this host."}
+  ws {"hostId":"<deny>","status":{"checkedAt":<t>,"error":"u@deny: Permission denied (publickey).","state":"error"}}
+  status {"checkedAt":<t>,"error":"SSH connection to B57 deny failed: u@deny: Permission denied (publickey). — authentication failed. Remote projects require key-based auth (password prompts are disabled); check ssh-agent / IdentityFile for this host.","state":"error"}
+test bare 200 {"ok":false,"latencyMs":<n>,"error":"SSH connection to B57 bare failed: SSH connection failed"}
+  ws {"hostId":"<bare>","status":{"checkedAt":<t>,"error":"SSH connection failed","state":"error"}}
+  status {"checkedAt":<t>,"error":"SSH connection to B57 bare failed: SSH connection failed","state":"error"}
+test motd 200 {"ok":false,"latencyMs":<n>,"error":"welcome"}
+  ws {"hostId":"<motd>","status":{"checkedAt":<t>,"error":"welcome","state":"error"}}
+  status {"checkedAt":<t>,"error":"welcome","state":"error"}
+browse exit3 500 {"error":"boom"}
+  status {"checkedAt":null,"state":"unknown"}
+test exit3 200 {"ok":false,"latencyMs":<n>,"error":"boom"}
+  ws {"hostId":"<exit3>","status":{"checkedAt":<t>,"error":"boom","state":"error"}}
+  status {"checkedAt":<t>,"error":"boom","state":"error"}
+test ok after 200 {"ok":true,"latencyMs":<n>,"info":{"home":"<home>","platform":"Darwin","hostname":<host>}}
+  status {"checkedAt":<t>,"latencyMs":<n>,"state":"connected"}

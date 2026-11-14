@@ -1,0 +1,26 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 500,
+    "json": {
+      "error": {
+        "message": "Internal error",
+        "type": "server_error",
+        "param": null,
+        "code": null
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+edit window
+  rollback files-only 200
+  switch-version 200
+  row user <id3> stopped=- parts=[text] text=ct-b26-win one
+  row assistant <id5> stopped=- parts=[text:done] text=window reply
+  row user <id7> stopped=- parts=[text] text=ct-b26-win edit ct-hold-user-row
+  row assistant <id9> stopped=- parts=[text:done] text=window reply
+  activePath=[<id3> <id5> <id7> <id9>]
+  savedTails[<id11>]=[<id13>]
+  savedTails[<id5>] starts with <id7>

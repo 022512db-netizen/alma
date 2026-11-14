@@ -1,0 +1,27 @@
+empty 200 {"card":null,"config":null}
+missing 404 {"error":"Workspace not found"}
+put 200 {"card":{"brief":"ct brief","focus":"","resume":[{"uri":"alma://project/<ws>","label":"Self","note":"a note"},{"uri":"alma://thread/ct-b48-t","label":"T"}],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+put stored {"brief":"ct brief","focus":"","resume":[{"uri":"alma://project/<ws>","label":"Self","note":"a note"},{"uri":"alma://thread/ct-b48-t","label":"T"}],"updatedAt":"<ts>","confirmedAt":"<ts>"} | null
+get 200 {"card":{"brief":"ct brief","focus":"","resume":[{"uri":"alma://project/<ws>","label":"Self","note":"a note"},{"uri":"alma://thread/ct-b48-t","label":"T"}],"updatedAt":"<ts>","confirmedAt":"<ts>"},"config":null}
+put missing 404 {"error":"Workspace not found"}
+put no body 200 {"card":{"brief":"","focus":"","resume":[],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+put again 200 {"card":{"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+propose empty 400 {"error":"A proposal needs at least one of brief/focus/resume"}
+propose missing 404 {"error":"Workspace not found"}
+propose null resume 200 {"card":{"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>","proposal":{"resume":[],"reason":"proposed update","proposedAt":"<ts>"}}}
+propose stored {"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>","proposal":{"resume":[],"reason":"proposed update","proposedAt":"<ts>"}} | null
+propose 200 {"card":{"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>","proposal":{"focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"reason":"ct reason","proposedAt":"<ts>","source":"cli"}}}
+get proposal 200 {"card":{"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>","proposal":{"focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"reason":"ct reason","proposedAt":"<ts>","source":"cli"}},"config":null}
+resolve truthy 200 {"card":{"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+dismissed stored {"brief":"ct brief","focus":"ct focus","resume":[{"uri":"alma://project/<ws>","label":"Self"}],"updatedAt":"<ts>","confirmedAt":"<ts>"} | null
+resolve none 404 {"error":"No pending proposal"}
+resolve missing 404 {"error":"Workspace not found"}
+accept 200 {"card":{"brief":"ct brief","focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+accepted stored {"brief":"ct brief","focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"updatedAt":"<ts>","confirmedAt":"<ts>"} | null
+accept brief 200 {"card":{"brief":"only brief","focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"updatedAt":"<ts>","confirmedAt":"<ts>"}}
+config 200 {"config":{"preferredAgents":["ct-a","ct-b"],"defaultModel":"ct-p:ct-m","defaultReasoningEffort":"an effort far too lo","restricted":{"tools":["Bash"],"skills":[]},"completionTemplates":[{"name":"done","condition":"tests pass"}],"updatedAt":"<ts>"}}
+config stored {"brief":"only brief","focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"updatedAt":"<ts>","confirmedAt":"<ts>"} | {"preferredAgents":["ct-a","ct-b"],"defaultModel":"ct-p:ct-m","defaultReasoningEffort":"an effort far too lo","restricted":{"tools":["Bash"],"skills":[]},"completionTemplates":[{"name":"done","condition":"tests pass"}],"updatedAt":"<ts>"}
+config null restricted 200 {"config":{"restricted":{},"updatedAt":"<ts>"}}
+config no body 200 {"config":{"restricted":{},"updatedAt":"<ts>"}}
+config missing 404 {"error":"Workspace not found"}
+get all 200 {"card":{"brief":"only brief","focus":"next focus","resume":[{"uri":"alma://thread/ct-b48-n","label":"Next"}],"updatedAt":"<ts>","confirmedAt":"<ts>"},"config":{"restricted":{},"updatedAt":"<ts>"}}

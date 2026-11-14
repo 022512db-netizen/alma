@@ -1,0 +1,43 @@
+{
+  "settings": {
+    "apiKey": "sk-test"
+  },
+  "modelId": "o3-mini",
+  "options": {
+    "prompt": [
+      {
+        "role": "system",
+        "content": "You are terse."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "2+2?"
+          }
+        ]
+      }
+    ],
+    "temperature": 0.3,
+    "topP": 0.9,
+    "frequencyPenalty": 0.1,
+    "presencePenalty": 0.1,
+    "maxOutputTokens": 500,
+    "providerOptions": {
+      "openai": {
+        "reasoningEffort": "high",
+        "logitBias": {
+          "50256": -100
+        },
+        "logprobs": true,
+        "serviceTier": "flex"
+      }
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1711357598,\"model\":\"gpt-4o-2024-08-06\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"4\"},\"logprobs\":null,\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1711357598,\"model\":\"gpt-4o-2024-08-06\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1711357598,\"model\":\"gpt-4o-2024-08-06\",\"system_fingerprint\":\"fp_1\",\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":70,\"total_tokens\":90,\"completion_tokens_details\":{\"reasoning_tokens\":64}}}\n\ndata: [DONE]\n\n"
+    ]
+  }
+}

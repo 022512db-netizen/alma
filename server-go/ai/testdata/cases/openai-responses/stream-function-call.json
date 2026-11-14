@@ -1,0 +1,45 @@
+{
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "weather",
+        "description": "w",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "toolChoice": {
+      "type": "auto"
+    }
+  },
+  "response": {
+    "chunks": [
+      "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_s\",\"object\":\"response\",\"created_at\":1741269019,\"status\":\"in_progress\",\"model\":\"gpt-4o-2024-08-06\",\"service_tier\":null}}\n\n",
+      "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_s\",\"call_id\":\"call_s\",\"name\":\"weather\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\n",
+      "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_s\",\"output_index\":0,\"delta\":\"{\\\"city\\\":\"}\n\n",
+      "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_s\",\"output_index\":0,\"delta\":\"\\\"SF\\\"}\"}\n\n",
+      "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_x\",\"output_index\":5,\"delta\":\"ignored\"}\n\n",
+      "data: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_s\",\"output_index\":0,\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"}\n\n",
+      "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_s\",\"call_id\":\"call_s\",\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\",\"status\":\"completed\",\"namespace\":\"geo\"}}\n\n",
+      "data: {\"type\":\"response.completed\",\"response\":{\"incomplete_details\":null,\"usage\":{\"input_tokens\":5,\"output_tokens\":7}}}\n\n"
+    ]
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "c1",
+      "modelId": "m-1",
+      "timestamp": "2023-11-14T22:13:20.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "txt-0"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "Hel"
+    },
+    {
+      "type": "text-delta",
+      "id": "txt-0",
+      "delta": "lo, wörld"
+    },
+    {
+      "type": "text-end",
+      "id": "txt-0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "stop",
+        "raw": "stop"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 12,
+          "noCache": 8,
+          "cacheRead": 4
+        },
+        "outputTokens": {
+          "total": 5,
+          "text": 5,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 12,
+          "completion_tokens": 5,
+          "total_tokens": 17,
+          "prompt_tokens_details": {
+            "cached_tokens": 4
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "accepted_prediction_tokens": 2,
+            "rejected_prediction_tokens": 1
+          },
+          "extra_field": "x"
+        }
+      },
+      "providerMetadata": {
+        "example": {
+          "acceptedPredictionTokens": 2,
+          "rejectedPredictionTokens": 1
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.example.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai-compatible/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-call": "1",
+        "x-custom": "yes"
+      },
+      "body": "{\"model\":\"m-1\",\"max_tokens\":100,\"temperature\":0.5,\"stop\":[\"END\"],\"seed\":7,\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

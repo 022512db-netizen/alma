@@ -1,0 +1,36 @@
+{
+  "api": "chat",
+  "mode": "generate",
+  "modelId": "gpt-4o",
+  "settings": {
+    "name": "copilot",
+    "baseURL": "https://api.githubcopilot.com/",
+    "apiKey": "test-key",
+    "headers": {
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "error": {
+        "message": "model not supported",
+        "type": "invalid_request_error",
+        "code": "model_not_supported"
+      }
+    }
+  }
+}

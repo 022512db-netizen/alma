@@ -1,0 +1,6 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"t1","sessionId":"s","content":"a"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t2","sessionId":"s","content":"b"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"t3","sessionId":"s"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"t4","sessionId":"s"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"t5","sessionId":"s"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"t6","sessionId":"s","content":"half"}

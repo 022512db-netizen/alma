@@ -1,0 +1,225 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "chatcmpl-1",
+        "object": "chat.completion.chunk",
+        "created": 1711357598,
+        "model": "gpt-4o-2024-08-06",
+        "system_fingerprint": "fp_1",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": "hi"
+            },
+            "logprobs": null,
+            "finish_reason": null
+          }
+        ],
+        "extra_top": 1
+      }
+    },
+    {
+      "type": "response-metadata",
+      "id": "chatcmpl-1",
+      "modelId": "gpt-4o-2024-08-06",
+      "timestamp": "2024-03-25T09:06:38.000Z"
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": "hi"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "chatcmpl-1",
+        "object": "chat.completion.chunk",
+        "created": 1711357598,
+        "model": "gpt-4o-2024-08-06",
+        "system_fingerprint": "fp_1",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": " there"
+            },
+            "logprobs": {
+              "content": [
+                {
+                  "token": " there",
+                  "logprob": -0.25,
+                  "bytes": [
+                    32,
+                    116,
+                    104,
+                    101,
+                    114,
+                    101
+                  ],
+                  "top_logprobs": [
+                    {
+                      "token": " there",
+                      "logprob": -0.25,
+                      "bytes": [
+                        1
+                      ]
+                    },
+                    {
+                      "token": "x",
+                      "logprob": -3.5,
+                      "bytes": null
+                    }
+                  ]
+                }
+              ],
+              "refusal": null
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "delta": " there"
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "chatcmpl-1",
+        "object": "chat.completion.chunk",
+        "created": 1711357598,
+        "model": "gpt-4o-2024-08-06",
+        "system_fingerprint": "fp_1",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "logprobs": {
+              "content": [
+                {
+                  "token": "hi",
+                  "logprob": -0.5,
+                  "bytes": [
+                    104,
+                    105
+                  ],
+                  "top_logprobs": [
+                    {
+                      "token": "hi",
+                      "logprob": -0.5,
+                      "bytes": [
+                        1
+                      ]
+                    },
+                    {
+                      "token": "x",
+                      "logprob": -3.5,
+                      "bytes": null
+                    }
+                  ]
+                }
+              ]
+            },
+            "finish_reason": "length"
+          }
+        ]
+      }
+    },
+    {
+      "type": "raw",
+      "rawValue": {
+        "id": "chatcmpl-1",
+        "object": "chat.completion.chunk",
+        "created": 1711357598,
+        "model": "gpt-4o-2024-08-06",
+        "system_fingerprint": "fp_1",
+        "choices": [],
+        "usage": {
+          "prompt_tokens": 3,
+          "completion_tokens": 2,
+          "total_tokens": 5,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "length",
+        "raw": "length"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 3,
+          "noCache": 3,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 2,
+          "text": 2,
+          "reasoning": 0
+        },
+        "raw": {
+          "prompt_tokens": 3,
+          "completion_tokens": 2,
+          "total_tokens": 5,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "logprobs": [
+            {
+              "token": "hi",
+              "logprob": -0.5,
+              "top_logprobs": [
+                {
+                  "token": "hi",
+                  "logprob": -0.5
+                },
+                {
+                  "token": "x",
+                  "logprob": -3.5
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o-mini\",\"logprobs\":true,\"top_logprobs\":2,\"user\":\"u-1\",\"parallel_tool_calls\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

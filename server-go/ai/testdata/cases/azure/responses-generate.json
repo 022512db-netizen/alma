@@ -1,0 +1,59 @@
+{
+  "settings": {
+    "resourceName": "myres",
+    "apiKey": "az-key"
+  },
+  "api": "responses",
+  "modelId": "my-deploy",
+  "mode": "generate",
+  "options": {
+    "prompt": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "maxOutputTokens": 50
+  },
+  "response": {
+    "json": {
+      "id": "resp_1",
+      "object": "response",
+      "created_at": 1711357605,
+      "status": "completed",
+      "model": "gpt-4o",
+      "output": [
+        {
+          "type": "message",
+          "id": "msg_1",
+          "role": "assistant",
+          "status": "completed",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Hello",
+              "annotations": []
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 1,
+        "total_tokens": 6,
+        "input_tokens_details": {
+          "cached_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "incomplete_details": null
+    }
+  }
+}

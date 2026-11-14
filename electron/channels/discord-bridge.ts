@@ -48,6 +48,16 @@ function simpleHash(s: string): string {
     return (h >>> 0).toString(16);
 }
 
+/** The dedup key of a channel send: channel, reply target, normalized text. */
+function sendDedupKey(channelId: string, text: string, replyToMessageId?: string | null): string {
+    // Normalize to reduce false negatives from trivial differences.
+    const normalizedText = (text || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+    return `${channelId}:${replyToMessageId ?? ''}:${simpleHash(normalizedText)}`;
+}
+
 interface ActiveGeneration {
     channelId: string;
     threadId: string;
@@ -162,13 +172,7 @@ export class DiscordBridge {
     private async sendMessagePartsDedup(channelId: string, text: string, replyToMessageId?: string): Promise<string[] | null> {
         if (!this.bot) return null;
 
-        // Normalize to reduce false negatives from trivial differences.
-        const normalizedText = (text || '')
-            .replace(/\r\n/g, '\n')
-            .replace(/[ \t]+/g, ' ')
-            .trim();
-
-        const key = `${channelId}:${replyToMessageId ?? ''}:${simpleHash(normalizedText)}`;
+        const key = sendDedupKey(channelId, text, replyToMessageId);
         this.cleanupMessageDedup();
         const last = this.recentlySentMessages.get(key);
         if (last && Date.now() - last < DiscordBridge.MESSAGE_DEDUP_TTL_MS) {
@@ -191,6 +195,35 @@ export class DiscordBridge {
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
         return this.sendMessageDedup(channelId, text, replyToMessageId);
+    }
+
+    // ── go-bridge(b91): the /api/discord/* routes Go serves ──
+
+    getBotForGo(): DiscordBot | null {
+        return this.bot;
+    }
+
+    /**
+     * sendMessagePartsDedup's check-and-set for a send Go makes: the claim's
+     * timestamp, or null when the same send went out under 10 s ago.
+     */
+    claimSendForGo(channelId: string, text: string, replyToMessageId?: string | null): number | null {
+        const key = sendDedupKey(channelId, text, replyToMessageId);
+        this.cleanupMessageDedup();
+        const last = this.recentlySentMessages.get(key);
+        if (last && Date.now() - last < DiscordBridge.MESSAGE_DEDUP_TTL_MS) {
+            debugLog('[DiscordBridge] Dedup sendMessage suppressed:', { channelId, replyToMessageId, hash: key.split(':').slice(-1)[0] });
+            return null;
+        }
+        const now = Date.now();
+        this.recentlySentMessages.set(key, now);
+        return now;
+    }
+
+    /** Give a claim back when Go hands the send to this side after all. */
+    releaseSendForGo(channelId: string, text: string, replyToMessageId: string | null | undefined, claim: number): void {
+        const key = sendDedupKey(channelId, text, replyToMessageId);
+        if (this.recentlySentMessages.get(key) === claim) this.recentlySentMessages.delete(key);
     }
 
     /** Like sendMessage, but returns the id of every part a long text was split into. */
@@ -229,26 +262,29 @@ export class DiscordBridge {
             try {
                 const user = await this.bot?.getClient()?.users.fetch(userId);
                 const dm = await user?.createDM();
-                if (dm) {
-                    const mapping = channelMappingService.getActiveMapping('discord', dm.id, userId);
-                    if (mapping?.threadId) {
-                        // Add as assistant message to the thread
-                        databaseService.addMessage(
-                            mapping.threadId,
-                            {
-                                id: crypto.randomUUID(),
-                                role: 'assistant',
-                                parts: [{ type: 'text', text }],
-                            },
-                            { appendToActivePath: true }
-                        );
-                    }
-                }
+                if (dm) this.recordDmInThread(dm.id, userId, text);
             } catch {
                 // Best effort — don't fail the DM send
             }
         }
         return messageId ?? null;
+    }
+
+    /** Add a sent DM to the mapped thread as an assistant message. */
+    recordDmInThread(dmChannelId: string, userId: string, text: string): void {
+        const mapping = channelMappingService.getActiveMapping('discord', dmChannelId, userId);
+        if (mapping?.threadId) {
+            // Add as assistant message to the thread
+            databaseService.addMessage(
+                mapping.threadId,
+                {
+                    id: crypto.randomUUID(),
+                    role: 'assistant',
+                    parts: [{ type: 'text', text }],
+                },
+                { appendToActivePath: true }
+            );
+        }
     }
 
     async setReaction(channelId: string, messageId: string, emoji: string): Promise<boolean> {

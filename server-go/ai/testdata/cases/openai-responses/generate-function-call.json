@@ -1,0 +1,21 @@
+{
+  "mode": "generate",
+  "options": {
+    "prompt": [{"role": "user", "content": [{"type": "text", "text": "Weather in SF?"}]}],
+    "tools": [
+      {"type": "function", "name": "weather", "description": "Get weather", "inputSchema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": false}, "strict": true},
+      {"type": "function", "name": "time", "inputSchema": {"type": "object", "properties": {}}, "providerOptions": {"openai": {"deferLoading": true}}}
+    ],
+    "toolChoice": {"type": "tool", "toolName": "weather"}
+  },
+  "response": {
+    "json": {
+      "id": "resp_f", "created_at": 1741257732, "model": "gpt-4o",
+      "output": [
+        {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "weather", "arguments": "{\"city\":\"SF\"}", "status": "completed"},
+        {"type": "function_call", "id": "fc_2", "call_id": "call_2", "name": "time", "arguments": "{}", "namespace": "clock", "status": "completed"}
+      ],
+      "usage": {"input_tokens": 30, "output_tokens": 10}
+    }
+  }
+}

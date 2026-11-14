@@ -1,0 +1,65 @@
+{
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"name\":\"Ada\",\"age\":36}"
+      }
+    ],
+    "finishReason": {
+      "unified": "stop",
+      "raw": "stop"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 50,
+        "noCache": 5,
+        "cacheRead": 40,
+        "cacheWrite": 5
+      },
+      "outputTokens": {
+        "total": 10,
+        "text": 10,
+        "reasoning": 0
+      },
+      "raw": {
+        "prompt_tokens": 50,
+        "completion_tokens": 10,
+        "total_tokens": 60,
+        "prompt_tokens_details": {
+          "cached_tokens": 40,
+          "cache_write_tokens": 5
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "accepted_prediction_tokens": 3,
+          "rejected_prediction_tokens": 1
+        }
+      }
+    },
+    "providerMetadata": {
+      "openai": {
+        "acceptedPredictionTokens": 3,
+        "rejectedPredictionTokens": 1
+      }
+    },
+    "warnings": [],
+    "response": {
+      "id": "chatcmpl-gen1",
+      "timestamp": "2024-03-25T09:06:40.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    }
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "authorization": "Bearer sk-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"logit_bias\":{\"15\":2,\"50256\":-100},\"user\":\"user-1\",\"parallel_tool_calls\":false,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"number\"}},\"required\":[\"name\"]},\"strict\":false,\"name\":\"person\",\"description\":\"A person\"}},\"verbosity\":\"low\",\"max_completion_tokens\":300,\"store\":true,\"metadata\":{\"b\":\"2\",\"a\":\"1\"},\"prediction\":{\"type\":\"content\",\"content\":\"{\\\"name\\\":\"},\"service_tier\":\"priority\",\"prompt_cache_key\":\"cache-1\",\"prompt_cache_options\":{\"mode\":\"explicit\",\"ttl\":\"30m\"},\"prompt_cache_retention\":\"24h\",\"safety_identifier\":\"safe-1\",\"messages\":[{\"role\":\"user\",\"content\":\"Give me a person\"}]}"
+    }
+  ]
+}

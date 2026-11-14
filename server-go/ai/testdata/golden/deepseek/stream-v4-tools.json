@@ -1,0 +1,105 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": [
+        {
+          "type": "compatibility",
+          "feature": "reasoning",
+          "details": "reasoning \"xhigh\" is not directly supported by this model. mapped to effort \"max\"."
+        }
+      ]
+    },
+    {
+      "type": "response-metadata",
+      "id": "v4",
+      "modelId": "deepseek-v4-flash",
+      "timestamp": "2023-11-14T22:21:40.000Z"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "reasoning-0",
+      "delta": "call tool"
+    },
+    {
+      "type": "reasoning-end",
+      "id": "reasoning-0"
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_r",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_r",
+      "delta": "{\"city\":"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_r",
+      "delta": "\"Rome\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_r"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_r",
+      "toolName": "weather",
+      "input": "{\"city\":\"Rome\"}"
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls",
+        "raw": "tool_calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 30,
+          "noCache": 30,
+          "cacheRead": 0
+        },
+        "outputTokens": {
+          "total": 12,
+          "text": 9,
+          "reasoning": 3
+        },
+        "raw": {
+          "prompt_tokens": 30,
+          "completion_tokens": 12,
+          "prompt_cache_hit_tokens": null,
+          "prompt_cache_miss_tokens": 30,
+          "total_tokens": 42,
+          "completion_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "deepseek": {
+          "promptCacheMissTokens": 30
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.deepseek.com/chat/completions",
+      "headers": {
+        "authorization": "Bearer ds-test",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/deepseek/3.0.11 ai-sdk/provider-utils/5.0.10",
+        "x-trace": "1"
+      },
+      "body": "{\"model\":\"deepseek-v4-flash\",\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"system\",\"content\":\"Return JSON.\"},{\"role\":\"user\",\"content\":\"Hi\"},{\"role\":\"assistant\",\"content\":\"Hello\",\"reasoning_content\":\"\"},{\"role\":\"assistant\",\"content\":\"more\",\"reasoning_content\":\"kept\"},{\"role\":\"user\",\"content\":\"Look up Rome\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}}}],\"tool_choice\":\"auto\",\"thinking\":{\"type\":\"enabled\"},\"reasoning_effort\":\"max\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

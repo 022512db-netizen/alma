@@ -1,0 +1,71 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_s",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-4o-2024-08-06"
+    },
+    {
+      "type": "text-start",
+      "id": "msg_f",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_f"
+        }
+      }
+    },
+    {
+      "type": "text-delta",
+      "id": "msg_f",
+      "delta": "Part"
+    },
+    {
+      "type": "error",
+      "error": {
+        "type": "response.failed",
+        "sequence_number": 3,
+        "response": {
+          "error": {
+            "code": "server_error",
+            "message": "Died"
+          },
+          "incomplete_details": null,
+          "service_tier": "default"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "content-filter",
+        "raw": "content_filter"
+      },
+      "usage": {
+        "inputTokens": {},
+        "outputTokens": {}
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_s"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-4o\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"stream\":true}"
+    }
+  ]
+}

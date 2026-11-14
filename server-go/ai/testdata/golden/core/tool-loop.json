@@ -1,0 +1,741 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "text": "Checking. "
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "weather",
+      "dynamic": false
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{\"city"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "\":\"SF\"}"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "weather",
+      "input": {
+        "city": "SF"
+      }
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_1",
+      "toolName": "weather",
+      "input": {
+        "city": "SF"
+      },
+      "output": {
+        "temp": 18
+      },
+      "dynamic": false
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "text": "It is 18."
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:40.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "totalUsage": {
+        "inputTokens": 30,
+        "inputTokenDetails": {
+          "noCacheTokens": 30,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 13,
+        "outputTokenDetails": {
+          "textTokens": 13,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 43
+      }
+    }
+  ],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "Checking. "
+        },
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "weather",
+          "input": {
+            "city": "SF"
+          }
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_1",
+          "toolName": "weather",
+          "input": {
+            "city": "SF"
+          },
+          "output": {
+            "temp": 18
+          },
+          "dynamic": false
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Checking. "
+              },
+              {
+                "type": "tool-call",
+                "toolCallId": "call_1",
+                "toolName": "weather",
+                "input": {
+                  "city": "SF"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_1",
+                "toolName": "weather",
+                "output": {
+                  "type": "json",
+                  "value": {
+                    "temp": 18
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    },
+    {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "It is 18."
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:40.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "It is 18."
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "toolsContext": {},
+    "stepNumber": 1,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "stop",
+    "rawFinishReason": "stop",
+    "usage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "totalUsage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "Checking. "
+      },
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        }
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        },
+        "output": {
+          "temp": 18
+        },
+        "dynamic": false
+      },
+      {
+        "type": "text",
+        "text": "It is 18."
+      }
+    ],
+    "text": "It is 18.",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        }
+      }
+    ],
+    "staticToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        }
+      }
+    ],
+    "dynamicToolCalls": [],
+    "toolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        },
+        "output": {
+          "temp": 18
+        },
+        "dynamic": false
+      }
+    ],
+    "staticToolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "weather",
+        "input": {
+          "city": "SF"
+        },
+        "output": {
+          "temp": 18
+        },
+        "dynamic": false
+      }
+    ],
+    "dynamicToolResults": [],
+    "responseMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Checking. "
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "weather",
+            "input": {
+              "city": "SF"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_1",
+            "toolName": "weather",
+            "output": {
+              "type": "json",
+              "value": {
+                "temp": 18
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "It is 18."
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-2",
+      "timestamp": "2024-03-25T09:06:40.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "It is 18."
+            }
+          ]
+        }
+      ]
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": "Checking. "
+          },
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "weather",
+            "input": {
+              "city": "SF"
+            }
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_1",
+            "toolName": "weather",
+            "input": {
+              "city": "SF"
+            },
+            "output": {
+              "temp": 18
+            },
+            "dynamic": false
+          }
+        ],
+        "finishReason": "tool-calls",
+        "rawFinishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "inputTokenDetails": {
+            "noCacheTokens": 20,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 8,
+          "outputTokenDetails": {
+            "textTokens": 8,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 28,
+          "raw": {
+            "prompt_tokens": 20,
+            "completion_tokens": 8,
+            "total_tokens": 28
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-t",
+          "timestamp": "2024-03-25T09:06:39.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Checking. "
+                },
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_1",
+                  "toolName": "weather",
+                  "input": {
+                    "city": "SF"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": [
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_1",
+                  "toolName": "weather",
+                  "output": {
+                    "type": "json",
+                    "value": {
+                      "temp": 18
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      },
+      {
+        "callId": "call-test",
+        "stepNumber": 1,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": "It is 18."
+          }
+        ],
+        "finishReason": "stop",
+        "rawFinishReason": "stop",
+        "usage": {
+          "inputTokens": 10,
+          "inputTokenDetails": {
+            "noCacheTokens": 10,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 5,
+          "outputTokenDetails": {
+            "textTokens": 5,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 15,
+          "raw": {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-2",
+          "timestamp": "2024-03-25T09:06:40.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It is 18."
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "It is 18."
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:40.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "It is 18."
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  },
+  "text": "It is 18.",
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather in SF?\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"Weather in SF?\"},{\"role\":\"assistant\",\"content\":\"Checking. \",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"{\\\"temp\\\":18}\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"weather\",\"description\":\"Get the weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

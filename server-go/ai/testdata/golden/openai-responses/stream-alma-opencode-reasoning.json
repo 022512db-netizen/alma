@@ -1,0 +1,144 @@
+{
+  "stream": [
+    {
+      "type": "stream-start",
+      "warnings": []
+    },
+    {
+      "type": "response-metadata",
+      "id": "resp_h",
+      "timestamp": "2025-03-06T13:50:19.000Z",
+      "modelId": "gpt-5-2025-08-07"
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_1:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": null
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_1:0",
+      "delta": "Think A",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_1:0",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-start",
+      "id": "rs_1:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": null
+        }
+      }
+    },
+    {
+      "type": "reasoning-delta",
+      "id": "rs_1:1",
+      "delta": "Think B",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1"
+        }
+      }
+    },
+    {
+      "type": "reasoning-end",
+      "id": "rs_1:1",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "rs_1",
+          "reasoningEncryptedContent": "ENC1"
+        }
+      }
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "weather"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{\"city\":\"SF\"}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "weather",
+      "input": "{\"city\":\"SF\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_1"
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": {
+        "unified": "tool-calls"
+      },
+      "usage": {
+        "inputTokens": {
+          "total": 10,
+          "noCache": 8,
+          "cacheRead": 2
+        },
+        "outputTokens": {
+          "total": 20,
+          "text": 17,
+          "reasoning": 3
+        },
+        "raw": {
+          "input_tokens": 10,
+          "input_tokens_details": {
+            "cached_tokens": 2
+          },
+          "output_tokens": 20,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "providerMetadata": {
+        "openai": {
+          "responseId": "resp_h",
+          "serviceTier": "default"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.test/v1/responses",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "user-agent": "ai-sdk/openai/4.0.15 ai-sdk/provider-utils/5.0.10"
+      },
+      "body": "{\"model\":\"gpt-5.1\",\"input\":[{\"role\":\"developer\",\"content\":\"You are Alma.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hi\"}]}],\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"thread-123\",\"reasoning\":{\"effort\":\"medium\",\"summary\":\"auto\"},\"tools\":[{\"type\":\"function\",\"name\":\"weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}}],\"tool_choice\":\"required\",\"stream\":true}"
+    }
+  ]
+}

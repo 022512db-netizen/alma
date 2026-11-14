@@ -1,0 +1,223 @@
+package threadshttp
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+func TestB49TextTokens(t *testing.T) {
+	for s, want := range map[string]int{"": 0, "abcd": 1, "abcde": 2, "中文": 1, "中": 1, "a中": 2, "😀": 1, "こんにちは": 3} {
+		if got := textTokens(s); got != want {
+			t.Errorf("%q: %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestB49SentAtLocal(t *testing.T) {
+	const at = "2026-01-01T00:00:00.000Z"
+	for _, c := range []struct{ zone, host, want string }{
+		{"Asia/Shanghai", "UTC", "2026-01-01 08:00:00 Thu (Asia/Shanghai, UTC+08:00) sender local time"},
+		{"Asia/Kolkata", "UTC", "2026-01-01 05:30:00 Thu (Asia/Kolkata, UTC+05:30) sender local time"},
+		{"", "America/New_York", "2025-12-31 19:00:00 Wed (America/New_York, UTC-05:00) host local time; sender timezone not recorded"},
+		{"", "UTC", "2026-01-01 00:00:00 Thu (UTC, UTC+00:00) host local time; sender timezone not recorded"},
+	} {
+		got, err := sentAtLocal(at, c.zone, c.host)
+		if err != nil || got != c.want {
+			t.Errorf("%s/%s: %q %v", c.zone, c.host, got, err)
+		}
+	}
+	for _, z := range []string{"Nope/Zone", "Local", "../etc", "Asia/Shanghai "} {
+		if _, err := sentAtLocal(at, z, "UTC"); !errors.Is(err, errDefer) {
+			t.Errorf("%q: %v, want defer", z, err)
+		}
+	}
+}
+
+func TestB49PartText(t *testing.T) {
+	obj := func(s string) any {
+		v, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	big := strings.Repeat("A", 5000)
+	for in, want := range map[string]string{
+		`null`:                            "",
+		`{"type":"text","text":"x"}`:      "x",
+		`{"type":"text","text":0}`:        "",
+		`{"type":"reasoning","text":"r"}`: "r",
+		`{"type":"step-start"}`:           "",
+		`{"type":"tool-Read","toolCallId":"c","input":{"a":1},"output":"o"}`:      `c  {"a":1} o`,
+		`{"type":"dynamic-tool","toolName":"n","rawInput":"raw","errorText":"e"}`: ` n raw e`,
+		`{"type":"tool-X","output":{"image_base64":"` + big + `","n":[1]}}`:       `   {"image_base64":"` + imagePlaceholder + `","n":[1]}`,
+		`{"type":"tool-X","output":{"text":"` + big + `"}}`:                       `   {"text":"` + big + `"}`,
+		`{"type":"file","data":"abcde"}`:                                          "FF",
+		`{"type":"file","file":{},"data":"abcde"}`:                                "",
+		`{"type":"source-url","source":{"url":"u"}}`:                              "u",
+		`{"type":"source-url","source":"s"}`:                                      "",
+	} {
+		got, err := partText(obj(in))
+		if err != nil || got != want {
+			t.Errorf("%s: %q %v", in, got, err)
+		}
+	}
+	for _, in := range []string{`"x"`, `5`, `{}`, `{"type":1}`, `{"type":"text","text":5}`, `{"type":"tool-X","toolCallId":{}}`, `{"type":"source","source":{"title":1}}`} {
+		if _, err := partText(obj(in)); !errors.Is(err, errDefer) {
+			t.Errorf("%s: %v, want defer", in, err)
+		}
+	}
+}
+
+func TestB49ReplyNote(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want string
+		def  bool
+	}{
+		{`null`, "", false},
+		{`[1]`, "", false},
+		{`{"messageId":"optimistic-1"}`, "", false},
+		{`{"messageId":" m ","role":"user","excerpt":"hi there"}`, "[The user is replying to their own earlier message (message id m). Quoted excerpt:\n> hi there\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> (no text — an attachment or tool output)\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m","excerpt":"a  b"}`, "", true},
+		{`{"messageId":"m","excerpt":"- item"}`, "", true},
+		{`{"messageId":"m","excerpt":"<quote>x</quote>"}`, "", true},
+		{`{"messageId":"m","excerpt":"a\nb"}`, "", true},
+	} {
+		v, _ := jsonx.Parse([]byte(c.in))
+		got, err := replyNote(v)
+		if c.def != errors.Is(err, errDefer) || got != c.want {
+			t.Errorf("%s: %q %v", c.in, got, err)
+		}
+	}
+}
+
+// TestB49Effective: compaction's rules — dead rows, the summary, a re-run
+// replacing it, a partial row's live tail, a hollow assistant tail.
+func TestB49Effective(t *testing.T) {
+	meta := func(s string) *jsonx.Object {
+		v, _ := jsonx.Parse([]byte(s))
+		return v.(*jsonx.Object)
+	}
+	p := func(s string) []any {
+		v, _ := jsonx.Parse([]byte(s))
+		return v.([]any)
+	}
+	at := "2026-01-01T00:00:00.000Z"
+	rows := []effRow{
+		{id: "c1", role: "user", createdAt: at, meta: meta(`{"isCompacted":true}`), parts: p(`[{"type":"text","text":"old"}]`), hasParts: true},
+		{id: "i1", role: "assistant", createdAt: at, meta: meta(`{"isCompactionIndicator":true,"compactionSummary":"S1","compactedMessageIds":["c1"]}`), hasParts: true},
+		{id: "i2", role: "assistant", createdAt: at, meta: meta(`{"isCompactionIndicator":true,"compactionSummary":"S2","compactedMessageIds":["c1"]}`), hasParts: true},
+		{id: "p1", role: "assistant", createdAt: at, meta: meta(`{"compactedPartsBefore":1.5}`), parts: p(`[{"type":"text","text":"gone"},{"type":"text","text":"kept"}]`), hasParts: true},
+		{id: "p2", role: "assistant", createdAt: at, meta: meta(`{"compactedPartsBefore":1}`), parts: p(`[{"type":"text","text":"gone"},{"type":"reasoning","text":"r"}]`), hasParts: true},
+		{id: "a", role: "assistant", createdAt: at, meta: meta(`{}`)},
+	}
+	msgs, err := buildEffective(rows, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range msgs {
+		got = append(got, string(jsonx.Marshal(m.parts))+"/"+map[bool]string{true: "a", false: "-"}[m.hasParts])
+	}
+	want := []string{
+		`[{"type":"text","text":"<context_from_earlier_conversation>\nS2\n</context_from_earlier_conversation>"}]/a`,
+		`[{"type":"text","text":"kept"}]/a`,
+		`[]/-`,
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("effective:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// TestB49ContextUsage: Node's checks in its order, the estimate, the stored
+// usage and when it is stale, and the defers.
+func TestB49ContextUsage(t *testing.T) {
+	db, reg, svc := setupB26(t)
+	node := &b29Node{resp: func(*jsonx.Object) *jsonx.Object {
+		o := jsonx.NewObject()
+		o.Set("contextWindow", 1000.0)
+		o.Set("fixedOverhead", 0.0)
+		o.Set("wireRatio", 1.0)
+		o.Set("hostZone", "UTC")
+		return o
+	}}
+	svc.Node = node.call
+	get := func(target string, status int) string {
+		t.Helper()
+		return string(jsonx.Marshal(routetest.Obj(t, reg, "GET", target, "", status)))
+	}
+	const p = "/api/threads/t/context-usage"
+	if got := get(p, 400); got != `{"error":"Model parameter is required"}` {
+		t.Fatal(got)
+	}
+	if got := get("/api/threads/none/context-usage?model=a:b", 404); got != `{"error":"Thread not found"}` {
+		t.Fatal(got)
+	}
+	thread(t, db, "e", "E", `{"activePath":[],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}`)
+	if got := get("/api/threads/e/context-usage?model=nocolon", 200); got != `{"threadId":"e","usagePercent":0,"totalTokens":0,"contextWindow":128000}` {
+		t.Fatal(got)
+	}
+	settled(t, db)
+	if got := get(p+"?model=nocolon", 400); got != `{"error":"Invalid model format"}` {
+		t.Fatal(got)
+	}
+	if node.count() != 0 {
+		t.Fatalf("Node asked %d times before the model was parsed", node.count())
+	}
+
+	// u: the sent-at line + "hello world"; a: "hm" + "hi".
+	line := "[Message sent-at: 2026-01-01 00:00:00 Thu (UTC, UTC+00:00) host local time; sender timezone not recorded (= 2026-01-01T00:00:00.000Z); message time is not event/due/completion time.]"
+	want := 50 + textTokens(line+" hello world ") + 10 + textTokens("hm hi ") + 10
+	got := routetest.Obj(t, reg, "GET", p+"?model=a:b", "", 200)
+	if got.Val("totalTokens") != float64(want) || got.Val("contextWindow") != 1000.0 {
+		t.Fatalf("estimate: %s, want %d", jsonx.Marshal(got), want)
+	}
+	if op := node.last(t); op.Val("op") != "context-gauge" || op.Val("providerId") != "a" || op.Val("modelId") != "b" || op.Val("threadId") != "t" {
+		t.Fatalf("op: %s", jsonx.Marshal(op))
+	}
+
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":100,"outputTokens":20,"cachedInputTokens":300}}' WHERE id = 'a'`)
+	if got := get(p+"?model=a:b", 200); got != `{"threadId":"t","usagePercent":42,"totalTokens":420,"contextWindow":1000}` {
+		t.Fatalf("usage: %s", got)
+	}
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":123,"outputTokens":0}}' WHERE id = 'a'`)
+	if got := get(p+"?model=a:b", 200); got != `{"threadId":"t","usagePercent":12.3,"totalTokens":123,"contextWindow":1000}` {
+		t.Fatalf("usage: %s", got)
+	}
+
+	const asst = `UPDATE chat_messages SET metadata = NULL, message = '` + asstMsg + `' WHERE id = 'a'`
+	for _, q := range []string{
+		`UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":"5"}}' WHERE id = 'a'`,
+		`UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":5,"outputTokens":"1"}}' WHERE id = 'a'`,
+		`UPDATE chat_messages SET metadata = NULL, message = '{"role":"assistant","parts":[{"type":3}]}' WHERE id = 'a'`,
+		`UPDATE chat_messages SET message = '{"role":"assistant","parts":{"type":"text"}}' WHERE id = 'a'`,
+		`UPDATE chat_messages SET message = '{"role":"assistant","parts":[{"type":"text","text":5}]}' WHERE id = 'a'`,
+		`UPDATE chat_messages SET metadata = '{"sentAtTimeZone":"Nowhere/Land"}' WHERE id = 'u'`,
+		`UPDATE chat_messages SET metadata = '{"replyTo":{"messageId":"m","excerpt":"# h"}}' WHERE id = 'u'`,
+	} {
+		exec(t, db, q)
+		isDefer(t, reg, "GET", p+"?model=a:b", "")
+		exec(t, db, asst)
+		exec(t, db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'u'`)
+	}
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"sentAtTimeZone":"Asia/Kolkata","replyTo":{"messageId":"m","excerpt":"hi"},"personalBusy":true}' WHERE id = 'u'`)
+	got = routetest.Obj(t, reg, "GET", p+"?model=a:b", "", 200)
+	line = "[Message sent-at: 2026-01-01 05:30:00 Thu (Asia/Kolkata, UTC+05:30) sender local time (= 2026-01-01T00:00:00.000Z); message time is not event/due/completion time.]"
+	rt, _ := jsonx.Parse([]byte(`{"messageId":"m","excerpt":"hi"}`))
+	reply, _ := replyNote(rt)
+	want = 50 + textTokens(line+" "+busyNote+" "+reply+" hello world ") + 10 + textTokens("hm hi ") + 10
+	if got.Val("totalTokens") != float64(want) {
+		t.Fatalf("notes: %s, want %d", jsonx.Marshal(got), want)
+	}
+	exec(t, db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'u'`)
+	get(p+"?model=a:b", 200)
+	isDefer(t, reg, "GET", p+"?model=a:b&model=c:d", "")
+	svc.Node = nil
+	isDefer(t, reg, "GET", p+"?model=a:b", "")
+}

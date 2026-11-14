@@ -1,0 +1,30 @@
+file 2001-04-01_ct_<u>__q__x_y.md
+| ---
+| threadId: <tid>
+| title: "ct <u> _q__x  y"
+| createdAt: <ts>
+| updatedAt: <ts>
+| model: unknown
+| messageCount: 3
+| ---
+| 
+| ## User (<local 08:30>)
+| 
+| hello there
+| 
+| ## Assistant (<local 08:31>)
+| 
+| first
+| second
+| 
+turn threadId: <turn>
+turn messageCount: 2
+turn | 
+turn | ## User (<time>)
+turn | 
+turn | ct-b54-turn
+turn | 
+turn | ## Assistant (<time>)
+turn | 
+turn | b54 reply
+turn | 

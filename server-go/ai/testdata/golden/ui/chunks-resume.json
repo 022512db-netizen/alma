@@ -1,0 +1,230 @@
+{
+  "snapshots": [
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "approval-requested",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "signature": "zz"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "approval-responded",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "approved": true,
+            "signature": "zz"
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "z": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "approved": true,
+            "signature": "zz"
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "z": 1
+            }
+          },
+          "output": "sunny"
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "approved": true,
+            "signature": "zz"
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "z": 1
+            }
+          },
+          "output": "sunny"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "approved": true,
+            "signature": "zz"
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "z": 1
+            }
+          },
+          "output": "sunny"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Sunny",
+          "state": "streaming"
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "metadata": {
+        "a": {
+          "b": 1,
+          "c": 2
+        }
+      },
+      "parts": [
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "tool-weather",
+          "toolCallId": "c1",
+          "state": "output-available",
+          "input": {
+            "city": "Oslo"
+          },
+          "approval": {
+            "id": "ap9",
+            "approved": true,
+            "signature": "zz"
+          },
+          "providerExecuted": true,
+          "callProviderMetadata": {
+            "p": {
+              "z": 1
+            }
+          },
+          "output": "sunny"
+        },
+        {
+          "type": "step-start"
+        },
+        {
+          "type": "text",
+          "text": "Sunny",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "readErrors": []
+}

@@ -1,0 +1,20 @@
+relay off: false stopped <nil>
+register: {"t":"register","tokenHash":"TH","name":"team:NAME","key":"ct-team-relay-token","proto":3}
+connected: true true true <nil>
+ping: hres id="q1" 200 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=50 content-type=application/json; charset=utf-8] | body {"ok":true,"team":"TEAM","version":1} | hend
+invite: hres id="q2" 200 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* cache-control=no-store content-length=3493 content-type=text/html; charset=utf-8] | body sha256=91adcc8b8ced29e26d9ef95e565b67a76e5cd776873fc97cd4e89d54353b0fa0 | hend
+options: hres id="q3" 204 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=*] | body  | hend
+me unauthorized: hres id="q4" 401 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=24 content-type=application/json; charset=utf-8] | body {"error":"Unauthorized"} | hend
+join no code: hres id="q5" 400 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=25 content-type=application/json; charset=utf-8] | body {"error":"code required"} | hend
+catch-all: hres id="q6" 404 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=21 content-type=application/json; charset=utf-8] | body {"error":"Not found"} | hend
+join: hres id="q7" 200 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=314 content-type=application/json; charset=utf-8] Relay Member true
+me: hres id="q8" 200 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=247 content-type=application/json; charset=utf-8]
+policy: hres id="q9" 200 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=105 content-type=application/json; charset=utf-8] | body {"policy":{"mode":"on_mention","topics":[],"rate":{"perMember":null,"perChannel":null},"updatedAt":null}} | hend
+wopen: map[id:w1 t:wopened]
+ws first: wmsg kind=4 team_members_changed team=true
+ws second: wmsg kind=4 team_hello team=true
+wopen bad token: map[code:1006 id:w2 reason: t:wclose]
+revoked: map[code:4001 id:w1 reason:revoked t:wclose]
+me revoked: hres id="q10" 401 [access-control-allow-headers=Authorization, Content-Type access-control-allow-methods=GET, POST, OPTIONS access-control-allow-origin=* content-length=24 content-type=application/json; charset=utf-8] | body {"error":"Unauthorized"} | hend
+relay off closed: 1000
+stopped: false <nil> <nil>

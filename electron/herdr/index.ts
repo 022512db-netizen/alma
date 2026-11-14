@@ -32,7 +32,7 @@ import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
-import { HerdrMutes } from './mutes';
+import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -909,6 +909,7 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
 }
 
 let service: HerdrService | null = null;
+let serviceOptions: HerdrOptions | null = null;
 
 /** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
 /**
@@ -953,6 +954,124 @@ function clampInt(raw: unknown, fallback: number, lo: number, hi: number): numbe
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 }
 
+/**
+ * POST /api/herdr/rpc after its method checks: the call, its answer (status
+ * and body), and what runs once that answer is sent. Shared with the Go
+ * server's bridge (go-b33-bridge.ts), so the two cannot drift.
+ */
+async function herdrPhoneCall(svc: HerdrService, method: string, params: unknown): Promise<{ status: number; body: unknown; after?: () => void }> {
+    try {
+        // agent.wait and prompt --wait can block for minutes; the phone's
+        // own timeout decides.
+        const result = await svc.call(method, params ?? {}, 10 * 60_000);
+        return {
+            status: 200,
+            body: { result: result ?? null },
+            after: () => {
+                if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
+                // Typed into a pane someone is watching: show the echo now, not at the next tick.
+                if (INPUT_METHODS.has(method)) nudgeScreens((params as { pane_id?: unknown } | null | undefined)?.pane_id);
+            },
+        };
+    } catch (err) {
+        const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+        return { status: e.code === 'herdr_unavailable' ? 502 : 200, body: { error: { code: e.code, message: e.message } } };
+    }
+}
+
+/** go-bridge(b33): the Go server's POST /api/herdr/rpc, after Go checked the method. */
+export async function herdrPhoneRpcForGo(method: string, params: unknown): Promise<{ status: number; body: unknown; after?: () => void } | null> {
+    if (!service) return null;
+    return herdrPhoneCall(service, method, params);
+}
+
+/**
+ * go-bridge(b62): the folder of a pane, for the Go server's commands and
+ * files routes; null before the herdr routes are registered.
+ */
+export function herdrPaneCwdForGo(pane: string): { cwd: string | null } | null {
+    if (!service) return null;
+    return { cwd: service.cwdOf(pane) };
+}
+
+/**
+ * go-bridge(b83): which session file the agent in a pane writes, for the Go
+ * GET /api/herdr/chat and /api/herdr/subagent (finding it needs the hub's
+ * snapshot, which is Node's). Null before the herdr routes are registered.
+ */
+export function herdrTranscriptForGo(pane: string): { error: string } | { path: string; format: string; sessionId: string } | null {
+    if (!service) return null;
+    const found = service.transcriptFor(pane);
+    if ('error' in found) return { error: found.error };
+    return { path: found.transcript.path, format: found.transcript.format, sessionId: found.sessionId };
+}
+
+/**
+ * go-bridge(b77): the mute list the Go server wrote; false before the herdr
+ * routes are registered (the service reads the file when it starts).
+ */
+export function herdrMutesForGo(list: HerdrMuteList): boolean {
+    if (!service) return false;
+    service.mutes.replace(list);
+    return true;
+}
+
+/**
+ * go-bridge(b88): the herdr service state the Go server's info, workspaces,
+ * live-activity, task, follow, answer and restart-agent routes read and
+ * change (server-go/PLAN.md "B88"): the hub (online, snapshot, call, kick),
+ * the followed chats, the Live Activity registration and the conversation
+ * options. Go runs the routes' logic. Null before the herdr routes are
+ * registered.
+ */
+export function herdrB88ForGo() {
+    const svc = service;
+    const options = serviceOptions;
+    if (!svc || !options) return null;
+    return {
+        online: () => svc.hub.isOnline(),
+        whyOffline: () => svc.hub.whyOffline() ?? null,
+        host: () => macDisplayName(),
+        snapshot: () => svc.hub.currentSnapshot(),
+        followed: () => svc.watches.all().map(w => w.paneId),
+        call: (method: string, params: unknown, timeoutMs?: number) => svc.call(method, params, timeoutMs),
+        kick: () => svc.hub.kick(),
+        watch: (w: Omit<HerdrTaskWatch, 'stops' | 'startedAt' | 'activeAt' | 'stalled'>) => svc.watches.watch(w),
+        unwatch: (pane: string) => svc.watches.unwatch(pane),
+        /** Whether chats are followed at all (onTaskStopped), and who follows for `thread`. */
+        follows: () => !!options.onTaskStopped,
+        followerOf: (thread: string) => (options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null),
+        turnAttachments: options.turnAttachments ?? null,
+        registerActivity: (token: string, environment: 'development' | 'production') => {
+            svc.activity.register({ token, environment }, svc.hub.currentSnapshot());
+            svc.nameActivityTurns(svc.hub.currentSnapshot());
+        },
+        unregisterActivity: (token: string | undefined) => svc.activity.unregister(token),
+        /** Herdr Core's setup (B100): null in a session without one. */
+        setup: svc.setup
+            ? {
+                  state: () => svc.setup!.state(),
+                  install: async () => (await svc.setup!.install()) && (await svc.waitOnline()),
+                  start: () => svc.ensureOnline(),
+              }
+            : null,
+        /** This computer's windows for open-url (B100), front first; null without the screen helper. */
+        windows: async () => {
+            const { computerUseManager } = await import('../tools/computerUseManager');
+            return computerUseManager.isAvailable() ? (await computerUseManager.screenWindows({ icons: false, thumb_width: 0 })).windows : null;
+        },
+        /** open-url's page in this computer's Chrome (B100): null when the Chrome Relay is not connected. */
+        chromeOpen: async (url: string): Promise<{ tabId: unknown } | null> => {
+            const { chromeRelayManager } = await import('../tools/chromeRelayManager');
+            if (!chromeRelayManager.isConnected()) return null;
+            const { openChromeTab } = await import('../chrome-live');
+            return { tabId: await openChromeTab(chromeRelayManager, url) };
+        },
+    };
+}
+
+export type HerdrB88Ops = NonNullable<ReturnType<typeof herdrB88ForGo>>;
+
 /** The agent for a new chat when the request names none; a failing setting read means Claude Code. */
 export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): TaskAgent {
     try {
@@ -965,6 +1084,7 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
+    serviceOptions = options;
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: macDisplayName() };
@@ -1029,18 +1149,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!phoneMayCall(method)) {
             return res.status(403).json({ error: { code: 'forbidden', message: `${method} is not available from the phone` } });
         }
-        try {
-            // agent.wait and prompt --wait can block for minutes; the phone's
-            // own timeout decides.
-            const result = await svc.call(method, req.body?.params ?? {}, 10 * 60_000);
-            res.json({ result: result ?? null });
-            if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
-            // Typed into a pane someone is watching: show the echo now, not at the next tick.
-            if (INPUT_METHODS.has(method)) nudgeScreens(req.body?.params?.pane_id);
-        } catch (err) {
-            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
-            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
-        }
+        const out = await herdrPhoneCall(svc, method, req.body?.params);
+        res.status(out.status).json(out.body);
+        out.after?.();
     });
 
     // A link from a conversation on this computer, opened here for someone

@@ -1,0 +1,710 @@
+{
+  "parts": [
+    {
+      "type": "start"
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "tool-input-start",
+      "id": "call_1",
+      "toolName": "dyn",
+      "dynamic": true
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "{\"a"
+    },
+    {
+      "type": "tool-input-delta",
+      "id": "call_1",
+      "delta": "\":1}"
+    },
+    {
+      "type": "tool-input-end",
+      "id": "call_1"
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1",
+      "toolName": "dyn",
+      "input": {
+        "a": 1
+      },
+      "dynamic": true
+    },
+    {
+      "type": "tool-result",
+      "toolCallId": "call_1",
+      "toolName": "dyn",
+      "input": {
+        "a": 1
+      },
+      "output": {
+        "ok": true
+      },
+      "dynamic": true
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "start-step",
+      "request": {},
+      "warnings": []
+    },
+    {
+      "type": "text-start",
+      "id": "0"
+    },
+    {
+      "type": "text-delta",
+      "id": "0",
+      "text": "fin"
+    },
+    {
+      "type": "text-end",
+      "id": "0"
+    },
+    {
+      "type": "finish-step",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "providerMetadata": {
+        "openai": {}
+      },
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "finish",
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "totalUsage": {
+        "inputTokens": 30,
+        "inputTokenDetails": {
+          "noCacheTokens": 30,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 13,
+        "outputTokenDetails": {
+          "textTokens": 13,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 43
+      }
+    }
+  ],
+  "steps": [
+    {
+      "callId": "call-test",
+      "stepNumber": 0,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call_1",
+          "toolName": "dyn",
+          "input": {
+            "a": 1
+          },
+          "dynamic": true
+        },
+        {
+          "type": "tool-result",
+          "toolCallId": "call_1",
+          "toolName": "dyn",
+          "input": {
+            "a": 1
+          },
+          "output": {
+            "ok": true
+          },
+          "dynamic": true
+        }
+      ],
+      "finishReason": "tool-calls",
+      "rawFinishReason": "tool_calls",
+      "usage": {
+        "inputTokens": 20,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 8,
+        "outputTokenDetails": {
+          "textTokens": 8,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 28,
+        "raw": {
+          "prompt_tokens": 20,
+          "completion_tokens": 8,
+          "total_tokens": 28
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-t",
+        "timestamp": "2024-03-25T09:06:39.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call_1",
+                "toolName": "dyn",
+                "input": {
+                  "a": 1
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call_1",
+                "toolName": "dyn",
+                "output": {
+                  "type": "json",
+                  "value": {
+                    "ok": true
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    },
+    {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "fin"
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "fin"
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  ],
+  "errors": [],
+  "end": {
+    "callId": "call-test",
+    "toolsContext": {},
+    "stepNumber": 1,
+    "model": {
+      "provider": "openai.chat",
+      "modelId": "gpt-4o"
+    },
+    "runtimeContext": {},
+    "finishReason": "stop",
+    "rawFinishReason": "stop",
+    "usage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "totalUsage": {
+      "inputTokens": 30,
+      "inputTokenDetails": {
+        "noCacheTokens": 30,
+        "cacheReadTokens": 0
+      },
+      "outputTokens": 13,
+      "outputTokenDetails": {
+        "textTokens": 13,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 43
+    },
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "dynamic": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "output": {
+          "ok": true
+        },
+        "dynamic": true
+      },
+      {
+        "type": "text",
+        "text": "fin"
+      }
+    ],
+    "text": "fin",
+    "reasoning": [],
+    "files": [],
+    "sources": [],
+    "toolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "dynamic": true
+      }
+    ],
+    "staticToolCalls": [],
+    "dynamicToolCalls": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "dynamic": true
+      }
+    ],
+    "toolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "output": {
+          "ok": true
+        },
+        "dynamic": true
+      }
+    ],
+    "staticToolResults": [],
+    "dynamicToolResults": [
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "dyn",
+        "input": {
+          "a": 1
+        },
+        "output": {
+          "ok": true
+        },
+        "dynamic": true
+      }
+    ],
+    "responseMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "dyn",
+            "input": {
+              "a": 1
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": [
+          {
+            "type": "tool-result",
+            "toolCallId": "call_1",
+            "toolName": "dyn",
+            "output": {
+              "type": "json",
+              "value": {
+                "ok": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "fin"
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "request": {},
+    "response": {
+      "id": "chatcmpl-2",
+      "timestamp": "2024-03-25T09:06:38.000Z",
+      "modelId": "gpt-4o-2024-08-06",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "fin"
+            }
+          ]
+        }
+      ]
+    },
+    "providerMetadata": {
+      "openai": {}
+    },
+    "steps": [
+      {
+        "callId": "call-test",
+        "stepNumber": 0,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "tool-call",
+            "toolCallId": "call_1",
+            "toolName": "dyn",
+            "input": {
+              "a": 1
+            },
+            "dynamic": true
+          },
+          {
+            "type": "tool-result",
+            "toolCallId": "call_1",
+            "toolName": "dyn",
+            "input": {
+              "a": 1
+            },
+            "output": {
+              "ok": true
+            },
+            "dynamic": true
+          }
+        ],
+        "finishReason": "tool-calls",
+        "rawFinishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "inputTokenDetails": {
+            "noCacheTokens": 20,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 8,
+          "outputTokenDetails": {
+            "textTokens": 8,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 28,
+          "raw": {
+            "prompt_tokens": 20,
+            "completion_tokens": 8,
+            "total_tokens": 28
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-t",
+          "timestamp": "2024-03-25T09:06:39.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool-call",
+                  "toolCallId": "call_1",
+                  "toolName": "dyn",
+                  "input": {
+                    "a": 1
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": [
+                {
+                  "type": "tool-result",
+                  "toolCallId": "call_1",
+                  "toolName": "dyn",
+                  "output": {
+                    "type": "json",
+                    "value": {
+                      "ok": true
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      },
+      {
+        "callId": "call-test",
+        "stepNumber": 1,
+        "model": {
+          "provider": "openai.chat",
+          "modelId": "gpt-4o"
+        },
+        "runtimeContext": {},
+        "toolsContext": {},
+        "content": [
+          {
+            "type": "text",
+            "text": "fin"
+          }
+        ],
+        "finishReason": "stop",
+        "rawFinishReason": "stop",
+        "usage": {
+          "inputTokens": 10,
+          "inputTokenDetails": {
+            "noCacheTokens": 10,
+            "cacheReadTokens": 0
+          },
+          "outputTokens": 5,
+          "outputTokenDetails": {
+            "textTokens": 5,
+            "reasoningTokens": 0
+          },
+          "totalTokens": 15,
+          "raw": {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15
+          }
+        },
+        "warnings": [],
+        "request": {},
+        "response": {
+          "id": "chatcmpl-2",
+          "timestamp": "2024-03-25T09:06:38.000Z",
+          "modelId": "gpt-4o-2024-08-06",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "fin"
+                }
+              ]
+            }
+          ]
+        },
+        "providerMetadata": {
+          "openai": {}
+        }
+      }
+    ],
+    "finalStep": {
+      "callId": "call-test",
+      "stepNumber": 1,
+      "model": {
+        "provider": "openai.chat",
+        "modelId": "gpt-4o"
+      },
+      "runtimeContext": {},
+      "toolsContext": {},
+      "content": [
+        {
+          "type": "text",
+          "text": "fin"
+        }
+      ],
+      "finishReason": "stop",
+      "rawFinishReason": "stop",
+      "usage": {
+        "inputTokens": 10,
+        "inputTokenDetails": {
+          "noCacheTokens": 10,
+          "cacheReadTokens": 0
+        },
+        "outputTokens": 5,
+        "outputTokenDetails": {
+          "textTokens": 5,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 15,
+        "raw": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15
+        }
+      },
+      "warnings": [],
+      "request": {},
+      "response": {
+        "id": "chatcmpl-2",
+        "timestamp": "2024-03-25T09:06:38.000Z",
+        "modelId": "gpt-4o-2024-08-06",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "fin"
+              }
+            ]
+          }
+        ]
+      },
+      "providerMetadata": {
+        "openai": {}
+      }
+    }
+  },
+  "text": "fin",
+  "requests": [
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"arguments\":\"{\\\"a\\\":1}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"{\\\"ok\\\":true}\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"dyn\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

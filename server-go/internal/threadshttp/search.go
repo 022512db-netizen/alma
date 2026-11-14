@@ -1,0 +1,511 @@
+package threadshttp
+
+// GET /api/search/threads: server.ts searchThreads over
+// databaseService.searchThreads (database-sqlite.ts), read-only.
+//
+// The query's tokens go to the same FTS5 MATCH and the title LIKE that Node
+// runs, in one read transaction, and the result is built from the rows as
+// Node builds it. A query with CJK text defers: Node segments it with
+// jieba-wasm, which this port does not carry. So does a query or excerpt
+// whose JS toLowerCase differs from a per-rune lowercase (İ, Σ).
+
+import (
+	"database/sql"
+	"math"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// SearchGroup is the kill-switch name of GET /api/search/threads.
+const SearchGroup = "search"
+
+func registerSearch(r *router.Registry, s *Service) {
+	r.Handle(http.MethodGet, "/api/search/threads", SearchGroup, false, s.search)
+}
+
+// cjk is tokenizer.ts CJK_REGEX.
+var cjk = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
+
+// jsLower is String.prototype.toLowerCase for text without İ (U+0130,
+// which lowercases to two code points) or Σ (U+03A3, context-dependent);
+// ok is false for those.
+func jsLower(s string) (string, bool) {
+	if strings.ContainsAny(s, "İΣ") {
+		return "", false
+	}
+	return strings.Map(unicode.ToLower, s), true
+}
+
+// jsParseInt is Number.parseInt(s, 10) (NaN when there is no digit).
+func jsParseInt(s string) float64 {
+	s = strings.TrimLeftFunc(s, jsonx.IsJSSpace)
+	neg := false
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	n, digits := 0.0, 0
+	for ; digits < len(s) && s[digits] >= '0' && s[digits] <= '9'; digits++ {
+		n = n*10 + float64(s[digits]-'0')
+	}
+	if digits == 0 {
+		return math.NaN()
+	}
+	if neg {
+		return -n
+	}
+	return n
+}
+
+// splitJSSpace is s.split(/\s+/).filter(Boolean).
+func splitJSSpace(s string) []string {
+	return strings.FieldsFunc(s, jsonx.IsJSSpace)
+}
+
+// messageText is extractTextFromMessageObject: the text parts joined.
+func messageText(m any) string {
+	o, ok := jsonx.AsObject(m)
+	if !ok {
+		return ""
+	}
+	segs, ok := o.Val("parts").([]any)
+	if !ok {
+		if segs, ok = o.Val("content").([]any); !ok {
+			return ""
+		}
+	}
+	var out []string
+	for _, p := range segs {
+		po, ok := jsonx.AsObject(p)
+		if !ok || po.Val("type") != "text" {
+			continue
+		}
+		if t, ok := po.Val("text").(string); ok && t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func indexU16(h, n []uint16) int {
+	for i := 0; i+len(n) <= len(h); i++ {
+		match := true
+		for j := range n {
+			if h[i+j] != n[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
+}
+
+// sliceU16 is flat.slice(a, b). A cut through a surrogate pair leaves a
+// lone half, which Node's res.json (wellFormedJsonStringify) writes as
+// U+FFFD, as utf16.Decode does here.
+func sliceU16(u []uint16, a, b int) string {
+	return string(utf16.Decode(u[a:b]))
+}
+
+// hitSnippet is database-sqlite.ts searchHitSnippet(text, query) (before
+// 60, after 140); ok=false defers.
+func hitSnippet(text, query string) (string, bool) {
+	const before, after = 60, 140
+	flat := strings.TrimFunc(strings.Join(splitJSSpaceKeep(text), " "), jsonx.IsJSSpace)
+	lower, ok := jsLower(flat)
+	if !ok {
+		return "", false
+	}
+	q := jsonx.TrimJS(query)
+	terms := append([]string{q}, splitJSSpaceAll(q)...)
+	fu := utf16.Encode([]rune(flat))
+	lu := utf16.Encode([]rune(lower))
+	if len(fu) != len(lu) {
+		return "", false
+	}
+	at := -1
+	for _, term := range terms {
+		lt, ok := jsLower(term)
+		if !ok {
+			return "", false
+		}
+		if lt == "" {
+			continue
+		}
+		if at = indexU16(lu, utf16.Encode([]rune(lt))); at >= 0 {
+			break
+		}
+	}
+	if at < 0 {
+		if len(fu) > before+after {
+			return sliceU16(fu, 0, before+after) + "…", true
+		}
+		return flat, true
+	}
+	start := max(0, at-before)
+	end := min(len(fu), at+after)
+	s := sliceU16(fu, start, end)
+	if start > 0 {
+		s = "…" + s
+	}
+	if end < len(fu) {
+		s += "…"
+	}
+	return s, true
+}
+
+// splitJSSpaceKeep is text.split(/\s+/) keeping the empty ends, so that
+// joining with " " is text.replace(/\s+/g, ' ').
+func splitJSSpaceKeep(s string) []string {
+	var out []string
+	cur := strings.Builder{}
+	inSpace := false
+	for _, r := range s {
+		if jsonx.IsJSSpace(r) {
+			if !inSpace {
+				out = append(out, cur.String())
+				cur.Reset()
+				inSpace = true
+			}
+			continue
+		}
+		inSpace = false
+		cur.WriteRune(r)
+	}
+	return append(out, cur.String())
+}
+
+// splitJSSpaceAll is q.split(/\s+/) (q is trimmed, so no empty ends unless
+// q is empty: [""]).
+func splitJSSpaceAll(q string) []string {
+	if q == "" {
+		return []string{""}
+	}
+	return splitJSSpace(q)
+}
+
+type searchResult struct {
+	obj        *jsonx.Object
+	matchCount int
+	updatedMs  int64
+}
+
+func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db, err := s.db()
+	if err != nil {
+		return err
+	}
+	q, ok := query(r)
+	if !ok {
+		return errDefer
+	}
+	keyword := jsonx.TrimJS(q["q"])
+	if keyword == "" {
+		httpx.Error(w, r, http.StatusBadRequest, `Query parameter "q" is required`)
+		return nil
+	}
+	limit := 20.0
+	if v := q["limit"]; v != "" {
+		if n := jsParseInt(v); !math.IsNaN(n) && !math.IsInf(n, 0) {
+			limit = n
+		}
+	}
+	limit = math.Max(1, math.Min(50, limit))
+	workspaceID, scoped := q["workspaceId"], q["workspaceId"] != ""
+	metadataOnly := q["metadataOnly"] == "1"
+	hitCount := 0.0
+	if n := jsParseInt(q["hits"]); !math.IsNaN(n) {
+		hitCount = math.Max(0, math.Min(5, n))
+	}
+	const contextSize, maxPerThread = 3, 50
+
+	if cjk.MatchString(keyword) {
+		return errDefer // tokenizeForSearch segments CJK with jieba
+	}
+	lowerQuery, ok := jsLower(keyword)
+	if !ok {
+		return errDefer
+	}
+	var quoted []string
+	for _, t := range splitJSSpace(keyword) {
+		quoted = append(quoted, `"`+strings.ReplaceAll(t, `"`, `""`)+`"`)
+	}
+	ftsQuery := strings.Join(quoted, " ")
+
+	var results []searchResult
+	err = readTx(r.Context(), db, func(tx *sql.Tx) error {
+		var order []string
+		matches := map[string][]string{}
+		seen := map[string]map[string]bool{}
+		add := func(tid any) (string, bool) {
+			id, ok := tid.(string)
+			if !ok {
+				return "", false
+			}
+			if _, has := matches[id]; !has {
+				matches[id] = []string{}
+				seen[id] = map[string]bool{}
+				order = append(order, id)
+			}
+			return id, true
+		}
+
+		ftsSQL := `
+            SELECT thread_id, message_id
+            FROM messages_fts
+            WHERE messages_fts MATCH ?`
+		args := []any{ftsQuery}
+		if scoped {
+			ftsSQL += ` AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)`
+			args = append(args, workspaceID)
+		}
+		ftsSQL += `
+            ORDER BY rank
+            LIMIT 1000
+        `
+		rows, err := tx.Query(ftsSQL, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var tid, mid any
+			if err := rows.Scan(&tid, &mid); err != nil {
+				rows.Close()
+				return err
+			}
+			id, ok := add(tid)
+			m, ok2 := mid.(string)
+			if !ok || !ok2 {
+				rows.Close()
+				return errDefer
+			}
+			if !seen[id][m] {
+				seen[id][m] = true
+				matches[id] = append(matches[id], m)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		titleSQL := `
+            SELECT id FROM chat_threads
+            WHERE LOWER(title) LIKE ?`
+		args = []any{"%" + lowerQuery + "%"}
+		if scoped {
+			titleSQL += ` AND workspace_id = ?`
+			args = append(args, workspaceID)
+		}
+		titleSQL += `
+            LIMIT 100
+        `
+		rows, err = tx.Query(titleSQL, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var tid any
+			if err := rows.Scan(&tid); err != nil {
+				rows.Close()
+				return err
+			}
+			if _, ok := add(tid); !ok {
+				rows.Close()
+				return errDefer
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		for _, threadID := range order {
+			matched := matches[threadID]
+			t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+			if err != nil {
+				return err
+			}
+			if t == nil {
+				continue
+			}
+			if scoped && t.Val("workspaceId") != workspaceID {
+				continue
+			}
+			messages := []any{}
+			if !metadataOnly {
+				if messages, err = messagesTable.All(tx, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID); err != nil {
+					return err
+				}
+				if len(messages) == 0 && len(matched) == 0 {
+					continue
+				}
+			}
+			isMatched := seen[threadID]
+			included := map[int]bool{}
+		outer:
+			for i, m := range messages {
+				id, _ := m.(*jsonx.Object).Val("id").(string)
+				if !isMatched[id] {
+					continue
+				}
+				for j := max(0, i-contextSize); j <= min(len(messages)-1, i+contextSize); j++ {
+					included[j] = true
+					if len(included) >= maxPerThread {
+						break outer
+					}
+				}
+			}
+			if len(included) == 0 && len(messages) > 0 {
+				for i := 0; i < min(3, len(messages)); i++ {
+					included[i] = true
+				}
+			}
+			idx := make([]int, 0, len(included))
+			for i := range included {
+				idx = append(idx, i)
+			}
+			sort.Ints(idx)
+			subset := make([]any, 0, len(idx))
+			for _, i := range idx {
+				subset = append(subset, messages[i])
+			}
+
+			var wsName any
+			if wsID := t.Val("workspaceId"); jsonx.Truthy(wsID) {
+				var name any
+				switch err := tx.QueryRow(`SELECT "name" FROM "workspaces" WHERE "id" = ?`, wsID).Scan(&name); err {
+				case nil:
+					switch x := name.(type) {
+					case string:
+						wsName = x
+					case int64:
+						wsName = float64(x)
+					case float64:
+						wsName = x
+					case nil:
+					default:
+						return errDefer
+					}
+				case sql.ErrNoRows:
+				default:
+					return err
+				}
+			}
+			updatedAt, ok := t.Val("updatedAt").(string)
+			if !ok || !strictISO.MatchString(updatedAt) {
+				return errDefer // new Date(updatedAt) in the sort
+			}
+			ut, err := time.Parse("2006-01-02T15:04:05.000Z", updatedAt)
+			if err != nil {
+				return errDefer
+			}
+
+			o := jsonx.NewObject()
+			o.Set("id", t.Val("id"))
+			o.Set("title", t.Val("title"))
+			o.Set("workspaceId", t.Val("workspaceId"))
+			o.Set("workspaceName", wsName)
+			o.Set("model", t.Val("model"))
+			o.Set("isGenerating", jsonx.Truthy(t.Val("isGenerating")))
+			o.Set("createdAt", t.Val("createdAt"))
+			o.Set("updatedAt", updatedAt)
+			mc := max(1, len(matched))
+			o.Set("matchCount", float64(mc))
+			o.Set("messages", subset)
+			if hitCount > 0 {
+				ids := matched[:min(len(matched), int(hitCount))]
+				hits, err := searchHits(tx, ids, keyword)
+				if err != nil {
+					return err
+				}
+				o.Set("hits", hits)
+			}
+			results = append(results, searchResult{obj: o, matchCount: mc, updatedMs: ut.UnixMilli()})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].matchCount != results[j].matchCount {
+			return results[i].matchCount > results[j].matchCount
+		}
+		return results[i].updatedMs > results[j].updatedMs
+	})
+	out := []any{}
+	for i := 0; i < len(results) && i < int(limit); i++ {
+		out = append(out, results[i].obj)
+	}
+	httpx.JSON(w, r, http.StatusOK, out)
+	return nil
+}
+
+// searchHits is database-sqlite.ts searchHits.
+func searchHits(tx *sql.Tx, ids []string, query string) ([]any, error) {
+	hits := []any{}
+	for _, mid := range ids {
+		var raw any
+		switch err := tx.QueryRow(`SELECT message FROM chat_messages WHERE id = ?`, mid).Scan(&raw); err {
+		case nil:
+		case sql.ErrNoRows:
+			continue
+		default:
+			return nil, err
+		}
+		if raw == nil {
+			continue
+		}
+		msg, ok := raw.(string)
+		if !ok {
+			return nil, errDefer
+		}
+		if msg == "" {
+			continue
+		}
+		parsed, err := jsonx.Parse([]byte(msg))
+		if err != nil {
+			continue // extractTextFromMessageJson's catch: ''
+		}
+		text := messageText(parsed)
+		if text == "" {
+			continue
+		}
+		id := mid
+		if i := strings.Index(mid, "--"); i >= 0 {
+			id = mid[i+2:]
+		}
+		role := "unknown"
+		if o, ok := jsonx.AsObject(parsed); ok {
+			if s, ok := o.Val("id").(string); ok && s != "" {
+				id = s
+			}
+			if s, ok := o.Val("role").(string); ok {
+				role = s
+			}
+		}
+		snippet, ok := hitSnippet(text, query)
+		if !ok {
+			return nil, errDefer
+		}
+		h := jsonx.NewObject()
+		h.Set("messageId", id)
+		h.Set("role", role)
+		h.Set("snippet", snippet)
+		hits = append(hits, h)
+	}
+	return hits, nil
+}

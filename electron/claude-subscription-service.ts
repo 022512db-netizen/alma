@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { networkFetch } from './network';
 import { findClaudeBinary } from './claude-cli-model';
+import { authEndpoint, authTesting, type GoBridgePost } from './auth-endpoint';
 
 const execFileAsync = promisify(execFile);
 
@@ -261,6 +262,9 @@ class ClaudeSubscriptionService {
     private claimedCliVersion: string = CONFIG.CLI_VERSION_FLOOR;
     private cliVersionProbedAt = 0;
     private cliVersionProbe: Promise<void> | null = null;
+    // go-bridge(claude-subscription): when set, the Go server owns the token
+    // file, the refresh and the model cache (server-go/PLAN.md "B16").
+    private goPost: GoBridgePost | null = null;
 
     constructor() {
         this.tokenFilePath = this.getTokenFilePath();
@@ -275,6 +279,19 @@ class ClaudeSubscriptionService {
      * max(installed `claude --version`, CONFIG.CLI_VERSION_FLOOR) — never older
      * than the floor, never newer than a genuine release on this machine.
      */
+    /** Hand the token store to the Go server (ALMA_GO_CLAUDE_SUB_URL). */
+    useGoServer(post: GoBridgePost): void {
+        this.goPost = post;
+        this.cachedTokens = null;
+        this.modelsCache = null;
+    }
+
+    private async goCall<T>(op: string, extra?: Record<string, unknown>): Promise<T> {
+        const res = await this.goPost!({ op, ...extra });
+        if (res && typeof res.error === 'string') throw new ClaudeSubscriptionServiceError(res.error);
+        return res?.value as T;
+    }
+
     getClaimedCliVersion(): string {
         return this.claimedCliVersion;
     }
@@ -372,6 +389,7 @@ class ClaudeSubscriptionService {
 
     /** Get account UUID from stored tokens (returns empty string if not authenticated yet). */
     async getAccountUuid(): Promise<string> {
+        if (this.goPost) return this.goCall('getAccountUuid');
         const tokens = this.cachedTokens || (await this.getStoredTokens());
         return tokens?.account_uuid || '';
     }
@@ -647,7 +665,7 @@ class ClaudeSubscriptionService {
         // Token exchange uses JSON body (as per opencode implementation)
         // User-Agent is critical - Anthropic validates this and rejects non-matching requests
         // Use networkFetch to respect proxy settings
-        const response = await networkFetch(CONFIG.API_URLS.TOKEN, {
+        const response = await networkFetch(authEndpoint(CONFIG.API_URLS.TOKEN), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -698,6 +716,7 @@ class ClaudeSubscriptionService {
      * Exactly matches opencode-anthropic-auth implementation
      */
     async refreshTokens(): Promise<ClaudeOAuthTokens> {
+        if (this.goPost) return this.goCall('refreshTokens');
         const currentTokens = await this.getStoredTokens();
         if (!currentTokens || !currentTokens.refresh_token) {
             throw new ClaudeSubscriptionServiceError('No refresh token available. Please re-authenticate.');
@@ -708,7 +727,7 @@ class ClaudeSubscriptionService {
         // Token refresh uses JSON body (as per opencode implementation)
         // User-Agent is critical - Anthropic validates this and rejects non-matching requests
         // Use networkFetch to respect proxy settings
-        const response = await networkFetch(CONFIG.API_URLS.TOKEN, {
+        const response = await networkFetch(authEndpoint(CONFIG.API_URLS.TOKEN), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -758,6 +777,7 @@ class ClaudeSubscriptionService {
      * Get valid access token, refreshing if necessary
      */
     async getAccessToken(): Promise<string> {
+        if (this.goPost) return this.goCall('getAccessToken');
         // Check cache first
         if (this.cachedTokens) {
             const now = Date.now();
@@ -799,6 +819,10 @@ class ClaudeSubscriptionService {
      * Save tokens securely
      */
     private async saveTokens(tokens: ClaudeOAuthTokens): Promise<void> {
+        if (this.goPost) {
+            await this.goCall('saveTokens', { tokens });
+            return;
+        }
         try {
             const data = JSON.stringify(tokens);
 
@@ -848,6 +872,7 @@ class ClaudeSubscriptionService {
      * Check if user is authenticated
      */
     async isAuthenticated(): Promise<boolean> {
+        if (this.goPost) return this.goCall('isAuthenticated');
         try {
             const tokens = await this.getStoredTokens();
             return tokens !== null;
@@ -860,6 +885,7 @@ class ClaudeSubscriptionService {
      * Check if token is valid (not expired)
      */
     async isTokenValid(): Promise<boolean> {
+        if (this.goPost) return this.goCall('isTokenValid');
         try {
             const tokens = await this.getStoredTokens();
             if (!tokens) return false;
@@ -876,6 +902,11 @@ class ClaudeSubscriptionService {
      * Logout - clear stored tokens
      */
     async logout(): Promise<void> {
+        if (this.goPost) {
+            this.pendingCodeVerifier = null;
+            await this.goCall('logout');
+            return;
+        }
         try {
             this.cachedTokens = null;
             this.pendingCodeVerifier = null;
@@ -913,7 +944,7 @@ class ClaudeSubscriptionService {
             }
         };
 
-        if (process.platform === 'darwin') {
+        if (process.platform === 'darwin' && !authTesting()) {
             try {
                 const { stdout } = await execFileAsync('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { timeout: 5_000 });
                 const creds = parse(stdout.trim());
@@ -963,9 +994,10 @@ class ClaudeSubscriptionService {
      * Requires user:profile scope.
      */
     async getUserProfile(): Promise<{ email?: string; name?: string }> {
+        if (this.goPost) return this.goCall('getUserProfile');
         try {
             const headers = await this.buildOAuthHeaders();
-            const resp = await networkFetch('https://api.anthropic.com/api/oauth/profile', { headers });
+            const resp = await networkFetch(authEndpoint('https://api.anthropic.com/api/oauth/profile'), { headers });
 
             if (!resp.ok) {
                 const errText = await resp.text().catch(() => '');
@@ -1008,6 +1040,7 @@ class ClaudeSubscriptionService {
      * Returns five_hour and seven_day utilization percentages.
      */
     async getUsageQuota(): Promise<ClaudeUsageQuota> {
+        if (this.goPost) return this.goCall('getUsageQuota');
         try {
             const { token, subscriptionType } = await this.getAccountAccessToken();
             const headers: Record<string, string> = {
@@ -1016,7 +1049,7 @@ class ClaudeSubscriptionService {
                 'anthropic-beta': 'oauth-2025-04-20',
                 'user-agent': this.getUserAgent(),
             };
-            let resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
+            let resp = await networkFetch(authEndpoint('https://api.anthropic.com/api/oauth/usage'), { headers });
 
             // The usage endpoint has a short per-account rate-limit window that
             // concurrent Claude Code sessions easily exhaust; honor retry-after once.
@@ -1025,7 +1058,7 @@ class ClaudeSubscriptionService {
                 if (Number.isFinite(retryAfter) && retryAfter > 0 && retryAfter <= 60) {
                     console.log(`[ClaudeSubscription] Usage endpoint rate limited, retrying in ${retryAfter}s`);
                     await new Promise(resolve => setTimeout(resolve, (retryAfter + 1) * 1000));
-                    resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
+                    resp = await networkFetch(authEndpoint('https://api.anthropic.com/api/oauth/usage'), { headers });
                 }
             }
 
@@ -1179,6 +1212,7 @@ class ClaudeSubscriptionService {
      * network error, non-200) so the UI never ends up empty.
      */
     async fetchAvailableModels(opts?: { force?: boolean }): Promise<ClaudeModel[]> {
+        if (this.goPost) return this.goCall('fetchAvailableModels', { force: !!opts?.force });
         if (!opts?.force && this.modelsCache && Date.now() - this.modelsCache.fetchedAt < ClaudeSubscriptionService.MODELS_CACHE_TTL_MS) {
             return this.modelsCache.models;
         }
@@ -1192,7 +1226,7 @@ class ClaudeSubscriptionService {
                 const url = new URL(`${CONFIG.API_URLS.API_BASE}/v1/models`);
                 url.searchParams.set('limit', '1000');
                 if (afterId) url.searchParams.set('after_id', afterId);
-                const resp = await networkFetch(url.toString(), { headers });
+                const resp = await networkFetch(authEndpoint(url.toString()), { headers });
                 if (!resp.ok) {
                     const errText = await resp.text().catch(() => '');
                     console.error('[ClaudeSubscription] /v1/models failed:', resp.status, errText.slice(0, 200));
