@@ -288,6 +288,26 @@ func (a *App) ux28RaiseHand(id, why string) {
 	it.onAction = func() { a.navigate(id) }
 }
 
+// ux28Banner is the open thread's snooze, when it is opened while
+// snoozed (from the Snoozed pill): until when, and Wake now.
+func (a *App) ux28Banner(c *ui.Context, p *theme.Palette, id string) {
+	t := a.threadByID(id)
+	if t == nil {
+		return
+	}
+	now := time.Now()
+	if !ux28Snoozed(t, now) {
+		return
+	}
+	cvBanner(c, p, "cvb-snooze", sbIClock, func() {
+		ui.Text(c, i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(ux28Until(t), now))).
+			FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if cvBannerAction(c, p, "cvb-snooze-wake", i18n.T("sidebar.snooze.wake", "Wake now")) {
+			a.ux28Unsnooze(id, true)
+		}
+	})
+}
+
 // ux28List is the snoozed threads, soonest wake first, as the sidebar's
 // last scan found them.
 func (a *App) ux28List() []*api.Thread {

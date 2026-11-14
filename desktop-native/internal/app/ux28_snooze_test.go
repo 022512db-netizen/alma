@@ -138,6 +138,15 @@ func TestUx28SnoozeUI(t *testing.T) {
 	if !tt.HasText("Second thread") {
 		t.Fatalf("pill list lacks the thread: %v", tt.Texts())
 	}
+	tt.Advance(6 * time.Second) // the Snoozed toast leaves, so only the banner says it
+	frames()
+	if err := tt.Click("Second thread"); err != nil { // opens it, still snoozed
+		t.Fatal(err)
+	}
+	frames()
+	if a.current != "t2" || !tt.HasText("Snoozed until "+ux28When(ux28Until(a.threadByID("t2")), time.Now())) {
+		t.Fatalf("open snoozed thread: current %q, texts %v", a.current, tt.Texts())
+	}
 	if err := tt.Click("Wake now"); err != nil {
 		t.Fatalf("Wake now: %v", err)
 	}

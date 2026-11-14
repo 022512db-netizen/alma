@@ -128,6 +128,7 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 		}
 		a.cvRecipeBanner(c, p, id, t)
 		a.cvSuggestionBanner(c, p, id, t)
+		a.ux28Banner(c, p, id) // ux28_snooze.go: Snoozed until … · Wake now
 	})
 }
 
