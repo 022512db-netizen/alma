@@ -11,7 +11,10 @@ import "github.com/egoist/mygo/ui"
 //     browser (thread.previous / thread.next), beside Ctrl+Tab;
 //   - ⌘⇧M opens the composer's model menu (modelPicker.toggle);
 //   - ⌘Z, with no text field focused, takes back the last delete while
-//     its toast still offers Undo (thread.undo).
+//     its toast still offers Undo (thread.undo);
+//   - in the composer, ⌥↑ with the caret at the start edits the last
+//     queued message (thread.editQueuedMessage), and ⌘⇧↩ steers the first
+//     into the running reply (thread.steerQueuedMessage).
 func (a *App) ux15Shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
 		if a.pal.open {
@@ -49,4 +52,29 @@ func (a *App) ux15Undoable() *ux7Group {
 		}
 	}
 	return nil
+}
+
+// ux15QueueKey takes the composer's keys for the queued messages.
+func (a *App) ux15QueueKey(key string, k ui.TextKey) bool {
+	q := a.cmp.queue[key]
+	if len(q) == 0 {
+		return false
+	}
+	switch {
+	case k.Key == ui.KeyUp && k.Mods == ui.Alt:
+		if st, en := k.Selection(); st != 0 || en != 0 {
+			return false
+		}
+		m := q[len(q)-1]
+		a.cmp.editID, a.cmp.editText = m.id, m.content
+	case k.Key == ui.KeyEnter && k.Mods == ui.Cmd|ui.Shift:
+		if !a.generating[key] {
+			return false
+		}
+		a.cmpSteer(key, q[0].id)
+	default:
+		return false
+	}
+	a.update(func() {})
+	return true
 }

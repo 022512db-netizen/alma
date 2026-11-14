@@ -133,6 +133,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if a.stashListKey(k, key) { // the open stash list (composer_stash.go)
 					return true
 				}
+				if a.ux15QueueKey(key, k) { // ⌥↑ edits, ⌘⇧↩ steers a queued message (ux15_keys.go)
+					return true
+				}
 				st, en := k.Selection()
 				if s, ok := cmpHistory.Step(key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
 					k.SetText(s)

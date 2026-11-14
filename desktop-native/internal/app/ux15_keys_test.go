@@ -79,3 +79,48 @@ func TestUx15Keys(t *testing.T) {
 		t.Fatal("the toast still offers Undo")
 	}
 }
+
+// ⌥↑ in the composer, at its start, edits the last queued message.
+func TestUx15EditQueued(t *testing.T) {
+	a, _ := liveApp()
+	a.defaultModel = "p:m"
+	id := a.current
+	a.handleEvent(ev("message_added", mustMsg("m1", "user", "hello", 0)))
+	tt := ui.NewTester(a.View, 1100, 760)
+	a.cmp.queue[id] = []*cmpQueued{{id: "q1", content: "first"}, {id: "q2", content: "second"}}
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	// The composer has the focus as the thread opens, its caret at the start.
+	tt.Key(ui.Alt, ui.KeyUp)
+	tt.Frame()
+	if a.cmp.editID != "q2" || a.cmp.editText != "second" {
+		t.Fatalf("⌥↑: editing %q %q", a.cmp.editID, a.cmp.editText)
+	}
+	tt.Frame()
+	tt.Type("!") // into the row's field
+	tt.Frame()
+	if a.cmp.editText != "second!" || a.draft[id] != "" {
+		t.Fatalf("typed into the edit %q, the draft %q", a.cmp.editText, a.draft[id])
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.cmp.editID != "" {
+		t.Fatal("Escape kept the edit")
+	}
+	// Away from the start, the key is the text's.
+	if err := tt.Click("hello"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("hi") // goes to the composer (ux13_typefocus.go)
+	tt.Frame()
+	if a.draft[id] != "hi" {
+		t.Fatalf("draft %q", a.draft[id])
+	}
+	tt.Key(ui.Alt, ui.KeyUp)
+	tt.Frame()
+	if a.cmp.editID != "" {
+		t.Fatal("⌥↑ away from the start edited a queued message")
+	}
+}

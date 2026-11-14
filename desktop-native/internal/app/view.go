@@ -139,6 +139,8 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.pmwEscape(): // the macOS more-menu window (pmw_popup.go)
 		case a.pal.open:
 			a.closePalette()
+		case a.cmp.editID != "": // a queued message's edit (composer_queue.go)
+			a.cmp.editID, a.cmp.editText = "", ""
 		case a.armedDelete != "":
 			a.armedDelete = ""
 		case a.menu != nil:
