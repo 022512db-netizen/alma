@@ -564,16 +564,6 @@ func (a *App) setFavorite(id string, fav bool) {
 	}()
 }
 
-func (a *App) deleteThread(id string) {
-	a.removeThread(id)
-	c := a.client
-	go func() {
-		if err := c.DeleteThread(a.ctx, id); err != nil {
-			a.update(func() { a.showError(err.Error()); a.fetchThreads() })
-		}
-	}()
-}
-
 func (a *App) setThreadModel(id, model string) {
 	if id == "" {
 		a.draftModel = model

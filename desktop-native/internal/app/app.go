@@ -84,6 +84,7 @@ type App struct {
 
 	n1  n1State  // origin/main renderer catch-up (n1_*.go)
 	ux2 ux2State // persistent drafts (ux2_*.go)
+	ux7 ux7State // undoable deletes (ux7_undo.go)
 	ux3 ux3State // ⌘1–9 thread jumps (ux3_jump.go)
 	ux4 ux4State // the Reconnecting… pill (ux4_conn.go)
 
@@ -217,6 +218,9 @@ func (a *App) SetBackendError(err error) { a.backendErr = err.Error() }
 
 // Close stops background work.
 func (a *App) Close() {
+	if a.rc.parent == nil {
+		a.ux7Flush() // deletes still waiting out their Undo (ux7_undo.go)
+	}
 	a.cancel()
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
