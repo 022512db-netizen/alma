@@ -184,6 +184,15 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 						case k.Key == ui.KeyUp && k.Mods == 0:
 							a.cmp.modelHi = max(a.cmp.modelHi-1, 0)
 							a.cmp.modelKbd = true
+						case (k.Key == ui.KeyDown || k.Key == ui.KeyUp) && k.Mods == ui.Cmd|ui.Shift:
+							// ⌘⇧↓ / ⌘⇧↑: the next or previous provider's first model
+							// (T3Code's modelPicker.nextProvider / previousProvider).
+							d := 1
+							if k.Key == ui.KeyUp {
+								d = -1
+							}
+							a.cmp.modelHi = cmpModelSectionStep(items, sel, a.cmp.modelHi, d)
+							a.cmp.modelKbd = true
 						case k.Key == ui.KeyEnter:
 							if a.cmp.modelHi < len(sel) {
 								a.cmpPickModel(key, items[sel[a.cmp.modelHi]].m.Key())
@@ -356,4 +365,38 @@ func cmpCapIcons(c *ui.Context, p *theme.Palette, caps api.CmpCaps) {
 			ui.Text(c, l).FontSize(9 * s).FontWeight(500).LineHeight(1.25).TextColor(fg).Tooltip(fmt.Sprintf("%d tokens", n))
 		}
 	})
+}
+
+// cmpModelSectionStep is the highlight on the first model of the section
+// (Favorites, then each provider) d sections from the one holding hi, an
+// index into sel; it stays at the first or last section.
+func cmpModelSectionStep(items []cmpModelItem, sel []int, hi, d int) int {
+	if len(sel) == 0 {
+		return 0
+	}
+	group := make([]int, len(sel)) // each selectable row's section
+	g, j := -1, 0
+	for i, it := range items {
+		if it.m == nil {
+			g++
+			continue
+		}
+		if j < len(sel) && sel[j] == i {
+			group[j] = g
+			j++
+		}
+	}
+	want := group[min(max(hi, 0), len(sel)-1)] + d
+	if want < group[0] {
+		want = group[0]
+	}
+	if last := group[len(sel)-1]; want > last {
+		want = last
+	}
+	for j, gj := range group {
+		if gj == want {
+			return j
+		}
+	}
+	return hi
 }
