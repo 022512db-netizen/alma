@@ -63,6 +63,13 @@ func TestUx15Keys(t *testing.T) {
 		t.Fatal("⌘⇧M again did not close it")
 	}
 
+	tt.Key(ui.Cmd, ui.KeyU)
+	frames()
+	if !a.settingsOpen || a.settingsTab != "usage" {
+		t.Fatalf("⌘U: settings open=%v tab=%q", a.settingsOpen, a.settingsTab)
+	}
+	a.settingsOpen = false
+
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	frames()
 	if ft := a.threadByID(a.current); ft == nil || !ft.IsFavorited {

@@ -1842,6 +1842,10 @@
                 "label": "在编辑器中打开",
                 "description": "在编辑器中打开当前对话的工作区"
             },
+            "openUsage": {
+                "label": "打开用量",
+                "description": "打开设置中的用量页：Token 与花费"
+            },
             "workspacePicker": {
                 "label": "选择项目",
                 "description": "打开输入框的项目选择器"

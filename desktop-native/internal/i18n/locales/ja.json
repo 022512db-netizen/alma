@@ -1739,6 +1739,10 @@
                 "label": "エディタで開く",
                 "description": "チャットのワークスペースをエディタで開く"
             },
+            "openUsage": {
+                "label": "使用量を開く",
+                "description": "設定の使用量ページを開きます：トークンとコスト"
+            },
             "workspacePicker": {
                 "label": "プロジェクトを選択",
                 "description": "入力欄のプロジェクト選択を開きます"

@@ -1844,6 +1844,10 @@
                 "label": "Open in Editor",
                 "description": "Open the chat's workspace in your editor"
             },
+            "openUsage": {
+                "label": "Open Usage",
+                "description": "Open Settings at Usage: tokens and cost"
+            },
             "workspacePicker": {
                 "label": "Select Project",
                 "description": "Open the composer's project picker"

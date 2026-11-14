@@ -21,6 +21,7 @@ import (
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
+//   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
 //   - ⌘⌥C copies the open thread's reference (thread.copyReference;
@@ -65,6 +66,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "openInEditor") {
 		a.ux17OpenEditor() // ux17_editor.go
+	}
+	if !a.pal.open && a.palKey(c, "openUsage") {
+		a.openSettingsTab("usage", "")
 	}
 	if !a.pal.open && a.palKey(c, "workspacePicker") {
 		a.ux17ToggleWorkspace()
