@@ -142,12 +142,9 @@ func (s *settingsWindow) netSNumber(c *ui.Context, p *theme.Palette, path, label
 		if t == "" {
 			return 0, false
 		}
-		// parseInt: the leading integer.
-		end := 0
-		for end < len(t) && (t[end] >= '0' && t[end] <= '9' || end == 0 && (t[0] == '-' || t[0] == '+')) {
-			end++
-		}
-		n, err := strconv.ParseInt(t[:end], 10, 64)
+		// A whole integer: "8080.5", "1e3" or "80abc" is no number here,
+		// where parseInt would take 8080, 1 or 80 without a word.
+		n, err := strconv.ParseInt(t, 10, 64)
 		if err != nil {
 			return 0, false
 		}
