@@ -788,7 +788,7 @@ func (a *App) cmpCompact(key string) {
 // cmpPayload is the generate_response / steer_generation body with the
 // composer's selections (Chat.tsx sendMessage).
 func (a *App) cmpPayload(key string, parts []api.Part, meta map[string]any) map[string]any {
-	m := a.cmpModel(a.pickModel())
+	m := a.cmpModel(a.pickModelFor(key))
 	tools := a.cmpTools(key)
 	var toolsAPI any = []string{cmpAuto}
 	mcp := a.cmp.mcp[key]
@@ -804,7 +804,7 @@ func (a *App) cmpPayload(key string, parts []api.Part, meta map[string]any) map[
 		"threadId":            key,
 		"tools":               toolsAPI,
 		"enabledMCPServerIds": mcp,
-		"model":               a.pickModel(),
+		"model":               a.pickModelFor(key),
 		"userMessage":         map[string]any{"role": "user", "parts": parts},
 		"userMessageMetadata": meta,
 		"fromQuickChat":       a.qwQuickChat(),
@@ -1037,7 +1037,7 @@ func (a *App) cmpQueueMove(key, dragID, overID string, after bool) {
 // cmpFlush is sendQueuedMessages: every queued row as one turn.
 func (a *App) cmpFlush(key string) {
 	q := a.cmp.queue[key]
-	if len(q) == 0 || a.pickModel() == "" || a.socket == nil {
+	if len(q) == 0 || a.pickModelFor(key) == "" || a.socket == nil {
 		return
 	}
 	delete(a.cmp.queue, key)
@@ -1066,7 +1066,7 @@ func (a *App) cmpSteer(key, id string) {
 			idx = i
 		}
 	}
-	if idx < 0 || a.pickModel() == "" {
+	if idx < 0 || a.pickModelFor(key) == "" {
 		return
 	}
 	row := q[idx]
@@ -1099,21 +1099,24 @@ func (a *App) cmpSendNow(key string) {
 }
 
 // cmpTurnFinished runs on a real generating→false transition (never a
-// reset sync, postmortem/012): the queue flushes 100ms later, or on the
-// next visit when the thread is not open.
+// reset sync, postmortem/012): the queue flushes 100ms later — in the
+// background too, as T3Code's, so a queued follow-up never waits for a
+// visit. Only a thread whose messages were never loaded waits for one.
 func (a *App) cmpTurnFinished(threadID string) {
 	if !a.cmp.ready || len(a.cmp.queue[threadID]) == 0 {
 		return
 	}
-	if threadID != a.current {
+	if ts := a.states[threadID]; threadID != a.current && (ts == nil || ts.data == nil) {
 		a.cmp.flushEntry[threadID] = true
 		return
 	}
 	time.AfterFunc(100*time.Millisecond, func() {
 		a.update(func() {
-			if !a.generating[threadID] && threadID == a.current {
-				a.cmpFlush(threadID)
+			ts := a.states[threadID]
+			if a.generating[threadID] || ts == nil || ts.data == nil {
+				return
 			}
+			a.cmpFlush(threadID)
 		})
 	})
 }

@@ -9,7 +9,10 @@ const n1NewChatDraftKey = "alma.newChat.draft"
 // n1NewChatDraftLoad returns the home composer's text, read back from the
 // prefs the first time the home composer is built.
 func (a *App) n1NewChatDraftLoad(key, text string) string {
-	if key != "" || a.n1.draftLoaded {
+	if key != "" {
+		return a.uxDraftLoad(key, text)
+	}
+	if a.n1.draftLoaded {
 		return text
 	}
 	a.n1.draftLoaded = true
@@ -25,7 +28,11 @@ func (a *App) n1NewChatDraftLoad(key, text string) string {
 // Mid-submit the composer is emptied for the hand-off, so nothing is
 // written until the thread exists (or the submit failed and restored it).
 func (a *App) n1NewChatDraftSave(key, text string) {
-	if key != "" || !a.n1.draftLoaded || a.cmp.submitting || text == a.n1.draftSaved {
+	if key != "" {
+		a.uxDraftSave(key, text)
+		return
+	}
+	if !a.n1.draftLoaded || a.cmp.submitting || text == a.n1.draftSaved {
 		return
 	}
 	a.n1.draftSaved = text

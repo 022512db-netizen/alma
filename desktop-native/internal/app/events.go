@@ -375,12 +375,17 @@ func (a *App) createAndSend(text string) {
 	}()
 }
 
-func (a *App) pickModel() string {
-	if a.current != "" {
-		if ts := a.states[a.current]; ts != nil && ts.data != nil && ts.data.Model != "" {
+func (a *App) pickModel() string { return a.pickModelFor(a.current) }
+
+// pickModelFor is the model a message to threadID goes out with — the
+// thread's own, so a queue flushed in the background never borrows the
+// open thread's model.
+func (a *App) pickModelFor(threadID string) string {
+	if threadID != "" {
+		if ts := a.states[threadID]; ts != nil && ts.data != nil && ts.data.Model != "" {
 			return ts.data.Model
 		}
-		if t := a.threadByID(a.current); t != nil && t.Model != "" {
+		if t := a.threadByID(threadID); t != nil && t.Model != "" {
 			return t.Model
 		}
 	}

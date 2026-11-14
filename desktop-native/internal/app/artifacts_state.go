@@ -145,6 +145,7 @@ func (a *App) artS() *artState {
 var (
 	artPrefsMu   sync.Mutex
 	artPrefsData map[string]json.RawMessage
+	artPrefsFrom string // the path artPrefsData was read from
 )
 
 // artPrefsPath is where the native app keeps what Electron keeps in
@@ -161,11 +162,14 @@ func artPrefsPath() string {
 }
 
 func artPrefsLoad() map[string]json.RawMessage {
-	if artPrefsData != nil {
+	p := artPrefsPath()
+	if artPrefsData != nil && p == artPrefsFrom {
 		return artPrefsData
 	}
-	artPrefsData = map[string]json.RawMessage{}
-	if p := artPrefsPath(); p != "" {
+	// First use, or ALMA_NATIVE_PREFS now names another file (a test's own
+	// temp file): what was cached belonged to the old one.
+	artPrefsData, artPrefsFrom = map[string]json.RawMessage{}, p
+	if p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			_ = json.Unmarshal(b, &artPrefsData)
 		}
@@ -198,6 +202,9 @@ func artPrefSet(key string, v any) {
 	go func() {
 		artPrefsMu.Lock()
 		defer artPrefsMu.Unlock()
+		if artPrefsPath() != p {
+			return // the prefs moved on (a finished test's temp file)
+		}
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, all, 0o644)
 	}()

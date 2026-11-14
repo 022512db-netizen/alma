@@ -1,0 +1,107 @@
+//go:build e2e
+
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// TestE2EUx2: a message queued behind a running turn goes out when the
+// turn ends even while another thread is open, and a thread's unsent text
+// is still in its composer after a restart.
+func TestE2EUx2(t *testing.T) {
+	base := os.Getenv("ALMA_E2E_URL")
+	if base == "" {
+		t.Skip("ALMA_E2E_URL not set")
+	}
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	uxDraftPersist = true // the unit tests' init turns it off
+	defer func() { uxDraftPersist = false }()
+	llm := slowLLMN(t, 10)
+	put := func(method, path string, body any) {
+		b, _ := json.Marshal(body)
+		r, _ := http.NewRequest(method, base+path, bytes.NewReader(b))
+		r.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	put("POST", "/api/providers", map[string]any{"id": "slow", "name": "Slow", "type": "custom", "apiKey": "x", "baseURL": llm,
+		"enabled": true, "models": []string{"slow-1"}, "apiFormat": "openai-chat"})
+	put("PUT", "/api/settings", map[string]any{"chat": map[string]any{"defaultModel": "slow:slow-1"},
+		"onboarding": map[string]any{"dismissed": true, "permissionsDismissed": true}})
+
+	start := func() (*App, *pump, *ui.Tester) {
+		p := &pump{ch: make(chan func(), 4096)}
+		a := New()
+		a.post = p.post
+		tt := ui.NewTester(a.View, 1280, 820)
+		tt.SetScale(2)
+		a.Connect(base)
+		p.until(t, "connect", 20*time.Second, tt, func() bool { return a.connected && a.threadsReady && len(a.models) > 0 })
+		return a, p, tt
+	}
+	userTexts := func(a *App, id string) []string {
+		var out []string
+		if ts := a.states[id]; ts != nil && ts.data != nil {
+			for i := range ts.data.Messages {
+				if m := &ts.data.Messages[i]; m.Role() == "user" {
+					out = append(out, strings.TrimSpace(messageText(m)))
+				}
+			}
+		}
+		return out
+	}
+
+	a, p, tt := start()
+	a.send("first")
+	p.until(t, "streaming", 30*time.Second, tt, func() bool { return a.current != "" && a.generating[a.current] })
+	id := a.current
+	a.cmpEnqueue(id, "and then this", nil)
+	a.navigate("") // away to a new chat while the turn runs
+	p.until(t, "queued sent in the background", 40*time.Second, tt, func() bool {
+		u := userTexts(a, id)
+		return len(u) == 2 && u[1] == "and then this"
+	})
+	if a.current != "" {
+		t.Fatalf("the flush opened the thread: current %q", a.current)
+	}
+	p.until(t, "second turn done", 40*time.Second, tt, func() bool { return !a.generating[id] })
+
+	// An unsent thought in the thread, then a restart.
+	a.navigate(id)
+	p.until(t, "thread open", 10*time.Second, tt, func() bool { return a.current == id })
+	tt.Frame()
+	shot(t, tt, "ux2-before-type")
+	tt.Type("half a thought")
+	tt.Frame()
+	if a.draft[id] != "half a thought" {
+		t.Fatalf("typed %q", a.draft[id])
+	}
+	for end := time.Now().Add(time.Second); time.Now().Before(end); { // past the 300ms write
+		tt.Frame()
+		time.Sleep(20 * time.Millisecond)
+	}
+	a.Close()
+	artPrefsMu.Lock()
+	artPrefsData = nil // a new process reads the file
+	artPrefsMu.Unlock()
+
+	a2, p2, tt2 := start()
+	defer a2.Close()
+	a2.navigate(id)
+	p2.until(t, "draft back", 10*time.Second, tt2, func() bool { return a2.current == id && a2.draft[id] == "half a thought" })
+	tt2.Frame()
+	shot(t, tt2, "ux2-draft-restored")
+}

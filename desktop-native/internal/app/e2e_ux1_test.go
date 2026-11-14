@@ -19,7 +19,10 @@ import (
 
 // slowLLM streams one word every 200ms for a minute: a turn long enough
 // to stop.
-func slowLLM(t *testing.T) string {
+func slowLLM(t *testing.T) string { return slowLLMN(t, 300) }
+
+// slowLLMN streams n words, one every 200ms.
+func slowLLMN(t *testing.T, n int) string {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +34,7 @@ func slowLLM(t *testing.T) string {
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
-		for i := 0; i < 300; i++ {
+		for i := 0; i < n; i++ {
 			select {
 			case <-r.Context().Done():
 				return
@@ -40,6 +43,8 @@ func slowLLM(t *testing.T) string {
 			fmt.Fprintf(w, "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"slow-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"word%d \"},\"finish_reason\":null}]}\n\n", i)
 			fl.Flush()
 		}
+		fmt.Fprint(w, "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"slow-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		fl.Flush()
 	})
 	srv := &http.Server{Handler: mux}
 	go srv.Serve(ln)

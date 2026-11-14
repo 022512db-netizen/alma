@@ -1,0 +1,114 @@
+package app
+
+import (
+	"sort"
+	"sync"
+	"time"
+)
+
+// Every thread's unsent text survives a restart, as T3Code's per-thread
+// drafts: kept in one prefs entry, written 300ms after the last edit,
+// dropped when sent or emptied. The oldest go past uxDraftCap.
+
+const (
+	uxDraftsKey = "alma.threadDrafts"
+	uxDraftCap  = 200
+)
+
+var (
+	uxDraftDebounce = 300 * time.Millisecond
+	uxDraftPersist  = true // off in unit tests: every App there starts clean
+)
+
+type uxDraft struct {
+	Text string `json:"text"`
+	At   int64  `json:"at"`
+}
+
+type uxDraftStore struct {
+	mu     sync.Mutex
+	loaded bool
+	all    map[string]uxDraft
+	seen   map[string]bool // keys whose saved draft was offered to the composer
+	timer  *time.Timer
+}
+
+func (a *App) uxDrafts() *uxDraftStore {
+	d := &a.ux2.drafts
+	if !d.loaded {
+		d.loaded = true
+		d.all = map[string]uxDraft{}
+		d.seen = map[string]bool{}
+		if uxDraftPersist {
+			_ = artPrefGet(uxDraftsKey, &d.all)
+		}
+		if d.all == nil {
+			d.all = map[string]uxDraft{}
+		}
+	}
+	return d
+}
+
+// uxDraftLoad gives a thread's composer its saved text the first time it
+// is built this session.
+func (a *App) uxDraftLoad(key, text string) string {
+	d := a.uxDrafts()
+	if d.seen[key] {
+		return text
+	}
+	d.seen[key] = true
+	if text == "" {
+		if v, ok := d.all[key]; ok {
+			return v.Text
+		}
+	}
+	return text
+}
+
+// uxDraftSave records the thread's text when it changed; the prefs file
+// is written once the typing pauses.
+func (a *App) uxDraftSave(key, text string) {
+	d := a.uxDrafts()
+	if !d.seen[key] || a.cmp.submitting || a.cmp.editID != "" {
+		return
+	}
+	if v, ok := d.all[key]; ok && v.Text == text || !ok && text == "" {
+		return
+	}
+	if text == "" {
+		delete(d.all, key)
+	} else {
+		d.all[key] = uxDraft{Text: text, At: time.Now().UnixMilli()}
+	}
+	if !uxDraftPersist {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	snap := uxDraftTrim(d.all)
+	d.timer = time.AfterFunc(uxDraftDebounce, func() { artPrefSet(uxDraftsKey, snap) })
+}
+
+// uxDraftTrim copies the drafts, the newest uxDraftCap of them.
+func uxDraftTrim(all map[string]uxDraft) map[string]uxDraft {
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return all[keys[i]].At > all[keys[j]].At })
+	out := make(map[string]uxDraft, min(len(keys), uxDraftCap))
+	for i, k := range keys {
+		if i == uxDraftCap {
+			break
+		}
+		out[k] = all[k]
+	}
+	return out
+}
+
+type ux2State struct {
+	drafts uxDraftStore
+}
