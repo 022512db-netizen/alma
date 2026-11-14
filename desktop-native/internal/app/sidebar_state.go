@@ -327,6 +327,7 @@ func (a *App) sbFetchThreads() {
 			}
 			a.threads = live
 			a.threadsReady = true
+			a.ux25SettleLoaded() // ux25_autosettle.go
 		})
 	}()
 }

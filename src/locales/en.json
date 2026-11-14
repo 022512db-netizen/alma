@@ -1305,6 +1305,12 @@
             "autoCollapseReasoningDesc": "When enabled, AI thinking process (e.g., DeepSeek-R1 <think> blocks) will be collapsed by default to keep the chat interface clean.",
             "historyRetentionDays": "History Retention Days",
             "historyRetentionDaysDesc": "Chat records older than the specified days will be automatically deleted (1-365 days)",
+            "autoSettle": {
+                "title": "Mark inactive threads Done",
+                "description": "Inbox threads with no activity for a while move to Done.",
+                "off": "Off",
+                "days": "After %d days"
+            },
             "autoCompact": {
                 "title": "Auto Compact",
                 "enable": "Enable Auto Compact",

@@ -1303,6 +1303,12 @@
             "autoCollapseReasoningDesc": "启用后，在生成回复时将默认折叠 AI 的思考过程（如 DeepSeek-R1 的 <think> 标签内容），让聊天界面更整洁。",
             "historyRetentionDays": "历史记录保留天数",
             "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)",
+            "autoSettle": {
+                "title": "闲置会话标为完成",
+                "description": "收件箱里一段时间没有动静的会话会移到“完成”。",
+                "off": "关闭",
+                "days": "%d 天后"
+            },
             "autoCompact": {
                 "title": "自动压缩",
                 "enable": "启用自动压缩",

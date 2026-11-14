@@ -105,6 +105,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 		chatRadioCard(c.Key("skills"), p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
 		a.chatSound(c.Key("sound"), p)
 		a.chatAutoCompact(c.Key("compact"), p)
+		a.ux25AutoSettleCard(c.Key("auto-settle"), p) // ux25_autosettle.go
 
 		// Hashline Edit Mode: Card className="p-4".
 		a2Card("settings-chat-hashline-edit", c.Key("hashline"), p, func() { // a2_anchor.go

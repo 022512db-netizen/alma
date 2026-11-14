@@ -161,6 +161,8 @@ type App struct {
 	// ux17SettledFrom is the status each thread ⌘⇧S marked Done had
 	// (ux17_settle.go).
 	ux17SettledFrom map[string]string
+	// ux25SettleTimer is set once the hourly auto-settle pass is running.
+	ux25SettleTimer bool
 
 	gb1 gb1State // analytics: the route last pageviewed, the loading watchdog (gb1_analytics.go)
 
@@ -341,6 +343,7 @@ func (a *App) fetchThreads() {
 			}
 			a.threads = live
 			a.threadsReady = true
+			a.ux25SettleLoaded() // ux25_autosettle.go
 			for _, t := range ts {
 				if t.IsGenerating {
 					a.generating[t.ID] = true
