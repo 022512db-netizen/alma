@@ -203,6 +203,13 @@
         "continueTurn": "続ける",
         "retryTurn": "再試行",
         "checkApiKey": "API キーを確認",
+        "stash": {
+            "title": "一時保存",
+            "close": "一時保存を閉じる",
+            "restore": "一時保存したメッセージを戻す",
+            "delete": "一時保存したメッセージを削除",
+            "emptyHint": "一時保存はまだありません。入力欄に書いて {{key}} を押すと一時保存できます。"
+        },
         "continueTurnMessage": "続けて",
         "loadSlow": "会話を読み込んでいます…",
         "loadFailed": "この会話を読み込めませんでした",
@@ -1689,6 +1696,10 @@
             "goForward": {
                 "label": "進む",
                 "description": "履歴の次のページへ進む"
+            },
+            "stashPrompt": {
+                "label": "メッセージを一時保存",
+                "description": "書きかけのメッセージを脇に置く、または呼び戻す"
             },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",

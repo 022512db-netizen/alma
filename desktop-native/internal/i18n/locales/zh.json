@@ -203,6 +203,13 @@
         "continueTurn": "继续",
         "retryTurn": "重试",
         "checkApiKey": "检查 API Key",
+        "stash": {
+            "title": "暂存",
+            "close": "收起暂存",
+            "restore": "取回暂存的消息",
+            "delete": "删除暂存的消息",
+            "emptyHint": "暂存是空的。输入框里有内容时按 {{key}} 即可暂存。"
+        },
         "continueTurnMessage": "继续",
         "loadSlow": "对话仍在加载…",
         "loadFailed": "无法加载这个对话",
@@ -1792,6 +1799,10 @@
             "goForward": {
                 "label": "前进",
                 "description": "前往历史中的下一页"
+            },
+            "stashPrompt": {
+                "label": "暂存消息",
+                "description": "把正在写的消息先放到一边，或把它取回来"
             },
             "quickChat": {
                 "label": "快捷对话",

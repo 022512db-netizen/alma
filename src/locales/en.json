@@ -203,6 +203,13 @@
         "continueTurn": "Continue",
         "retryTurn": "Retry",
         "checkApiKey": "Check API key",
+        "stash": {
+            "title": "Stash",
+            "close": "Close stash",
+            "restore": "Restore stashed message",
+            "delete": "Delete stashed message",
+            "emptyHint": "Nothing stashed yet. Press {{key}} with a message in the box to stash it."
+        },
         "continueTurnMessage": "Continue",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",
@@ -1794,6 +1801,10 @@
             "goForward": {
                 "label": "Forward",
                 "description": "Go to the next page in history"
+            },
+            "stashPrompt": {
+                "label": "Stash Message",
+                "description": "Put the message being written aside, or bring it back"
             },
             "quickChat": {
                 "label": "Quick Chat",

@@ -39,6 +39,7 @@ var kbSConfigs = []kbSConfig{
 	{"previousThread", "previousThread", "Previous Thread", "Switch to the previous chat thread", "Ctrl+Shift+Tab", "Ctrl+Shift+Tab"},
 	{"goBack", "goBack", "Back", "Return to the previous page in history", "Cmd+[", "Ctrl+["},
 	{"goForward", "goForward", "Forward", "Go to the next page in history", "Cmd+]", "Ctrl+]"},
+	{"stashPrompt", "stashPrompt", "Stash Message", "Put the message being written aside, or bring it back", "Cmd+S", "Ctrl+S"},
 }
 
 func (k kbSConfig) def() string {

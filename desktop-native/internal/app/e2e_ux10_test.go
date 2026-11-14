@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -128,4 +129,38 @@ func TestE2EUx10ModelError(t *testing.T) {
 	})
 	settle(500 * time.Millisecond)
 	shot(t, tt, "ux10-3-retried")
+
+	// The stash: Cmd+S puts a half-written message aside.
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a.stash = stashState{loaded: true}
+	a.draft[id] = "Draft about the deploy plan"
+	settle(200 * time.Millisecond)
+	tt.Key(ui.Super, ui.KeyS)
+	settle(300 * time.Millisecond)
+	if a.draft[id] != "" || len(a.stash.entries) != 1 {
+		t.Fatalf("Cmd+S: draft %q, %d stashed", a.draft[id], len(a.stash.entries))
+	}
+	shot(t, tt, "ux10-4-stash-tab")
+	a.draft[id] = "Another thought"
+	settle(200 * time.Millisecond)
+	tt.Key(ui.Super, ui.KeyS)
+	settle(200 * time.Millisecond)
+	tt.Key(ui.Super, ui.KeyS) // empty box, two entries: the list
+	settle(300 * time.Millisecond)
+	if !a.stash.open {
+		t.Fatal("Cmd+S on an empty box did not open the list")
+	}
+	shot(t, tt, "ux10-5-stash-list")
+	tt.SetDark(true)
+	settle(300 * time.Millisecond)
+	shot(t, tt, "ux10-6-stash-list-dark")
+	tt.SetDark(false)
+	if err := tt.Click("Restore stashed message: Draft about the deploy plan"); err != nil {
+		t.Fatal(err)
+	}
+	settle(300 * time.Millisecond)
+	if a.draft[id] != "Draft about the deploy plan" || a.stash.open || len(a.stash.entries) != 1 {
+		t.Fatalf("restore: draft %q open=%v %d left", a.draft[id], a.stash.open, len(a.stash.entries))
+	}
+	shot(t, tt, "ux10-7-restored")
 }

@@ -42,6 +42,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if !home {
 		a.cmpQueuePanel(c, p, key)
 	}
+	if !a.qwQuickChat() {
+		a.cmpStashBar(c, p, key, &text) // composer_stash.go: Cmd+S puts a message aside
+	}
 
 	a.cvGoalLoop(c, p, home) // chatview_indicators.go
 	if !home {
@@ -124,6 +127,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					return false
 				}
 				if a.spTextKey(k) { // toggleWhisper over the editor's paste (speech.go)
+					return true
+				}
+				if a.stashListKey(k, key) { // the open stash list (composer_stash.go)
 					return true
 				}
 				st, en := k.Selection()
