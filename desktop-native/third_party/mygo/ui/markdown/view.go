@@ -120,6 +120,14 @@ type Options struct {
 	// the runes [Start, End) of text show as Build makes them, in place,
 	// keeping the formatting of the rest (an inline translation).
 	Replace func(d *parser.Document, i int, text string) (Replacement, bool)
+	// Highlight, when set, is asked of each paragraph, heading and cell
+	// (block i, whose text reads text) as it is built: the runs it returns,
+	// in order and not overlapping, draw on their backgrounds (find in
+	// page). It comes before Replace.
+	Highlight func(d *parser.Document, i int, text string) []Highlight
+	// Highlighted, when set, is told of the element of each paragraph
+	// Highlight marked, once built: to scroll a match into view.
+	Highlighted func(c *ui.Context, i int, el ui.Element)
 
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
 	Reveal *Reveal
@@ -545,6 +553,11 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 	st.prefix = nil
 	var rep Replacement
 	replaced := false
+	var hs []Highlight
+	if st.o.Highlight != nil {
+		hs = st.o.Highlight(st.doc, i, p.textOf())
+		ps = highlightPieces(ps, hs)
+	}
 	if st.o.Replace != nil {
 		if rep, replaced = st.o.Replace(st.doc, i, p.textOf()); replaced {
 			ps, replaced = replacePieces(ps, &rep)
@@ -603,6 +616,9 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 	st.note(el.ID(), i, -1)
 	if disc {
 		st.elems[len(st.elems)-1].disc = true
+	}
+	if len(hs) > 0 && st.o.Highlighted != nil {
+		st.o.Highlighted(c, i, el)
 	}
 	return el
 }

@@ -59,7 +59,7 @@ func (a *App) palShortcuts(c *ui.Context) {
 	if a.palKey(c, "newChatThread") {
 		a.newChat()
 	}
-	if a.palKey(c, "searchThreads") {
+	if a.palKey(c, "searchThreads") && !a.findKey(a.find.focused) { // ux12_find.go: in a thread, find in it first
 		a.openPalette()
 	}
 	// sendMessage is not a window shortcut: app:sendMessage only submits

@@ -117,6 +117,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 			return
 		}
 		a.cvScrollButton(c, p, ts)
+		a.findBar(c, p, ts, msgs) // ux12_find.go
 		a.cvTimelineView(c, p, ts, pane)
 		if !a.cvTeamPaneBuilding() { // chatview_team_pane.go: the Team private pane never splits
 			a.cvSplitDropTarget(c, p, ts, pane) // chatview_split.go

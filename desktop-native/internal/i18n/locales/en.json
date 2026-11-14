@@ -195,6 +195,12 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "find": {
+            "placeholder": "Find in thread",
+            "previous": "Previous match",
+            "next": "Next match",
+            "close": "Close"
+        },
         "stopping": "Stopping…",
         "reconnecting": "Reconnecting…",
         "notConnectedYet": "Not connected to the Alma server yet",

@@ -226,6 +226,7 @@ func (a *App) mzUserMarkdown(c *ui.Context, p *theme.Palette, m *api.Message, pa
 		e = &mzText{in: text, out: a.w4UserLinks(m, a.mzUserSource(m.ID, text)), gen: gen} // w4_userlinks.go
 		u.texts[key] = e
 	}
+	defer a.findMD(o, m.ID, "u"+strconv.Itoa(part)+":"+strconv.Itoa(seg))() // ux12_find.go
 	markdown.View(c, e.out, o)
 }
 

@@ -90,6 +90,7 @@ type App struct {
 	ux4   ux4State   // the Reconnecting… pill (ux4_conn.go)
 	stash stashState // the prompt stash (composer_stash.go)
 	swipe swipeState // two-finger back/forward swipes (ux11_swipe.go)
+	find  findState  // find in thread (ux12_find.go)
 
 	gd1 gd1State // the launch target and client-only mode (gd1_launch.go)
 

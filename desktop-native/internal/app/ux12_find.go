@@ -1,0 +1,351 @@
+package app
+
+import (
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Find in thread, after T3Code's ThreadFindBar: Cmd+F in an open thread
+// shows a small bar over the top right of the messages. It counts the
+// matches in the thread's messages, marks every one in the text, the
+// current one stronger, and Enter / Shift+Enter (or the chevrons) step
+// through them, scrolling each into view. Cmd+F again, with the bar's
+// field focused, goes on to the search of every chat with the same words.
+
+var luChevronUp = lucide(`<path d="m18 15-6-6-6 6"></path>`)
+
+// findHit is a match: the message's row in the list, its id, and which
+// of the message's matches it is.
+type findHit struct {
+	row int
+	id  string
+	occ int
+}
+
+type findState struct {
+	open     bool
+	query    string
+	thread   string
+	idx      int
+	focusReq bool
+	focused  bool // the field had the focus last frame
+	dark     bool
+	lastQ    string
+	hits     []findHit
+	sig      string
+	// bases numbers the matches as the text shows them: the first match
+	// of each paragraph (message, part, block) as it is first built, in
+	// order, from next.
+	bases map[string]int
+	next  map[string]int
+	// cur is the message (and part) whose markdown is being built.
+	cur, part string
+	// reveal scrolls the current match into view when its paragraph
+	// builds; revealKey is that paragraph's key once Highlight saw it.
+	reveal    bool
+	revealKey string
+}
+
+// findRanges is where q is in text, ignoring case, as rune ranges.
+func findRanges(text, q string) [][2]int {
+	qs := []rune(q)
+	if len(qs) == 0 {
+		return nil
+	}
+	for i, r := range qs {
+		qs[i] = unicode.ToLower(r)
+	}
+	ts := []rune(text)
+	var out [][2]int
+	for i := 0; i+len(qs) <= len(ts); {
+		ok := true
+		for j, r := range qs {
+			if unicode.ToLower(ts[i+j]) != r {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, [2]int{i, i + len(qs)})
+			i += len(qs)
+			continue
+		}
+		i++
+	}
+	return out
+}
+
+// findText is the text of m the bar searches: what its bubble shows.
+func findText(m *api.Message) string { return n3aPlainText(m) }
+
+// findSig changes when the matches might: another query, thread, or text.
+func findSig(thread, q string, msgs []api.Message) string {
+	var b strings.Builder
+	b.WriteString(thread)
+	b.WriteByte(0)
+	b.WriteString(q)
+	for i := range msgs {
+		n := 0
+		for k := range msgs[i].Message.Parts {
+			n += len(msgs[i].Message.Parts[k].Text) + len(msgs[i].Message.Parts[k].Input)
+		}
+		b.WriteByte(0)
+		b.WriteString(msgs[i].ID)
+		b.WriteByte(':')
+		b.WriteString(strconv.Itoa(n))
+	}
+	return b.String()
+}
+
+// findUpdate counts the matches in msgs when they may have changed.
+func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
+	f := &a.find
+	q := strings.TrimSpace(f.query)
+	sig := findSig(ts.id, q, msgs)
+	if sig == f.sig {
+		return
+	}
+	queryChanged := q != f.lastQ
+	f.sig, f.lastQ = sig, q
+	f.bases, f.next = map[string]int{}, map[string]int{}
+	var prev findHit
+	if f.idx >= 0 && f.idx < len(f.hits) {
+		prev = f.hits[f.idx]
+	}
+	f.hits = f.hits[:0]
+	if q == "" {
+		f.idx = 0
+		return
+	}
+	for i := range msgs {
+		for k := range findRanges(findText(&msgs[i]), q) {
+			f.hits = append(f.hits, findHit{row: i, id: msgs[i].ID, occ: k})
+		}
+	}
+	if !queryChanged {
+		// The text grew (a reply streams): stay on the same match.
+		for i, h := range f.hits {
+			if h.id == prev.id && h.occ == prev.occ {
+				f.idx = i
+				return
+			}
+		}
+	}
+	// A new query starts at the first match from the top of the view, as
+	// a browser's find does.
+	f.idx = 0
+	first, last := ts.list.Visible()
+	if last >= first {
+		for i, h := range f.hits {
+			if h.row >= first {
+				f.idx = i
+				break
+			}
+		}
+	}
+	if len(f.hits) > 0 {
+		f.reveal = true
+		a.findBring(ts)
+	}
+}
+
+// findBring centres the current match's message, as a browser's find
+// does, unless it is whole in view (an edge would leave it under the
+// bar); in a message taller than the view its paragraph then scrolls into
+// view as it builds.
+func (a *App) findBring(ts *threadState) {
+	f := &a.find
+	if f.idx < 0 || f.idx >= len(f.hits) {
+		return
+	}
+	row := f.hits[f.idx].row
+	first, last := ts.list.Visible()
+	if last < first || row <= first || row >= last {
+		ts.list.ScrollTo(row, ui.Center)
+	}
+}
+
+func (a *App) findStep(ts *threadState, d int) {
+	f := &a.find
+	n := len(f.hits)
+	if n == 0 {
+		return
+	}
+	f.idx = ((f.idx+d)%n + n) % n
+	f.reveal = true
+	a.findBring(ts)
+}
+
+func (a *App) findOpen() {
+	f := &a.find
+	if !f.open {
+		f.open, f.sig, f.lastQ = true, "", "\x00"
+	}
+	f.focusReq = true
+}
+
+func (a *App) findClose() {
+	f := &a.find
+	f.open, f.reveal, f.sig = false, false, ""
+	f.hits = f.hits[:0]
+	f.bases, f.next = nil, nil
+}
+
+// findKey is the search binding: in a thread it opens the bar, and with
+// the bar's field focused it goes on to search every chat. It reports
+// whether it took the key.
+func (a *App) findKey(focused bool) bool {
+	if a.current == "" || a.pal.open {
+		return false
+	}
+	if a.find.open && focused {
+		q := strings.TrimSpace(a.find.query)
+		a.findClose()
+		a.openPalette()
+		a.pal.query = q
+		return true
+	}
+	a.findOpen()
+	return true
+}
+
+// findMD sets o to mark the matches of the message id's part while its
+// markdown builds; the returned func undoes it.
+func (a *App) findMD(o *markdown.Options, id, part string) func() {
+	f := &a.find
+	if !f.open || strings.TrimSpace(f.query) == "" || len(f.hits) == 0 {
+		return func() {}
+	}
+	f.cur, f.part = id, part
+	o.Highlight, o.Highlighted = a.findHighlight, a.findHighlighted
+	return func() {
+		f.cur, f.part = "", ""
+		o.Highlight, o.Highlighted = nil, nil
+	}
+}
+
+// findColors are the marks and their text: every match, and the current
+// one. Light marks take dark text, so a match in a user's bubble (white
+// text) stays legible.
+func findColors(dark bool) (all, current, fg ui.Color) {
+	if dark {
+		return ui.Hex("#f59e0b").Alpha(0.3), ui.Hex("#f97316").Alpha(0.75), ui.Color{}
+	}
+	return ui.Hex("#fde68a"), ui.Hex("#fb923c"), ui.Hex("#1c1917")
+}
+
+func (a *App) findHighlight(d *parser.Document, i int, text string) []markdown.Highlight {
+	f := &a.find
+	if f.cur == "" {
+		return nil
+	}
+	rs := findRanges(text, strings.TrimSpace(f.query))
+	if len(rs) == 0 {
+		return nil
+	}
+	key := f.cur + "\x00" + f.part + "\x00" + strconv.Itoa(i)
+	base, ok := f.bases[key]
+	if !ok {
+		base = f.next[f.cur]
+		f.bases[key] = base
+		f.next[f.cur] = base + len(rs)
+	}
+	var want findHit
+	if f.idx >= 0 && f.idx < len(f.hits) {
+		want = f.hits[f.idx]
+	}
+	all, current, fg := findColors(f.dark)
+	out := make([]markdown.Highlight, len(rs))
+	for j, r := range rs {
+		bg := all
+		if want.id == f.cur && want.occ == base+j {
+			bg = current
+			f.revealKey = key
+		}
+		out[j] = markdown.Highlight{Start: r[0], End: r[1], Background: bg, Color: fg}
+	}
+	return out
+}
+
+func (a *App) findHighlighted(c *ui.Context, i int, el ui.Element) {
+	f := &a.find
+	if f.reveal && f.revealKey == f.cur+"\x00"+f.part+"\x00"+strconv.Itoa(i) {
+		el.ScrollIntoView()
+		f.reveal = false
+	}
+}
+
+// findBar is the bar over the thread's messages.
+func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message) {
+	f := &a.find
+	if f.open && f.thread != ts.id {
+		if f.thread != "" {
+			a.findClose()
+		}
+		f.thread = ts.id
+	}
+	if !f.open {
+		return
+	}
+	f.dark = p.Dark
+	a.findUpdate(ts, msgs)
+	bar := ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(52). /* clear of the artifacts rail */ Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
+		AlignItems(ui.Center).Radius(radiusXl).Background(p.Popover).Border(1, p.Border).
+		Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.12))
+	// Cmd+F is pressed many times a day: the bar shows at once.
+	bar.Children(func() {
+		ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+		in := ui.TextInputBase(c.Key("find-input"), &f.query).PlainSelection().
+			Placeholder(i18n.T("chat.find.placeholder", "Find in thread")).PlaceholderColor(p.MutedForeground).
+			TextColor(p.PopoverForeground).FontSize(textSm).LineHeight(1.5).Grow(1).MinWidth(0).Height(26).
+			Padding(0, 3.25).Background(ui.Transparent).BorderWidth(0).Label(i18n.T("chat.find.placeholder", "Find in thread"))
+		if f.focusReq {
+			in.Focus()
+			f.focusReq = false
+		}
+		f.focused = in.Focused()
+		in.OnTextKey(func(k ui.TextKey) bool {
+			switch {
+			case k.Key == ui.KeyEscape && k.Mods == 0:
+				a.findClose()
+			case k.Key == ui.KeyEnter && k.Mods == 0, k.Key == ui.KeyDown && k.Mods == 0:
+				a.findStep(ts, 1)
+			case k.Key == ui.KeyEnter && k.Mods == ui.Shift, k.Key == ui.KeyUp && k.Mods == 0:
+				a.findStep(ts, -1)
+			default:
+				return false
+			}
+			a.update(func() {})
+			return true
+		})
+		q := strings.TrimSpace(f.query)
+		if q != "" {
+			n := len(f.hits)
+			label, fg := "0/0", p.Destructive
+			if n > 0 {
+				label, fg = strconv.Itoa(f.idx+1)+"/"+strconv.Itoa(n), p.MutedForeground
+			}
+			ui.Text(c, label).Shrink(0).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(fg).Padding(0, 3.25)
+		}
+		btn := ghostIcon{w: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.6), disabled: len(f.hits) == 0}
+		if btn.build(c, p, luChevronUp, i18n.T("chat.find.previous", "Previous match")).Clicked() {
+			a.findStep(ts, -1)
+		}
+		if btn.build(c, p, luChevronDown, i18n.T("chat.find.next", "Next match")).Clicked() {
+			a.findStep(ts, 1)
+		}
+		btn.disabled = false
+		if btn.build(c, p, luX, i18n.T("chat.find.close", "Close")).Clicked() {
+			a.findClose()
+		}
+	})
+}
