@@ -1883,6 +1883,14 @@
                 "label": "复制对话引用",
                 "description": "把当前对话复制为引用，粘贴到其他对话中"
             },
+            "previousTurn": {
+                "label": "上一轮",
+                "description": "把当前对话滚动到正在阅读的这一轮之前的提问"
+            },
+            "nextTurn": {
+                "label": "下一轮",
+                "description": "把当前对话滚动到下一条提问，最后一轮之后回到底部"
+            },
             "regenerateTitle": {
                 "label": "重新生成标题",
                 "description": "按当前对话内容重新为打开的会话命名"

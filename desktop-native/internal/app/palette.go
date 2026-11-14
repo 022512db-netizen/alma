@@ -788,6 +788,10 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.ux18ToggleSearch()
 	case "action:regenerate-title":
 		a.ux23RegenTitle(a.current) // ux23_title.go
+	case "action:previous-turn":
+		a.ux28StepTurn(-1) // ux28_turnnav.go
+	case "action:next-turn":
+		a.ux28StepTurn(1)
 	case "action:choose-theme":
 		a.th.req = true // themePicker opens it, knowing the mode
 	case "action:minesweeper":
@@ -813,6 +817,10 @@ func init() {
 			keywords: []string{"search", "grep", "find", "contents", "project", "text"}, icon: piSearch, needsWs: true},
 		paletteActionItem{id: "action:regenerate-title", labelKey: "settings.keybindings.regenerateTitle.label", label: "Regenerate Title",
 			keywords: []string{"title", "rename", "name", "regenerate", "thread"}, icon: piSparkles, needsThread: true},
+		paletteActionItem{id: "action:previous-turn", labelKey: "settings.keybindings.previousTurn.label", label: "Previous Turn",
+			keywords: []string{"previous", "turn", "prompt", "message", "up", "jump", "timeline"}, icon: piChevronUp, needsThread: true},
+		paletteActionItem{id: "action:next-turn", labelKey: "settings.keybindings.nextTurn.label", label: "Next Turn",
+			keywords: []string{"next", "turn", "prompt", "message", "down", "jump", "timeline"}, icon: piChevronDown, needsThread: true},
 		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose Theme",
 			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
 	)

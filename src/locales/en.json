@@ -1885,6 +1885,14 @@
                 "label": "Copy Thread Reference",
                 "description": "Copy the open thread as a reference to paste into another chat"
             },
+            "previousTurn": {
+                "label": "Previous Turn",
+                "description": "Scroll the open thread to the prompt before the one being read"
+            },
+            "nextTurn": {
+                "label": "Next Turn",
+                "description": "Scroll the open thread to the next prompt, or past the last to the end"
+            },
             "regenerateTitle": {
                 "label": "Regenerate Title",
                 "description": "Name the open thread again from its conversation as it stands now"
