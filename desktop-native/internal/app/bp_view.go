@@ -5,6 +5,7 @@ package app
 // page with its loading bar. artBrowserTab hands its body here.
 
 import (
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,6 +52,14 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyT) {
 		a.bpReopen(w) // ux16_reopen.go
 	}
+	// T3Code's preview.focusUrl and preview.refresh; on macOS ⌘R is the
+	// View menu's Reload (fa6ViewMenu), which comes here.
+	if c.Shortcut(ui.Cmd, ui.KeyL) {
+		a.bpS().addrFocus = true
+	}
+	if runtime.GOOS != "darwin" && c.Shortcut(ui.Cmd, ui.KeyR) && t.url != "" {
+		a.bpReloadTab(w, t)
+	}
 	a.bpEnvDialogs(c, p)
 	a.bpInspectTick(w, t)
 	a.bzBrowserOverlays(c, p, w, t) // bz_browser.go: guest menu, selection strip
@@ -79,6 +88,36 @@ func (a *App) bpFollow(s *artState, w *bpWs) {
 	}
 	a.bpOpenURL(w, u, "user")
 	s.brw.url = u
+}
+
+// bpReloadTab is the Refresh button: the page again, or its view made.
+func (a *App) bpReloadTab(w *bpWs, t *bpTab) {
+	if t.view != nil {
+		v := t.view
+		t.loading = true
+		go v.Page().Reload()
+	} else {
+		a.bpEnsureView(w, t)
+	}
+}
+
+// bpReloadShown reloads the page in the Preview tab when that is showing,
+// reporting whether it did.
+func (a *App) bpReloadShown() bool {
+	if a.current == "" {
+		return false
+	}
+	s := a.artS()
+	if !s.open || s.tab != artTabPreview || s.wsID == "" {
+		return false
+	}
+	w := a.bpWorkspace(s.wsID)
+	t := w.activeTab()
+	if t == nil || t.url == "" {
+		return false
+	}
+	a.bpReloadTab(w, t)
+	return true
 }
 
 // ---- tab strip ----
@@ -364,13 +403,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 				go v.Page().GoForward()
 			}
 			if a.bpBtn(c, p, "bp-reload", bpIRefreshCw, i18n.T("common.refresh", "Refresh"), hasPage, false) {
-				if t.view != nil {
-					v := t.view
-					t.loading = true
-					go v.Page().Reload()
-				} else {
-					a.bpEnsureView(w, t)
-				}
+				a.bpReloadTab(w, t)
 			}
 			ih := i18n.T("artifactsUi.inspectHint", "Select elements to edit with AI")
 			if b.inspecting {

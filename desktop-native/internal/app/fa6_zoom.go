@@ -99,7 +99,9 @@ func (a *App) fa6ViewMenu() *mygo.MenuItem {
 		return &mygo.MenuItem{Role: role, Click: func(*mygo.MenuItem, *mygo.Window) { a.fa6Zoom(dir) }}
 	}
 	return &mygo.MenuItem{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
-		{Role: mygo.RoleReload},
+		{Role: mygo.RoleReload, Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.update(func() { a.bpReloadShown() }) // ⌘R reloads the Preview's page
+		}},
 		{Role: mygo.RoleForceReload},
 		{Role: mygo.RoleToggleDevTools},
 		mygo.Separator(),
