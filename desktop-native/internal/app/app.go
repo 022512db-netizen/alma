@@ -74,6 +74,7 @@ type App struct {
 	threads      []api.Thread
 	threadsReady bool
 	generating   map[string]bool
+	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
 	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)
 	unread       map[string]bool
@@ -235,6 +236,10 @@ func (a *App) Close() {
 		a.ux7Flush() // deletes still waiting out their Undo (ux7_undo.go)
 	}
 	a.cancel()
+	if a.awakeRelease != nil {
+		a.awakeRelease()
+		a.awakeRelease = nil
+	}
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
@@ -257,15 +262,17 @@ func (a *App) update(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.ux22AwakeSync()
 			if a.sw.win != nil {
 				a.sw.win.Invalidate() // the Settings window reads the same state
 			}
 			a.gwInvalidate() // so do the secondary windows (gw_state.go)
 		})
 	case a.post != nil:
-		a.post(fn)
+		a.post(func() { fn(); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.ux22AwakeSync()
 	}
 }
 
