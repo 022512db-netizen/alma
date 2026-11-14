@@ -195,6 +195,7 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "sendAfterUpload": "アップロード完了後に送信",
         "find": {
             "placeholder": "スレッド内を検索",
             "previous": "前の一致",

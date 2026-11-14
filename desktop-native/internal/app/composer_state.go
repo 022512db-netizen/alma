@@ -72,6 +72,7 @@ type cmpState struct {
 	listsAt      time.Time
 
 	compacting map[string]bool
+	held       map[string]string // ux24_upload.go: sends waiting on uploads
 	submitting bool
 	steerOnce  bool // ⌘↩ while the model answers: this submit steers (ux15_keys.go)
 	bgOnce     bool // ⌘⌥↩ in a new chat: start it without opening it (ux15_keys.go)
@@ -709,17 +710,16 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 	if strings.TrimSpace(text) != "" || a.x1QuoteFor(key) { // a file quote sends alone (tk_quote.go); not from home (x1_quote.go)
 		return true
 	}
-	for _, at := range a.cmp.atts[key] {
-		if !at.uploading {
-			return true
-		}
-	}
-	return false
+	return len(a.cmp.atts[key]) > 0 // one still uploading holds the send (ux24_upload.go)
 }
 
 // cmpSubmit is handleSubmit for both composers: /compact, the queue while
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
+	if a.ux24Uploading(key) && strings.TrimSpace(strings.ToLower(text)) != "/compact" {
+		a.ux24Hold(key, text) // ux24_upload.go: it goes when the uploads land
+		return true
+	}
 	a.ux21OwnMove() // the thread goes to the top of the sidebar (ux21_shift.go)
 	if a.client == nil || a.socket == nil {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))

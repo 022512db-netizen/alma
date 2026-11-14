@@ -158,11 +158,13 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 		}
 		a.update(func() {
 			if err != nil || up.FilePath == "" {
+				a.ux24Failed(key) // ux24_upload.go, before the removal could send it
 				a.cmpRemoveAtt(key, at.id)
 				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
 				return
 			}
 			at.filePath, at.uploading = up.FilePath, false
+			a.ux24Landed(key)
 		})
 	}()
 }

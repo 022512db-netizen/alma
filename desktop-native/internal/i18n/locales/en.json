@@ -195,6 +195,7 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "sendAfterUpload": "Sends when the upload finishes",
         "find": {
             "placeholder": "Find in thread",
             "previous": "Previous match",

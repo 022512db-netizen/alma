@@ -124,19 +124,30 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 	if cl == nil {
 		return
 	}
+	var ph *cmpAtt // ux24_upload.go: its chip shows while it uploads
+	a.update(func() { ph = a.ux24Placeholder(key, name, mediaType, size) })
+	fail := func() {
+		a.update(func() {
+			a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+			a.ux24Failed(key) // before the removal could send without it
+			if ph != nil {
+				a.cmpRemoveAtt(key, ph.id)
+			}
+		})
+	}
 	go func() {
 		// d1_image_slices.go (ecab774a): a long image is cut into readable
 		// slices, attached in order; one slice keeps the original name.
 		parts, err := d1CompressSlices(data)
 		if err != nil {
-			a.update(func() { a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name)) })
+			fail()
 			return
 		}
 		atts := make([]*cmpAtt, 0, len(parts))
 		for i, part := range parts {
 			up, err := cl.CmpUploadImage(a.ctx, part.JPEG, "image/jpeg")
 			if err != nil {
-				a.update(func() { a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name)) })
+				fail()
 				return
 			}
 			var src ui.ImageSource
@@ -150,9 +161,13 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 			atts = append(atts, at)
 		}
 		a.update(func() {
-			for _, at := range atts {
-				a.cmpAppend(key, at)
+			if ph == nil {
+				for _, at := range atts {
+					a.cmpAppend(key, at)
+				}
+				return
 			}
+			a.ux24Replace(key, ph, atts)
 		})
 	}()
 }
@@ -175,6 +190,7 @@ func (a *App) cmpRemoveAtt(key, id string) {
 	if len(a.cmp.atts[key]) == 0 {
 		delete(a.cmp.atts, key)
 	}
+	a.ux24Landed(key) // ux24_upload.go: the last upload taken out
 }
 
 // cmpCompress scales an image into 1024×1024 (aspect kept, box filter as
@@ -292,6 +308,7 @@ func (a *App) cmpAttachments(c *ui.Context, p *theme.Palette, key string) {
 	if len(list) == 0 {
 		return
 	}
+	a.ux24HeldLine(c, p, key) // ux24_upload.go
 	ui.Row(c).Wrap().Gap(6.5).Padding(9.75, 9.75, 0, 9.75).Children(func() {
 		for _, at := range list {
 			a.cmpAttChip(c.Key(at.id), p, key, at)
@@ -311,7 +328,11 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 		chip.Transition(colorFade(hoverDuration))
 	}
 	chip.Children(func() {
-		if at.thumb != nil {
+		if at.uploading { // ux24_upload.go
+			ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				pjSpinner(c, 16.25, p.MutedForeground)
+			})
+		} else if at.thumb != nil {
 			ui.Box(c).Size(32.5, 32.5).Shrink(0).Children(func() {
 				ui.Image(c, at.thumb).Size(32.5, 32.5).Radius(cmpRadiusLg)
 				a.asChipBadge(c, p, at) // the Appshot's source-app icon (as_composer.go)

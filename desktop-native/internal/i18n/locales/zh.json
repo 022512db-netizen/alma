@@ -195,6 +195,7 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "sendAfterUpload": "上传完成后发送",
         "find": {
             "placeholder": "在对话中查找",
             "previous": "上一个",
