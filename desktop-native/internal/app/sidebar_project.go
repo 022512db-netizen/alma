@@ -687,6 +687,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
 				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
 		})
+		a.sbDraftPen(c, p, id, 12)
 		if a.generating[id] {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		}
@@ -1044,6 +1045,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				} else {
 					a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(lhSm).
 						FontWeight(500).LetterSpacing(0.0625).TextColor(fg), fg, gwcBar)
+					a.sbDraftPen(c, p, id, 12)
 				}
 				if it.merged {
 					col := sbVioletLight.Alpha(0.6)

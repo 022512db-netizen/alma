@@ -222,6 +222,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			if m.TeamShared != nil && m.TeamShared != false {
 				ui.Icon(c, sbIUsers).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
 			}
+			a.sbDraftPen(c, p, id, 12)
 		}
 		show := hovered || menuOpen || a.armedDelete == id // ThreadDeleteButton: group-hover only, renaming or not
 		split := !a.generating[id] && a.sbInSplit(id)

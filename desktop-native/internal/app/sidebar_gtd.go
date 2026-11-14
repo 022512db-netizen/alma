@@ -547,6 +547,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			} else {
 				a.gwcRedact(ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+				a.sbDraftPen(c, p, id, 12)
 			}
 		})
 		switch {

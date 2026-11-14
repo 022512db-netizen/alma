@@ -49,3 +49,25 @@ func TestUx2DraftLoadSave(t *testing.T) {
 		t.Fatal("not saved")
 	}
 }
+
+// A thread's sidebar row marks unsent text: the saved draft until the
+// composer is built, the live text after; never the open thread.
+func TestUx2SidebarHasDraft(t *testing.T) {
+	a := &App{draft: map[string]string{}}
+	a.ux2.drafts.loaded = true
+	a.ux2.drafts.all = map[string]uxDraft{"T": {Text: "half", At: 1}, "B": {Text: "  \n", At: 1}}
+	a.ux2.drafts.seen = map[string]bool{}
+	if !a.sbHasDraft("T") || a.sbHasDraft("B") || a.sbHasDraft("X") {
+		t.Fatal("saved drafts")
+	}
+	a.ux2.drafts.seen["T"] = true
+	a.draft["T"] = ""
+	if a.sbHasDraft("T") {
+		t.Fatal("emptied composer still marked")
+	}
+	a.draft["X"] = "live"
+	a.ux2.drafts.seen["X"] = true
+	if !a.sbHasDraft("X") {
+		t.Fatal("live text not marked")
+	}
+}

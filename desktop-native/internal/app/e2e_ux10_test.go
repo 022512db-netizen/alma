@@ -163,4 +163,17 @@ func TestE2EUx10ModelError(t *testing.T) {
 		t.Fatalf("restore: draft %q open=%v %d left", a.draft[id], a.stash.open, len(a.stash.entries))
 	}
 	shot(t, tt, "ux10-7-restored")
+
+	// Leaving the thread with text in its box: the sidebar row says so.
+	a.newChat()
+	settle(400 * time.Millisecond)
+	if !a.sbHasDraft(id) {
+		t.Fatal("the left thread has no draft mark")
+	}
+	t.Logf("threads %d visible %d mode %q", len(a.threads), len(a.sbVisible()), a.sidebarMode)
+	shot(t, tt, "ux10-8-sidebar-draft")
+	tt.SetDark(true)
+	settle(300 * time.Millisecond)
+	shot(t, tt, "ux10-9-sidebar-draft-dark")
+	tt.SetDark(false)
 }

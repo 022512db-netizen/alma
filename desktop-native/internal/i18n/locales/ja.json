@@ -2944,6 +2944,7 @@
         }
     },
     "sidebar": {
+        "draft": "未送信の下書き",
         "settingsWindowOpen": "設定ウィンドウが開いています — 前面に表示",
         "expand": "サイドバーを展開",
         "collapse": "サイドバーを折りたたむ",

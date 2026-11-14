@@ -3051,6 +3051,7 @@
         }
     },
     "sidebar": {
+        "draft": "未发送的草稿",
         "settingsWindowOpen": "设置窗口仍开着，点击切回",
         "expand": "展开侧边栏",
         "collapse": "收起侧边栏",

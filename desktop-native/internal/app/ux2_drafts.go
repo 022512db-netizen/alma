@@ -2,8 +2,14 @@ package app
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Every thread's unsent text survives a restart, as T3Code's per-thread
@@ -111,4 +117,25 @@ func uxDraftTrim(all map[string]uxDraft) map[string]uxDraft {
 
 type ux2State struct {
 	drafts uxDraftStore
+}
+
+// sbHasDraft reports whether the thread holds unsent text, so its sidebar
+// row can say so, as T3Code's draft pen.
+func (a *App) sbHasDraft(id string) bool {
+	d := a.uxDrafts()
+	if d.seen[id] {
+		return strings.TrimSpace(a.draft[id]) != ""
+	}
+	return strings.TrimSpace(d.all[id].Text) != ""
+}
+
+// sbDraftPen is the row's draft mark; the open thread shows its draft in
+// the composer already.
+func (a *App) sbDraftPen(c *ui.Context, p *theme.Palette, id string, size float32) {
+	if a.current == id || !a.sbHasDraft(id) {
+		return
+	}
+	ui.Box(c.Key("draft")).Shrink(0).Tooltip(i18n.T("sidebar.draft", "Unsent draft")).Children(func() {
+		ui.Icon(c, icPencil).Size(size, size).TextColor(p.MutedForeground.Alpha(0.7))
+	})
 }
