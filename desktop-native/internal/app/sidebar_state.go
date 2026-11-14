@@ -69,6 +69,7 @@ type sbState struct {
 	menuPres   presence
 	subOpen    string // the open submenu: "pin", "status", "labels"
 	menuFocus  string // ux20_menukeys.go: the menu item the keyboard focuses next
+	revealed   string // the open thread the list last scrolled to (ux20RevealCurrent)
 	subFocus   bool   // ux20_menukeys.go: the open submenu's first item takes the focus
 	delID      string
 	delShown   string

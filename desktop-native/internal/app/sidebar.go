@@ -109,6 +109,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
+	a.ux20RevealCurrent(rows)
 	ui.Column(c).Grow(1).Padding(6.5).Children(func() {
 		if a.selectMode && !collapsed {
 			a.selectBar(c, p, vis)

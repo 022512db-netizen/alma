@@ -89,3 +89,19 @@ func (a *App) ux20MenuClosed() {
 	}
 	a.sb.menuFocus, a.sb.subFocus = "", false
 }
+
+// ux20RevealCurrent scrolls the thread list to the open thread when it
+// changes, however it was opened — search, the palette, ⌘⇧] — as little
+// as shows its row, as T3Code's sidebar follows a picked search result.
+func (a *App) ux20RevealCurrent(rows []int) {
+	if a.current == "" || a.current == a.sb.revealed {
+		return
+	}
+	for j, ti := range rows {
+		if t := a.sbThread(ti); t != nil && t.ID == a.current {
+			a.sb.revealed = a.current
+			a.threadList.ScrollIntoView(j)
+			return
+		}
+	}
+}

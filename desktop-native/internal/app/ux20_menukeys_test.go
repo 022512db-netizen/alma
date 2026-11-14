@@ -1,10 +1,13 @@
 package app
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // Shift+F10 on a row F6 focused opens its menu at the first item; ↓
@@ -73,5 +76,41 @@ func TestUx20MenuKeys(t *testing.T) {
 	frames()
 	if a.sb.menu != nil {
 		t.Fatal("Escape didn't close the pointer menu")
+	}
+}
+
+// Opening a thread far down the list, as search or ⌘⇧] does, scrolls the
+// sidebar to its row.
+func TestUx20RevealCurrent(t *testing.T) {
+	a, _ := liveApp()
+	a.sidebarShown = true
+	now := time.Now().UTC()
+	for i := 2; i <= 60; i++ {
+		id := "t" + strconv.Itoa(i)
+		a.threads = append(a.threads, api.Thread{ID: id, Title: "Thread " + strconv.Itoa(i),
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute).Format(time.RFC3339)})
+	}
+	tt := ui.NewTester(a.View, 1300, 800)
+	frames := func() {
+		for i := 0; i < 4; i++ {
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	if _, last := a.threadList.Visible(); last >= 59 {
+		t.Skipf("the list shows every row (%d)", last)
+	}
+	a.navigate("t60")
+	frames()
+	at := -1
+	for j, ti := range a.sbRows() {
+		if th := a.sbThread(ti); th != nil && th.ID == "t60" {
+			at = j
+		}
+	}
+	first, last := a.threadList.Visible()
+	if at < 0 || at < first || at > last {
+		t.Fatalf("t60 at %d, the list shows %d–%d", at, first, last)
 	}
 }
