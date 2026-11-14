@@ -156,6 +156,13 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if a.n3aReplyEsc(key, k) { // n3a_reply.go
 					return true
 				}
+				if a.ux15BackgroundKey(k, submitKey) { // ⌘⌥↩ sends and stays clear of the thread (ux15_keys.go)
+					if a.ux15BackgroundSubmit(key, submit, k.Text()) {
+						k.SetText("")
+						a.draft[key] = ""
+					}
+					return true
+				}
 				if a.ux15SteerKey(key, k, submitKey) { // ⌘↩ steers while the model answers (ux15_keys.go)
 					if a.ux15SteerSubmit(submit, k.Text()) {
 						k.SetText("")

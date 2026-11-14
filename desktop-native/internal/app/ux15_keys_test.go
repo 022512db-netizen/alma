@@ -193,3 +193,30 @@ func TestUx15SteerKey(t *testing.T) {
 		t.Fatal("steerOnce stayed set")
 	}
 }
+
+// ⌘⌥↩ sends and leaves the thread for a new chat; from a new chat it
+// starts the thread without opening it.
+func TestUx15BackgroundSend(t *testing.T) {
+	a, _ := liveApp()
+	a.cmpInit()
+	if !a.ux15BackgroundKey(ui.TextKey{Key: ui.KeyEnter, Mods: ui.Cmd | ui.Alt}, "Enter") ||
+		a.ux15BackgroundKey(ui.TextKey{Key: ui.KeyEnter, Mods: ui.Cmd | ui.Alt}, kbSFormat(ui.Cmd|ui.Alt, ui.KeyEnter)) ||
+		a.ux15BackgroundKey(ui.TextKey{Key: ui.KeyEnter, Mods: ui.Cmd}, "Enter") {
+		t.Fatal("ux15BackgroundKey")
+	}
+	a.current = "t1"
+	if a.ux15BackgroundSubmit("t1", func(string) bool { return false }, "x") || a.current != "t1" {
+		t.Fatal("left the thread though nothing was sent")
+	}
+	var bg bool
+	a.draft["t1"] = "x"
+	if !a.ux15BackgroundSubmit("t1", func(string) bool { bg = a.cmp.bgOnce; return true }, "x") {
+		t.Fatal("not sent")
+	}
+	if bg || a.current != "" || a.draft["t1"] != "" {
+		t.Fatalf("from a thread: bg=%v current=%q draft=%q", bg, a.current, a.draft["t1"])
+	}
+	if !a.ux15BackgroundSubmit("", func(string) bool { bg = a.cmp.bgOnce; return true }, "x") || !bg || a.cmp.bgOnce {
+		t.Fatalf("from a new chat: bg=%v after=%v", bg, a.cmp.bgOnce)
+	}
+}

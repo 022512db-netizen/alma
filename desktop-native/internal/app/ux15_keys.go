@@ -24,7 +24,9 @@ import (
 //     queued message (thread.editQueuedMessage), and ⌘⇧↩ steers the first
 //     into the running reply (thread.steerQueuedMessage); ⌘↩ sends the
 //     box's message into the running reply, where Enter queues it
-//     (composer.sendAlternate).
+//     (composer.sendAlternate); ⌘⌥↩ sends and leaves for a new chat, or,
+//     in a new chat, starts it in the background and stays
+//     (composer.sendAndNewThread / composer.sendBackground).
 func (a *App) ux15Shortcuts(c *ui.Context) {
 	if a.palKey(c, "commandPalette") {
 		if a.pal.open {
@@ -145,4 +147,26 @@ func (a *App) ux15SteerSubmit(submit func(string) bool, text string) bool {
 	a.cmp.steerOnce = true
 	defer func() { a.cmp.steerOnce = false }()
 	return submit(text)
+}
+
+// ux15BackgroundKey reports whether k is ⌘⌥↩ and that isn't the send key.
+func (a *App) ux15BackgroundKey(k ui.TextKey, submitKey string) bool {
+	return k.Key == ui.KeyEnter && k.Mods == ui.Cmd|ui.Alt && kbSFormat(k.Mods, k.Key) != submitKey
+}
+
+// ux15BackgroundSubmit sends text without staying on its thread: from a
+// thread it then opens a new chat; from a new chat the thread starts
+// without being opened, the box left clear for the next.
+func (a *App) ux15BackgroundSubmit(key string, submit func(string) bool, text string) bool {
+	if key == "" {
+		a.cmp.bgOnce = true
+		defer func() { a.cmp.bgOnce = false }()
+		return submit(text)
+	}
+	if !submit(text) {
+		return false
+	}
+	a.draft[key] = ""
+	a.newChat()
+	return true
 }

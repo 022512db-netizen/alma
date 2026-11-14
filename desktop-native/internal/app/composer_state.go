@@ -73,6 +73,7 @@ type cmpState struct {
 	compacting map[string]bool
 	submitting bool
 	steerOnce  bool // ⌘↩ while the model answers: this submit steers (ux15_keys.go)
+	bgOnce     bool // ⌘⌥↩ in a new chat: start it without opening it (ux15_keys.go)
 
 	// popovers
 	modelOpen bool
@@ -912,6 +913,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	// by it; a failure never blocks the send.
 	pg := a.cmp.goalPending
 	a.cmp.goalPending = nil
+	bg := a.cmp.bgOnce
 	go func() {
 		t, err := c.CreateThread(a.ctx, body)
 		if err == nil {
@@ -938,9 +940,13 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			a.cmpWsHomeReset()
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}
-			a.pushNav(t.ID)
-			a.current = t.ID
-			a.setHomeIncognito(false)
+			if bg {
+				a.showToast(i18n.T("chat.startedInBackground", "Started in the background"))
+			} else {
+				a.pushNav(t.ID)
+				a.current = t.ID
+				a.setHomeIncognito(false)
+			}
 			ts.entryFence = nowMs()
 			// The home composer's session choices move to the new thread
 			// (window.__pendingThreadState) and home starts fresh.
@@ -962,7 +968,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			delete(a.cmp.skills, "")
 			delete(a.cmp.mcp, "")
 			delete(a.cmp.compactView, "")
-			a.cmp.lastKey = t.ID
+			if !bg {
+				a.cmp.lastKey = t.ID
+			}
 			a.cmpSend(t.ID, "generate_response", text, atts, nil)
 		})
 	}()

@@ -204,6 +204,7 @@
         "stopping": "Stopping…",
         "reconnecting": "Reconnecting…",
         "notConnectedYet": "Not connected to the Alma server yet",
+        "startedInBackground": "Started in the background",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",

@@ -204,6 +204,7 @@
         "stopping": "停止中…",
         "reconnecting": "再接続中…",
         "notConnectedYet": "Alma サーバーにまだ接続していません",
+        "startedInBackground": "バックグラウンドで開始しました",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",
