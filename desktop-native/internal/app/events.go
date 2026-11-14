@@ -381,25 +381,47 @@ func (a *App) pickModel() string { return a.pickModelFor(a.current) }
 // pickModelFor is the model a message to threadID goes out with — the
 // thread's own, so a queue flushed in the background never borrows the
 // open thread's model.
+//
+// A model this computer no longer offers (its provider removed, the model
+// disabled, an id written by another device) is passed over for the next
+// one down: kept, the chip read "Select model..." and every send went out
+// with a model that cannot answer.
 func (a *App) pickModelFor(threadID string) string {
 	if threadID != "" {
-		if ts := a.states[threadID]; ts != nil && ts.data != nil && ts.data.Model != "" {
+		if ts := a.states[threadID]; ts != nil && ts.data != nil && a.modelUsable(ts.data.Model) {
 			return ts.data.Model
 		}
-		if t := a.threadByID(threadID); t != nil && t.Model != "" {
+		if t := a.threadByID(threadID); t != nil && a.modelUsable(t.Model) {
 			return t.Model
 		}
 	}
-	if a.draftModel != "" {
+	if a.modelUsable(a.draftModel) {
 		return a.draftModel
 	}
-	if a.defaultModel != "" {
+	if a.modelUsable(a.defaultModel) {
 		return a.defaultModel
 	}
 	if len(a.models) > 0 {
 		return a.models[0].Key()
 	}
 	return ""
+}
+
+// modelUsable: set, and among the models this computer offers. Before the
+// list has loaded every set model counts, so nothing is passed over early.
+func (a *App) modelUsable(key string) bool {
+	if key == "" {
+		return false
+	}
+	if len(a.models) == 0 {
+		return true
+	}
+	for i := range a.models {
+		if a.models[i].Key() == key {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) sendTo(threadID, text string) {

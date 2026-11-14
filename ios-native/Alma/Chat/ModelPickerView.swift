@@ -81,7 +81,10 @@ struct ModelPickerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .task { await app.refreshSettings() }
+        .task {
+            await app.refreshModels()
+            await app.refreshSettings()
+        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }

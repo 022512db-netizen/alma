@@ -21,6 +21,9 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFiles = false
+    /// The main conversation has no title bar to switch its model from:
+    /// the + menu opens the picker (model and reasoning effort) instead.
+    @State private var showModelPicker = false
     @State private var attachError: String?
     @State private var dropTargeted = false
     /// What the + menu offers to paste. Read when the pasteboard changes or
@@ -288,6 +291,12 @@ struct ComposerView: View {
 
                 if hold == nil && !tapDictating {
                     Menu {
+                        if personalChat {
+                            Button { showModelPicker = true } label: {
+                                Label(currentModel?.name ?? String(localized: "Model"), systemImage: "cpu")
+                            }
+                            Divider()
+                        }
                         Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
                             .disabled(!hasVision)
                         Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
@@ -422,6 +431,9 @@ struct ComposerView: View {
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
+        .sheet(isPresented: $showModelPicker) {
+            ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort)
+        }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))
         .onChange(of: pickerItems) { _, items in
             Task {

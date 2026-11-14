@@ -494,6 +494,17 @@ final class AppModel {
         settings = s
     }
 
+    /// The model list, again: it was only read when the Mac connected, so a
+    /// provider added or enabled there since (or a list that came back
+    /// empty while the Mac was still starting) left nothing to pick.
+    func refreshModels() async {
+        guard let api, let m = try? await api.models(), !m.isEmpty else { return }
+        models = m
+        if selectedModel == nil || !m.contains(where: { $0.id == selectedModel }) {
+            selectedModel = settings.defaultModel ?? m.first?.id
+        }
+    }
+
     func refreshWorkspaces() async {
         guard let api, let w = try? await api.workspaces() else { return }
         workspaces = w
