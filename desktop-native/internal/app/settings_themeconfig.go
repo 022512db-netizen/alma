@@ -147,6 +147,9 @@ func (a *App) tcConfig() map[string]any {
 		tree = a.sw.local
 	}
 	m, _ := tree["themeConfig"].(map[string]any)
+	if m == nil && tree == nil {
+		return a.launchTC // until the backend's settings arrive
+	}
 	return m
 }
 

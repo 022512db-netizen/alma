@@ -171,6 +171,7 @@ type App struct {
 	f6             f6State        // F6 between the window's parts, ux19_focus.go
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
+	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
 	settingsTab    string
 	settingsAnchor string
 
