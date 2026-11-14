@@ -3718,6 +3718,7 @@
         "addWorkspace": "添加项目",
         "showTemporary": "显示临时目录",
         "showInList": "显示在列表中",
+        "moveToTop": "移到顶部",
         "openInFinder": "在访达中打开",
         "openInExplorer": "在资源管理器中打开",
         "deleteConfirm": "确定要删除此项目吗？项目里的对话不会被删除，会随项目一起隐藏；以后再把这个文件夹添加为项目，对话会一起恢复。项目文件夹也不会动。",

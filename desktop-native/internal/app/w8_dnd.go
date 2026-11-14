@@ -330,6 +330,11 @@ func (a *App) w8ProjFinalize() {
 	if !changed {
 		return
 	}
+	a.w8ProjSave(next)
+}
+
+// w8ProjSave persists next as ui.projectSidebarOrder.
+func (a *App) w8ProjSave(next []string) {
 	ui0, _ := a.settingsTree["ui"].(map[string]any)
 	if ui0 == nil { // persistProjectOrder: if (!settings?.ui) return
 		return

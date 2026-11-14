@@ -3607,6 +3607,7 @@
         "addWorkspace": "プロジェクトを追加",
         "showTemporary": "一時を表示",
         "showInList": "リストに表示",
+        "moveToTop": "一番上へ移動",
         "openInFinder": "Finderで開く",
         "openInExplorer": "エクスプローラーで開く",
         "deleteConfirm": "このプロジェクトを削除しますか？会話は削除されずプロジェクトと一緒に非表示になり、このフォルダを再びプロジェクトとして追加すると元に戻ります。プロジェクトフォルダもそのままです。",

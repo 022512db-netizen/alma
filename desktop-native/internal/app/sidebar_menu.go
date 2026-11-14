@@ -536,6 +536,13 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
+			if a.sidebarMode == "project" && !a.ux25ProjectFirst(ws.ID) { // ux25_projtop.go
+				if sbMenuItem(c, p, "top", sbIPin, p.Foreground, i18n.T("workspace.moveToTop", "Move to top"), p.Foreground, nil).Clicked() && open {
+					a.ux25MoveProjectTop(ws.ID)
+					s.wsMenu = nil
+				}
+				menuSeparator(c, p)
+			}
 			canOpen := ws.RemoteHostID == nil
 			if canOpen {
 				label := i18n.T("workspace.openInExplorer", "Open in Explorer")

@@ -3720,6 +3720,7 @@
         "addWorkspace": "Add Project",
         "showTemporary": "Show temporary",
         "showInList": "Show in list",
+        "moveToTop": "Move to top",
         "openInFinder": "Open in Finder",
         "openInExplorer": "Open in File Explorer",
         "deleteConfirm": "Delete this project? Its conversations are not deleted: they are hidden with the project and come back if you add this folder as a project again. The project folder is not touched.",
