@@ -49,6 +49,7 @@ var kbSConfigs = []kbSConfig{
 	{"workspacePicker", "workspacePicker", "Select Project", "Open the composer's project picker", "Cmd+Shift+X", "Ctrl+Shift+X"},
 	{"openUsage", "openUsage", "Open Usage", "Open Settings at Usage: tokens and cost", "Cmd+U", "Ctrl+U"},
 	{"copyThreadReference", "copyThreadReference", "Copy Thread Reference", "Copy the open thread as a reference to paste into another chat", "Cmd+Alt+C", "Alt+Shift+C"},
+	{"settleThread", "settleThread", "Mark Done and Next", "Mark the open thread Done and open the next one; again on a Done thread puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
 }
 
 func (k kbSConfig) def() string {

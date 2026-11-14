@@ -156,6 +156,9 @@ type App struct {
 	// goneThreads tombstones deleted threads: a late rename echo,
 	// thread_updated or list fetch must not bring one back.
 	goneThreads map[string]bool
+	// ux17SettledFrom is the status each thread ⌘⇧S marked Done had
+	// (ux17_settle.go).
+	ux17SettledFrom map[string]string
 
 	gb1 gb1State // analytics: the route last pageviewed, the loading watchdog (gb1_analytics.go)
 

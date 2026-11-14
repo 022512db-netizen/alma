@@ -24,6 +24,8 @@ import (
 //   - ⌘U opens Settings at Usage (usage.open);
 //   - ⌘⇧X opens the composer's project picker, its search focused
 //     (composer.workspace);
+//   - ⌘⇧S marks the open thread Done and opens the next one that isn't
+//     (thread.settle);
 //   - ⌘⌥C copies the open thread's reference (thread.copyReference;
 //     ⌘⇧C is the inspector's pick key);
 //   - ⌘Z, with no text field focused, takes back the last delete while
@@ -72,6 +74,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "workspacePicker") {
 		a.ux17ToggleWorkspace()
+	}
+	if !a.pal.open && a.current != "" && a.palKey(c, "settleThread") {
+		a.ux17Settle() // ux17_settle.go
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
 		a.ux17CopyThreadRef(c) // ux17_threadref.go

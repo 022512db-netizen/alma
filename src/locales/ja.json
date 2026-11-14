@@ -209,6 +209,8 @@
         "workspaceNotHere": "このワークスペースはこのコンピューターにありません",
         "openInEditorName": "{{name}} で開く",
         "threadReferenceCopied": "スレッド参照をコピーしました",
+        "settled": "完了にしました",
+        "unsettled": "{{status}} に戻しました",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "continueTurn": "続ける",
@@ -1750,6 +1752,10 @@
             "copyThreadReference": {
                 "label": "スレッド参照をコピー",
                 "description": "開いているスレッドを参照としてコピーし、別のチャットに貼り付けます"
+            },
+            "settleThread": {
+                "label": "完了にして次へ",
+                "description": "開いているスレッドを完了にして次を開きます。完了済みのスレッドでもう一度押すと元に戻します"
             },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",

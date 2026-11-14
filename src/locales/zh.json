@@ -209,6 +209,8 @@
         "workspaceNotHere": "这个工作区不在这台电脑上",
         "openInEditorName": "用 {{name}} 打开",
         "threadReferenceCopied": "已复制对话引用",
+        "settled": "已标记为完成",
+        "unsettled": "已移回{{status}}",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "continueTurn": "继续",
@@ -1853,6 +1855,10 @@
             "copyThreadReference": {
                 "label": "复制对话引用",
                 "description": "把当前对话复制为引用，粘贴到其他对话中"
+            },
+            "settleThread": {
+                "label": "标记完成并前往下一个对话",
+                "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
             },
             "quickChat": {
                 "label": "快捷对话",

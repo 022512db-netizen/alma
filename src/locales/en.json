@@ -209,6 +209,8 @@
         "workspaceNotHere": "This workspace isn't on this computer",
         "openInEditorName": "Open in {{name}}",
         "threadReferenceCopied": "Thread reference copied",
+        "settled": "Marked as Done",
+        "unsettled": "Moved back to {{status}}",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "continueTurn": "Continue",
@@ -1855,6 +1857,10 @@
             "copyThreadReference": {
                 "label": "Copy Thread Reference",
                 "description": "Copy the open thread as a reference to paste into another chat"
+            },
+            "settleThread": {
+                "label": "Mark Done and Next",
+                "description": "Mark the open thread Done and open the next one; again on a Done thread puts it back"
             },
             "quickChat": {
                 "label": "Quick Chat",
