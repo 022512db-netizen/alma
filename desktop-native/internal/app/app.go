@@ -43,6 +43,9 @@ type threadState struct {
 	entryFence  int64
 	lastApplied *int64
 	loading     bool
+	fetching    int  // thread fetches in flight
+	slow        bool // the loading watchdog has fired: say it is still loading
+	gaveUp      bool // the watchdog stopped: say so, with Retry
 	err         string
 	lastError   string
 	list        ui.ListState
@@ -460,6 +463,7 @@ func (a *App) fetchThread(id string) {
 	}
 	ts := a.state(id)
 	ts.loading = ts.data == nil
+	ts.fetching++
 	requestedAt := nowMs() // captured BEFORE the request (rule 1)
 	go func() {
 		snap, err := c.Thread(a.ctx, id)
@@ -469,6 +473,9 @@ func (a *App) fetchThread(id string) {
 				return
 			}
 			ts.loading = false
+			if ts.fetching > 0 {
+				ts.fetching--
+			}
 			if err != nil {
 				if e, ok := err.(*api.Error); ok && e.Status == 404 {
 					a.removeThread(id)
@@ -477,7 +484,7 @@ func (a *App) fetchThread(id string) {
 				ts.err = err.Error()
 				return
 			}
-			ts.err = ""
+			ts.err, ts.gaveUp = "", false
 			a.applySnapshot(ts, snap, requestedAt)
 		})
 	}()

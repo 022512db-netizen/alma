@@ -189,36 +189,70 @@ type gb1State struct {
 	watch int // the watchdog's generation; a route change bumps it
 }
 
-// gb1WatchEvery is ChatLayout's LOADING WATCHDOG interval.
-var gb1WatchEvery = 4 * time.Second
+// gb1WatchEvery is ChatLayout's LOADING WATCHDOG interval: the first check;
+// later ones back off (gb1WatchDelay) up to gb1WatchMax apart.
+var (
+	gb1WatchEvery = 4 * time.Second
+	gb1WatchMax   = 30 * time.Second
+	// gb1WatchGiveUp: past this with no thread, the watchdog stops and the
+	// pane says so, with Retry — it no longer spins forever.
+	gb1WatchGiveUp = 2 * time.Minute
+)
+
+// gb1WatchDelay is the wait before check n (1-based): 4s, 8s, 16s, 30s, 30s…
+func gb1WatchDelay(n int) time.Duration {
+	d := gb1WatchEvery
+	for i := 1; i < n && d < gb1WatchMax; i++ {
+		d *= 2
+	}
+	return min(d, gb1WatchMax)
+}
 
 // gb1Watch arms ChatLayout's loading watchdog for a thread route: while the
-// thread has no state, every 4s capture thread_loading_watchdog_triggered
-// and force a stamped refetch (fetchThread goes through the ledger).
+// thread has no state, capture thread_loading_watchdog_triggered and force a
+// stamped refetch (fetchThread goes through the ledger). A fetch still in
+// flight is waited for, not doubled: a large thread can take the server
+// longer than 4s, and a refetch every 4s on top of it piled requests onto a
+// busy server until nothing loaded (one user: 222 attempts in 15 minutes).
+// Checks back off, and after gb1WatchGiveUp the pane shows why with Retry.
 func (a *App) gb1Watch(r string) {
 	a.gb1.watch++
 	if r == "" || strings.HasPrefix(r, "/") {
 		return
 	}
-	gen, id, attempt := a.gb1.watch, r, 0
+	gen, id, attempt, n := a.gb1.watch, r, 0, 0
+	start := time.Now()
+	if ts := a.states[id]; ts != nil {
+		ts.slow, ts.gaveUp = false, false
+	}
 	var tick func()
 	tick = func() {
 		a.update(func() {
 			if a.gb1.watch != gen || a.current != id || a.goneThreads[id] {
 				return
 			}
-			if ts := a.states[id]; ts != nil && ts.data != nil {
+			ts := a.states[id]
+			if ts != nil && ts.data != nil {
 				return
 			}
-			if a.connected && a.client != nil {
+			if ts != nil {
+				ts.slow = true
+				if time.Since(start) >= gb1WatchGiveUp {
+					ts.gaveUp = true
+					return
+				}
+			}
+			if a.connected && a.client != nil && (ts == nil || ts.fetching == 0) {
 				attempt++
 				gb1CaptureFrom(a, "thread_loading_watchdog_triggered", map[string]any{"threadId": id, "attempt": attempt}, "")
 				a.fetchThread(id)
 			}
-			time.AfterFunc(gb1WatchEvery, tick)
+			n++
+			time.AfterFunc(gb1WatchDelay(n+1), tick)
 		})
 	}
-	time.AfterFunc(gb1WatchEvery, tick)
+	n++
+	time.AfterFunc(gb1WatchDelay(n), tick)
 }
 
 // ---- thread events (newChatThreads.ts) ----

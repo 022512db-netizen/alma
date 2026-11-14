@@ -195,6 +195,11 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "loadSlow": "会話を読み込んでいます…",
+        "loadFailed": "この会話を読み込めませんでした",
+        "loadTimedOut": "Alma のサーバーが時間内に応答しませんでした。",
+        "loadNoServer": "Alma のサーバーが応答していません。再起動中の可能性があります。",
+        "loadRetry": "再試行",
         "reply": {
             "action": "返信",
             "replyingTo": "{{name}} に返信",

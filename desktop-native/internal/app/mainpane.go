@@ -100,16 +100,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 
 func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if ts.data == nil {
-		ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
-			if ts.err != "" {
-				ui.Text(c, ts.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
-				if ui.Button(c, "Retry").Clicked() {
-					a.fetchThread(ts.id)
-				}
-			} else {
-				ui.Spinner(c).FontSize(textBody)
-			}
-		})
+		a.chatLoading(c, p, ts)
 		return
 	}
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
@@ -616,4 +607,51 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 			b.Body(c).FontSize(textSm)
 		})
 	})
+}
+
+// chatLoading is the pane before a thread's first fetch lands: a spinner;
+// "Still loading…" once the watchdog has fired; and when a fetch failed or
+// the watchdog gave up, what happened and Retry — never an endless spinner.
+func (a *App) chatLoading(c *ui.Context, p *theme.Palette, ts *threadState) {
+	ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Padding(0, 26, 0, 26).Children(func() {
+		failed := ts.gaveUp || (ts.err != "" && ts.fetching == 0)
+		if !failed {
+			ui.Spinner(c).FontSize(textBody)
+			if ts.slow {
+				ui.Text(c, i18n.T("chat.loadSlow", "Still loading this conversation…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			}
+			return
+		}
+		ui.Text(c, i18n.T("chat.loadFailed", "Couldn't load this conversation")).FontSize(textBody).FontWeight(500).TextColor(p.Foreground)
+		ui.Text(c, chatLoadDetail(ts)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(420).TextAlign(ui.Center)
+		if ui.Button(c, i18n.T("chat.loadRetry", "Retry")).Margin(4, 0, 0, 0).Clicked() {
+			a.retryThreadLoad(ts.id)
+		}
+	})
+}
+
+// retryThreadLoad starts over: a fresh fetch and, for the open thread, a
+// fresh watchdog with its full patience.
+func (a *App) retryThreadLoad(id string) {
+	ts := a.state(id)
+	ts.err, ts.gaveUp, ts.slow = "", false, false
+	if ts.fetching == 0 {
+		a.fetchThread(id)
+	}
+	if a.current == id {
+		a.gb1Watch(id)
+	}
+}
+
+// chatLoadDetail says why a thread didn't load, in words rather than Go's
+// transport errors.
+func chatLoadDetail(ts *threadState) string {
+	e := ts.err
+	switch {
+	case e == "", strings.Contains(e, "deadline exceeded"), strings.Contains(e, "Timeout"):
+		return i18n.T("chat.loadTimedOut", "Alma's server didn't answer in time.")
+	case strings.Contains(e, "connection refused"), strings.Contains(e, "EOF"), strings.Contains(e, "connection reset"):
+		return i18n.T("chat.loadNoServer", "Alma's server isn't answering. It may be restarting.")
+	}
+	return e
 }

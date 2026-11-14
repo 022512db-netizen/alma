@@ -195,6 +195,11 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "loadSlow": "Still loading this conversation…",
+        "loadFailed": "Couldn't load this conversation",
+        "loadTimedOut": "Alma's server didn't answer in time.",
+        "loadNoServer": "Alma's server isn't answering. It may be restarting.",
+        "loadRetry": "Retry",
         "reply": {
             "action": "Reply",
             "replyingTo": "Replying to {{name}}",
