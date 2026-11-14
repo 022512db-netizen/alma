@@ -40,6 +40,9 @@ var kbSConfigs = []kbSConfig{
 	{"goBack", "goBack", "Back", "Return to the previous page in history", "Cmd+[", "Ctrl+["},
 	{"goForward", "goForward", "Forward", "Go to the next page in history", "Cmd+]", "Ctrl+]"},
 	{"stashPrompt", "stashPrompt", "Stash Message", "Put the message being written aside, or bring it back", "Cmd+S", "Ctrl+S"},
+	{"commandPalette", "commandPalette", "Command Palette", "Open or close the command palette", "Cmd+K", "Ctrl+K"},
+	{"modelPicker", "modelPicker", "Choose Model", "Open the composer's model menu", "Cmd+Shift+M", "Ctrl+Shift+M"},
+	{"reasoningEffort", "reasoningEffort", "Reasoning Effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
 }
 
 func (k kbSConfig) def() string {

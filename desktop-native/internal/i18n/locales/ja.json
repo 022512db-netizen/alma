@@ -1709,6 +1709,18 @@
                 "label": "メッセージを一時保存",
                 "description": "書きかけのメッセージを脇に置く、または呼び戻す"
             },
+            "commandPalette": {
+                "label": "コマンドパレット",
+                "description": "コマンドパレットを開く・閉じる"
+            },
+            "modelPicker": {
+                "label": "モデルを選択",
+                "description": "入力欄のモデルメニューを開く"
+            },
+            "reasoningEffort": {
+                "label": "推論の強さ",
+                "description": "次の推論レベルに切り替える"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",

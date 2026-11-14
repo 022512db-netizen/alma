@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The keys T3Code's keybindings.ts gives and Alma had no answer for, kept
-// beside the configurable ones (palette_keys.go):
+// The keys T3Code's keybindings.ts gives and Alma had no answer for; the
+// palette, model and effort keys are configurable (settings_keybindings.go):
 //
 //   - ⌘K opens the palette (commandPalette.toggle), the key every other
 //     app gives it, beside Alma's ⌘F;
@@ -23,7 +23,7 @@ import (
 //     queued message (thread.editQueuedMessage), and ⌘⇧↩ steers the first
 //     into the running reply (thread.steerQueuedMessage).
 func (a *App) ux15Shortcuts(c *ui.Context) {
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
+	if a.palKey(c, "commandPalette") {
 		if a.pal.open {
 			a.closePalette()
 		} else {
@@ -36,13 +36,13 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight) {
 		a.palStepThread(1)
 	}
-	if !a.pal.open && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyM) {
+	if !a.pal.open && a.palKey(c, "modelPicker") {
 		a.cmp.modelOpen = !a.cmp.modelOpen
 		if a.cmp.modelOpen {
 			a.cmp.modelQ, a.cmp.modelHi = "", 0
 		}
 	}
-	if !a.pal.open && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyE) {
+	if !a.pal.open && a.palKey(c, "reasoningEffort") {
 		a.ux15StepEffort()
 	}
 	// Only while there is a delete to take back and no text to undo in:
@@ -114,4 +114,15 @@ func (a *App) ux15StepEffort() {
 			}
 		})
 	})
+}
+
+// ux15PaletteToggle is the commandPalette binding on the open palette,
+// which holds the keys while it is up.
+func (a *App) ux15PaletteToggle(root ui.Element) bool {
+	v, ok := a.palBinding("commandPalette")
+	if !ok {
+		return false
+	}
+	mods, key, ok := kbSParse(v)
+	return ok && root.OverlayShortcut(mods, key)
 }

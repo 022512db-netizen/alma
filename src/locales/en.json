@@ -1814,6 +1814,18 @@
                 "label": "Stash Message",
                 "description": "Put the message being written aside, or bring it back"
             },
+            "commandPalette": {
+                "label": "Command Palette",
+                "description": "Open or close the command palette"
+            },
+            "modelPicker": {
+                "label": "Choose Model",
+                "description": "Open the composer's model menu"
+            },
+            "reasoningEffort": {
+                "label": "Reasoning Effort",
+                "description": "Step to the next reasoning level"
+            },
             "quickChat": {
                 "label": "Quick Chat",
                 "description": "Open quick chat overlay window"

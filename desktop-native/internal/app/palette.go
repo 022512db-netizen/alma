@@ -837,7 +837,7 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		if v < 1 && !frPalFrostRamp {
 			root.Opacity(v)
 		}
-		if root.OverlayShortcut(0, ui.KeyEscape) || root.OverlayShortcut(ui.Cmd, ui.KeyK) { // ⌘K toggles it (ux15_keys.go)
+		if root.OverlayShortcut(0, ui.KeyEscape) || a.ux15PaletteToggle(root) { // ⌘K toggles it (ux15_keys.go)
 			a.closePalette()
 		}
 		// While the container is translucent it is a backdrop root: the
