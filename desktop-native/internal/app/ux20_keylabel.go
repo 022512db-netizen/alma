@@ -25,6 +25,11 @@ func kbLabelFor(goos, v string) string {
 	if g, ok := kbKeyGlyphs[name]; ok {
 		name = g
 	}
+	if !mac {
+		if g, ok := kbPcKeyNames[name]; ok { // the names printed on the keys
+			name = g
+		}
+	}
 	if mac {
 		if g, ok := kbMacKeyGlyphs[name]; ok {
 			name = g
@@ -63,6 +68,12 @@ func kbLabelFor(goos, v string) string {
 // kbKeyGlyphs are the key names every platform shows shorter.
 var kbKeyGlyphs = map[string]string{
 	"ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→", "Escape": "Esc",
+}
+
+// kbPcKeyNames are the keys Windows and Linux spell as their keycaps do,
+// not as KeyboardEvent.key runs them together.
+var kbPcKeyNames = map[string]string{
+	"PageUp": "PgUp", "PageDown": "PgDn", "ContextMenu": "Menu",
 }
 
 // kbMacKeyGlyphs are the keys macOS menus draw as glyphs.

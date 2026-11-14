@@ -19,10 +19,11 @@ func TestUx20KeyLabel(t *testing.T) {
 		{"darwin", "Cmd+PageUp", "⌘⇞"},
 		{"darwin", "Alt+ArrowUp", "⌥↑"},
 		{"windows", "Ctrl+Shift+M", "Ctrl+Shift+M"},
-		{"windows", "Ctrl+PageDown", "Ctrl+PageDown"},
 		{"windows", "Cmd+K", "Win+K"},
 		{"linux", "Alt+ArrowUp", "Alt+↑"},
 		{"linux", "Ctrl+Escape", "Ctrl+Esc"},
+		{"windows", "Ctrl+PageDown", "Ctrl+PgDn"},
+		{"linux", "Alt+PageUp", "Alt+PgUp"},
 		{"linux", "nonsense", "nonsense"},
 	} {
 		if got := kbLabelFor(tc.goos, tc.v); got != tc.want {
