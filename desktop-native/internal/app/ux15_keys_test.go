@@ -1,6 +1,8 @@
 package app
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +124,34 @@ func TestUx15EditQueued(t *testing.T) {
 	tt.Frame()
 	if a.cmp.editID != "" {
 		t.Fatal("⌥↑ away from the start edited a queued message")
+	}
+}
+
+// ⌘⇧E steps the reasoning effort, Off after the highest, and shows it.
+func TestUx15StepEffort(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	t.Setenv("ALMA_DATA_DIR", t.TempDir()) // the composer's prefs
+	a, _ := liveApp()
+	a.cmpInit()
+	a.cmp.models = []api.CmpModel{{ProviderID: "p", ID: "m", Capabilities: api.CmpCaps{Reasoning: true, ReasoningLevels: []string{"low", "high"}}}}
+	a.defaultModel = "p:m"
+	a.states["t1"].data.Model = "p:m"
+	m := a.cmpModel("p:m")
+	a.cmp.effort["t1"] = "low"
+	var seen []string
+	for i := 0; i < 3; i++ {
+		a.ux15StepEffort()
+		seen = append(seen, a.cmpEffort("t1", m))
+	}
+	if got := strings.Join(seen, ","); got != "high,off,low" {
+		t.Fatalf("steps = %s", got)
+	}
+	if !a.cmp.effortP.open {
+		t.Fatal("the card did not show")
+	}
+	a.generating["t1"] = true
+	a.ux15StepEffort()
+	if a.cmpEffort("t1", m) != "low" {
+		t.Fatal("stepped while a reply streams")
 	}
 }
