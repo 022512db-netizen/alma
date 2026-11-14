@@ -114,6 +114,7 @@ func (a *App) View(c *ui.Context) {
 	a.threadMenu(c, p)
 	a.commandPalette(c, p)
 	a.projectSearch(c, p) // ux18_search.go
+	a.themePicker(c, p)   // ux19_theme.go
 	a.cvAppOverlays(c, p)
 	a.pjOverlays(c, p)
 	a.polOverlays(c, p)  // mermaid expand panel (pol_mermaid_ui.go)

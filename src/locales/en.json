@@ -1838,6 +1838,10 @@
                 "label": "Favorite Thread",
                 "description": "Add the open thread to Favorites, or take it out"
             },
+            "themePicker": {
+                "label": "Choose Theme",
+                "description": "Try the color themes on the window as you move through them"
+            },
             "cycleTheme": {
                 "label": "Cycle Theme",
                 "description": "Switch between Light, Dark and System"
@@ -5430,6 +5434,10 @@
             "other_one": "{{count}} other step",
             "other_other": "{{count}} other steps"
         }
+    },
+    "themePicker": {
+        "title": "Theme",
+        "placeholder": "Choose a theme…"
     },
     "projectSearch": {
         "title": "Search project contents",

@@ -20,7 +20,8 @@ import (
 //   - ⌘⇧E steps the reasoning effort to the next level, the card showing
 //     which (composer.effort);
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
-//   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle);
+//   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle), and
+//     ⌘⌥A lists the color themes to try on the window (theme.select);
 //   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
 //   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
 //     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
@@ -69,6 +70,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "favoriteThread") {
 		a.sbToggleFavorite(a.current)
+	}
+	if !a.pal.open && !a.th.open && a.palKey(c, "themePicker") {
+		a.ux19ToggleThemes(a.ux19Dark(c)) // ux19_theme.go
 	}
 	if a.palKey(c, "cycleTheme") {
 		a.ux15CycleTheme()

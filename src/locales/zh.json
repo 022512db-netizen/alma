@@ -1836,6 +1836,10 @@
                 "label": "收藏对话",
                 "description": "收藏当前对话，或取消收藏"
             },
+            "themePicker": {
+                "label": "选择主题",
+                "description": "在窗口上逐个试看配色主题"
+            },
             "cycleTheme": {
                 "label": "切换主题",
                 "description": "在浅色、深色和跟随系统之间切换"
@@ -5404,6 +5408,10 @@
             "agent_other": "派出 {{count}} 个子代理",
             "other_other": "另外 {{count}} 步"
         }
+    },
+    "themePicker": {
+        "title": "主题",
+        "placeholder": "选择主题…"
     },
     "projectSearch": {
         "title": "搜索项目内容",

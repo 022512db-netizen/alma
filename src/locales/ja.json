@@ -1733,6 +1733,10 @@
                 "label": "スレッドをお気に入り",
                 "description": "開いているスレッドをお気に入りに追加・解除する"
             },
+            "themePicker": {
+                "label": "テーマを選択",
+                "description": "カラーテーマをウィンドウで試しながら選ぶ"
+            },
             "cycleTheme": {
                 "label": "テーマを切り替え",
                 "description": "ライト・ダーク・システムを順に切り替える"
@@ -5286,6 +5290,10 @@
             "agent_other": "サブエージェントを {{count}} 件実行",
             "other_other": "ほか {{count}} ステップ"
         }
+    },
+    "themePicker": {
+        "title": "テーマ",
+        "placeholder": "テーマを選択…"
     },
     "projectSearch": {
         "title": "プロジェクトの内容を検索",
