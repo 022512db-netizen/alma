@@ -78,6 +78,8 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 			})
 		case artIsMarkdown(v.path) && !st.mdCode && !a.c1ArtViewStreaming(v):
 			a.artMarkdownView(c, p, s)
+		case artIsDelimited(v.path) && !st.mdCode && !a.c1ArtViewStreaming(v):
+			a.ux23CsvView(c, p, s) // ux23_csv.go
 		default:
 			a.artCodeView(c, p, s)
 		}
@@ -104,7 +106,7 @@ func artCentered(c *ui.Context, fn func()) {
 func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.files
 	v := &st.view
-	md := artIsMarkdown(v.path) && v.kind == artKindText && !a.c1ArtViewStreaming(v)
+	md := (artIsMarkdown(v.path) || artIsDelimited(v.path)) && v.kind == artKindText && !a.c1ArtViewStreaming(v)
 	btn := artFIBtn{size: 16.25, radius: radiusXs, icon: 11.375, fg: p.MutedForeground, hoverFg: p.Foreground}
 	ui.Row(c.Key("art-pv-head")).Height(26).Shrink(0).FillWidth().Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).
 		Background(a.c1ArtHeadBg(p, v)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Clip().Children(func() {

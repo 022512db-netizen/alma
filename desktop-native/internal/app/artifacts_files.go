@@ -57,7 +57,8 @@ type artFilesState struct {
 
 	wrap       bool
 	wrapLoaded bool
-	mdCode     bool // the markdown's Code side of Preview | Code
+	mdCode     bool     // the markdown's Code side of Preview | Code
+	csv        *ux23Csv // the CSV's table, parsed (ux23_csv.go)
 	editing    bool
 	draft      string
 	saving     bool
