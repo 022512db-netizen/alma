@@ -111,17 +111,16 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 			}
 			return
 		}
-		label := m.content
-		if label == "" && len(m.atts) > 0 {
-			label = "[" + strconv.Itoa(len(m.atts)) + " " + i18n.T("chat.queuedMessages.files", "file(s)") + "]"
-		}
-		eb := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).Cursor(ui.CursorText).Label(label).Tooltip(i18n.T("chat.queuedMessages.clickToEdit", "Click to edit")).Children(func() {
-			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…").Grow(1)
+		label := ux25QueueLabel(m) // ux25_queuepics.go
+		a.ux25QueueThumbs(c, p, key, m)
+		eb := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).Cursor(ui.CursorText).Label(ux25Or(label, i18n.T("chat.queuedMessages.clickToEdit", "Click to edit"))).Tooltip(i18n.T("chat.queuedMessages.clickToEdit", "Click to edit")).Children(func() {
+			if label != "" {
+				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…").Grow(1)
+			}
 		})
 		if eb.Clicked() {
 			a.cmp.editID, a.cmp.editText = m.id, m.content
 		}
-		a.ux25QueueThumbs(c, p, key, m) // ux25_queuepics.go
 		if generating {
 			sb := ui.ButtonBase(c).Shrink(0).Gap(3.25).Padding(1.625, 4.875).Radius(radiusXs).AlignItems(ui.Center).
 				Label(i18n.T("chat.steer", "Steer")).Tooltip(i18n.T("chat.queuedMessages.steerHint", "Steer — inject this message into the running response now"))

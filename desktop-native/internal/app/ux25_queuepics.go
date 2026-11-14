@@ -1,10 +1,12 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -46,3 +48,28 @@ func (a *App) ux25QueueThumbs(c *ui.Context, p *theme.Palette, key string, m *cm
 }
 
 type ux25ThumbKey struct{}
+
+// ux25QueueLabel is a queued message's text; with none, the count of the
+// files its thumbnails don't already show, or nothing when they show all.
+func ux25QueueLabel(m *cmpQueued) string {
+	if m.content != "" {
+		return m.content
+	}
+	n := 0
+	for _, at := range m.atts {
+		if at.thumb == nil || !ux25AttViewable(at) {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return "[" + strconv.Itoa(n) + " " + i18n.T("chat.queuedMessages.files", "file(s)") + "]"
+}
+
+func ux25Or(s, d string) string {
+	if s != "" {
+		return s
+	}
+	return d
+}

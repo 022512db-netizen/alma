@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +29,14 @@ func TestUx25QueuePics(t *testing.T) {
 	tt.Frame()
 	if !lb.img.lb.open || len(lb.img.lb.imgs) != 1 || lb.img.lb.imgs[0].url != pic.dataURL {
 		t.Fatalf("the thumbnail did not open the lightbox: %+v", lb.img.lb.imgs)
+	}
+	// With no text, the thumbnail is the message: no "[1 file(s)]" beside it.
+	if l := ux25QueueLabel(&cmpQueued{atts: []*cmpAtt{pic}}); l != "" {
+		t.Fatalf("an image-only queued message reads %q", l)
+	}
+	doc := &cmpAtt{id: "d1", name: "a.pdf", mediaType: "application/pdf"}
+	if l := ux25QueueLabel(&cmpQueued{atts: []*cmpAtt{pic, doc}}); !strings.Contains(l, "1 ") {
+		t.Fatalf("a queued message with a picture and a PDF reads %q", l)
 	}
 
 	// The composer's chip.
