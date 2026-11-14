@@ -26,7 +26,9 @@ func (a *App) menusAppMenu() {
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Role: mygo.RoleFileMenu},
+		{Label: "File", Submenu: []*mygo.MenuItem{
+			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
+		}},
 		{Role: mygo.RoleEditMenu},
 		a.fa6ViewMenu(), // fa6_zoom.go: the zoom items act on native windows
 		{Label: "Window", Submenu: []*mygo.MenuItem{
@@ -139,3 +141,37 @@ func menusMoveToDisplay(w *mygo.Window, dir int) {
 
 // jsRound is Math.round: halves round up, also below zero.
 func jsRound(v float64) int { return int(math.Floor(v + 0.5)) }
+
+// menusCloseKey is ⌘W. In the main window it first closes what is open
+// over the chat, the search or palette, then the right panel (T3Code's
+// rightPanel.close), and only then the window.
+func (a *App) menusCloseKey(w *mygo.Window) {
+	if w = a.menusTarget(w); w == nil {
+		return
+	}
+	if w != a.win {
+		w.Close()
+		return
+	}
+	a.update(func() {
+		if !a.menusCloseInWindow() {
+			w.Close()
+		}
+	})
+}
+
+// menusCloseInWindow closes the topmost layer ⌘W takes in the main
+// window, reporting whether there was one.
+func (a *App) menusCloseInWindow() bool {
+	switch {
+	case a.ps.open:
+		a.ux18CloseSearch()
+	case a.pal.open:
+		a.closePalette()
+	case a.current != "" && a.artS().open:
+		a.artSetOpen(false)
+	default:
+		return false
+	}
+	return true
+}

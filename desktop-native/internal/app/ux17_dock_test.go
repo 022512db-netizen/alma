@@ -93,3 +93,23 @@ func TestUx17FilePicker(t *testing.T) {
 		}
 	}
 }
+
+// ⌘W takes the search, then the palette, then the right panel, and only
+// then the window.
+func TestMenusCloseInWindow(t *testing.T) {
+	a, _ := liveApp()
+	a.artOpen(artTabFiles)
+	a.openPalette()
+	a.ps.open = true
+	for i, want := range []string{"search", "palette", "panel"} {
+		if !a.menusCloseInWindow() {
+			t.Fatalf("step %d (%s): nothing closed", i, want)
+		}
+	}
+	if a.ps.open || a.pal.open || a.artS().open {
+		t.Fatalf("left open: search %v palette %v panel %v", a.ps.open, a.pal.open, a.artS().open)
+	}
+	if a.menusCloseInWindow() {
+		t.Fatal("closed something with nothing open")
+	}
+}
