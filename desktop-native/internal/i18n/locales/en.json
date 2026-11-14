@@ -195,6 +195,8 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "continueTurn": "Continue",
+        "continueTurnMessage": "Continue",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",
         "loadTimedOut": "Alma's server didn't answer in time.",

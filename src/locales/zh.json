@@ -195,6 +195,8 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "continueTurn": "继续",
+        "continueTurnMessage": "继续",
         "loadSlow": "对话仍在加载…",
         "loadFailed": "无法加载这个对话",
         "loadTimedOut": "Alma 服务没有及时响应。",

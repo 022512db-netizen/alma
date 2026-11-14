@@ -195,6 +195,8 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "continueTurn": "続ける",
+        "continueTurnMessage": "続けて",
         "loadSlow": "会話を読み込んでいます…",
         "loadFailed": "この会話を読み込めませんでした",
         "loadTimedOut": "Alma のサーバーが時間内に応答しませんでした。",

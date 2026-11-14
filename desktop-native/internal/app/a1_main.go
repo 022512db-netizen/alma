@@ -457,6 +457,21 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 				FontWeight(500).TextColor(p.Destructive)
 			ui.Text(c, ts.lastError).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive.Alpha(.9))
 		})
+		// A turn that failed partway (a timeout, a dropped stream) leaves its
+		// work in place; Continue picks it up without typing "continue".
+		if a1CanContinue(ts, a.generating[ts.id]) {
+			b := ui.ButtonBase(c.Key("continue")).Shrink(0).Padding(1.6, 8.125).Radius(6.5).
+				Border(1, p.Destructive.Alpha(.4)).Label(i18n.T("chat.continueTurn", "Continue"))
+			if b.Hovered() {
+				b.Background(p.Destructive.Alpha(.1))
+			}
+			b.Children(func() {
+				ui.Text(c, i18n.T("chat.continueTurn", "Continue")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+			})
+			if b.Clicked() {
+				a.sendTo(ts.id, i18n.T("chat.continueTurnMessage", "Continue"))
+			}
+		}
 		x := ui.ButtonBase(c.Key("close")).Size(19.5, 19.5).Radius(999).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 			Label(i18n.T("common.close", "Close"))
 		if x.Hovered() {
@@ -581,4 +596,15 @@ func a1KbdTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys st
 			})
 		})
 	})
+}
+
+// a1CanContinue: the failed turn left an answer to pick up — the last
+// message is the assistant's and nothing is generating. A turn refused
+// before any answer (a bad key, a missing model) has nothing to continue.
+func a1CanContinue(ts *threadState, generating bool) bool {
+	if generating || ts == nil || ts.data == nil || len(ts.data.Messages) == 0 {
+		return false
+	}
+	last := &ts.data.Messages[len(ts.data.Messages)-1]
+	return last.Role() == "assistant"
 }

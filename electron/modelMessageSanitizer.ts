@@ -110,10 +110,20 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
         console.warn(`[modelMessageSanitizer] dropped ${dropped.length} corrupted tool-result payload(s): ${dropped.join(', ')}`);
     }
 
+    // A tool call stopped while its arguments were still streaming is stored
+    // with no input at all (#83). Replayed, it goes out as a function call
+    // with no `arguments`, and strict upstreams reject every later request
+    // with HTTP 400 "missing field `arguments`" — the thread is dead for
+    // good. An empty object is what the call had received so far.
+    const withInputs = fillMissingToolCallInputs(changed ? next : messages);
+    if (withInputs.filled > 0) {
+        console.warn(`[modelMessageSanitizer] gave ${withInputs.filled} interrupted tool call(s) an empty input`);
+    }
+
     // An assistant message with neither text nor tool calls (reasoning only,
     // blank text) is rejected by strict providers on every later turn; see
     // assistant-content.ts.
-    const withoutHollow = dropHollowAssistantModelMessages(changed ? next : messages);
+    const withoutHollow = dropHollowAssistantModelMessages(withInputs.messages);
     return { messages: withoutHollow, stats: { dropped } };
 }
 
@@ -128,4 +138,23 @@ export function withSanitizedModelMessages(messages: ModelMessage[]): ModelMessa
  */
 export function isCleanBase64(value: string): boolean {
     return !INVALID_BASE64_CHAR.test(value);
+}
+
+/** Give assistant tool calls with no input (null/undefined) an empty one. */
+function fillMissingToolCallInputs(messages: ModelMessage[]): { messages: ModelMessage[]; filled: number } {
+    let filled = 0;
+    const out = messages.map(message => {
+        if (message.role !== 'assistant' || !Array.isArray(message.content)) return message;
+        let touched = false;
+        const content = message.content.map(part => {
+            if ((part as { type?: unknown }).type !== 'tool-call') return part;
+            const input = (part as { input?: unknown }).input;
+            if (input !== undefined && input !== null) return part;
+            touched = true;
+            filled++;
+            return { ...(part as object), input: {} };
+        });
+        return touched ? ({ ...message, content } as ModelMessage) : message;
+    });
+    return { messages: filled > 0 ? out : messages, filled };
 }

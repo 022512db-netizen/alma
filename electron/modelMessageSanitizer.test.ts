@@ -115,3 +115,31 @@ describe('sanitizeModelMessages — hollow assistant messages', () => {
         expect(result.messages.map(m => m.role)).toEqual(['user', 'user', 'assistant']);
     });
 });
+
+describe('sanitizeModelMessages — interrupted tool calls (#83)', () => {
+    it('gives a tool call stopped mid-arguments an empty input instead of none', () => {
+        const messages = [
+            { role: 'user', content: 'run it' },
+            {
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolCallId: 'call_1', toolName: 'Bash', input: undefined }],
+            },
+            {
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: 'call_1', toolName: 'Bash', output: { type: 'error-text', value: 'Generation stopped' } }],
+            },
+        ] as unknown as ModelMessage[];
+        const { messages: out } = sanitizeModelMessages(messages);
+        const call = (out[1].content as Array<{ input?: unknown }>)[0];
+        expect(call.input).toEqual({});
+        // The stored history is not mutated.
+        expect((messages[1].content as Array<{ input?: unknown }>)[0].input).toBeUndefined();
+    });
+
+    it('leaves calls with input alone, same array instance', () => {
+        const messages = [
+            { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c', toolName: 'Bash', input: { command: 'ls' } }] },
+        ] as unknown as ModelMessage[];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+});
