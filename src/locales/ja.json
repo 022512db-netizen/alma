@@ -3184,6 +3184,7 @@
             "filterThreadsByProject": "プロジェクトで絞り込む",
             "allProjects": "すべてのプロジェクト",
             "projectsCount": "{{count}} 件のプロジェクト",
+            "findInThread": "スレッド内を検索",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",

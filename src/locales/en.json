@@ -3295,6 +3295,7 @@
             "filterThreadsByProject": "Filter by project",
             "allProjects": "All projects",
             "projectsCount": "{{count}} projects",
+            "findInThread": "Find in thread",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",

@@ -153,6 +153,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				}
 				menuSeparator(c, p)
 			}
+			if item("find", luTextSearch, p.Foreground, i18n.T("sidebar.contextMenu.findInThread", "Find in thread"), p.Foreground) { // ux43_find_item.go
+				a.ux43Find(t)
+				close()
+			}
 			if item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()

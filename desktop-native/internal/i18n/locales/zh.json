@@ -3297,6 +3297,7 @@
             "filterThreadsByProject": "按项目筛选",
             "allProjects": "所有项目",
             "projectsCount": "{{count}} 个项目",
+            "findInThread": "在对话中查找",
             "copy": "复制",
             "copyConversation": "对话",
             "copyPath": "路径",

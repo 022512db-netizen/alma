@@ -38,12 +38,12 @@ func TestUx20MenuKeys(t *testing.T) {
 	if a.sb.menu == nil || !a.sb.menu.key || a.sb.menu.threadID != a.current {
 		t.Fatalf("Shift+F10: menu %+v", a.sb.menu)
 	}
-	if !tt.Focused("Rename") {
+	if !tt.Focused("Find in thread") { // ux43: Find leads, as in T3Code
 		t.Fatal("the first item hasn't the focus")
 	}
 	tt.Key(0, ui.KeyDown)
 	frames()
-	if !tt.Focused("Copy") {
+	if !tt.Focused("Rename") {
 		t.Fatal("↓ didn't move to the second item")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -54,10 +54,10 @@ func TestUx20MenuKeys(t *testing.T) {
 
 	tt.Key(ui.Shift, ui.KeyF10)
 	frames()
-	tt.Key(0, ui.KeyDown)
-	frames()
-	tt.Key(0, ui.KeyDown)
-	frames()
+	for range 3 {
+		tt.Key(0, ui.KeyDown)
+		frames()
+	}
 	tt.Key(0, ui.KeyEnter) // Mark as Unread
 	frames()
 	if a.sb.menu != nil || !tt.Focused(title) {
@@ -66,12 +66,12 @@ func TestUx20MenuKeys(t *testing.T) {
 
 	a.sbOpenMenu(a.current, 100, 100)
 	frames()
-	if tt.Focused("Rename") {
+	if tt.Focused("Find in thread") {
 		t.Fatal("a pointer menu focused an item by itself")
 	}
 	tt.Key(0, ui.KeyDown)
 	frames()
-	if !tt.Focused("Rename") {
+	if !tt.Focused("Find in thread") {
 		t.Fatal("↓ in a pointer menu didn't focus the first item")
 	}
 	tt.Key(0, ui.KeyEscape)
