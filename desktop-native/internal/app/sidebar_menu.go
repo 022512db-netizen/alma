@@ -162,6 +162,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				close()
 			}
 			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go
+			if !sbIsCron(t) && item("share", luShare2, p.Foreground, i18n.T("sidebar.contextMenu.shareAsImage", "Share as image…"), p.Foreground) {
+				a.ux46Share(t) // ux46_share_item.go
+				close()
+			}
 			if !a.qwQuickChat() {
 				on := a.unread[t.ID]
 				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go

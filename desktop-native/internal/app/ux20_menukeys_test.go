@@ -54,7 +54,7 @@ func TestUx20MenuKeys(t *testing.T) {
 
 	tt.Key(ui.Shift, ui.KeyF10)
 	frames()
-	for range 3 {
+	for range 4 {
 		tt.Key(0, ui.KeyDown)
 		frames()
 	}

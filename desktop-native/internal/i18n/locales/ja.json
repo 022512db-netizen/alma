@@ -3190,6 +3190,7 @@
             "projectsCount": "{{count}} 件のプロジェクト",
             "autoSettleOn": "放置で完了にする",
             "autoSettleOff": "放置で完了にしない",
+            "shareAsImage": "画像として共有…",
             "findInThread": "スレッド内を検索",
             "copy": "コピー",
             "copyConversation": "会話",
