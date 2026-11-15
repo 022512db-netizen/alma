@@ -152,3 +152,15 @@ func (c *Client) CVIndexTime(ctx context.Context, threadID string, offset, chunk
 	err = c.do(ctx, "POST", "/api/refs/time-index", map[string]any{"threadId": threadID, "offset": offset, "chunkOffset": chunkOffset}, &out)
 	return out.NextOffset, out.NextChunkOffset, err
 }
+
+// WorkspaceFavicon is the project's own icon as a data: URL, "" for none
+// (GET /api/workspaces/:id/favicon).
+func (c *Client) WorkspaceFavicon(ctx context.Context, id string) (string, error) {
+	var out struct {
+		DataURL *string `json:"dataUrl"`
+	}
+	if err := c.do(ctx, "GET", "/api/workspaces/"+url.PathEscape(id)+"/favicon", nil, &out); err != nil || out.DataURL == nil {
+		return "", err
+	}
+	return *out.DataURL, nil
+}

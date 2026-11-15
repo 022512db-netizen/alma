@@ -61,6 +61,11 @@ func pjDataImage(u string) (ui.ImageSource, bool) {
 		}
 		if err == nil {
 			src, _ = ui.DecodeImage(b)
+			if src == nil {
+				if png, ok := ux55ICO(b); ok { // ux55_project_favicon.go
+					src, _ = ui.DecodeImage(png)
+				}
+			}
 		}
 	}
 	pjImgCache[u] = src
@@ -81,6 +86,10 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 		trig := ui.ButtonBase(c.Key("icon")).Size(22.75, 22.75).Radius(6.5).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Label(T("projectCard.changeIcon", "Change icon")).Tooltip(T("projectCard.changeIcon", "Change icon"))
 		img, isImg := pjDataImage(icon)
+		if !isImg && icon == "" { // ux55: the project's own favicon
+			img = a.ux55Image(ws)
+			isImg = img != nil
+		}
 		if !isImg {
 			trig.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.04))
 			if trig.Hovered() {

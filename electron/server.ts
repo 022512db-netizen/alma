@@ -7833,6 +7833,7 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/github/pr/close', this.closeWorkspacePR.bind(this));
         this.app.get('/api/workspaces/:id/github/pr/refresh', this.refreshWorkspacePRStatus.bind(this));
         this.app.get('/api/workspaces/:id/github/pr/:number', this.getWorkspacePRByNumber.bind(this));
+        this.app.get('/api/workspaces/:id/favicon', this.getWorkspaceFavicon.bind(this));
         this.app.post('/api/workspaces/:id/github/pr/:number/checkout', this.checkoutWorkspacePR.bind(this));
         this.app.get('/api/workspaces/:id/github/ci-logs', this.getCILogs.bind(this));
 
@@ -34349,6 +34350,84 @@ Never:
         } catch (error: any) {
             console.error('Error getting GitHub status:', error);
             res.status(500).json({ error: error.message || 'Failed to get GitHub status' });
+        }
+    }
+
+    // The project's own icon, found as T3Code finds it: a favicon or app
+    // icon at a usual place, else the one index.html (or a root route)
+    // links. Answers { dataUrl } — null when there is none.
+    private async getWorkspaceFavicon(req: express.Request, res: express.Response) {
+        try {
+            const workspace = databaseService.getWorkspaceById(req.params.id);
+            if (!workspace || (workspace as any).remoteHostId || !fs.existsSync(workspace.path)) {
+                return res.json({ dataUrl: null });
+            }
+            const root = path.resolve(workspace.path);
+            const MIME: Record<string, string> = {
+                '.svg': 'image/svg+xml',
+                '.ico': 'image/x-icon',
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.jpeg': 'image/jpeg',
+                '.webp': 'image/webp',
+            };
+            const read = (rel: string): string | null => {
+                const file = path.resolve(root, rel);
+                if (file !== root && !file.startsWith(root + path.sep)) return null;
+                const mime = MIME[path.extname(file).toLowerCase()];
+                if (!mime) return null;
+                try {
+                    const st = fs.statSync(file);
+                    if (!st.isFile() || st.size === 0 || st.size > 512 * 1024) return null;
+                    return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+                } catch {
+                    return null;
+                }
+            };
+            const CANDIDATES = [
+                'favicon.svg', 'favicon.ico', 'favicon.png',
+                'public/favicon.svg', 'public/favicon.ico', 'public/favicon.png',
+                'app/favicon.ico', 'app/favicon.png', 'app/icon.svg', 'app/icon.png', 'app/icon.ico',
+                'src/favicon.ico', 'src/favicon.svg',
+                'src/app/favicon.ico', 'src/app/icon.svg', 'src/app/icon.png',
+                'assets/icon.svg', 'assets/icon.png', 'assets/logo.svg', 'assets/logo.png',
+                '.idea/icon.svg',
+            ];
+            for (const rel of CANDIDATES) {
+                const url = read(rel);
+                if (url) return res.json({ dataUrl: url });
+            }
+            const SOURCES = [
+                'index.html', 'public/index.html', 'src/index.html',
+                'app/routes/__root.tsx', 'src/routes/__root.tsx', 'app/root.tsx', 'src/root.tsx',
+            ];
+            const LINK = /<link\b(?=[^>]*\brel=["'](?:icon|shortcut icon)["'])(?=[^>]*\bhref=["']([^"'?#]+))[^>]*>/i;
+            const REL = /\brel\s*:\s*["'](?:icon|shortcut icon)["']/i;
+            const HREF = /\bhref\s*:\s*["']([^"'?#]+)/i;
+            for (const rel of SOURCES) {
+                let src: string;
+                try {
+                    src = fs.readFileSync(path.join(root, rel), 'utf8');
+                } catch {
+                    continue;
+                }
+                let href = LINK.exec(src)?.[1];
+                if (!href) {
+                    for (const run of src.split('}')) {
+                        if (REL.test(run)) {
+                            href = HREF.exec(run)?.[1];
+                            if (href) break;
+                        }
+                    }
+                }
+                if (!href || /^[a-z]+:/i.test(href)) continue;
+                const clean = href.trim().replace(/^\//, '');
+                const url = read(path.join('public', clean)) ?? read(path.join(path.dirname(rel), clean)) ?? read(clean);
+                if (url) return res.json({ dataUrl: url });
+            }
+            res.json({ dataUrl: null });
+        } catch (error: any) {
+            res.status(500).json({ error: error.message || 'Failed to find the project icon' });
         }
     }
 

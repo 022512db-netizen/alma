@@ -914,13 +914,20 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				tile := ui.Box(c).Size(18, 18).Radius(6).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
 				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
 				tfg := p.MutedForeground.Alpha(0.8)
-				if g.ws != nil {
+				img := a.ux55Image(g.ws) // ux55_project_favicon.go: a picture goes without the tile
+				switch {
+				case img != nil:
+				case g.ws != nil:
 					tile.Background(p.Foreground.Alpha(0.04)).Border(1, p.Foreground.Alpha(0.08))
-				} else {
+				default:
 					tile.Background(p.Primary.Alpha(0.08)).Border(1, p.Primary.Alpha(0.15))
 					tfg = p.Primary.Alpha(0.7)
 				}
 				tile.Children(func() {
+					if img != nil {
+						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
+						return
+					}
 					if g.emoji {
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
 					} else {
