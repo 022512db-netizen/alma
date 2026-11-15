@@ -717,6 +717,10 @@ Usage:
 
   alma tool list                       List invocable tools (name, description, JSON schema)
   alma tool call <name> [jsonArgs]     Invoke a tool directly, e.g. alma tool call Read '{"file_path":"/tmp/x"}'
+  alma poppy discover <domain> [--fresh]  Is this company a Personal Agent Protocol (Poppy) company? Its endpoints, APIs, version
+  alma poppy request <METHOD> <url> [--domain d] [-H 'K: V'] [--data body|@file] [--json]
+                                       Call a company endpoint or page with Alma's Poppy Session header
+  alma poppy tasks <domain>            What the company doesn't offer agents, its skills, and where feedback goes
 
   alma heartbeat [status]               Heartbeat agent status
   alma heartbeat config                 Show heartbeat config
@@ -872,6 +876,77 @@ Environment:
         for (let n = words.length; n >= 1 && !lines.length; n--) lines = linesFor(n);
         console.log(lines.length ? `Usage:\n${lines.join('\n')}` : `No usage for "alma ${words.join(' ')}". See \`alma help\`.`);
         return;
+    }
+
+    // ── Poppy (Personal Agent Protocol) ─────────────────────
+    // Discovery and Session headers run in Alma's server; the delegated keys
+    // that sign never leave it. A thread is one Session with each company.
+    if (cmd === 'poppy') {
+        const subcmd = args[1];
+        const flag = name => {
+            const i = args.indexOf(name);
+            if (i < 0) return undefined;
+            const v = args[i + 1];
+            args.splice(i, 2);
+            return v;
+        };
+        const threadId = process.env.ALMA_THREAD_ID || undefined;
+        const printResponse = (data, asJson) => {
+            if (asJson) return prettyPrint(data);
+            console.log(`HTTP ${data.status} ${data.url} (${data.destination})`);
+            if (data.note) console.log(`Note: ${data.note}`);
+            for (const k of ['content-type', 'location', 'retry-after', 'www-authenticate']) {
+                if (data.headers && data.headers[k]) console.log(`${k}: ${data.headers[k]}`);
+            }
+            console.log('');
+            console.log(data.body);
+            if (data.truncated) console.log('\n[response truncated]');
+        };
+        if (subcmd === 'discover') {
+            const fresh = args.includes('--fresh');
+            const domain = args.slice(2).find(a => !a.startsWith('--'));
+            if (!domain) {
+                console.error('Usage: alma poppy discover <domain> [--fresh]');
+                process.exit(1);
+            }
+            prettyPrint(await api('POST', '/api/poppy/discover', { domain, fresh }));
+            return;
+        }
+        if (subcmd === 'request') {
+            const asJson = args.includes('--json');
+            if (asJson) args.splice(args.indexOf('--json'), 1);
+            const domain = flag('--domain');
+            let data = flag('--data') ?? flag('-d');
+            const headers = {};
+            for (let h; (h = flag('-H') ?? flag('--header')) !== undefined; ) {
+                const i = h.indexOf(':');
+                if (i <= 0) {
+                    console.error(`Bad header "${h}", expected 'Name: value'`);
+                    process.exit(1);
+                }
+                headers[h.slice(0, i).trim()] = h.slice(i + 1).trim();
+            }
+            const [method, url] = args.slice(2);
+            if (!method || !url) {
+                console.error("Usage: alma poppy request <METHOD> <url> [--domain d] [-H 'K: V'] [--data body|@file] [--json]");
+                process.exit(1);
+            }
+            if (data && data.startsWith('@')) data = _fs.readFileSync(data.slice(1), 'utf8');
+            if (data && !Object.keys(headers).some(k => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+            printResponse(await api('POST', '/api/poppy/request', { domain, method, url, headers, body: data ?? '', threadId }), asJson);
+            return;
+        }
+        if (subcmd === 'tasks') {
+            const domain = args[2];
+            if (!domain) {
+                console.error('Usage: alma poppy tasks <domain>');
+                process.exit(1);
+            }
+            printResponse(await api('POST', '/api/poppy/tasks', { domain, threadId }), args.includes('--json'));
+            return;
+        }
+        console.error('Usage: alma poppy <discover|request|tasks> ... (see alma help)');
+        process.exit(1);
     }
 
     // ── Tools (Programmatic Tool Calling) ───────────────────

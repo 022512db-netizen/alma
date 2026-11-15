@@ -81,6 +81,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/planmode"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
+	"github.com/yetone/alma/server-go/internal/poppy"
 	"github.com/yetone/alma/server-go/internal/presentations"
 	"github.com/yetone/alma/server-go/internal/promptapps"
 	"github.com/yetone/alma/server-go/internal/prompts"
@@ -495,6 +496,7 @@ func New(cfg Config) *Server {
 	fsbrowse.Register(r)
 	rtkstats.Register(r)
 	ghstatus.Register(r)
+	(&poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r)
 	(&updatehost.Service{}).Register(r)
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
