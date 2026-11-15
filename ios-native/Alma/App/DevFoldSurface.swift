@@ -8,7 +8,7 @@ struct DevFoldSurface: View {
     @State private var folded: [Bool] = [false, false, false, false]
     @State private var folds = SectionFolds()
     private let titles = ["Pinned", "Needs You", "Working", "Settled"]
-    private let counts = [1, 5, 2, 4]
+    private let counts = [4, 28, 2, 11]
 
     var body: some View {
         List {
@@ -50,6 +50,8 @@ struct DevFoldSurface: View {
                 }
             }
             .padding(.vertical, 4)
+            // The agents list's rows stand on the page, no card.
+            .listRowBackground(Color.clear)
         }
     }
 }

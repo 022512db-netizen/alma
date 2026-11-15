@@ -1,22 +1,25 @@
 // Folding a list section. A List takes rows out by fading them where they
-// stand while everything below slides up over them, so for a moment the
-// next header ran across the text of the rows going away. Here the rows
-// go in two steps that never overlap: folding, they fade out first and
-// only then leave, so the sections below slide into empty space; unfolding,
-// the space opens first and the rows fade in as it settles. The header's
-// chevron and count answer at once, on the tap.
+// stand while everything below slides up over them, so the next header ran
+// across the text of the rows going away. Waiting for the fade before the
+// slide fixed that but left a hollow beat each way: an empty block that
+// stood, then shrank, and on unfolding opened empty, then filled — with 28
+// rows that hollow was the whole screen. So it is one motion now: folding,
+// the rows are gone the frame after the tap and the sections below slide
+// straight up into the space; unfolding, the space opens and the rows fade
+// in as it opens. The header's chevron and count answer on the tap.
 
 import SwiftUI
 
 @MainActor @Observable
 final class SectionFolds {
-    /// Sections whose rows are fading out, still in the list.
+    /// Sections whose rows are see-through, still in the list for a frame.
     private var closing: Set<String> = []
-    /// Sections whose rows are in the list again, not yet faded in.
+    /// Sections whose rows are in the list again, fading in.
     private var opening: Set<String> = []
     private var pending: [String: Task<Void, Never>] = [:]
 
-    static let fadeOut = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.12)
+    /// The sections below moving into place, or out of the way.
+    static let move = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.26)
     static let fadeIn = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
 
     /// Whether the rows of `key` are see-through now.
@@ -28,27 +31,33 @@ final class SectionFolds {
     func toggle(_ key: String, folded: Binding<Bool>) {
         pending.removeValue(forKey: key)?.cancel()
         if closing.contains(key) {
-            // Tapped again while fading out: back, from where it is.
+            // Tapped again before the rows left: they come straight back.
             withAnimation(Self.fadeIn) { _ = closing.remove(key) }
         } else if folded.wrappedValue {
-            withAnimation(Motion.snappy) {
+            withAnimation(Self.move) {
                 opening.insert(key)
                 folded.wrappedValue = false
             }
+            // They fade in while the space is still opening, once the
+            // header below has mostly passed them.
             pending[key] = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(90))
+                try? await Task.sleep(for: .milliseconds(60))
                 guard let self, !Task.isCancelled else { return }
                 withAnimation(Self.fadeIn) { _ = opening.remove(key) }
             }
         } else {
-            withAnimation(Self.fadeOut) {
+            // See-through at once, with no fade for the header below to
+            // run across; the next frame they leave.
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
                 _ = opening.remove(key)
                 closing.insert(key)
             }
             pending[key] = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(16))
                 guard let self, !Task.isCancelled else { return }
-                withAnimation(Motion.snappy) {
+                withAnimation(Self.move) {
                     folded.wrappedValue = true
                     _ = closing.remove(key)
                 }
