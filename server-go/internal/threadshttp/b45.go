@@ -113,7 +113,7 @@ func describeInterval(ms float64) string {
 }
 
 // threadExists reads whether the row is there, inside the write.
-func threadExists(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+func threadExists(ctx context.Context, tx dbtx, id string) (bool, error) {
 	var one int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM chat_threads WHERE id = ?`, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {

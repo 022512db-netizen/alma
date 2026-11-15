@@ -79,7 +79,7 @@ func (m lightRow) slotKey() string {
 // lightRows reads every row of the thread (Drizzle's select … where, no
 // ORDER BY: SQLite's order, as Node sees it). A createdAt that is not
 // toISOString() output defers (localeCompare would not be byte order).
-func lightRows(tx *sql.Tx, threadID string) ([]lightRow, error) {
+func lightRows(tx dbtx, threadID string) ([]lightRow, error) {
 	rows, err := tx.Query(`SELECT "id", "slot_id", "parent_id", "parent_tool_call_id", "created_at" FROM "chat_messages" WHERE "thread_id" = ?`, threadID)
 	if err != nil {
 		return nil, err
@@ -217,7 +217,7 @@ func auditExtends(all []lightRow, path []string) (bool, error) {
 // surrogateCols finds a stored \uD8xx-\uDFxx escape in the message or
 // metadata column of the given rows (JSON.parse keeps a lone surrogate
 // that Go's decoder replaces).
-func surrogateCols(tx *sql.Tx, ids []string) (bool, error) {
+func surrogateCols(tx dbtx, ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return false, nil
 	}
@@ -254,7 +254,7 @@ var surrogateEscape = regexp.MustCompile(`(?i)\\ud[89a-f]`)
 // live (B26): a Go turn owns the thread's running generation, so its rows
 // are written by Go (msgtree) and a generating thread is read here too, the
 // settled-prefix audit skipped exactly as Node skips it while isGenerating.
-func readThread(tx *sql.Tx, id string, live ...bool) (*jsonx.Object, error) {
+func readThread(tx dbtx, id string, live ...bool) (*jsonx.Object, error) {
 	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 	if err != nil || t == nil {
 		return nil, err
@@ -531,7 +531,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	var t *jsonx.Object
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if t, err = readGetThread(tx, id, live); err != nil || t == nil {
 			return err
 		}
@@ -577,7 +577,7 @@ var shadowSlots = make(chan struct{}, 4)
 func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 	reread := func() []byte {
 		var t *jsonx.Object
-		if err := readTx(context.Background(), db, func(tx *sql.Tx) error {
+		if err := readTx(context.Background(), db, func(tx dbtx) error {
 			var err error
 			t, err = readGetThread(tx, id, true)
 			return err
@@ -616,7 +616,7 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 
 // readGetThread is getThread's read: readThread plus the checks for what
 // Node's handler would write (errDefer).
-func readGetThread(tx *sql.Tx, id string, live bool) (*jsonx.Object, error) {
+func readGetThread(tx dbtx, id string, live bool) (*jsonx.Object, error) {
 	t, err := readThread(tx, id, live)
 	if err != nil || t == nil {
 		return t, err
@@ -949,7 +949,7 @@ var rollbackTxHook func()
 // deleteMessageRow is databaseService.deleteMessage's writes for one row
 // known to exist: the row, its gallery images, FTS entry and reference
 // links, and the thread's updatedAt.
-func deleteMessageRow(tx *sql.Tx, id, threadID string) (bool, error) {
+func deleteMessageRow(tx dbtx, id, threadID string) (bool, error) {
 	res, err := tx.Exec(`DELETE FROM "chat_messages" WHERE "id" = ?`, id)
 	if err != nil {
 		return false, err
@@ -997,7 +997,7 @@ func (s *Service) rollback(w http.ResponseWriter, r *http.Request, body []byte, 
 	var threadID, targetTS, wsPath string
 	var snapshotID any
 	status, errText := 0, ""
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		m, err := messagesTable.One(tx, `WHERE "id" = ?`, msgID)
 		if err != nil {
 			return err

@@ -245,7 +245,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	ftsQuery := strings.Join(quoted, " ")
 
 	var results []searchResult
-	err = readTx(r.Context(), db, func(tx *sql.Tx) error {
+	err = readTx(r.Context(), db, func(tx dbtx) error {
 		var order []string
 		matches := map[string][]string{}
 		seen := map[string]map[string]bool{}
@@ -455,7 +455,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 }
 
 // searchHits is database-sqlite.ts searchHits.
-func searchHits(tx *sql.Tx, ids []string, query string) ([]any, error) {
+func searchHits(tx dbtx, ids []string, query string) ([]any, error) {
 	hits := []any{}
 	for _, mid := range ids {
 		var raw any

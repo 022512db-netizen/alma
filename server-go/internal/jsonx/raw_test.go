@@ -79,6 +79,14 @@ func TestRawField(t *testing.T) {
 	if _, ok := RawField(r, "missing"); ok {
 		t.Error("missing")
 	}
+	// Only a nested key or a string value has the name: still not a field.
+	nested := Raw(`{"a":{"teamChannel":1},"b":"\"teamChannel\":","c":["teamChannel"]}`)
+	if _, ok := RawField(nested, "teamChannel"); ok {
+		t.Error("nested teamChannel")
+	}
+	if v, ok := RawField(Raw(`{"a":{"isCron":false},"isCron":true}`), "isCron"); !ok || v != true {
+		t.Error("top-level isCron after a nested one", v, ok)
+	}
 	for _, s := range []string{`{}`, `[]`, `null`, `"x"`} {
 		if _, ok := RawField(Raw(s), "a"); ok {
 			t.Errorf("RawField(%s)", s)

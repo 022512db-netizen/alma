@@ -92,7 +92,7 @@ func applyReaction(current any, emoji, op, now string) ([]any, bool) {
 // versionPlace is enrichMessageForBroadcast's sibling lookup over
 // getMessageVersionInfoByThreadId (timestamp order, then a stable
 // localeCompare sort on createdAt).
-func versionPlace(tx *sql.Tx, threadID, id, slot string) (idx, count int, err error) {
+func versionPlace(tx dbtx, threadID, id, slot string) (idx, count int, err error) {
 	rows, err := tx.Query(`SELECT "id", "slot_id", "created_at" FROM "chat_messages" WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID)
 	if err != nil {
 		return 0, 0, err

@@ -90,7 +90,7 @@ type channelMapping struct {
 // sourceMappings is getChannelMappingsByThreadId; ok=false: a row Drizzle
 // would map differently (a non-text column, an is_active that is not an
 // integer or null).
-func sourceMappings(ctx context.Context, tx *sql.Tx, threadID string) ([]channelMapping, bool) {
+func sourceMappings(ctx context.Context, tx dbtx, threadID string) ([]channelMapping, bool) {
 	rows, err := tx.QueryContext(ctx, `SELECT "platform", "external_chat_id", "external_user_id", "is_active" FROM "channel_mappings" WHERE "thread_id" = ?`, threadID)
 	if err != nil {
 		return nil, false
@@ -123,7 +123,7 @@ func sourceMappings(ctx context.Context, tx *sql.Tx, threadID string) ([]channel
 }
 
 // setActiveMapping is databaseService.setActiveChannelMapping.
-func setActiveMapping(ctx context.Context, tx *sql.Tx, m channelMapping, threadID string) error {
+func setActiveMapping(ctx context.Context, tx dbtx, m channelMapping, threadID string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE "channel_mappings" SET "is_active" = 0, "updated_at" = ? WHERE ("platform" = ? AND "external_chat_id" = ? AND "external_user_id" = ?)`,
 		dbrow.Now(), m.platform, m.chatID, m.userID); err != nil {
 		return err

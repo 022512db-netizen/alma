@@ -2,6 +2,7 @@ package jsonx
 
 import (
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -182,6 +183,22 @@ func (c *canon) str() bool {
 	ascii := true
 	start := c.i
 	for c.i < len(s) {
+		// Eight bytes at a time while none is '"', '\\' or a control
+		// character; only a flagged word goes through the switch.
+		for c.i+8 <= len(s) {
+			x := uint64(s[c.i]) | uint64(s[c.i+1])<<8 | uint64(s[c.i+2])<<16 | uint64(s[c.i+3])<<24 |
+				uint64(s[c.i+4])<<32 | uint64(s[c.i+5])<<40 | uint64(s[c.i+6])<<48 | uint64(s[c.i+7])<<56
+			if special(x) {
+				break
+			}
+			if x&swarHi != 0 {
+				ascii = false
+			}
+			c.i += 8
+		}
+		if c.i >= len(s) {
+			break
+		}
 		b := s[c.i]
 		switch {
 		case b == '"':
@@ -229,6 +246,19 @@ func (c *canon) str() bool {
 		}
 	}
 	return false
+}
+
+const (
+	swarLo = 0x0101010101010101
+	swarHi = 0x8080808080808080
+)
+
+// special reports whether a byte of x may be '"', '\\' or below 0x20
+// (never a miss; a borrow can flag a byte that is none of them).
+func special(x uint64) bool {
+	q := x ^ (swarLo * '"')
+	b := x ^ (swarLo * '\\')
+	return ((x-swarLo*0x20)&^x|(q-swarLo)&^q|(b-swarLo)&^b)&swarHi != 0
 }
 
 func lowerHex(b byte) (byte, bool) {
@@ -303,6 +333,12 @@ func RawField(r Raw, k string) (any, bool) {
 		return nil, false
 	}
 	want := MarshalString(k)
+	// A canonical key is written as want and followed by ':'; text with no
+	// such run has no such key at any depth, so skip the walk (most lookups
+	// miss, and the walk reads the whole object).
+	if !strings.Contains(s, want+":") {
+		return nil, false
+	}
 	c := canon{s: s, i: 1}
 	if s[1] == '}' {
 		return nil, false

@@ -35,6 +35,7 @@ package threadshttp
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"log"
 	"net/http"
@@ -230,21 +231,68 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 	return nil
 }
 
+// dbtx is what the read and write helpers need from a transaction:
+// *sql.Tx (writeTx) or readTx's connTx.
+type dbtx interface {
+	Exec(string, ...any) (sql.Result, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	Query(string, ...any) (*sql.Rows, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 // readTx is one read transaction (a consistent snapshot).
-func readTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
-	// Not cancelled with the request: a read is a few milliseconds, and a
-	// cancellable context costs database/sql a goroutine per Rows (woken by
-	// a channel close), a wakeup of an idle thread each, which was most of
-	// a list's CPU.
-	tx, err := db.BeginTx(context.WithoutCancel(ctx), &sql.TxOptions{ReadOnly: true})
+//
+// It is BEGIN … ROLLBACK on a pooled connection rather than a *sql.Tx:
+// database/sql gives every Tx, and every Rows inside one, a goroutine
+// that waits on the transaction's context and is woken by a channel close
+// when it ends. On a list or a thread read those wakeups (an idle thread
+// signalled each time) were a quarter of the request's CPU. Queries here
+// run under a context that is never cancelled, so no Rows starts one; a
+// read is a few milliseconds and finishes even when the client leaves.
+func readTx(_ context.Context, db *sql.DB, fn func(tx dbtx) error) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return errDefer
 	}
-	defer tx.Rollback() //nolint:errcheck
-	if err := fn(tx); err != nil {
+	defer conn.Close() //nolint:errcheck
+	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
+		return errDefer
+	}
+	ferr := fn(connTx{conn})
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		// Never hand a connection still inside a transaction back to the pool.
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		return errDefer
+	}
+	if ferr != nil {
 		return errDefer
 	}
 	return nil
+}
+
+// connTx runs a transaction's statements on its connection.
+type connTx struct{ c *sql.Conn }
+
+func (t connTx) Exec(q string, args ...any) (sql.Result, error) {
+	return t.c.ExecContext(context.Background(), q, args...)
+}
+func (t connTx) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	return t.c.ExecContext(ctx, q, args...)
+}
+func (t connTx) Query(q string, args ...any) (*sql.Rows, error) {
+	return t.c.QueryContext(context.Background(), q, args...)
+}
+func (t connTx) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	return t.c.QueryContext(ctx, q, args...)
+}
+func (t connTx) QueryRow(q string, args ...any) *sql.Row {
+	return t.c.QueryRowContext(context.Background(), q, args...)
+}
+func (t connTx) QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row {
+	return t.c.QueryRowContext(ctx, q, args...)
 }
 
 // query is req.query under Express 5's "simple" parser (querystring) for
@@ -336,7 +384,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 
 	var out []any
-	err = readTx(r.Context(), db, func(tx *sql.Tx) error {
+	err = readTx(r.Context(), db, func(tx dbtx) error {
 		var rows []any
 		var err error
 		if q["fields"] == "list" {
@@ -381,7 +429,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 
 // listItems is getThreadListItems: getAllThreads with metadata minus
 // activePath and savedTails (json_remove, when the text is valid JSON).
-func listItems(tx *sql.Tx) ([]any, error) {
+func listItems(tx dbtx) ([]any, error) {
 	cols := strings.Replace(threadsTable.Columns(), `"metadata"`,
 		`CASE WHEN json_valid("metadata") THEN json_remove("metadata", '$.activePath', '$.savedTails') ELSE "metadata" END`, 1)
 	rows, err := tx.Query(`SELECT ` + cols + ` FROM "chat_threads" ` + listOrder)
@@ -400,7 +448,7 @@ func listItems(tx *sql.Tx) ([]any, error) {
 	return out, rows.Err()
 }
 
-func channelThreadIDs(tx *sql.Tx) (map[string]bool, error) {
+func channelThreadIDs(tx dbtx) (map[string]bool, error) {
 	rows, err := tx.Query(`SELECT thread_id FROM channel_mappings`)
 	if err != nil {
 		return nil, err
@@ -450,7 +498,7 @@ func (s *Service) messages(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	}
 	var page *jsonx.Object
 	notFound := false
-	err = readTx(r.Context(), db, func(tx *sql.Tx) error {
+	err = readTx(r.Context(), db, func(tx dbtx) error {
 		t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
 		if err != nil {
 			return err
@@ -488,7 +536,7 @@ func safeInt(f float64) bool {
 }
 
 // messagePage is getMessagePageByThreadId (t is the thread's row).
-func messagePage(tx *sql.Tx, t *jsonx.Object, threadID string, offset, limit int) (*jsonx.Object, error) {
+func messagePage(tx dbtx, t *jsonx.Object, threadID string, offset, limit int) (*jsonx.Object, error) {
 	page := jsonx.NewObject()
 	if path, ok := metaField(t, "activePath").([]any); ok {
 		var ids []string
@@ -559,7 +607,7 @@ func (s *Service) subagentMessages(w http.ResponseWriter, r *http.Request, _ []b
 
 // rawMetadataOK reports whether chat_threads.metadata of id can be parsed
 // and written back as Node would (no lone-surrogate escape JSON.parse keeps).
-func rawMetadataOK(tx *sql.Tx, id string) (bool, error) {
+func rawMetadataOK(tx dbtx, id string) (bool, error) {
 	var raw sql.NullString
 	err := tx.QueryRow(`SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -607,7 +655,7 @@ func spreadInto(dst *jsonx.Object, src any) bool {
 // keepKnownPath is updateThread's activePath guard: an entry with no
 // message row in the thread is dropped (path assignment keeps the key's
 // place).
-func keepKnownPath(tx *sql.Tx, threadID string, meta *jsonx.Object) error {
+func keepKnownPath(tx dbtx, threadID string, meta *jsonx.Object) error {
 	path, ok := meta.Val("activePath").([]any)
 	if !ok || len(path) == 0 {
 		return nil
@@ -672,7 +720,7 @@ func updateSet(updates *jsonx.Object) (string, []any, error) {
 	return strings.Join(sets, ", "), args, nil
 }
 
-func workspaceExists(tx *sql.Tx, id string) (bool, error) {
+func workspaceExists(tx dbtx, id string) (bool, error) {
 	var one int
 	err := tx.QueryRow(`SELECT 1 FROM "workspaces" WHERE "id" = ?`, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -683,7 +731,7 @@ func workspaceExists(tx *sql.Tx, id string) (bool, error) {
 
 // updateRow is databaseService.updateThread(id, updates, {skipUpdatedAt})
 // inside tx: nil row, the thread does not exist.
-func updateRow(tx *sql.Tx, id string, updates *jsonx.Object, skipUpdatedAt bool) (*jsonx.Object, error) {
+func updateRow(tx dbtx, id string, updates *jsonx.Object, skipUpdatedAt bool) (*jsonx.Object, error) {
 	if updates.Has("id") {
 		return nil, errDefer // renaming the primary key: RETURNING reads the new id
 	}
@@ -849,7 +897,7 @@ var efforts = map[string]bool{"off": true, "low": true, "medium": true, "high": 
 
 // projectRunDefaults is getProjectRunDefaults(workspaceId): model and
 // reasoningEffort from the project's config (nil/"" when unset).
-func projectRunDefaults(tx *sql.Tx, wsID string) (model, effort string, err error) {
+func projectRunDefaults(tx dbtx, wsID string) (model, effort string, err error) {
 	if wsID == "" {
 		return "", "", nil
 	}
@@ -909,7 +957,7 @@ func cleanText(v any, max int) (string, error) {
 
 // defaultWorkspace is settings.general.defaultWorkspaceId when it names an
 // existing workspace.
-func defaultWorkspace(tx *sql.Tx) (string, error) {
+func defaultWorkspace(tx dbtx) (string, error) {
 	var raw string
 	err := tx.QueryRow(`SELECT "settings_data" FROM "app_settings" WHERE "id" = 'default'`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1190,7 +1238,7 @@ func (s *Service) switchVersion(w http.ResponseWriter, r *http.Request, body []b
 // siblings is the slot's versions from getMessageVersionInfoByThreadId
 // (timestamp order), sorted by createdAt.localeCompare — byte order for
 // toISOString() text; any other createdAt is left to Node.
-func siblings(tx *sql.Tx, threadID, slot string) ([]versionInfo, error) {
+func siblings(tx dbtx, threadID, slot string) ([]versionInfo, error) {
 	rows, err := tx.Query(`SELECT "id", "slot_id", "created_at" FROM "chat_messages" WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID)
 	if err != nil {
 		return nil, err
@@ -1225,7 +1273,7 @@ func siblings(tx *sql.Tx, threadID, slot string) ([]versionInfo, error) {
 // selectVersion is databaseService.selectVersion, its updateThread
 // included; nil (no error) when the thread does not exist (Node throws
 // "Thread not found").
-func selectVersion(tx *sql.Tx, threadID, curID, newID string) ([]any, error) {
+func selectVersion(tx dbtx, threadID, curID, newID string) ([]any, error) {
 	t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
 	if err != nil {
 		return nil, err

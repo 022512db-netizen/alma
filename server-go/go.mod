@@ -19,3 +19,5 @@ require (
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.5.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 )
+
+replace github.com/ncruces/go-sqlite3 => ./third_party/go-sqlite3

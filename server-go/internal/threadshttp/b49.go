@@ -13,7 +13,6 @@ package threadshttp
 // excerpt replyExcerpt would still clean, and a usage that is not numbers.
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 	"math"
@@ -612,7 +611,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	id := router.Param(r, "threadId")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	var t *jsonx.Object
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		t, err = readThread(tx, id, live)
 		return err
 	}); err != nil {

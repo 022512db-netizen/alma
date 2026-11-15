@@ -17,7 +17,6 @@ package threadshttp
 // read as Drizzle does.
 
 import (
-	"database/sql"
 	"log"
 	"net/http"
 	"strings"
@@ -158,7 +157,7 @@ func (s *Service) agentCrew(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	threadID := router.Param(r, "threadId")
 	var missions []*crewMission
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		ms, err := missionsTable.All(tx, `WHERE "thread_id" = ? ORDER BY "updated_at" DESC`, threadID)
 		if err != nil || len(ms) == 0 {
 			return err

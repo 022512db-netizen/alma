@@ -72,7 +72,7 @@ func (s *Service) metaState(w http.ResponseWriter, r *http.Request, key, need, e
 		return err
 	}
 	var th *jsonx.Object
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		th, err = threadsTable.One(tx, `WHERE "id" = ?`, router.Param(r, "id"))
 		return err
 	}); err != nil {
@@ -159,7 +159,7 @@ func (s *Service) harness(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	missionID := router.Param(r, "missionId")
 	var mission *jsonx.Object
 	sprints, contracts, evaluations := []any{}, []any{}, []any{}
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		mission, err = missionsTable.One(tx, `WHERE "id" = ?`, missionID)
 		if err != nil || mission == nil {
 			return err
@@ -203,7 +203,7 @@ func (s *Service) harness(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 // stored message carrying a \uDxxx escape defers: JSON.parse keeps a lone
 // surrogate that jsonx turns into U+FFFD, and these routes compare and
 // measure strings.
-func diffToolMessages(tx *sql.Tx, threadID string) ([]any, error) {
+func diffToolMessages(tx dbtx, threadID string) ([]any, error) {
 	const where = `"thread_id" = ? AND ("message" LIKE '%tool-Edit%' OR "message" LIKE '%tool-Write%')`
 	var n int
 	if err := tx.QueryRow(`SELECT count(*) FROM "chat_messages" WHERE `+where+` AND "message" LIKE '%\ud%'`, threadID).Scan(&n); err != nil {
@@ -352,7 +352,7 @@ func (s *Service) fileWrites(w http.ResponseWriter, r *http.Request, _ []byte, _
 		return err
 	}
 	var rows []any
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		rows, err = diffToolMessages(tx, router.Param(r, "threadId"))
 		return err
 	}); err != nil {
@@ -506,7 +506,7 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	threadID := router.Param(r, "threadId")
 	var th, cached *jsonx.Object
 	var rows []any
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if th, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID); err != nil || th == nil {
 			return err
 		}
@@ -685,7 +685,7 @@ func (s *Service) traces(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return httpx.ErrDefer
 	}
 	var rows []any
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		rows, err = opTracesTable.All(tx, `WHERE "thread_id" = ? ORDER BY "started_at" DESC LIMIT ?`, router.Param(r, "threadId"), int64(limit))
 		return err
 	}); err != nil {
@@ -715,7 +715,7 @@ func (s *Service) trace(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	}
 	var op *jsonx.Object
 	var steps []any
-	if err := readTx(r.Context(), db, func(tx *sql.Tx) error {
+	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if op, err = opTracesTable.One(tx, `WHERE "id" = ?`, opID); err != nil {
 			return err
 		}
