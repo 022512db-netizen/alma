@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -28,8 +29,18 @@ const BodyLimit = 50 * 1024 * 1024
 
 // JSON sends v as res.json does (status, then JSON.stringify of v).
 func JSON(w http.ResponseWriter, r *http.Request, status int, v any) {
-	Send(w, r, status, "application/json; charset=utf-8", jsonx.Marshal(v))
+	b := jsonBufs.Get().(*bytes.Buffer)
+	b.Reset()
+	jsonx.MarshalTo(b, v)
+	Send(w, r, status, "application/json; charset=utf-8", b.Bytes())
+	if b.Cap() <= 8<<20 {
+		jsonBufs.Put(b)
+	}
 }
+
+// jsonBufs keeps response buffers between requests: a thread list is
+// hundreds of KB, which a fresh buffer reached by doubling, every time.
+var jsonBufs = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 // Error sends {"error": msg}.
 func Error(w http.ResponseWriter, r *http.Request, status int, msg string) {

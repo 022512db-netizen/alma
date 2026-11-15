@@ -43,7 +43,7 @@ func sameValue(a, b any) bool {
 			return false
 		}
 		for i := range kx {
-			if kx[i] != ky[i] || !sameValue(x.m[kx[i]], y.m[ky[i]]) {
+			if kx[i] != ky[i] || !sameValue(x.Val(kx[i]), y.Val(ky[i])) {
 				return false
 			}
 		}

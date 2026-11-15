@@ -34,6 +34,11 @@ func Parse(data []byte) (any, error) {
 type parser struct {
 	s []byte
 	i int
+	// Scratch stacks: an array's elements and an object's entries collect
+	// here and are copied out at their exact size, instead of each slice
+	// growing by doubling. Nested values push above their parent's.
+	vals []any
+	kvs  []kv
 }
 
 func (p *parser) ws() {
@@ -54,12 +59,12 @@ func (p *parser) value() (any, error) {
 	switch c := p.s[p.i]; {
 	case c == '{':
 		p.i++
-		o := NewObject()
 		p.ws()
 		if p.i < len(p.s) && p.s[p.i] == '}' {
 			p.i++
-			return o, nil
+			return NewObject(), nil
 		}
+		base := len(p.kvs)
 		for {
 			if p.i >= len(p.s) || p.s[p.i] != '"' {
 				return nil, errSyntax
@@ -78,7 +83,7 @@ func (p *parser) value() (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			o.Set(k, v)
+			p.kvs = append(p.kvs, kv{k, v})
 			p.ws()
 			if p.i >= len(p.s) {
 				return nil, errSyntax
@@ -89,6 +94,9 @@ func (p *parser) value() (any, error) {
 				p.ws()
 			case '}':
 				p.i++
+				o := newObjectFrom(p.kvs[base:])
+				clear(p.kvs[base:])
+				p.kvs = p.kvs[:base]
 				return o, nil
 			default:
 				return nil, errSyntax
@@ -96,18 +104,18 @@ func (p *parser) value() (any, error) {
 		}
 	case c == '[':
 		p.i++
-		a := []any{}
 		p.ws()
 		if p.i < len(p.s) && p.s[p.i] == ']' {
 			p.i++
-			return a, nil
+			return []any{}, nil
 		}
+		base := len(p.vals)
 		for {
 			v, err := p.value()
 			if err != nil {
 				return nil, err
 			}
-			a = append(a, v)
+			p.vals = append(p.vals, v)
 			p.ws()
 			if p.i >= len(p.s) {
 				return nil, errSyntax
@@ -118,6 +126,9 @@ func (p *parser) value() (any, error) {
 				p.ws()
 			case ']':
 				p.i++
+				a := append([]any(nil), p.vals[base:]...)
+				clear(p.vals[base:])
+				p.vals = p.vals[:base]
 				return a, nil
 			default:
 				return nil, errSyntax

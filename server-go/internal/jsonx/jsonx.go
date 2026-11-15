@@ -27,14 +27,26 @@ import (
 )
 
 // Object is a JSON object with JavaScript property order.
+//
+// Most objects have a handful of keys, so lookups scan the two ordered
+// lists; an index map is built only once an object grows past
+// indexAfter keys (and dropped when a key moves), which keeps a parsed
+// object to two slice allocations instead of a map per object.
 type Object struct {
-	idx  []string // array-index keys, kept sorted numerically
-	keys []string // other keys, insertion order
-	m    map[string]any
+	idx  []kv           // array-index keys, kept sorted numerically
+	keys []kv           // other keys, insertion order
+	pos  map[string]int // key -> position (idx: -1-i, keys: i); nil until large
 }
 
+type kv struct {
+	k string
+	v any
+}
+
+const indexAfter = 12
+
 // NewObject returns an empty object.
-func NewObject() *Object { return &Object{m: map[string]any{}} }
+func NewObject() *Object { return &Object{} }
 
 // arrayIndex reports whether k is a canonical array index (JS ToString(ToUint32(k)) === k, k != 2^32-1).
 func arrayIndex(k string) (uint64, bool) {
@@ -58,68 +70,145 @@ func arrayIndex(k string) (uint64, bool) {
 	return n, true
 }
 
+// newObjectFrom builds an object from entries in source order, as Set
+// would one by one. The common case (no array-index key, no repeated key)
+// takes the entries as they are.
+func newObjectFrom(es []kv) *Object {
+	plain := len(es) <= 32
+	for i := 0; plain && i < len(es); i++ {
+		if _, isIdx := arrayIndex(es[i].k); isIdx {
+			plain = false
+		}
+		for j := 0; plain && j < i; j++ {
+			if es[j].k == es[i].k {
+				plain = false
+			}
+		}
+	}
+	if plain {
+		return &Object{keys: append([]kv(nil), es...)}
+	}
+	o := NewObject()
+	for _, e := range es {
+		o.Set(e.k, e.v)
+	}
+	return o
+}
+
+// find returns the entry for k, nil when absent.
+func (o *Object) find(k string) *kv {
+	if o.pos == nil && len(o.idx)+len(o.keys) > indexAfter {
+		o.reindex()
+	}
+	if o.pos != nil {
+		p, ok := o.pos[k]
+		switch {
+		case !ok:
+			return nil
+		case p < 0:
+			return &o.idx[-1-p]
+		default:
+			return &o.keys[p]
+		}
+	}
+	for i := range o.keys {
+		if o.keys[i].k == k {
+			return &o.keys[i]
+		}
+	}
+	for i := range o.idx {
+		if o.idx[i].k == k {
+			return &o.idx[i]
+		}
+	}
+	return nil
+}
+
+func (o *Object) reindex() {
+	o.pos = make(map[string]int, len(o.idx)+len(o.keys))
+	for i, e := range o.idx {
+		o.pos[e.k] = -1 - i
+	}
+	for i, e := range o.keys {
+		o.pos[e.k] = i
+	}
+}
+
 // Len is the number of keys.
-func (o *Object) Len() int { return len(o.m) }
+func (o *Object) Len() int { return len(o.idx) + len(o.keys) }
 
 // Has reports whether key is present (JS `key in o` for own keys).
-func (o *Object) Has(k string) bool { _, ok := o.m[k]; return ok }
+func (o *Object) Has(k string) bool { return o.find(k) != nil }
 
 // Get returns the value for k (nil, false when absent).
-func (o *Object) Get(k string) (any, bool) { v, ok := o.m[k]; return v, ok }
+func (o *Object) Get(k string) (any, bool) {
+	if e := o.find(k); e != nil {
+		return e.v, true
+	}
+	return nil, false
+}
 
 // Val returns the value for k, nil when absent (like JS `o[k]` giving undefined).
-func (o *Object) Val(k string) any { return o.m[k] }
+func (o *Object) Val(k string) any {
+	if e := o.find(k); e != nil {
+		return e.v
+	}
+	return nil
+}
 
 // Set assigns k, keeping its position when it already exists.
 func (o *Object) Set(k string, v any) {
-	if o.m == nil {
-		o.m = map[string]any{}
+	if e := o.find(k); e != nil {
+		e.v = v
+		return
 	}
-	if _, ok := o.m[k]; !ok {
-		if n, isIdx := arrayIndex(k); isIdx {
-			i := sort.Search(len(o.idx), func(i int) bool { m, _ := arrayIndex(o.idx[i]); return m >= n })
-			o.idx = append(o.idx, "")
-			copy(o.idx[i+1:], o.idx[i:])
-			o.idx[i] = k
-		} else {
-			o.keys = append(o.keys, k)
-		}
+	if n, isIdx := arrayIndex(k); isIdx {
+		i := sort.Search(len(o.idx), func(i int) bool { m, _ := arrayIndex(o.idx[i].k); return m >= n })
+		o.idx = append(o.idx, kv{})
+		copy(o.idx[i+1:], o.idx[i:])
+		o.idx[i] = kv{k, v}
+		o.pos = nil // positions after i moved
+		return
 	}
-	o.m[k] = v
+	o.keys = append(o.keys, kv{k, v})
+	if o.pos != nil {
+		o.pos[k] = len(o.keys) - 1
+	}
 }
 
 // Delete removes k.
 func (o *Object) Delete(k string) {
-	if _, ok := o.m[k]; !ok {
+	if o.find(k) == nil {
 		return
 	}
-	delete(o.m, k)
 	list := &o.keys
 	if _, isIdx := arrayIndex(k); isIdx {
 		list = &o.idx
 	}
-	for i, kk := range *list {
-		if kk == k {
+	for i, e := range *list {
+		if e.k == k {
 			*list = append((*list)[:i], (*list)[i+1:]...)
 			break
 		}
 	}
+	o.pos = nil
 }
 
 // Keys returns the keys in JS order (Object.keys).
 func (o *Object) Keys() []string {
 	out := make([]string, 0, len(o.idx)+len(o.keys))
-	out = append(out, o.idx...)
-	return append(out, o.keys...)
+	for _, e := range o.idx {
+		out = append(out, e.k)
+	}
+	for _, e := range o.keys {
+		out = append(out, e.k)
+	}
+	return out
 }
 
 // Clone is a shallow copy (JS `{ ...o }`).
 func (o *Object) Clone() *Object {
-	c := &Object{idx: append([]string(nil), o.idx...), keys: append([]string(nil), o.keys...), m: make(map[string]any, len(o.m))}
-	for k, v := range o.m {
-		c.m[k] = v
-	}
-	return c
+	return &Object{idx: append([]kv(nil), o.idx...), keys: append([]kv(nil), o.keys...)}
 }
 
 // DeepClone copies v recursively.
@@ -127,8 +216,11 @@ func DeepClone(v any) any {
 	switch x := v.(type) {
 	case *Object:
 		c := x.Clone()
-		for k, vv := range c.m {
-			c.m[k] = DeepClone(vv)
+		for i := range c.idx {
+			c.idx[i].v = DeepClone(c.idx[i].v)
+		}
+		for i := range c.keys {
+			c.keys[i].v = DeepClone(c.keys[i].v)
 		}
 		return c
 	case []any:
@@ -180,6 +272,9 @@ func Marshal(v any) []byte {
 	return b.Bytes()
 }
 
+// MarshalTo appends Marshal(v) to b.
+func MarshalTo(b *bytes.Buffer, v any) { write(b, v) }
+
 // MarshalString is Marshal as a string.
 func MarshalString(v any) string { return string(Marshal(v)) }
 
@@ -226,15 +321,15 @@ func write(b *bytes.Buffer, v any) {
 		}
 		b.WriteByte('{')
 		first := true
-		for _, keys := range [2][]string{x.idx, x.keys} {
-			for _, k := range keys {
+		for _, list := range [2][]kv{x.idx, x.keys} {
+			for _, e := range list {
 				if !first {
 					b.WriteByte(',')
 				}
 				first = false
-				writeString(b, k)
+				writeString(b, e.k)
 				b.WriteByte(':')
-				write(b, x.m[k])
+				write(b, e.v)
 			}
 		}
 		b.WriteByte('}')
@@ -295,7 +390,7 @@ func writeIndent(b *bytes.Buffer, v any, indent, cur string) {
 			b.WriteString(inner)
 			writeString(b, k)
 			b.WriteString(": ")
-			writeIndent(b, x.m[k], indent, inner)
+			writeIndent(b, x.Val(k), indent, inner)
 		}
 		b.WriteByte('\n')
 		b.WriteString(cur)
@@ -561,3 +656,6 @@ func toLower(r rune) rune {
 	}
 	return r
 }
+
+// String is the object's JSON, for %s and %v.
+func (o *Object) String() string { return MarshalString(o) }

@@ -232,7 +232,11 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 
 // readTx is one read transaction (a consistent snapshot).
 func readTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	// Not cancelled with the request: a read is a few milliseconds, and a
+	// cancellable context costs database/sql a goroutine per Rows (woken by
+	// a channel close), a wakeup of an idle thread each, which was most of
+	// a list's CPU.
+	tx, err := db.BeginTx(context.WithoutCancel(ctx), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return errDefer
 	}
