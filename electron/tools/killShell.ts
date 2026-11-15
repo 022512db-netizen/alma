@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { tagNativeTool } from './nativeTool';
 import { killShell } from './shellManager';
 
 const killShellInputSchema = z.object({
@@ -12,16 +13,19 @@ const killShellOutputSchema = z.object({
     signal: z.string().nullable(),
 });
 
-export const killShellTool = tool({
-    description: 'Terminate a running background bash shell.',
-    inputSchema: zodSchema(killShellInputSchema),
-    outputSchema: zodSchema(killShellOutputSchema),
-    execute: async ({ shell_id }) => {
-        const result = killShell(shell_id);
-        return {
-            shell_id,
-            killed: result.killed,
-            signal: result.signal ?? null,
-        };
-    },
-});
+export const killShellTool = tagNativeTool(
+    tool({
+        description: 'Terminate a running background bash shell.',
+        inputSchema: zodSchema(killShellInputSchema),
+        outputSchema: zodSchema(killShellOutputSchema),
+        execute: async ({ shell_id }) => {
+            const result = killShell(shell_id);
+            return {
+                shell_id,
+                killed: result.killed,
+                signal: result.signal ?? null,
+            };
+        },
+    }),
+    'KillShell'
+); // go-bridge(turns): native_bash.go (shells the Go turn started)

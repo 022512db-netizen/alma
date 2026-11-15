@@ -82,6 +82,29 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(c context.Context) (any, error) { return nw.grep(c, in) }
 	case "Glob":
 		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
+	case "Bash", "BashOutput", "KillShell":
+		bb, ok := t.r.Bridge.(BashBridge)
+		if !ok || !bashNativeSupported {
+			return nil, false, nil
+		}
+		switch kind {
+		case "Bash":
+			cfg := nt.Bash
+			if cfg == nil {
+				return nil, false, nil
+			}
+			run = func(c context.Context) (any, error) { return t.nativeBash(c, bb, cfg, nt.Root, in, opts.ToolCallID) }
+		case "BashOutput":
+			if getBashShell(in.GetString("bash_id")) == nil {
+				return nil, false, nil
+			}
+			run = func(c context.Context) (any, error) { return t.nativeBashOutput(c, bb, in) }
+		default:
+			if getBashShell(in.GetString("shell_id")) == nil {
+				return nil, false, nil
+			}
+			run = func(context.Context) (any, error) { return nativeKillShell(in) }
+		}
 	default:
 		return nil, false, nil
 	}
@@ -134,6 +157,19 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if o.release != nil {
 			defer o.release()
 		}
+		var te *nativeToolError
+		if errors.As(o.err, &te) {
+			// The tool's own error, as Node's throw inside wrapToolExecute.
+			if te.Aborted {
+				t.abort()
+				return nil, true, errors.New("Generation stopped")
+			}
+			if ctx.Err() != nil {
+				return nil, true, errors.New("Generation stopped")
+			}
+			t.visit(name, rearviewFail)
+			return nil, true, errors.New(te.Msg)
+		}
 		if ctx.Err() != nil {
 			return nil, true, errors.New("Generation stopped")
 		}
@@ -149,6 +185,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	mode := def.Native.SafetyMode
 	if mode == "" {
 		mode = toolResultSafetyMode(name)
+	}
+	if kind == "Bash" && nt.Bash != nil {
+		if cmd := in.GetString("command"); rtkApply(nt.Bash.Rtk, cmd) != cmd {
+			mode = "exact" // rtk already compacted it: only the secret check
+		}
 	}
 	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
 	cleaned := c.clean(o.v, mode)

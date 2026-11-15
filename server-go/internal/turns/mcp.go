@@ -587,6 +587,25 @@ var grepCleanProfile = func() cleanProfile {
 	return p
 }()
 
+// bashProfile in toolResultCleaner.ts (Bash, BashOutput).
+var bashCleanProfile = func() cleanProfile {
+	p := defaultCleanProfile
+	p.maxSerialized = 24000
+	p.stringLimits = map[string]int{}
+	for k, v := range defaultCleanProfile.stringLimits {
+		p.stringLimits[k] = v
+	}
+	p.stringLimits["stdout"] = 12000
+	p.stringLimits["stderr"] = 6000
+	p.lineLimits = map[string]int{}
+	for k, v := range defaultCleanProfile.lineLimits {
+		p.lineLimits[k] = v
+	}
+	p.lineLimits["stdout"] = 400
+	p.lineLimits["stderr"] = 200
+	return p
+}()
+
 var (
 	exactTools   = map[string]bool{"AttemptCompletion": true, "CreateThread": true, "DeleteThread": true, "EnterPlanMode": true, "ExitPlanMode": true, "Read": true, "ReadSettings": true, "ReadThread": true, "Recall": true, "Skill": true, "SlashCommand": true, "Task": true, "TaskOutput": true, "TodoWrite": true, "ToolSearch": true, "UpdateSettings": true}
 	compactTools = map[string]bool{"Bash": true, "BashOutput": true, "BrowserEval": true, "BrowserRead": true, "BrowserReadDom": true, "ChromeRelayEval": true, "ChromeRelayRead": true, "ChromeRelayReadDom": true, "Glob": true, "Grep": true, "WebFetch": true, "WebSearch": true, "run_script": true}
@@ -632,6 +651,8 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = grepCleanProfile
 	} else if c.tool == "Glob" {
 		profile = globCleanProfile
+	} else if c.tool == "Bash" || c.tool == "BashOutput" {
+		profile = bashCleanProfile
 	} else if compactTools[c.tool] || c.tool == "Read" {
 		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.
@@ -740,7 +761,7 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 		return normalized
 	}
 	removed := max(0, n-maxChars)
-	marker := c.compactionMarker(removed, c.spillOverflow(leaf, normalized, n))
+	marker := c.compactionMarker(leaf, removed, c.spillOverflow(leaf, normalized, n))
 	compacted := normalized
 	if maxLines > 0 {
 		compacted = compactByLines(compacted, scaleLimit(maxLines, scale, min(12, maxLines)), strategy, marker)
@@ -756,12 +777,16 @@ type spillResult struct {
 	bytes, lines int64
 }
 
-func (c *resultCleaner) compactionMarker(removed int, spill *spillResult) string {
+func (c *resultCleaner) compactionMarker(leaf string, removed int, spill *spillResult) string {
 	if spill != nil {
 		return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) + " bytes) saved to " + spill.path + ". For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
 	}
-	// The Read / Bash / WebSearch hints never apply to an MCP tool name.
-	return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim]...\n"
+	// The Read / WebSearch hints never apply to the tools Go cleans.
+	hint := ""
+	if (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") {
+		hint = "; rerun narrower commands or use BashOutput filter"
+	}
+	return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim" + hint + "]...\n"
 }
 
 func compactByLines(value string, maxLines int, strategy, marker string) string {

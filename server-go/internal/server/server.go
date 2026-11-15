@@ -739,7 +739,8 @@ func (s *Server) Run(ctx context.Context) error {
 		go s.Plugins.Run(ctx, s.waitReady) // B94
 	}
 	err := s.Child.Run(ctx)
-	s.Bun.Close() // a bun child outlives nothing it was started for
+	s.Bun.Close()      // a bun child outlives nothing it was started for
+	turns.KillShells() // Go-run Bash shells end with the app, as Node's did
 	if s.ACP != nil {
 		s.ACP.CleanupAll() // cleanupAllSessions: no agent outlives the app
 	}

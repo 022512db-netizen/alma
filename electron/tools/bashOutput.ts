@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { tagNativeTool } from './nativeTool';
 import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
@@ -61,50 +62,53 @@ const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'std
     return { text: prefix + clipped.text, complete: !overflowed && clipped.elided === 0 };
 };
 
-export const bashOutputTool = tool({
-    description:
-        'Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.',
-    inputSchema: zodSchema(bashOutputInputSchema),
-    outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, { abortSignal }) => {
-        const snapshot = await waitForShellSnapshot(bash_id, block ? timeout : 0, abortSignal);
-        if (!snapshot) {
-            // Give a helpful hint for long-running commands that were auto-backgrounded
-            const shells = listBackgroundShells();
-            const hint = shells
-                .slice(-10)
-                .map(s => `${s.id} ${s.command}`)
-                .join('\n');
-            throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
-        }
-        // Invalid filters must not mark a final result consumed when no output
-        // can actually be returned to the model.
-        const stdout = prepareStream(snapshot.stdout, snapshot.stdoutTruncated, 'stdout', filter);
-        const stderr = prepareStream(snapshot.stderr, snapshot.stderrTruncated, 'stderr', filter);
-        // Record the read watermark: if the shell later exits successfully without
-        // printing anything further, its completion carries no news and the resume
-        // bridge suppresses the redundant "task finished" wake-up.
-        markShellOutputRead(bash_id);
-        // Shell has finished: the model has seen its final output in-turn, so tell the
-        // resume bridge not to wake the thread again for a completion already surfaced.
-        if (!snapshot.running) {
-            notifyBackgroundTaskConsumed(bash_id);
-        }
-        return {
-            bash_id,
-            stdout: stdout.text,
-            stderr: stderr.text,
-            // True whenever what the model just read is not the whole stream --
-            // whether the shell buffer dropped the head or the budget clipped
-            // the middle. Both mean "do not treat this as the complete log".
-            stdoutTruncated: !stdout.complete,
-            stderrTruncated: !stderr.complete,
-            running: snapshot.running,
-            exitCode: typeof snapshot.exitCode === 'number' ? snapshot.exitCode : null,
-            signal: snapshot.signal ?? null,
-            startedAt: snapshot.startedAt,
-            finishedAt: snapshot.finishedAt ?? null,
-            timedOut: snapshot.timedOut,
-        };
-    },
-});
+export const bashOutputTool = tagNativeTool(
+    tool({
+        description:
+            'Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.',
+        inputSchema: zodSchema(bashOutputInputSchema),
+        outputSchema: zodSchema(bashOutputSchema),
+        execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, { abortSignal }) => {
+            const snapshot = await waitForShellSnapshot(bash_id, block ? timeout : 0, abortSignal);
+            if (!snapshot) {
+                // Give a helpful hint for long-running commands that were auto-backgrounded
+                const shells = listBackgroundShells();
+                const hint = shells
+                    .slice(-10)
+                    .map(s => `${s.id} ${s.command}`)
+                    .join('\n');
+                throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
+            }
+            // Invalid filters must not mark a final result consumed when no output
+            // can actually be returned to the model.
+            const stdout = prepareStream(snapshot.stdout, snapshot.stdoutTruncated, 'stdout', filter);
+            const stderr = prepareStream(snapshot.stderr, snapshot.stderrTruncated, 'stderr', filter);
+            // Record the read watermark: if the shell later exits successfully without
+            // printing anything further, its completion carries no news and the resume
+            // bridge suppresses the redundant "task finished" wake-up.
+            markShellOutputRead(bash_id);
+            // Shell has finished: the model has seen its final output in-turn, so tell the
+            // resume bridge not to wake the thread again for a completion already surfaced.
+            if (!snapshot.running) {
+                notifyBackgroundTaskConsumed(bash_id);
+            }
+            return {
+                bash_id,
+                stdout: stdout.text,
+                stderr: stderr.text,
+                // True whenever what the model just read is not the whole stream --
+                // whether the shell buffer dropped the head or the budget clipped
+                // the middle. Both mean "do not treat this as the complete log".
+                stdoutTruncated: !stdout.complete,
+                stderrTruncated: !stderr.complete,
+                running: snapshot.running,
+                exitCode: typeof snapshot.exitCode === 'number' ? snapshot.exitCode : null,
+                signal: snapshot.signal ?? null,
+                startedAt: snapshot.startedAt,
+                finishedAt: snapshot.finishedAt ?? null,
+                timedOut: snapshot.timedOut,
+            };
+        },
+    }),
+    'BashOutput'
+); // go-bridge(turns): native_bash.go (shells the Go turn started)

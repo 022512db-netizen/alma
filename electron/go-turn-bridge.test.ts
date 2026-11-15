@@ -444,6 +444,7 @@ describe('GoTurnBridge', () => {
         expect([...routes.keys()]).toEqual([
             '/__alma_go/turn/prepare',
             '/__alma_go/turn/tool',
+            '/__alma_go/turn/bash',
             '/__alma_go/turn/finish',
             '/__alma_go/turn/broadcast-side-effects',
             '/__alma_go/turn/row',

@@ -102,6 +102,30 @@ type TurnNativeTool struct {
 type TurnNativeTools struct {
 	Root string `json:"root"`
 	TurnMCPDirect
+	// Bash is set when Go may run Bash, BashOutput and KillShell itself: a
+	// local bash shell and no stored secrets (Node injects and redacts those).
+	Bash *TurnNativeBash `json:"bash,omitempty"`
+}
+
+// TurnNativeBash is shellManager.ts buildShellSpawn's local branch as Node
+// resolved it: the shell, its args, the running CLI's directory (bound onto
+// PATH), the environment (getEnhancedEnv + CI + DEBIAN_FRONTEND), the scratch
+// dir (the cwd fallback), RTK's prefix and database, and the thread's channel
+// chat id (ALMA_CHAT_ID).
+type TurnNativeBash struct {
+	Shell      string            `json:"shell"`
+	ShellArgs  []string          `json:"shellArgs"`
+	CliDir     string            `json:"cliDir,omitempty"`
+	Env        map[string]string `json:"env"`
+	ScratchDir string            `json:"scratchDir"`
+	Rtk        *TurnNativeRtk    `json:"rtk,omitempty"`
+	ChatID     string            `json:"chatId,omitempty"`
+}
+
+// TurnNativeRtk is rtkBridge.ts rtkNativeConfig.
+type TurnNativeRtk struct {
+	Prefix string `json:"prefix"`
+	DBPath string `json:"dbPath"`
 }
 
 // TurnMCPTool (B7) names what an MCP tool calls: Server's Tool, or, for the
@@ -547,6 +571,45 @@ func (c *Client) TurnToolResult(ctx context.Context, req TurnToolResultRequest) 
 	}
 	var out TurnToolResponse
 	if err := c.callJSON(ctx, "/__alma_go/turn/tool-result", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TurnBashRequest is one /turn/bash op of native Bash: gate (approval),
+// stream (live output), end (the injected parts after the call), done and
+// consumed (background-task resume), pr (PR detection), filter (BashOutput's
+// JS RegExp line filter).
+type TurnBashRequest struct {
+	Op         string   `json:"op"`
+	TurnID     string   `json:"turnId,omitempty"`
+	ToolCallID string   `json:"toolCallId,omitempty"`
+	Command    string   `json:"command,omitempty"`
+	Cwd        string   `json:"cwd,omitempty"`
+	Stdout     string   `json:"stdout,omitempty"`
+	Stderr     string   `json:"stderr,omitempty"`
+	ThreadID   string   `json:"threadId,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	Completion any      `json:"completion,omitempty"`
+	Filter     string   `json:"filter,omitempty"`
+	Texts      []string `json:"texts,omitempty"`
+}
+
+// TurnBashResponse: gate answers Allowed or Error (a denial: the tool's
+// error) or Aborted; filter answers Texts or Error.
+type TurnBashResponse struct {
+	Allowed          bool            `json:"allowed,omitempty"`
+	Aborted          bool            `json:"aborted,omitempty"`
+	Error            string          `json:"error,omitempty"`
+	ApprovalDecision json.RawMessage `json:"approvalDecision,omitempty"`
+	InjectedParts    json.RawMessage `json:"injectedParts,omitempty"`
+	Texts            []string        `json:"texts,omitempty"`
+}
+
+// TurnBash runs one native Bash op in Node.
+func (c *Client) TurnBash(ctx context.Context, req TurnBashRequest) (*TurnBashResponse, error) {
+	var out TurnBashResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/bash", req, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -174,8 +174,25 @@ export interface GoTurnHost {
      * workspace, plugin tool hooks, the personal agent's turns).
      */
     nativeTools?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
-    /** Whether Go may run this tagged built-in (Read: not in hashline mode). */
-    nativeToolAllowed?(kind: string): boolean;
+    /**
+     * Whether Go may run this tagged built-in (Read: not in hashline mode; the
+     * shell tools only when nativeTools carries a `bash` config).
+     */
+    nativeToolAllowed?(kind: string, nativeTools: Record<string, unknown>): boolean;
+    /**
+     * Native Bash (go-bridge(turns): native_bash.go): the permission gate,
+     * run in the turn's tool context (bash streaming, approvals). Throws
+     * ToolPermissionDeniedError on a denial.
+     */
+    bashGate?(command: string, cwd: string, toolCallId: string): Promise<void>;
+    /** Native Bash: a throttled stdout/stderr chunk for the tool part, in the turn's tool context. */
+    bashStream?(toolCallId: string, chunk: { stdout?: string; stderr?: string }): void;
+    /**
+     * Native Bash ops that outlive the turn: `done` (a background shell's
+     * completion), `consumed`, `pr` (PR detection), `filter` (BashOutput's JS
+     * RegExp line filter).
+     */
+    bashOp?(op: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
     /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
     toolSafetyMode?(toolName: string): string;
     /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
@@ -792,7 +809,12 @@ export class GoTurnBridge {
                 tools: await toolSchemas(
                     prepared.selectedTools,
                     mcpDirect ? name => this.host.toolSafetyMode?.(name) ?? 'exact' : undefined,
-                    nativeTools ? { safetyMode: name => this.host.toolSafetyMode?.(name) ?? 'exact', allowed: kind => this.host.nativeToolAllowed?.(kind) ?? true } : undefined
+                    nativeTools
+                        ? {
+                              safetyMode: name => this.host.toolSafetyMode?.(name) ?? 'exact',
+                              allowed: kind => this.host.nativeToolAllowed?.(kind, nativeTools) ?? true,
+                          }
+                        : undefined
                 ),
             },
         };
@@ -857,6 +879,61 @@ export class GoTurnBridge {
             this.touch(bt);
             return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorKind: 'execution' } };
         }
+    }
+
+    /**
+     * go-bridge(turns): native_bash.go — what Go's native Bash cannot do alone.
+     * `gate`, `stream` and `end` (the parts the command queued, e.g. `alma send
+     * photo`) belong to a turn; the rest outlive it.
+     */
+    async bash(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.op !== 'string') return { status: 400, body: { error: 'op is required' } };
+        const { op } = body;
+        if (op !== 'gate' && op !== 'stream' && op !== 'end') {
+            if (!this.host.bashOp) return { status: 404, body: { error: 'native bash is not available' } };
+            return { status: 200, body: await this.host.bashOp(op, body) };
+        }
+        if (typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string') {
+            return { status: 400, body: { error: 'turnId and toolCallId are required' } };
+        }
+        const bt = this.turns.get(body.turnId);
+        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        const { toolCallId } = body;
+        this.openContexts(bt, 'at first tool');
+        if (op === 'end') {
+            this.touch(bt);
+            const injected = this.host.injectedParts?.(bt.attempt);
+            return { status: 200, body: injected && injected.length > 0 ? { injectedParts: toWire(injected) } : {} };
+        }
+        if (op === 'stream') {
+            const chunk = {
+                ...(typeof body.stdout === 'string' && body.stdout ? { stdout: body.stdout } : {}),
+                ...(typeof body.stderr === 'string' && body.stderr ? { stderr: body.stderr } : {}),
+            };
+            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => this.host.bashStream?.(toolCallId, chunk));
+            return { status: 200, body: {} };
+        }
+        if (typeof body.command !== 'string' || typeof body.cwd !== 'string' || !this.host.bashGate) {
+            return { status: 400, body: { error: 'command and cwd are required' } };
+        }
+        this.touch(bt);
+        const { command, cwd } = body;
+        try {
+            await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, () => this.host.bashGate!(command, cwd, toolCallId));
+        } catch (error) {
+            if (bt.aborted || bt.controller.signal.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+            this.touch(bt);
+            const decision = bt.approvalDecisions.get(toolCallId);
+            return {
+                status: 200,
+                body: { error: error instanceof Error ? error.message : String(error), ...(decision ? { approvalDecision: toWire(decision) } : {}) },
+            };
+        }
+        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        this.touch(bt);
+        const decision = bt.approvalDecisions.get(toolCallId);
+        return { status: 200, body: { allowed: true, ...(decision ? { approvalDecision: toWire(decision) } : {}) } };
     }
 
     /** B7: the rearview visits Go queued for its direct MCP calls, before anything else of this call. */
@@ -1504,6 +1581,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     };
     route('/__alma_go/turn/prepare', body => bridge.prepare(body));
     route('/__alma_go/turn/tool', body => bridge.tool(body));
+    route('/__alma_go/turn/bash', body => bridge.bash(body));
     route('/__alma_go/turn/finish', body => bridge.finish(body));
     route('/__alma_go/turn/broadcast-side-effects', body => bridge.sideEffects(body));
     route('/__alma_go/turn/row', body => bridge.row(body));

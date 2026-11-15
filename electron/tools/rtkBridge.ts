@@ -212,3 +212,18 @@ export function isRtkPrefixed(command: string): boolean {
     const word = firstInvocationWord(trimmed);
     return getShellInfo().type === 'bash' && !!word && trimmed.slice(word.index).startsWith(prefix);
 }
+
+/**
+ * What a Go turn's native Bash needs to apply RTK itself
+ * (go-bridge(turns): native_bash.go): the bash invocation prefix and the
+ * tracking database. Null when RTK is off for this turn (remote workspace,
+ * no binary, a non-bash shell); Go then never rewrites a command.
+ */
+export function rtkNativeConfig(): { prefix: string; dbPath: string } | null {
+    if (getWorkspaceHostId() !== null) return null;
+    if (getShellInfo().type !== 'bash') return null;
+    const rtkDir = getRtkBinaryDir();
+    if (!rtkDir) return null;
+    const prefix = getRtkInvocationPrefix(rtkDir);
+    return prefix ? { prefix, dbPath: getRtkDbPath() } : null;
+}

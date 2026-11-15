@@ -23,7 +23,8 @@ type nvKind int
 const (
 	nvString nvKind = iota
 	nvInt
-	nvBool // coercedBoolean()
+	nvBool      // coercedBoolean()
+	nvPlainBool // z.boolean()
 )
 
 type nvField struct {
@@ -45,8 +46,9 @@ func nvDef(f nvField, d any) nvField {
 	return f
 }
 
-// nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts and
-// glob.ts's input schemas, keys in their order.
+// nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
+// glob.ts, bash.ts, bashOutput.ts and killShell.ts's input schemas, keys in
+// their order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -84,6 +86,21 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvStr("path"), "."),
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 2000}, float64(200)),
 		nvDef(nvField{name: "includeStats", kind: nvBool}, true),
+	},
+	"Bash": {
+		{name: "command", kind: nvString, minLen: 1},
+		{name: "description", kind: nvString, minLen: 1},
+		nvOpt(nvField{name: "timeout", kind: nvInt, positive: true, max: 600000}),
+		nvDef(nvField{name: "run_in_background", kind: nvBool}, false),
+	},
+	"BashOutput": {
+		nvStr("bash_id"),
+		nvOpt(nvStr("filter")),
+		nvOpt(nvField{name: "block", kind: nvPlainBool}),
+		nvOpt(nvField{name: "timeout", kind: nvInt, max: 60000}),
+	},
+	"KillShell": {
+		nvStr("shell_id"),
 	},
 }
 
@@ -161,6 +178,9 @@ func (f nvField) check(x any) (any, bool) {
 			}
 		}
 		return nil, false
+	case nvPlainBool:
+		b, ok := x.(bool)
+		return b, ok
 	}
 	return nil, false
 }

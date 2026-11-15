@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('electron', async () => await import('../headless/electron-shim'));
+
+import { bashTool } from './bash';
+import { bashOutputTool } from './bashOutput';
 import { editTool } from './edit';
 import { globTool } from './glob';
 import { grepTool } from './grep';
+import { killShellTool } from './killShell';
 import { readTool } from './read';
 import { writeTool } from './write';
 
@@ -16,7 +21,16 @@ const fixture = JSON.parse(readFileSync(path.join(__dirname, '../../server-go/in
     keys: Record<string, string[]>;
     cases: Array<{ tool: string; input: unknown; output: unknown }>;
 };
-const tools = { Read: readTool, Write: writeTool, Edit: editTool, Grep: grepTool, Glob: globTool } as Record<string, { inputSchema: unknown }>;
+const tools = {
+    Read: readTool,
+    Write: writeTool,
+    Edit: editTool,
+    Grep: grepTool,
+    Glob: globTool,
+    Bash: bashTool,
+    BashOutput: bashOutputTool,
+    KillShell: killShellTool,
+} as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {
     it('lists each schema key in order', async () => {

@@ -185,9 +185,12 @@ import {
     setBashStreamingContextForThread,
     clearBashStreamingContextForThread,
     setSubagentBashStreamingContext,
+    getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses } from './tools/shellManager';
+import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory } from './tools/shellManager';
+import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
+import { rtkNativeConfig } from './tools/rtkBridge';
 import type {
     SubagentStreamPayload,
     SubagentMessageAddedPayload,
@@ -536,7 +539,13 @@ import {
 } from './tools/activeToolSet';
 import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
-import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
+import {
+    setBackgroundResumeHandler,
+    setBackgroundConsumedHandler,
+    notifyBackgroundTaskComplete,
+    notifyBackgroundTaskConsumed,
+    type BackgroundCompletion,
+} from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
@@ -3136,6 +3145,43 @@ function azureTestFetch(fetchImpl: typeof fetch): typeof fetch {
         url.host = `127.0.0.1:${m[1]}`;
         return fetchImpl(url.href, typeof input === 'object' && !(input instanceof URL) ? { method: input.method, headers: input.headers, body: input.body, ...init } : init);
     }) as typeof fetch;
+}
+
+/**
+ * go-bridge(turns): native_bash.go — what Go's native Bash needs to spawn a
+ * command as shellManager does: the shell, its environment (getEnhancedEnv +
+ * the non-interactive flags), the running CLI's directory, the scratch dir,
+ * RTK. Empty (Bash stays in Node) when stored secrets exist (their output is
+ * redacted in Node) or the shell is not bash.
+ */
+function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> } {
+    if (process.env.ALMA_GO_NATIVE_BASH === '0') return {};
+    try {
+        if (secretsService.list().length > 0) return {};
+        const shell = getShellInfo();
+        if (shell.type !== 'bash') return {};
+        let chatId: string | undefined;
+        try {
+            chatId = channelMappingService.getMappingByThreadId(threadId)?.chatId ?? undefined;
+        } catch {
+            /* ignore mapping lookup errors, as bash.ts does */
+        }
+        const env = { ...getEnhancedEnv(), CI: '1', DEBIAN_FRONTEND: 'noninteractive' };
+        return {
+            bash: {
+                shell: shell.path,
+                shellArgs: shell.args,
+                cliDir: getRunningCliDirectory(),
+                env: Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string')),
+                scratchDir: almaScratchDir(),
+                rtk: rtkNativeConfig(),
+                ...(chatId ? { chatId } : {}),
+            },
+        };
+    } catch (error) {
+        console.warn('[GoTurn] native bash config failed:', error);
+        return {};
+    }
 }
 
 export class APIServer {
@@ -16468,9 +16514,47 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (!root || !path.isAbsolute(root)) return null;
                 // The host lookup can find a remote host for a path with no explicit workspaceHostId.
                 if (runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId)) return null;
-                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
+                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId) };
             },
-            nativeToolAllowed: kind => kind !== 'Read' || !isHashlineEnabled(),
+            nativeToolAllowed: (kind, cfg) =>
+                kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell' ? cfg.bash !== undefined : kind !== 'Read' || !isHashlineEnabled(),
+            // go-bridge(turns): native_bash.go
+            bashGate: (command, cwd, toolCallId) => bashApprovalGate(command, cwd, toolCallId),
+            bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
+            bashOp: async (op, body) => {
+                switch (op) {
+                    case 'done':
+                        notifyBackgroundTaskComplete(body.completion as BackgroundCompletion);
+                        return {};
+                    case 'consumed':
+                        if (typeof body.id === 'string') notifyBackgroundTaskConsumed(body.id);
+                        return {};
+                    case 'pr':
+                        if (typeof body.threadId === 'string' && typeof body.cwd === 'string') {
+                            void detectAndPersistPRFromOutput(String(body.stdout ?? ''), String(body.stderr ?? ''), body.cwd, body.threadId).catch(() => {});
+                        }
+                        return {};
+                    case 'filter': {
+                        // BashOutput's filter is a JS RegExp ('i'), applied per line.
+                        let regex: RegExp;
+                        try {
+                            regex = new RegExp(String(body.filter ?? ''), 'i');
+                        } catch (error) {
+                            return { error: `Invalid filter expression: ${(error as Error).message}` };
+                        }
+                        const texts = Array.isArray(body.texts) ? body.texts.map(t => String(t)) : [];
+                        return {
+                            texts: texts.map(text =>
+                                text
+                                    .split('\n')
+                                    .filter(line => regex.test(line))
+                                    .join('\n')
+                            ),
+                        };
+                    }
+                }
+                return { error: `unknown op ${op}` };
+            },
             toolSafetyMode: toolName => getToolResultSafetyMode(toolName),
             cleanToolResult: (toolName, result, input) => cleanToolResult(toolName, result, input as Record<string, unknown> | undefined),
             visitRearview: visits => visitRearviewForTools(visits),

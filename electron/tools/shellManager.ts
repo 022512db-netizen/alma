@@ -13,7 +13,7 @@ import { secretsService } from '../services/secretsService';
 import { bindRunningCli, runningCliWrappers } from './runningCli';
 
 let runningCliDirectory: string | null | undefined;
-function getRunningCliDirectory(): string | null {
+export function getRunningCliDirectory(): string | null {
     if (runningCliDirectory !== undefined) return runningCliDirectory;
     runningCliDirectory = null;
     const devSource = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'alma');
@@ -166,7 +166,7 @@ export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEn
  * land SOMEWHERE, and the two places they must never land are the user's home
  * directory and their workspace.
  */
-function almaScratchDir(): string {
+export function almaScratchDir(): string {
     const base = process.env.ALMA_USER_DATA_DIR || path.join(os.homedir(), '.config', 'alma');
     const dir = path.join(base, 'scratch');
     try {
