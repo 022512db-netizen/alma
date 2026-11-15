@@ -16841,6 +16841,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         throw new Error(`unknown op ${String(op.fn)}`);
                     })
                 );
+                // GET /api/providers asks for both in one round trip.
+                if (req.body?.pluginProviders === true) return res.json({ results, plugins: await this.getPluginProvidersForAPI() });
                 res.json({ results });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });

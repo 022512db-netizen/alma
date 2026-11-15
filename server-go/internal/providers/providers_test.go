@@ -57,6 +57,9 @@ func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res = append(res, o)
 		}
 		out.Set("results", res)
+		if body.Val("pluginProviders") == true {
+			out.Set("plugins", []any{})
+		}
 	case "/__alma_go/plugin-providers", "/__alma_go/plugin-models":
 		out.Set("data", []any{})
 	case "/__alma_go/providers-written":

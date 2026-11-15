@@ -59,6 +59,17 @@ type CapOp struct {
 // ModelCapabilities runs ops in Node and returns their results in order.
 // warm first loads the capabilities cache when it is not ready yet.
 func (c *Client) ModelCapabilities(ctx context.Context, warm bool, ops []CapOp) ([]any, error) {
+	res, _, err := c.capabilities(ctx, warm, false, ops)
+	return res, err
+}
+
+// ProvidersList is ModelCapabilities(ctx, true, ops) and then
+// PluginProviders, in one round trip: what GET /api/providers needs.
+func (c *Client) ProvidersList(ctx context.Context, ops []CapOp) (results, plugins []any, err error) {
+	return c.capabilities(ctx, true, true, ops)
+}
+
+func (c *Client) capabilities(ctx context.Context, warm, withPlugins bool, ops []CapOp) ([]any, []any, error) {
 	list := make([]any, len(ops))
 	for i, op := range ops {
 		o := jsonx.NewObject()
@@ -73,19 +84,29 @@ func (c *Client) ModelCapabilities(ctx context.Context, warm bool, ops []CapOp) 
 	b := jsonx.NewObject()
 	b.Set("warm", warm)
 	b.Set("ops", list)
+	if withPlugins {
+		b.Set("pluginProviders", true)
+	}
 	v, err := c.call(ctx, "/__alma_go/model-capabilities", b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	o, _ := jsonx.AsObject(v)
 	if o == nil {
-		return nil, fmt.Errorf("nodebridge: model-capabilities: bad answer")
+		return nil, nil, fmt.Errorf("nodebridge: model-capabilities: bad answer")
 	}
 	res, _ := o.Val("results").([]any)
 	if len(res) != len(ops) {
-		return nil, fmt.Errorf("nodebridge: model-capabilities: %d results for %d ops", len(res), len(ops))
+		return nil, nil, fmt.Errorf("nodebridge: model-capabilities: %d results for %d ops", len(res), len(ops))
 	}
-	return res, nil
+	if !withPlugins {
+		return res, nil, nil
+	}
+	plugins, ok := o.Val("plugins").([]any)
+	if !ok {
+		return nil, nil, fmt.Errorf("nodebridge: model-capabilities: bad answer")
+	}
+	return res, plugins, nil
 }
 
 // ModelPricing is getModelPricing(modelID, providerType) (B90): the

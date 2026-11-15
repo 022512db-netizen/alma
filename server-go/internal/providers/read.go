@@ -22,6 +22,11 @@ func (s *Service) caps(ctx context.Context, warm bool, ops []nodebridge.CapOp) (
 	if err != nil {
 		return nil, errDefer
 	}
+	return asObjects(res)
+}
+
+// asObjects is a capabilities answer, every result an object.
+func asObjects(res []any) ([]*jsonx.Object, error) {
 	out := make([]*jsonx.Object, len(res))
 	for i, v := range res {
 		o, ok := jsonx.AsObject(v)
@@ -100,13 +105,16 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 			models[i] = append(models[i], m)
 		}
 	}
-	res, err := s.caps(ctx, true, ops)
-	if err != nil {
-		return err
+	if s.Bridge == nil {
+		return errDefer
 	}
-	plugins, err := s.Bridge.PluginProviders(ctx)
+	raw, plugins, err := s.Bridge.ProvidersList(ctx, ops)
 	if err != nil {
 		return errDefer
+	}
+	res, err := asObjects(raw)
+	if err != nil {
+		return err
 	}
 	out := make([]any, 0, len(rows)+len(plugins))
 	processed := make([][]any, len(rows))
