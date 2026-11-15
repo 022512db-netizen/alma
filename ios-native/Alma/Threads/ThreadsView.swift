@@ -904,6 +904,14 @@ extension ThreadsView {
     /// Chat rows: a touch tighter than the system cell, so a title line
     /// sits close over its first chat instead of floating between groups.
     fileprivate static let chatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter, bottom: 9, trailing: Theme.Spacing.gutter)
+    /// The sidebar list keeps only `sidebarMargin` of its own on each
+    /// side (threadsListStyle), so with these the text, and Alma's card,
+    /// start on the gutter the layout switch and the search field use.
+    fileprivate static let sidebarChatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter - sidebarMargin, bottom: 9,
+                                                           trailing: Theme.Spacing.gutter - sidebarMargin)
+    static let sidebarMargin: CGFloat = 8
+    /// A chat row's insets on the page or in the sidebar.
+    fileprivate var pageChatInsets: EdgeInsets { split && !showsGroups ? Self.sidebarChatInsets : Self.chatInsets }
 
     /// Chats inside a group card start under the group's title, past its
     /// glyph, so the card reads as one place with its chats in it.
@@ -950,7 +958,7 @@ extension ThreadsView {
         // group cards': the list draws her card as the row's background,
         // as it draws theirs. On the page they are the line the chats'
         // text starts and ends on.
-        let side = Self.chatInsets.leading
+        let side = pageChatInsets.leading
         let row = rowLink(PersonalRoute.home) {
             PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
                              thread: id.flatMap { id in app.threads.first { $0.id == id } },
@@ -992,7 +1000,7 @@ extension ThreadsView {
         .accessibilityLabel("Background sessions")
         .accessibilityValue(Text("\(count) chats"))
         .accessibilityHint("Chats Alma started for background tasks")
-        .listRowInsets(inCard ? Self.rowInsets : Self.chatInsets)
+        .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
         .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
         .listRowSeparator(.hidden, edges: .bottom)
         .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.sessions ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.sessions)) : split ? nil : AnyView(Color.clear))
@@ -1007,7 +1015,7 @@ extension ThreadsView {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id])
                 .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
         }
-        .listRowInsets(inCard ? Self.cardChatInsets : Self.chatInsets)
+        .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
         // The page's first row meets the chrome above it with whitespace,
         // not a hairline.
         .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
@@ -1084,7 +1092,10 @@ private extension View {
     @ViewBuilder
     func threadsListStyle(grouped: Bool, sidebar: Bool) -> some View {
         if sidebar && !grouped {
-            listStyle(.sidebar)
+            // The sidebar style's own margins put the rows a gutter inside
+            // the search field and the layout switch; a thin one is left
+            // for the picked row's highlight.
+            listStyle(.sidebar).contentMargins(.horizontal, ThreadsView.sidebarMargin, for: .scrollContent)
         } else if grouped {
             listStyle(.insetGrouped).listSectionSpacing(GroupHeader.cardGap)
                 // The grouped style's own top inset would leave a header's
