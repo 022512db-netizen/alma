@@ -16,6 +16,9 @@ package app
 //     gone filters nothing.
 
 import (
+	"errors"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -129,4 +132,64 @@ func (a *App) ux40NewLabel(t *api.Thread) (string, bool) {
 		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New thread on {{branch}}", "branch", *ws.WorktreeBranch), true
 	}
 	return i18n.T("sidebar.contextMenu.newThreadInProject", "New thread in {{name}}", "name", sbWsName(ws)), true
+}
+
+// ---- ux41: Turn into project ----
+//
+// T3Code turns a thread started from scratch into a project. In Alma a
+// chat that worked without a project ran in a hidden temporary folder,
+// and what it built there stayed out of reach of the Projects list. The
+// thread menu's Turn into project keeps that folder as a project, named
+// after the thread.
+
+var luFolderPlus = lucide(`<path d="M12 10v6"></path><path d="M9 13h6"></path><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>`)
+
+var ux41Busy = map[string]bool{}
+
+// ux41Offer reports whether t works in a temporary folder: the sidebar
+// lists every project but the hidden temporary ones.
+func (a *App) ux41Offer(t *api.Thread) bool {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" || a.sb.workspaces == nil || ux41Busy[*t.WorkspaceID] {
+		return false
+	}
+	ws := a.sbWorkspace(*t.WorkspaceID)
+	return ws == nil || ws.IsTemporary && !ws.IsWorktree
+}
+
+// ux41Name is the new project's name: the thread's title, kept short.
+func ux41Name(t *api.Thread) string {
+	name, _ := clipChars(strings.TrimSpace(sbTitle(t)), 40)
+	if name == "" {
+		name = "Project"
+	}
+	return name
+}
+
+// ux41Turn makes t's temporary folder a project.
+func (a *App) ux41Turn(t *api.Thread) {
+	if !a.ux41Offer(t) || a.client == nil {
+		return
+	}
+	id, name := *t.WorkspaceID, ux41Name(t)
+	ux41Busy[id] = true
+	cl, ctx := a.client, a.ctx
+	go func() {
+		ws, err := cl.CVWorkspace(ctx, id)
+		if err == nil && (!ws.IsTemporary || ws.IsSession || ws.IsWorktree) {
+			err = errors.New(i18n.T("sidebar.contextMenu.notTemporary", "This chat already has a project."))
+		}
+		if err == nil {
+			err = cl.WSUpdateWorkspace(ctx, id, map[string]any{"isTemporary": false, "showInList": true, "name": name})
+		}
+		a.update(func() {
+			delete(ux41Busy, id)
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			delete(a.cv.ws, id) // the header names the project anew
+			a.sbFetchWorkspaces()
+			a.showSuccess(i18n.T("sidebar.contextMenu.projectCreated", "Project created"), name)
+		})
+	}()
 }

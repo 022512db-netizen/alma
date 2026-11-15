@@ -9,11 +9,12 @@ import (
 // CVWorkspace is GET /api/workspaces/:id, as far as the title strip's
 // thread meta reads it (ChatLayout's workspace fetch).
 type CVWorkspace struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Path       string `json:"path"`
-	IsWorktree bool   `json:"isWorktree"`
-	IsSession  bool   `json:"isSession"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	IsWorktree  bool   `json:"isWorktree"`
+	IsSession   bool   `json:"isSession"`
+	IsTemporary bool   `json:"isTemporary"`
 }
 
 // CVWorkspace fetches one workspace.
