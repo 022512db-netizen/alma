@@ -19,11 +19,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
-	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 const ux39Key = "alma:project-scope"
@@ -41,31 +38,66 @@ func (a *App) ux39Root(id string) string {
 	return id
 }
 
-// ux39Active is the project the list keeps to, "" for all.
-func (a *App) ux39Active() string {
+// ux39Scopes are the projects the list keeps to, none for all: stored
+// comma-joined, and a project that is gone drops out.
+func (a *App) ux39Scopes() []string {
 	if !ux39Loaded {
 		ux39Loaded = true
 		ux39Scope, _ = cvLocalGet(ux39Key)
 	}
-	if ux39Scope == "" || a.sbWorkspace(ux39Scope) == nil {
-		return ""
+	var out []string
+	for _, id := range strings.Split(ux39Scope, ",") {
+		if id != "" && a.sbWorkspace(id) != nil {
+			out = append(out, id)
+		}
 	}
-	return ux39Scope
+	return out
 }
 
-// ux39Out reports whether the scope leaves t out of the list.
+// ux39ScopeKey is the scope as one string, "" for all.
+func (a *App) ux39ScopeKey() string { return strings.Join(a.ux39Scopes(), ",") }
+
+// ux39Active is the one project the list keeps to, "" for all or for
+// several (a new chat then picks no project for itself).
+func (a *App) ux39Active() string {
+	if sc := a.ux39Scopes(); len(sc) == 1 {
+		return sc[0]
+	}
+	return ""
+}
+
+// ux39In reports whether project id is in the scope.
+func (a *App) ux39In(id string) bool {
+	for _, s := range a.ux39Scopes() {
+		if s == id {
+			return true
+		}
+	}
+	return false
+}
+
+// ux39Out reports whether the scope (ux39ScopeKey) leaves t out of the list.
 func (a *App) ux39Out(t *api.Thread, scope string) bool {
 	if scope == "" || t.ID == a.current {
 		return false
 	}
-	return t.WorkspaceID == nil || a.ux39Root(*t.WorkspaceID) != scope
+	return t.WorkspaceID == nil || !strings.Contains(","+scope+",", ","+a.ux39Root(*t.WorkspaceID)+",")
 }
 
 // ux39Set scopes the list to a project, "" for all.
 func (a *App) ux39Set(id string) {
+	if id == "" {
+		a.ux39SetAll(nil)
+		return
+	}
+	a.ux39SetAll([]string{id})
+}
+
+// ux39SetAll scopes the list to projects, none for all.
+func (a *App) ux39SetAll(ids []string) {
 	ux39Loaded = true
-	ux39Scope = id
-	cvLocalSet(ux39Key, id)
+	ux39Scope = strings.Join(ids, ",")
+	cvLocalSet(ux39Key, ux39Scope)
 	a.sbTouch()
 	if a.win != nil {
 		a.win.Invalidate()
@@ -76,7 +108,7 @@ func (a *App) ux39Set(id string) {
 // its label.
 func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
 	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
-		if a.ux39Active() != "" {
+		if a.ux39ScopeKey() != "" {
 			return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
 		}
 		return "", false
@@ -86,7 +118,7 @@ func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
 	if ws == nil {
 		return "", false
 	}
-	if a.ux39Active() == root {
+	if a.ux39In(root) {
 		return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
 	}
 	return i18n.T("sidebar.contextMenu.filterByProject", "Filter by {{name}}", "name", sbWsName(ws)), true
@@ -94,27 +126,11 @@ func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
 
 // ux39Toggle is the menu item's click for t.
 func (a *App) ux39Toggle(t *api.Thread) {
-	if t.WorkspaceID == nil || a.ux39Active() == a.ux39Root(*t.WorkspaceID) {
+	if t.WorkspaceID == nil || a.ux39In(a.ux39Root(*t.WorkspaceID)) {
 		a.ux39Set("")
 		return
 	}
 	a.ux39Set(a.ux39Root(*t.WorkspaceID))
-}
-
-// ux39Pill is the footer's pill for the chosen project; a click shows all.
-func (a *App) ux39Pill(c *ui.Context, p *theme.Palette) {
-	scope := a.ux39Active()
-	if scope == "" {
-		return
-	}
-	name, _ := clipChars(sbWsName(a.sbWorkspace(scope)), 18)
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux39-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).
-		Label(i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"))
-	a.sbmoPillLook(c, p, b, luFolderTree, name)
-	if b.Clicked() {
-		a.ux39Set("")
-	}
 }
 
 // ux40NewLabel is the thread menu's "New thread on <branch>" (T3Code's

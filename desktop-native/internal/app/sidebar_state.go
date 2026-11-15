@@ -107,7 +107,7 @@ type sbVisKey struct {
 	ver int
 	g   int    // the ghosts' version
 	arc bool   // ux38: archived threads left out
-	sc  string // ux39: the project the list keeps to
+	sc  string // ux39: the projects the list keeps to
 	cur string // ux39: the open thread, which a scope keeps
 }
 
@@ -166,7 +166,7 @@ func (a *App) sbInit() {
 func (a *App) sbTouch() { a.sb.ver++ }
 
 func (a *App) sbVisKeyNow() sbVisKey {
-	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39Active()}
+	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39ScopeKey()}
 	if k.sc != "" {
 		k.cur = a.current
 	}

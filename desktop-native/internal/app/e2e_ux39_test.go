@@ -90,7 +90,11 @@ func TestE2EUx39ProjectScope(t *testing.T) {
 	})
 	pjSettle(p, t, tt, 300*time.Millisecond)
 	shot(t, tt, "ux40-new-in-project")
-	if err := tt.Click("Orbit"); err != nil {
+	if err := tt.Click("Orbit"); err != nil { // ux42: the footer's filter
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if err := tt.Click("All projects"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
