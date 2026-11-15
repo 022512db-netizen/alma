@@ -276,6 +276,8 @@ export function coreSnapshot(
                     terminal_title: t.title ?? '',
                     terminal_title_stripped: title,
                     agent_status: status,
+                    // What it waits for: an answer to its question, or leave to go on.
+                    ...(status === 'blocked' ? { blocked_kind: t.status?.kind === 'ask' ? 'ask' : 'approve' } : {}),
                     agent_session: sessionOf(t, agent),
                 });
                 statuses.push(status);

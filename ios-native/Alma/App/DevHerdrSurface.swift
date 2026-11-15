@@ -1,0 +1,171 @@
+#if DEBUG
+import SwiftUI
+
+/// herdr design mockups, no pairing (ALMA_DEV_SCREEN=herdr): the real agents
+/// list and agent page against a stand-in Mac that answers from fixtures.
+/// ALMA_DEV_HERDR_LINK=reconnecting: the Mac doesn't answer, the list is
+/// last time's. ALMA_DEV_HERDR_OPEN=<pane>: opens that agent's page.
+/// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
+struct DevHerdrSurface: View {
+    @AppEnvironment private var app
+    @State private var path: [String] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            AgentsHomeView()
+                .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
+        }
+        .onAppear {
+            guard app.agents == nil else { return }
+            let env = ProcessInfo.processInfo.environment
+            let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
+            app.useBackendForTesting(backend)
+            app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
+            if let pane = env["ALMA_DEV_HERDR_OPEN"] { path = [AgentRoute.pane(pane)] }
+            let laterKey = MacScope.active("agents.later")
+            if let tab = env["ALMA_DEV_HERDR_LATER"], let day = Calendar.current.date(byAdding: .day, value: 1, to: .now),
+               let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day) {
+                UserDefaults.standard.set("\(tab)\t\(Int(morning.timeIntervalSince1970))", forKey: laterKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: laterKey)
+            }
+        }
+    }
+}
+
+/// The fixed Mac the mockups show: three spaces, agents in every state.
+enum DevHerdrFixture {
+    static let snapshot: JSONValue = {
+        func tab(_ id: String, _ ws: String, _ n: Int, _ label: String, _ status: String) -> JSONValue {
+            ["tab_id": .string(id), "workspace_id": .string(ws), "number": .number(Double(n)), "label": .string(label), "agent_status": .string(status)]
+        }
+        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil) -> JSONValue {
+            var p: [String: JSONValue] = ["pane_id": .string(id), "tab_id": .string(tab), "workspace_id": .string(ws), "agent": .string(agent),
+                                          "agent_status": .string(status), "cwd": .string(cwd), "turn_title": .string(turn),
+                                          "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("s-" + id)]]
+            if let kind { p["blocked_kind"] = .string(kind) }
+            return .object(p)
+        }
+        return [
+            "version": "0.9.0",
+            "workspaces": [
+                ["workspace_id": "w1", "label": "alma", "tab_count": 5],
+                ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
+                ["workspace_id": "w3", "label": "website", "tab_count": 1],
+            ],
+            "tabs": [
+                tab("t1", "w1", 1, "Fix the iOS archive", "blocked"),
+                tab("t3", "w1", 2, "Settings redesign", "done"),
+                tab("t4", "w1", 3, "Flaky UI tests", "working"),
+                tab("t6", "w1", 4, "Release notes", "idle"),
+                tab("t7", "w1", 5, "Migrate the KV store", "idle"),
+                tab("t2", "w2", 1, "Ship relay 1.4", "blocked"),
+                tab("t5", "w2", 2, "Docs search", "working"),
+                tab("t8", "w3", 1, "Landing page copy", "idle"),
+            ],
+            "panes": [
+                pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
+                pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
+                pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
+                pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670"),
+                // Codex quit mid-turn: the pane is a shell again.
+                ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
+                 "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
+                pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
+                pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
+                pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero"),
+            ],
+        ]
+    }()
+
+    static func iso(_ secondsAgo: Double) -> JSONValue {
+        .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo)))
+    }
+
+    /// The chat of the agent asking to run a command.
+    static var chat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "c1", "kind": "user", "time": iso(300), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
+                ["id": "c2", "kind": "tool", "time": iso(280), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "gh run view --log-failed | tail -40", "description": "Read the failed run"], "result": "ld: framework 'SQLite' not found for architecture arm64"]],
+                ["id": "c3", "kind": "tool", "time": iso(260), "tool": ["id": "k2", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml"], "result": "…"]],
+                ["id": "c4", "kind": "assistant", "time": iso(240), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I'll delete the old build and rebuild it for every slice."],
+                ["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Bash", "done": false, "input": ["command": "rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh", "description": "Rebuild the vendored SQLite"]]],
+            ],
+        ]
+    }
+
+    /// The terminal while Claude Code asks to run it.
+    static let screen = """
+    ╭────────────────────────────────────────────────────────────────────────╮
+    │ Bash command                                                           │
+    │                                                                        │
+    │   rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh        │
+    │   Rebuild the vendored SQLite                                          │
+    │                                                                        │
+    │ Do you want to proceed?                                                │
+    │ ❯ 1. Yes                                                               │
+    │   2. Yes, and don't ask again for rm commands in ~/alma                │
+    │   3. No, and tell Claude what to do differently (esc)                  │
+    ╰────────────────────────────────────────────────────────────────────────╯
+    """
+}
+
+/// A Mac that answers herdr's routes from the fixtures, or never answers.
+final class FakeHerdrBackend: Backend, @unchecked Sendable {
+    let reachable: Bool
+    init(reachable: Bool) { self.reachable = reachable }
+
+    var displayName: String { "Mac mini" }
+    var isEncrypted: Bool { true }
+
+    func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+        guard reachable else { throw URLError(.timedOut) }
+        let json: JSONValue
+        if path.hasPrefix("/api/herdr/info") {
+            json = ["online": true]
+        } else if path.hasPrefix("/api/herdr/mutes") {
+            json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/chat") {
+            json = ["page": DevHerdrFixture.chat, "session_id": "s-p1"]
+        } else if path.hasPrefix("/api/herdr/rpc") {
+            let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
+            json = method == "pane.read" ? ["result": ["read": ["text": .string(DevHerdrFixture.screen)]]] : ["result": .null]
+        } else {
+            return HTTPResponse(status: 404, headers: [:], body: Data())
+        }
+        return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+    }
+
+    func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+        throw URLError(.unsupportedURL)
+    }
+
+    func socket(path: String) async throws -> any BackendSocket {
+        guard reachable else {
+            try await Task.sleep(for: .seconds(30))
+            throw URLError(.timedOut)
+        }
+        if path.hasPrefix("/ws/herdr/chat") { return FakeSocket(first: nil) }
+        let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": DevHerdrFixture.snapshot]
+        return FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
+    }
+
+    func shutdown() async {}
+}
+
+/// Says one thing, then stays open and quiet.
+private final class FakeSocket: BackendSocket, @unchecked Sendable {
+    let messages: AsyncStream<SocketMessage>
+    private let cont: AsyncStream<SocketMessage>.Continuation
+
+    init(first: String?) {
+        (messages, cont) = AsyncStream.makeStream()
+        if let first { cont.yield(.text(first)) }
+    }
+
+    func send(text: String) async throws {}
+    func close() async { cont.finish() }
+}
+#endif

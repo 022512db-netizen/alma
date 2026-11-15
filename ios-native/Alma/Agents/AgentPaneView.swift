@@ -1200,7 +1200,9 @@ private struct AgentPromptBanner: View {
                 PromptContextView(context: context) { showScreen = true }
                     .transition(.opacity)
             }
-            if let prompt {
+            if let prompt, let approval = Self.approval(prompt) {
+                approvalRow(approval, in: prompt)
+            } else if let prompt {
                 ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in
                     Button {
                         Haptics.selection()
@@ -1282,6 +1284,60 @@ private struct AgentPromptBanner: View {
         }
     }
 
+    /// A permission question (Yes / Yes, and don't ask again … / No) as
+    /// one row of three, the way the desktop asks.
+    private struct Approval {
+        var allow: Int
+        var always: Int
+        var deny: Int
+        /// What "Always allow" covers, in the agent's words.
+        var scope: String
+    }
+
+    private static func approval(_ prompt: PendingPrompt) -> Approval? {
+        guard prompt.context != nil, prompt.submit == nil, prompt.options.count == 3 else { return nil }
+        let labels = prompt.options.map(\.label)
+        guard labels[0] == "Yes", labels[1].hasPrefix("Yes, and "), labels[2].hasPrefix("No") else { return nil }
+        return Approval(allow: 0, always: 1, deny: 2, scope: String(labels[1].dropFirst("Yes, and ".count)))
+    }
+
+    private func approvalRow(_ a: Approval, in prompt: PendingPrompt) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                approvalButton("Deny", index: a.deny, in: prompt, filled: false)
+                approvalButton("Always Allow", index: a.always, in: prompt, filled: false)
+                approvalButton("Allow", index: a.allow, in: prompt, filled: true)
+            }
+            Text("Always Allow: \(a.scope)")
+                .font(.caption)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(2)
+                .padding(.horizontal, 4)
+        }
+        .transition(.offset(y: 8).combined(with: .opacity))
+    }
+
+    private func approvalButton(_ title: LocalizedStringKey, index: Int, in prompt: PendingPrompt, filled: Bool) -> some View {
+        Button {
+            Haptics.selection()
+            choose(index, in: prompt)
+        } label: {
+            HStack(spacing: 5) {
+                if chosen == prompt.options[index].number {
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold))
+                }
+                Text(title).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(filled ? Theme.Surface.background : Theme.Text.primary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(filled ? AnyShapeStyle(Theme.Text.primary) : AnyShapeStyle(Theme.Text.primary.opacity(0.08)), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+    }
+
     private static func move(_ steps: Int) -> [String] {
         Array(repeating: steps < 0 ? "up" : "down", count: abs(steps))
     }
@@ -1316,7 +1372,9 @@ private struct AgentPromptBanner: View {
                 guard let now = await confirm(seen) else { return onNotSent(nil) }
                 do {
                     try await press(option.number, row: now.row(ofOption: index), in: now)
-                    if option.label.hasPrefix("Chat about this") { onChat() }
+                    // Denied, Claude waits to be told what to do instead:
+                    // the composer takes over, as for "Chat about this".
+                    if option.label.hasPrefix("Chat about this") || option.label.hasPrefix("No, and tell") { onChat() }
                 } catch {
                     Haptics.notify(.error)
                     onNotSent(error.localizedDescription)

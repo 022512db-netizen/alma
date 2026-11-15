@@ -835,6 +835,13 @@ describe('HerdrCoreSource', () => {
                 ' Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don’t ask again\n   3. No, and tell Claude what to do differently (esc)\n';
             expect(await statusOf()).toBe('working');
             await vi.waitFor(async () => expect(await statusOf()).toBe('blocked'), { timeout: 2_000, interval: 50 });
+            expect(((await source.snapshot()).panes as { blocked_kind?: string }[])[0]?.blocked_kind).toBe('approve');
+        });
+
+        it('is blocked on a question Claude asks, and says it asks', async () => {
+            write({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }] } });
+            const p = ((await source.snapshot()).panes as { agent_status: string; blocked_kind?: string }[])[0];
+            expect(p).toMatchObject({ agent_status: 'blocked', blocked_kind: 'ask' });
         });
 
         it("keeps hc's own status when it has one", async () => {

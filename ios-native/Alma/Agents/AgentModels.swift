@@ -82,6 +82,12 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var sessionAgent: String?
     var sessionKind: String?
     var sessionID: String?
+    /// What a blocked agent waits for: "ask", an answer to its question,
+    /// or "approve", leave to go on. An older Mac doesn't say.
+    var blockedKind: String?
+    /// The agent that left this pane mid-turn (crashed, killed), and when.
+    var exitedAgent: String?
+    var exitedAt: Double?
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -96,6 +102,30 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         sessionAgent = j["agent_session"]?["agent"]?.string
         sessionKind = j["agent_session"]?["kind"]?.string
         sessionID = j["agent_session"]?["value"]?.string
+        blockedKind = j["blocked_kind"]?.string
+        exitedAgent = j["agent_exited"]?["agent"]?.string
+        exitedAt = j["agent_exited"]?["at"]?.double
+    }
+
+    /// Its agent quit mid-turn and nothing runs there now: someone should look.
+    var exited: Bool { agent == nil && exitedAgent != nil }
+
+    /// What the pane waits on the user for, as a key that changes when it
+    /// waits for something new; nil while it waits for nothing.
+    var attentionKey: String? {
+        if exited { return "\(id)|exited|\(Int(exitedAt ?? 0))" }
+        guard agent != nil else { return nil }
+        switch agentStatus {
+        case .blocked: return "\(id)|blocked"
+        case .done: return "\(id)|done"
+        default: return nil
+        }
+    }
+
+    /// Needs You's order: questions, then agents that quit, then finished ones.
+    var urgency: Int {
+        if exited { return 1 }
+        return agentStatus == .blocked ? 0 : 2
     }
 
     /// Whether the pane can be shown as a chat rather than a screen.
@@ -193,7 +223,7 @@ struct HerdrSnapshot: Equatable, Sendable {
 
     /// Agents waiting on the user, most urgent first.
     var needsYou: [HerdrPane] {
-        panes.filter { $0.agent != nil && $0.agentStatus.needsYou }.sorted { $0.agentStatus < $1.agentStatus }
+        panes.filter { ($0.agent != nil && $0.agentStatus.needsYou) || $0.exited }.sorted { $0.urgency < $1.urgency }
     }
 
     var anyBlocked: Bool { panes.contains { $0.agent != nil && $0.agentStatus == .blocked } }

@@ -23,6 +23,10 @@ struct AgentCache: Sendable {
     func readDone() -> Set<String> { Set((read("read-done.json")?.array ?? []).compactMap(\.string)) }
     func save(readDone: Set<String>) { write(.array(readDone.sorted().map { .string($0) }), "read-done.json") }
 
+    /// What the user marked handled in Needs You (`HerdrPane.attentionKey`).
+    func handled() -> Set<String> { Set((read("handled.json")?.array ?? []).compactMap(\.string)) }
+    func save(handled: Set<String>) { write(.array(handled.sorted().map { .string($0) }), "handled.json") }
+
     func chat(_ pane: String) -> JSONValue? { read(Self.chatFile(pane)) }
     func save(chat page: JSONValue, pane: String) { write(page, Self.chatFile(pane)) }
 

@@ -1073,7 +1073,7 @@ export class HerdrCoreSource {
                     entry.state = 'blocked';
                     entry.since = now;
                 }
-                t.status = { ...t.status, state: 'blocked' };
+                t.status = { ...t.status, state: 'blocked', kind: 'ask' };
                 t.status_ms = entry.since;
                 continue;
             }
@@ -1096,7 +1096,7 @@ export class HerdrCoreSource {
                 entry.state = state;
                 entry.since = now;
             }
-            t.status = { ...t.status, app: agent, state };
+            t.status = { ...t.status, app: agent, state, ...(entry.turn.asks ? { kind: 'ask' } : {}) };
             t.status_ms = entry.since;
         }
         for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);

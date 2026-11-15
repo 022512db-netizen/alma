@@ -1,0 +1,79 @@
+import XCTest
+
+/// The agents list and an agent's page against a stand-in Mac
+/// (ALMA_DEV_SCREEN=herdr), written as PNGs to DESIGN_SHOTS_DIR (pass it as
+/// TEST_RUNNER_DESIGN_SHOTS_DIR) to look over a change. Skipped without it.
+final class HerdrShotsUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = true }
+
+    private var dir: String? { ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] }
+    private var suffix: String { ProcessInfo.processInfo.environment["DESIGN_SHOTS_SUFFIX"] ?? "" }
+
+    private func shot(_ name: String) {
+        guard let dir else { return }
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
+    }
+
+    private func herdr(_ env: [String: String], wait: String = "Fix the iOS archive") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1"].merging(env) { $1 }
+        app.launch()
+        XCTAssertTrue(app.staticTexts[wait].firstMatch.waitForExistence(timeout: 30))
+        sleep(3)
+        return app
+    }
+
+    /// Drags a row part way open, so its swipe actions show.
+    private func swipeOpen(_ app: XCUIApplication, _ row: String, leading: Bool) {
+        let text = app.staticTexts[row].firstMatch
+        let y = text.frame.midY + 8
+        let x: CGFloat = leading ? 30 : app.frame.width - 30
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: leading ? 170 : -170, dy: 0)))
+        sleep(2)
+    }
+
+    func testShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        var app = herdr(["ALMA_DEV_HERDR_LATER": "t8"])
+        XCTAssertTrue(app.staticTexts["Exited"].exists || app.staticTexts["已退出"].exists)
+        shot("1-list")
+        app.swipeUp(velocity: .slow)
+        sleep(2)
+        shot("2-list-scrolled")
+        app.swipeDown(velocity: .slow)
+        sleep(2)
+        swipeOpen(app, "Fix the iOS archive", leading: true)
+        shot("3-swipe-leading")
+        // Handled: the row leaves Needs You, and the toast offers it back.
+        app.buttons.matching(NSPredicate(format: "label IN {'Handled', '已处理'}")).firstMatch.tap()
+        sleep(1)
+        shot("4-handled-toast")
+        app.buttons.matching(NSPredicate(format: "label IN {'Undo', '撤销'}")).firstMatch.tap()
+        sleep(2)
+        shot("5-undone")
+        swipeOpen(app, "Settings redesign", leading: false)
+        shot("6-swipe-trailing")
+        app.terminate()
+
+        app = herdr([:])
+        swipeOpen(app, "Ship relay 1.4", leading: true)
+        app.buttons.matching(NSPredicate(format: "label IN {'Later', '稍后'}")).firstMatch.tap()
+        sleep(2)
+        shot("7-later-choices")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow' OR label BEGINSWITH '明早'")).firstMatch.tap()
+        sleep(1)
+        shot("8-later-toast")
+        app.terminate()
+
+        app = herdr(["ALMA_DEV_HERDR_LINK": "reconnecting"])
+        shot("9-reconnecting")
+        app.terminate()
+
+        app = herdr(["ALMA_DEV_HERDR_OPEN": "p1"], wait: "Do you want to proceed?")
+        shot("10-approval")
+        app.terminate()
+    }
+}

@@ -981,3 +981,18 @@
 "Your message didn't reach your computer." = "消息未送达你的电脑。";
 "your message" = "你的消息";
 "%@. %@." = "%1$@。%2$@。";
+
+/* herdr: what a chat waits for, Later, Handled */
+"Wants approval" = "等你批准";
+"Asked you" = "等你回答";
+"Exited" = "已退出";
+"Handled" = "已处理";
+"Later" = "稍后";
+"Always Allow" = "总是允许";
+"Always Allow: %@" = "总是允许：%@";
+"Back to List" = "移回列表";
+"Moved to Later · %@" = "已移到稍后 · %@";
+"Marked as handled" = "已标记为已处理";
+"In 1 Hour" = "1 小时后";
+"This Evening · %@" = "今晚 · %@";
+"Tomorrow Morning · %@" = "明早 · %@";

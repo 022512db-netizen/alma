@@ -85,6 +85,16 @@ struct AgentsHomeView: View {
     /// pinned (tab ids, one per line).
     @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
     @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
+    /// Chats put off until later, per computer: tab id and when it comes
+    /// back (seconds since 1970), one per line.
+    @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
+    @AppStorage("agents.laterFolded") private var laterFolded = false
+    /// The chat whose Later times are being picked.
+    @State private var snoozing: HerdrTab?
+    /// What a swipe just did, with a way back, for a few seconds.
+    @State private var toast: UndoNote?
+    /// Now, a minute at most behind: a chat put off comes back on time.
+    @State private var clock = Date()
     @State private var folds = SectionFolds()
     /// The tab open beside an iPad's sidebar stays in the section it was
     /// opened from until another is opened: it never moves under you.
@@ -104,11 +114,13 @@ struct AgentsHomeView: View {
     var body: some View {
         let agents = app.agents
         let snapshot = agents?.snapshot ?? .empty
-        // Questions first, then finished agents.
+        // Questions first, then agents that quit, then finished agents.
         let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
         // A pinned chat stays in Pinned, whatever its agent is doing, and
-        // is under Needs You as well while it waits on you.
-        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
+        // is under Needs You as well while it waits on you. One put off
+        // until later waits in Later.
+        let later = later
+        let urgent = mine.filter { later[$0.tabID] == nil }
         Group {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
@@ -149,11 +161,22 @@ struct AgentsHomeView: View {
             let kept = pinnedIDs.filter { snap.tab($0) != nil }
             if kept != pinnedIDs { pinnedIDs = kept }
         }
+        .onChange(of: snapshot, initial: true) { _, snap in
+            guard agents?.live == true, agents?.herdrOnline == true, !laterRaw.isEmpty else { return }
+            let kept = laterUntil.filter { snap.tab($0.key) != nil && $0.value > .now }
+            if kept != laterUntil { laterUntil = kept }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                clock = .now
+            }
+        }
         .sensoryFeedback(trigger: (agents?.needsYou ?? []).map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark") {
+        .routeTitle(current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark", subtitle: linkNote(agents, snapshot)) {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -230,6 +253,38 @@ struct AgentsHomeView: View {
             }
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
+        .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
+            ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
+                Button(choice.title) { setLater(tab, choice.date) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                UndoToast(text: toast.text) {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) {
+                        toast.undo()
+                        self.toast = nil
+                    }
+                }
+                .id(toast.id)
+                .padding(.bottom, 8)
+            }
+        }
+        .task(id: toast?.id) {
+            guard toast != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.snappy) { toast = nil }
+        }
+    }
+
+    /// The list on screen is last time's while the computer isn't
+    /// answering, and the title says so.
+    private func linkNote(_ agents: AgentsModel?, _ snapshot: HerdrSnapshot) -> String? {
+        guard let agents, !snapshot.workspaces.isEmpty else { return nil }
+        if agents.herdrOnline == false { return String(localized: "herdr isn't running") }
+        return agents.connected ? nil : String(localized: "Reconnecting…")
     }
 
     @ViewBuilder
@@ -294,6 +349,89 @@ struct AgentsHomeView: View {
         } else {
             attentionSections(snapshot, urgent: urgent)
         }
+        laterSection(snapshot)
+    }
+
+    // MARK: Later
+
+    /// The chats put off until later, and until when; the ones whose time
+    /// has come are back in the list.
+    private var later: [String: Date] { laterUntil.filter { $0.value > clock } }
+
+    private var laterUntil: [String: Date] {
+        get {
+            var out: [String: Date] = [:]
+            for line in laterRaw.split(separator: "\n") {
+                let parts = line.split(separator: "\t")
+                if parts.count == 2, let t = Double(parts[1]) { out[String(parts[0])] = Date(timeIntervalSince1970: t) }
+            }
+            return out
+        }
+        nonmutating set {
+            laterRaw = newValue.sorted { $0.key < $1.key }.map { "\($0.key)\t\(Int($0.value.timeIntervalSince1970))" }.joined(separator: "\n")
+        }
+    }
+
+    /// Puts a chat off until `date`, or back in the list for nil.
+    private func setLater(_ tab: HerdrTab, _ date: Date?) {
+        Haptics.selection()
+        let before = laterUntil[tab.id]
+        clock = .now
+        withAnimation(Motion.snappy) {
+            laterUntil[tab.id] = date
+            if let date {
+                toast = UndoNote(text: String(localized: "Moved to Later · \(LaterChoice.when(date))")) {
+                    laterUntil[tab.id] = before
+                }
+            }
+        }
+    }
+
+    /// Takes what a chat waits for out of Needs You, until it waits again.
+    private func handle(_ pane: HerdrPane) {
+        guard let agents = app.agents else { return }
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            guard let key = agents.markHandled(pane) else { return }
+            toast = UndoNote(text: String(localized: "Marked as handled")) { agents.unmarkHandled(key) }
+        }
+    }
+
+    /// The chats put off, out of the way at the bottom, dimmed, each with
+    /// when it comes back. The section stays when empty, as the others do.
+    @ViewBuilder
+    private func laterSection(_ snapshot: HerdrSnapshot) -> some View {
+        let later = later
+        let spaces = Set(shown(snapshot).map(\.id))
+        let tabs = editMode.isEditing ? [] : later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }.filter { spaces.contains($0.workspaceID) }
+        Section {
+            if !laterFolded {
+                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later") }
+            }
+        } header: {
+            if !tabs.isEmpty {
+                foldHeader("Later", key: "later", count: tabs.count, folded: $laterFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
+    /// What the row says beside the chat, finer than herdr's status.
+    private func note(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> RowNote? {
+        if let until = later[tab.id] { return .later(until) }
+        let panes = snapshot.panes(in: tab)
+        if let blocked = panes.first(where: { $0.agent != nil && $0.agentStatus == .blocked }) {
+            switch blocked.blockedKind {
+            case "ask": return .answer
+            case "approve": return .approval
+            default: return nil
+            }
+        }
+        let handled = app.agents?.handled ?? []
+        if panes.contains(where: { $0.exited && !handled.contains($0.attentionKey ?? "") }), !panes.contains(where: { $0.agent != nil }) {
+            return .exited
+        }
+        return nil
     }
 
     /// The agents waiting on you, questions first, as rows like the rest:
@@ -340,7 +478,8 @@ struct AgentsHomeView: View {
     /// empty, as the header's does.
     @ViewBuilder
     private func pinnedSection(_ snapshot: HerdrSnapshot) -> some View {
-        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot)
+        let later = later
+        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil }
         Section {
             if !pinnedFolded {
                 ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned") }
@@ -355,7 +494,7 @@ struct AgentsHomeView: View {
 
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
-        let pins = editMode.isEditing ? [] : Set(pinnedIDs)
+        let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(later.keys)
         ForEach(shown(snapshot)) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
@@ -399,7 +538,7 @@ struct AgentsHomeView: View {
     /// between them never adds or drops a section in the same update.
     @ViewBuilder
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs))
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
@@ -466,7 +605,8 @@ struct AgentsHomeView: View {
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true).padding(.horizontal, rowInset) }
+        let waiting = later[tab.id] == nil ? app.agents?.needsYou.first { $0.tabID == tab.id } : nil
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, note: note(tab, snapshot: snapshot)).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -474,10 +614,21 @@ struct AgentsHomeView: View {
             .swipeActions(edge: .trailing) {
                 Button("Close", systemImage: "xmark") { closing = tab }
                     .tint(.red)
-            }
-            .swipeActions(edge: .leading) {
                 pinButton(tab).tint(.orange)
-                Button("Rename", systemImage: "pencil") { renaming = tab }
+            }
+            // What you do with a chat that wants you: deal with it, or not yet.
+            .swipeActions(edge: .leading) {
+                if later[tab.id] != nil {
+                    Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
+                        .tint(.indigo)
+                } else {
+                    if let waiting {
+                        Button("Handled", systemImage: "checkmark") { handle(waiting) }
+                            .tint(.green)
+                    }
+                    Button("Later", systemImage: "clock") { snoozing = tab }
+                        .tint(.indigo)
+                }
             }
             .contextMenu {
                 pinButton(tab)
@@ -797,6 +948,7 @@ private struct TabRow: View {
     let snapshot: HerdrSnapshot
     let tab: HerdrTab
     var muted = false
+    var note: RowNote?
 
     var body: some View {
         let panes = snapshot.panes(in: tab)
@@ -822,13 +974,14 @@ private struct TabRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if lead?.agent != nil {
-                StatusAccessory(status: tab.agentStatus)
-                    .id(tab.agentStatus)
+            if lead?.agent != nil || note != nil {
+                StatusAccessory(status: tab.agentStatus, note: note)
+                    .id(note.map { "\($0)" } ?? tab.agentStatus.rawValue)
                     .transition(.blurReplace)
             }
         }
         .animation(Motion.snappy, value: tab.agentStatus)
+        .animation(Motion.snappy, value: note)
     }
 
     private func subtitle(_ pane: HerdrPane?, count: Int) -> String {
@@ -935,8 +1088,43 @@ struct ListLinkTile: View {
 /// small galaxy while it works, a dot when it finished.
 struct StatusAccessory: View {
     let status: AgentStatus
+    /// What the agent needs, finer than its status, when known.
+    var note: RowNote?
 
     var body: some View {
+        Group {
+            if let note {
+                noted(note)
+            } else {
+                plain
+            }
+        }
+        .animation(Motion.snappy, value: status)
+    }
+
+    @ViewBuilder
+    private func noted(_ note: RowNote) -> some View {
+        switch note {
+        case .later(let until):
+            HStack(spacing: 4) {
+                Image(systemName: "clock").font(.caption.weight(.semibold))
+                Text(LaterChoice.when(until)).font(.subheadline)
+            }
+            .foregroundStyle(Theme.Text.secondary)
+        case .exited:
+            HStack(spacing: 5) {
+                Circle().fill(.red).frame(width: 7, height: 7)
+                Text("Exited").font(.subheadline).foregroundStyle(Theme.Text.secondary)
+            }
+        case .approval, .answer:
+            HStack(spacing: 5) {
+                AgentStatusDot(status: .blocked)
+                Text(note == .approval ? "Wants approval" : "Asked you").font(.subheadline).foregroundStyle(Theme.Text.secondary)
+            }
+        }
+    }
+
+    private var plain: some View {
         Group {
             switch status {
             case .blocked:
@@ -1215,5 +1403,71 @@ private struct CoreSetupRow: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
+    }
+}
+
+/// What a row says beside a chat, finer than herdr's status: what a
+/// blocked agent waits for, an agent that quit, or a chat put off.
+enum RowNote: Hashable {
+    case approval, answer, exited
+    case later(Date)
+}
+
+/// What a swipe just did, and how to take it back.
+struct UndoNote {
+    let id = UUID()
+    let text: String
+    let undo: () -> Void
+}
+
+/// When a chat put off comes back: in an hour, this evening, tomorrow morning.
+struct LaterChoice {
+    let title: String
+    let date: Date
+
+    static func all(from now: Date, calendar: Calendar = .current) -> [LaterChoice] {
+        var out = [LaterChoice(title: String(localized: "In 1 Hour"), date: now.addingTimeInterval(3600))]
+        if let evening = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now), evening.timeIntervalSince(now) > 2 * 3600 {
+            out.append(LaterChoice(title: String(localized: "This Evening · \(when(evening, now: now))"), date: evening))
+        }
+        if let day = calendar.date(byAdding: .day, value: 1, to: now), let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) {
+            out.append(LaterChoice(title: String(localized: "Tomorrow Morning · \(morning.formatted(date: .omitted, time: .shortened))"), date: morning))
+        }
+        return out
+    }
+
+    /// "20:00" today, "Tomorrow 9:00", else the weekday and time.
+    static func when(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return time }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return String(localized: "Tomorrow \(time)")
+        }
+        return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+}
+
+/// What a swipe just did, with a way back, as a glass capsule over the
+/// bottom of the list for a few seconds.
+struct UndoToast: View {
+    let text: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(1)
+            Button("Undo", action: undo)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .buttonStyle(.pressable)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(height: 44)
+        .floatingChrome(Capsule())
+        .transition(.floatUp)
     }
 }

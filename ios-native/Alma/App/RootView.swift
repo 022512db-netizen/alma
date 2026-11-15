@@ -19,6 +19,8 @@ struct RootView: View {
                 DevMessageSurfaces(screen: screen)
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
                 DevTerminalSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "herdr" {
+                DevHerdrSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "folds" {
                 DevFoldSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "historyswipe" {

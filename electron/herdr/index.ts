@@ -373,13 +373,19 @@ class HerdrService {
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.setPaneExtras((id, pane) => {
             const title = this.paneTurns.get(id);
-            const asks = this.asksPerson(pane as unknown as PaneSession & { agent_status?: string | null });
+            const p = pane as unknown as PaneSession & { agent_status?: string | null };
+            const claudeAsks = this.asksPerson(p);
+            const asks = claudeAsks && p.agent_status !== 'blocked';
+            // What a blocked agent waits for: an answer to its question, or
+            // leave to go on. herdr-core panes say so in their snapshot.
+            const kind = !isCoreId(id) && (asks || p.agent_status === 'blocked') ? (claudeAsks ? 'ask' : 'approve') : undefined;
             // agy reports no session to herdr: Alma names it from its process.
             const agy = pane.agent === 'agy' && !(pane as unknown as PaneSession).agent_session?.value ? this.agy.get(id) : undefined;
-            if (!title && !asks && !agy) return undefined;
+            if (!title && !asks && !kind && !agy) return undefined;
             return {
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
+                ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
             };
         });
@@ -763,10 +769,11 @@ class HerdrService {
      * Whether a Claude Code pane waits on an AskUserQuestion still unanswered
      * in its transcript. herdr calls such a turn done (the question is a
      * tool call, not a permission prompt it knows), so the phone never
-     * showed it. herdr-core panes are corrected in HerdrCoreSource.
+     * showed it; a pane herdr calls blocked may be asking too, not
+     * waiting for leave. herdr-core panes are corrected in HerdrCoreSource.
      */
     private asksPerson(p: PaneSession & { agent_status?: string | null }): boolean {
-        if (isCoreId(p.pane_id) || p.agent !== 'claude' || p.agent_status === 'blocked') return false;
+        if (isCoreId(p.pane_id) || p.agent !== 'claude') return false;
         const s = p.agent_session;
         if (s?.kind !== 'id' || !s.value) return false;
         const now = Date.now();

@@ -83,6 +83,7 @@ final class AgentsModel {
         self.cache = cache
         if let j = cache?.snapshot() { snapshot = HerdrSnapshot(j) }
         readDone = cache?.readDone() ?? []
+        handled = cache?.handled() ?? []
     }
 
     /// Finished agents the user has opened since they finished. They leave
@@ -90,24 +91,61 @@ final class AgentsModel {
     /// question stays until it is answered (Discord: Fu Hsi).
     private(set) var readDone: Set<String> = []
 
-    /// Needs You: every question, then the finished agents not yet opened.
+    /// What the user swiped away as handled (`HerdrPane.attentionKey`): it
+    /// leaves Needs You until the pane waits for something new.
+    private(set) var handled: Set<String> = []
+
+    /// Needs You: every question, the agents that quit, then the finished
+    /// agents not yet opened, less what was handled.
     var needsYou: [HerdrPane] {
-        snapshot.needsYou.filter { $0.agentStatus != .done || !readDone.contains($0.id) }
+        snapshot.needsYou.filter { pane in
+            if pane.agent != nil, pane.agentStatus == .done, readDone.contains(pane.id) { return false }
+            return pane.attentionKey.map { !handled.contains($0) } ?? true
+        }
     }
 
-    /// The user is looking at this pane: if its agent is done, that is read.
+    /// The user is looking at this pane: if its agent is done, that is
+    /// read; if it quit, that is seen.
     func markRead(_ paneID: String) {
-        guard snapshot.pane(paneID)?.agentStatus == .done, !readDone.contains(paneID) else { return }
+        guard let pane = snapshot.pane(paneID) else { return }
+        if pane.exited, let key = pane.attentionKey, !handled.contains(key) {
+            handled.insert(key)
+            cache?.save(handled: handled)
+        }
+        guard pane.agentStatus == .done, pane.agent != nil, !readDone.contains(paneID) else { return }
         readDone.insert(paneID)
         cache?.save(readDone: readDone)
     }
 
-    /// A pane back at work, or gone, has news again next time it finishes.
+    /// Takes a pane out of Needs You until it waits for something new.
+    /// Returns what undoes it.
+    @discardableResult
+    func markHandled(_ pane: HerdrPane) -> String? {
+        guard let key = pane.attentionKey, !handled.contains(key) else { return nil }
+        handled.insert(key)
+        cache?.save(handled: handled)
+        return key
+    }
+
+    func unmarkHandled(_ key: String) {
+        guard handled.remove(key) != nil else { return }
+        cache?.save(handled: handled)
+    }
+
+    /// A pane back at work, or gone, has news again next time it finishes,
+    /// asks or quits.
     private func forgetUnfinishedReads() {
         let still = readDone.filter { snapshot.pane($0)?.agentStatus == .done }
-        guard still != readDone else { return }
-        readDone = still
-        cache?.save(readDone: still)
+        if still != readDone {
+            readDone = still
+            cache?.save(readDone: still)
+        }
+        let keys = Set(snapshot.panes.compactMap(\.attentionKey))
+        let kept = handled.intersection(keys)
+        if kept != handled {
+            handled = kept
+            cache?.save(handled: kept)
+        }
     }
 
     func start() {
@@ -980,6 +1018,13 @@ final class AgentChatModel {
 }
 
 /// The notifications herdr agents put on the phone, one thread per pane.
+#if DEBUG
+extension AgentsModel {
+    /// Design mockups: last time's list, before the Mac answers.
+    func devShow(_ raw: JSONValue) { snapshot = HerdrSnapshot(raw) }
+}
+#endif
+
 enum AgentNotifications {
     /// Takes the delivered notifications of these panes off the phone.
     nonisolated static func remove(panes: Set<String>) {

@@ -20,6 +20,8 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// The heading has scrolled out of sight: the bar carries the title
     /// again, small, so the screen never goes untitled.
     var headingGone = false
+    /// A line under the title: how the link to the Mac stands.
+    var subtitle: String?
     /// The width left between the bar's buttons, once measured.
     @State private var room: CGFloat?
 
@@ -48,10 +50,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             }
             .animation(Motion.snappy, value: headingGone)
         } else if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark, maxWidth: room) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark, maxWidth: room, subtitle: subtitle) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: route, mark: mark, maxWidth: room)
+            RouteTitleLabel(title: title, chevron: false, route: route, mark: mark, maxWidth: room, subtitle: subtitle)
         }
     }
 
@@ -77,9 +79,23 @@ private struct RouteTitleLabel: View {
     var mark: String?
     /// The most the label may take; the name truncates to fit.
     var maxWidth: CGFloat?
+    /// A quiet second line: the link to the Mac while it isn't up.
+    var subtitle: String?
 
     var body: some View {
-        WidthCap(width: maxWidth) { content }
+        WidthCap(width: maxWidth) {
+            VStack(spacing: 0) {
+                content
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.snappy, value: subtitle)
+        }
     }
 
     private var content: some View {
@@ -283,7 +299,7 @@ extension View {
     /// The same, the title opening `menu` while `menuShown`.
     /// `headingGone` puts it back in the bar, small, once the heading has
     /// scrolled away.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle))
     }
 }

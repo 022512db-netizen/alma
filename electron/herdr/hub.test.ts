@@ -95,6 +95,19 @@ describe('HerdrHub', () => {
         expect(got.filter(m => m.type === 'status')).toHaveLength(0);
     });
 
+    it('marks a pane whose agent left mid-turn, until an agent runs there again', async () => {
+        vi.useFakeTimers();
+        const hub = new HerdrHub(fakeClient([pane('working'), pane('idle', null), pane('idle', null), pane('working'), pane('done'), pane('idle', null)]));
+        const got: HerdrHubMessage[] = [];
+        hub.join(m => got.push(m));
+        hub.start();
+        for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(2_000);
+        hub.stop();
+
+        const panes = got.filter(m => m.type === 'snapshot').map(m => (m as { snapshot: { panes: Record<string, unknown>[] } }).snapshot.panes[0]);
+        expect(panes.map(p => (p.agent_exited as { agent: string } | undefined)?.agent ?? null)).toEqual([null, 'claude', null, null, null]);
+    });
+
     it('moves to another socket when the first one has no server behind it', async () => {
         vi.useFakeTimers();
         // A stale socket file first, then the one herdr really serves.

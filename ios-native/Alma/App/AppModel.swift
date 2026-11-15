@@ -965,3 +965,14 @@ final class AppModel {
         }
     }
 }
+
+#if DEBUG
+extension AppModel {
+    /// Design mockups: agents from a stand-in Mac, no pairing.
+    func devUseAgents(_ model: AgentsModel, snapshot: JSONValue?) {
+        if let snapshot { model.devShow(snapshot) }
+        agents = model
+        model.start()
+    }
+}
+#endif

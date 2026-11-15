@@ -92,6 +92,10 @@ export class HerdrHub {
     /** The last snapshot as herdr gave it, before `paneExtras` were added. */
     private raw: Record<string, unknown> | null = null;
     private paneExtras: ((paneId: string, pane: Record<string, unknown>) => Record<string, unknown> | undefined) | null = null;
+    /** Each pane's agent and status as last sent, to see one leave. */
+    private agents = new Map<string, { agent: string; status: string }>();
+    /** Panes whose agent left mid-turn: which agent, and when. */
+    private exited = new Map<string, { agent: string; at: number }>();
     private status = new Map<string, string>();
     private online = false;
     private backendsOnline = { herdr: false, core: false };
@@ -244,13 +248,34 @@ export class HerdrHub {
         for (const change of changes) this.broadcast({ type: 'status', change });
     }
 
+    /**
+     * Adds Alma's own fields to the panes, and `agent_exited` to a pane whose
+     * agent left while it was working or waiting on the person: it quit
+     * mid-turn (crashed, killed), and someone should look. It stays until
+     * an agent runs there again or the pane closes.
+     */
     private decorate(raw: Record<string, unknown>): Record<string, unknown> {
         const extras = this.paneExtras;
-        if (!extras || !Array.isArray(raw.panes)) return raw;
+        if (!Array.isArray(raw.panes)) return raw;
+        const now = Date.now();
+        const agents = new Map<string, { agent: string; status: string }>();
+        const ids = new Set<string>();
         const panes = (raw.panes as SnapPane[]).map(p => {
-            const more = extras(p.pane_id, p as unknown as Record<string, unknown>);
-            return more ? { ...p, ...more } : p;
+            const more = extras?.(p.pane_id, p as unknown as Record<string, unknown>);
+            const pane: SnapPane & { agent_exited?: { agent: string; at: number } } = more ? { ...p, ...more } : p;
+            ids.add(pane.pane_id);
+            if (pane.agent) {
+                agents.set(pane.pane_id, { agent: pane.agent, status: pane.agent_status ?? '' });
+                this.exited.delete(pane.pane_id);
+                return pane;
+            }
+            const was = this.agents.get(pane.pane_id);
+            if (was && (was.status === 'working' || was.status === 'blocked')) this.exited.set(pane.pane_id, { agent: was.agent, at: now });
+            const exited = this.exited.get(pane.pane_id);
+            return exited ? { ...pane, agent_exited: exited } : pane;
         });
+        for (const id of this.exited.keys()) if (!ids.has(id)) this.exited.delete(id);
+        this.agents = agents;
         return { ...raw, panes };
     }
 
