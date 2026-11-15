@@ -20,6 +20,10 @@ import (
 type hdcState struct {
 	key   string
 	store *herdr.ChatStore
+	// ux57: the stores of the panes last left, stopped, newest last. Going
+	// back to one shows its chat at once, where it was read, and catches up
+	// from there, rather than a spinner and a fresh load at the bottom.
+	kept  []*herdr.ChatStore
 	panes map[string]*hdcPaneSt
 	// drafts: the composer's text and attachments, per host:pane.
 	drafts map[string]*hdcDraft
@@ -160,12 +164,13 @@ func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
 	if s.key != key || s.store == nil || s.store.Backend != sel.Backend {
 		if s.store != nil {
 			s.store.Stop()
+			s.ux57Keep(s.store)
 		}
 		if old := s.panes[s.key]; old != nil {
 			old.stopEffects()
 		}
 		s.key = key
-		s.store = herdr.NewChatStore(sel.Backend, sel.Pane.ID)
+		s.store = s.ux57Take(sel.Backend, sel.Pane.ID)
 		s.store.OnChange = func() { a.update(func() {}) }
 		s.store.Start()
 		ps := s.pane(sel)
@@ -179,6 +184,7 @@ func (a *App) hdcLeave() {
 	s := a.hdcSt()
 	if s.store != nil {
 		s.store.Stop()
+		s.ux57Keep(s.store)
 		s.store = nil
 	}
 	if old := s.panes[s.key]; old != nil {
@@ -220,4 +226,32 @@ func hdcStopwatch(d time.Duration) string {
 		return strconv.Itoa(h) + ":" + pad(m) + ":" + pad(ss)
 	}
 	return strconv.Itoa(m) + ":" + pad(ss)
+}
+
+// ux57Max is how many left panes keep their chat.
+const ux57Max = 8
+
+// ux57Keep keeps a stopped store, dropping the oldest past ux57Max.
+func (s *hdcState) ux57Keep(st *herdr.ChatStore) {
+	for i, k := range s.kept {
+		if k == st {
+			s.kept = append(s.kept[:i], s.kept[i+1:]...)
+			break
+		}
+	}
+	s.kept = append(s.kept, st)
+	if len(s.kept) > ux57Max {
+		s.kept = s.kept[len(s.kept)-ux57Max:]
+	}
+}
+
+// ux57Take is the kept store of the pane on that backend, or a new one.
+func (s *hdcState) ux57Take(b *herdr.ChatBackend, pane string) *herdr.ChatStore {
+	for i, k := range s.kept {
+		if k.Backend == b && k.PaneID == pane {
+			s.kept = append(s.kept[:i], s.kept[i+1:]...)
+			return k
+		}
+	}
+	return herdr.NewChatStore(b, pane)
 }

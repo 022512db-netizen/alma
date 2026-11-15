@@ -231,15 +231,21 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	ps.imgNow = ps.imgNow[:0]
+	ends := ux58Ends(items, showsWorking)
 	renderGroupEl := func(g []herdr.ChatItem) ui.Element {
 		id := g[0].ID
 		_, arrived := ps.arrivedAt[id]
 		return hdcRise(c, "g-"+id, 10, 320*time.Millisecond, arrived, func() {
-			ui.Column(c).FillWidth().Gap(13).Children(func() {
+			col := ui.Column(c).FillWidth().Gap(13)
+			hov := col.Hovered()
+			col.Children(func() {
 				if isStep(g[0]) {
 					a.hdcStepsGroup(c.Key("steps"), p, ps, g)
 				} else {
 					a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
+				}
+				if e, ok := ends[id]; ok {
+					a.ux58Footer(c, p, id, e, hov) // ux58_hdc_turn_footer.go
 				}
 				if anchored != nil {
 					for _, it := range g {

@@ -53,3 +53,25 @@ func TestN2ChatResumesFromOffset(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+// ux57: an older Mac answers a resume with the latest page; past the end
+// the store holds, it replaces the chat rather than leave a hole.
+func TestUx57LatestPastEndReplaces(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		n++
+		if n == 1 {
+			fmt.Fprint(w, `{"page":{"start":0,"end":100,"items":[{"id":"a","kind":"user","text":"one"}]}}`)
+			return
+		}
+		fmt.Fprint(w, `{"page":{"start":400,"end":500,"items":[{"id":"z","kind":"assistant","text":"late"}]}}`)
+	}))
+	defer srv.Close()
+	s := NewChatStore(NewChatBackend("local", srv.URL), "p1")
+	s.loadLatest(context.Background())
+	s.loadLatest(context.Background())
+	if got := s.State().Items; len(got) != 1 || got[0].ID != "z" {
+		t.Fatalf("items %+v", got)
+	}
+}

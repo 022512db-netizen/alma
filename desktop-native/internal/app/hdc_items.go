@@ -267,7 +267,9 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 		images = append(images, im.URL)
 	}
 	images = append(images, herdr.ImagePathsIn(it.Text)...)
-	ui.Column(c.Key("user")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39).Children(func() {
+	col := ui.Column(c.Key("user")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39)
+	hov := col.Hovered()
+	col.Children(func() {
 		for _, src := range images {
 			a.hdcImage(c, p, ps, src, 220)
 		}
@@ -283,6 +285,8 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(fg)
 				ui.Text(c, i18n.T("herdr.chat.sentWhileWorking", "Sent while working")).FontSize(11).TextColor(fg)
 			})
+		} else if it.Text != "" {
+			a.ux58UserActs(c, p, it, hov) // ux58_hdc_turn_footer.go
 		}
 	})
 }

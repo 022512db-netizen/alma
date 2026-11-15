@@ -226,7 +226,10 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 		if session != "" {
 			s.sessionID = session
 		}
-		if s.mustReplace || len(st.Items) == 0 {
+		// ux57: a store taken up again after a while away, the latest page
+		// past the end it has: merged, the chat would skip what came
+		// between.
+		if s.mustReplace || len(st.Items) == 0 || page.Start > s.end {
 			// Another session is another file: following it from the old
 			// file's offset replayed its history at the bottom of the chat.
 			st.Items = s.indexed(page.Items)
