@@ -230,6 +230,16 @@
         "resumeAt": "Resume at {{time}}",
         "resumesAt": "Resumes at {{time}}",
         "cancelResume": "Don’t resume",
+        "projectActions": {
+            "run": "Run an action",
+            "add": "Add Action…",
+            "edit": "Edit Action",
+            "addTitle": "Add Action",
+            "editTitle": "Edit Action",
+            "name": "Name (e.g. Dev server)",
+            "command": "Command (e.g. pnpm dev)",
+            "saveRun": "Save and Run"
+        },
         "sideChat": {
             "label": "Side chat",
             "title": "Side chat · {{title}}",
@@ -1917,6 +1927,10 @@
             "sideChat": {
                 "label": "Side Chat",
                 "description": "Ask a side question with the open thread's context, in a pane beside it"
+            },
+            "runAction": {
+                "label": "Run Action",
+                "description": "Run the open project's last action again in the dock's terminal"
             },
             "settleThread": {
                 "label": "Mark Done and Next",

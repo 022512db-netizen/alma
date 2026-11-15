@@ -230,6 +230,16 @@
         "resumeAt": "{{time}} 自动继续",
         "resumesAt": "将于 {{time}} 继续",
         "cancelResume": "取消自动继续",
+        "projectActions": {
+            "run": "运行动作",
+            "add": "添加动作…",
+            "edit": "编辑动作",
+            "addTitle": "添加动作",
+            "editTitle": "编辑动作",
+            "name": "名称（如 开发服务器）",
+            "command": "命令（如 pnpm dev）",
+            "saveRun": "保存并运行"
+        },
         "sideChat": {
             "label": "旁聊",
             "title": "旁聊 · {{title}}",
@@ -1915,6 +1925,10 @@
             "sideChat": {
                 "label": "旁聊",
                 "description": "带着当前对话的上下文，在旁边的窗格里另问一句"
+            },
+            "runAction": {
+                "label": "运行动作",
+                "description": "在侧栏终端里再次运行当前项目上次的动作"
             },
             "settleThread": {
                 "label": "标记完成并前往下一个对话",

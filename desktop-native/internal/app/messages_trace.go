@@ -136,6 +136,7 @@ func msgPick(p *theme.Palette, light, dark string) ui.Color {
 func (a *App) msgDialogs(c *ui.Context, p *theme.Palette) {
 	a.msgTraceDialog(c, p)
 	a.msgRollbackDialog(c, p)
+	a.ux35Dialog(c, p) // ux35_actions.go
 }
 
 func (a *App) msgTraceDialog(c *ui.Context, p *theme.Palette) {

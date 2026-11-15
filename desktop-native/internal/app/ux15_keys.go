@@ -123,6 +123,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "nextTurn") {
 		a.ux28StepTurn(1)
 	}
+	if !a.pal.open && a.current != "" && a.palKey(c, "runAction") {
+		a.ux35RunLast() // ux35_actions.go
+	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "sideChat") {
 		a.ux34Open(a.current, "") // ux34_side_chat.go
 	}

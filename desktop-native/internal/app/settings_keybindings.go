@@ -62,6 +62,7 @@ var kbSConfigs = []kbSConfig{
 	{"previousTurn", "previousTurn", "Previous Turn", "Scroll the open thread to the prompt before the one being read", "Cmd+Alt+ArrowUp", "Ctrl+Alt+ArrowUp"},
 	{"nextTurn", "nextTurn", "Next Turn", "Scroll the open thread to the next prompt, or past the last to the end", "Cmd+Alt+ArrowDown", "Ctrl+Alt+ArrowDown"},
 	{"sideChat", "sideChat", "Side Chat", "Ask a side question with the open thread's context, in a pane beside it", "Cmd+Alt+S", "Ctrl+Alt+S"},
+	{"runAction", "runAction", "Run Action", "Run the open project's last action again in the dock's terminal", "Cmd+Shift+R", "Ctrl+Shift+R"},
 	{"settleThread", "settleThread", "Mark Done and Next", "Mark the open thread Done and open the next one; again on a Done thread puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
 }
 

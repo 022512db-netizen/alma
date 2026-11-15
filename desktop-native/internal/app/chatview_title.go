@@ -256,6 +256,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 				a.rcReveal(ws.Path) // rc_files.go
 			}
 			a.ux17EditorCrumb(c, p, ws.Path) // ux17_editor.go
+			a.ux35Crumb(c, p, ws.Path)       // ux35_actions.go
 		}
 		if ws.IsSession && ws.Path != "" {
 			dot()

@@ -230,6 +230,16 @@
         "resumeAt": "{{time}} に再開",
         "resumesAt": "{{time}} に再開します",
         "cancelResume": "再開しない",
+        "projectActions": {
+            "run": "アクションを実行",
+            "add": "アクションを追加…",
+            "edit": "アクションを編集",
+            "addTitle": "アクションを追加",
+            "editTitle": "アクションを編集",
+            "name": "名前（例：開発サーバー）",
+            "command": "コマンド（例：pnpm dev）",
+            "saveRun": "保存して実行"
+        },
         "sideChat": {
             "label": "サイドチャット",
             "title": "サイドチャット · {{title}}",
@@ -1812,6 +1822,10 @@
             "sideChat": {
                 "label": "サイドチャット",
                 "description": "開いているスレッドの文脈のまま、隣のペインで別に質問します"
+            },
+            "runAction": {
+                "label": "アクションを実行",
+                "description": "開いているプロジェクトの前回のアクションをドックのターミナルで再実行します"
             },
             "settleThread": {
                 "label": "完了にして次へ",
