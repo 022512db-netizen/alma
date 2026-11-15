@@ -4166,6 +4166,20 @@
         "enterName": "Please enter your name:"
     },
     "activity": {
+        "verbAsk": {
+            "read": "Read",
+            "globbed": "Find",
+            "searched": "Search",
+            "searchedWeb": "Search web",
+            "fetched": "Fetch",
+            "edited": "Edit",
+            "wrote": "Write",
+            "ran": "Run",
+            "checked": "Check",
+            "killed": "Stop",
+            "usedSkill": "Use skill",
+            "updated": "Update"
+        },
         "verbIng": {
             "read": "Reading",
             "globbed": "Finding",
@@ -4201,7 +4215,9 @@
             "codeScript": "code script",
             "todos": "todos"
         },
+        "needsApproval": "Needs your OK",
         "phase": {
+            "waiting": "Waiting for approval",
             "thinking": "Thinking",
             "thought": "Thought",
             "thoughtFor": "for {{seconds}}s",

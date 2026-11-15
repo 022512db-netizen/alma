@@ -4012,6 +4012,20 @@
         "tools": "ツール"
     },
     "activity": {
+        "verbAsk": {
+            "read": "読み込む",
+            "globbed": "検索する",
+            "searched": "検索する",
+            "searchedWeb": "ウェブ検索する",
+            "fetched": "取得する",
+            "edited": "編集する",
+            "wrote": "書き込む",
+            "ran": "実行する",
+            "checked": "確認する",
+            "killed": "停止する",
+            "usedSkill": "スキルを使う",
+            "updated": "更新する"
+        },
         "verbIng": {
             "read": "読み込み中",
             "globbed": "検索中",
@@ -4047,7 +4061,9 @@
             "codeScript": "コードスクリプト",
             "todos": "Todo"
         },
+        "needsApproval": "承認が必要",
         "phase": {
+            "waiting": "承認待ち",
             "thinking": "思考中",
             "thought": "思考済み",
             "thoughtFor": "{{seconds}} 秒",

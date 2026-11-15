@@ -244,6 +244,7 @@ type msgRowLabel struct {
 	plus, minus  int
 	diff         bool
 	err, running bool
+	waiting      bool // approval-requested: the call waits for the user's OK
 }
 
 func msgInput(pt *api.Part) map[string]any {
@@ -297,6 +298,7 @@ func msgRowFor(pt *api.Part) msgRowLabel {
 	r := msgRowLabel{
 		err:     pt.State == "output-error" || pt.State == "output-denied",
 		running: pt.State == "input-streaming" || pt.State == "input-available",
+		waiting: pt.State == "approval-requested" || pt.State == "permission-requested",
 	}
 	file := ""
 	if s, ok := in["file_path"].(string); ok {
@@ -381,6 +383,9 @@ func msgRowFor(pt *api.Part) msgRowLabel {
 	if ing, ok := msgVerbIng[vkey]; ok && r.running {
 		r.verb = i18n.T("activity.verbIng."+vkey, ing) // a call still at work says so: Running, not Ran
 	}
+	if ask, ok := msgVerbAsk[vkey]; ok && r.waiting {
+		r.verb = i18n.T("activity.verbAsk."+vkey, ask) // held for the OK: Run, not Ran
+	}
 	return r
 }
 
@@ -389,6 +394,13 @@ var msgVerbIng = map[string]string{
 	"read": "Reading", "globbed": "Finding", "searched": "Searching", "searchedWeb": "Searching web",
 	"fetched": "Fetching", "edited": "Editing", "wrote": "Writing", "ran": "Running",
 	"checked": "Checking", "killed": "Stopping", "usedSkill": "Using skill", "updated": "Updating",
+}
+
+// msgVerbAsk is each verb while its call waits for the user's approval.
+var msgVerbAsk = map[string]string{
+	"read": "Read", "globbed": "Find", "searched": "Search", "searchedWeb": "Search web",
+	"fetched": "Fetch", "edited": "Edit", "wrote": "Write", "ran": "Run",
+	"checked": "Check", "killed": "Stop", "usedSkill": "Use skill", "updated": "Update",
 }
 
 func msgPrettyName(n string) string {
@@ -469,6 +481,13 @@ func msgThinkSeconds(m *api.Message, ph *msgPhase) int {
 func msgPhaseLabel(m *api.Message, ph *msgPhase, live bool, secs int) (string, string) {
 	n := len(ph.items)
 	t := func(k, fb string) string { return i18n.T("activity.phase."+k, fb) }
+	// A call held for the user's OK outranks the phase: the header says
+	// what it waits on, as Electron's toolGroupSummary did.
+	for _, i := range ph.items {
+		if r := msgRowFor(&m.Message.Parts[i]); r.waiting && live {
+			return t("waiting", "Waiting for approval"), r.object
+		}
+	}
 	pick := func(liveK, liveFb, pastK, pastFb string) string {
 		if live {
 			return t(liveK, liveFb)
@@ -870,6 +889,9 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 			mark(dot, 4.875)
 			dot.Opacity(g5Pulse(dot)) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
 		}
+		if r.waiting {
+			mark(ui.Icon(c, luCircleAlert).Size(9.75, 9.75).TextColor(ui.Hex("#fe9a00").Alpha(.9)), 9.75)
+		}
 		if r.err {
 			mark(ui.Icon(c, msgIcCircleX).Size(9.75, 9.75).TextColor(ui.Hex("#fb2c36").Alpha(.8)), 9.75)
 		}
@@ -879,6 +901,9 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 		}
 		ui.Text(c, r.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(verbFg).Shrink(0).NoWrap()
 		ui.Text(c, r.object).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if r.waiting {
+			ui.Text(c, i18n.T("activity.needsApproval", "Needs your OK")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(ui.Hex("#fe9a00")).Shrink(0).NoWrap()
+		}
 		if r.diff {
 			ui.Row(c).Shrink(0).AlignItems(ui.Baseline).Children(func() {
 				mono := func(s string, fg ui.Color, ml float32) {

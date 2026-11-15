@@ -4158,6 +4158,20 @@
         "enterName": "请输入你的名字："
     },
     "activity": {
+        "verbAsk": {
+            "read": "读取",
+            "globbed": "查找",
+            "searched": "搜索",
+            "searchedWeb": "网上搜索",
+            "fetched": "获取",
+            "edited": "编辑",
+            "wrote": "写入",
+            "ran": "运行",
+            "checked": "查看",
+            "killed": "停止",
+            "usedSkill": "使用技能",
+            "updated": "更新"
+        },
         "verbIng": {
             "read": "正在读取",
             "globbed": "正在查找",
@@ -4193,7 +4207,9 @@
             "codeScript": "代码脚本",
             "todos": "待办事项"
         },
+        "needsApproval": "等你同意",
         "phase": {
+            "waiting": "等待你批准",
             "thinking": "思考中",
             "thought": "已思考",
             "thoughtFor": "{{seconds}} 秒",
