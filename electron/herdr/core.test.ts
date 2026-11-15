@@ -839,7 +839,10 @@ describe('HerdrCoreSource', () => {
         });
 
         it('is blocked on a question Claude asks, and says it asks', async () => {
-            write({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }] } });
+            write({
+                type: 'assistant',
+                message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }] },
+            });
             const p = ((await source.snapshot()).panes as { agent_status: string; blocked_kind?: string }[])[0];
             expect(p).toMatchObject({ agent_status: 'blocked', blocked_kind: 'ask' });
         });
@@ -1164,6 +1167,62 @@ describe('HerdrCoreSource', () => {
             pi(['pi'], Date.now() - 60_000);
             expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
             expect(labels()).toEqual([]);
+        });
+    });
+
+    describe('two pis in one folder (X: Anthony25794594)', () => {
+        const sessions = () => path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
+        const write = (at: number, id: string, mtime = at) => {
+            fs.mkdirSync(sessions(), { recursive: true });
+            const file = path.join(sessions(), `${stamp(at)}_${id}.jsonl`);
+            fs.writeFileSync(file, '{}\n');
+            fs.utimesSync(file, mtime / 1000, mtime / 1000);
+        };
+        const pi = (t: string, pid: number, started: number, label?: string) => {
+            (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(pid, started);
+            const labels: Record<string, string> = { 'herdr.space': 'sp1' };
+            if (label) labels['alma.session'] = `pi:id:${label}`;
+            core.terminals.set(t, term(t, { labels, foreground: { pid, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+        };
+        const sessionsOf = async () =>
+            Object.fromEntries(
+                ((await source.snapshot()).panes as { pane_id: string; agent_session?: { value?: string } | null }[]).map(p => [
+                    p.pane_id,
+                    p.agent_session?.value ?? null,
+                ])
+            );
+        beforeEach(() => {
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        });
+
+        it("doesn't give the first pi the session the second one began", async () => {
+            const now = Date.now();
+            pi('t1', 4242, now - 10_000);
+            pi('t2', 4343, now - 5_000);
+            write(now - 4_500, 'second');
+            expect(await sessionsOf()).toEqual({ 'hc:t1': null, 'hc:t2': 'second' });
+            write(now - 9_500, 'first');
+            expect(await sessionsOf()).toEqual({ 'hc:t1': 'first', 'hc:t2': 'second' });
+        });
+
+        it("keeps a pi in its session when another pi in the folder starts one, not moving it to that one's", async () => {
+            const now = Date.now();
+            write(now - 600_000, 'one', now - 1_000);
+            pi('t1', 4242, now - 600_500, 'one');
+            pi('t2', 4343, now - 5_000);
+            write(now - 4_500, 'two');
+            for (let i = 0; i < 2; i++) expect(await sessionsOf()).toEqual({ 'hc:t1': 'one', 'hc:t2': 'two' });
+        });
+
+        it('keeps a pi in its session when the other pi in the folder began a new one (/new)', async () => {
+            const now = Date.now();
+            write(now - 600_000, 'one', now - 1_000);
+            write(now - 300_000, 'two', now - 1_000);
+            pi('t1', 4242, now - 600_500, 'one');
+            pi('t2', 4343, now - 300_500, 'two');
+            write(now - 2_000, 'two-new');
+            for (let i = 0; i < 2; i++) expect((await sessionsOf())['hc:t1']).toBe('one');
         });
     });
 

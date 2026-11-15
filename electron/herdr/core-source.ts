@@ -21,7 +21,16 @@ import {
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
 import { looksLikeShellPrompt, shellQuestion } from './prompt';
-import { isPiAgent, piResumes, piScreenShowsNewSession, piSessionBeganAt, piSessionIn, piSessionTouchedSince, piSessionWrittenAt } from './pi-session';
+import {
+    isPiAgent,
+    piResumes,
+    piScreenShowsNewSession,
+    piSessionBeganAt,
+    piSessionIn,
+    piSessionsIn,
+    piSessionTouchedSince,
+    piSessionWrittenAt,
+} from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
@@ -43,6 +52,8 @@ const LAYOUT_DOC = 'herdr-app';
 const SESSION_LABEL = 'alma.session';
 /** How far a pi's start from `ps` (whole seconds) may be off. */
 const PI_START_SLACK_MS = 2_000;
+// How long after its process starts a pi begins its first session.
+const PI_BOOT_MS = 30_000;
 /**
  * Set beside a Codex session label found by the current rules. A label
  * without it came from an older Alma, whose finder could take a leftover
@@ -880,6 +891,19 @@ export class HerdrCoreSource {
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
         for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        // With two pis in a folder, a session begun as one of them started
+        // is that one's: the other, seen first, took it, so one chat showed
+        // the other's talk and the other's stayed empty (X: Anthony25794594).
+        const startOf = (p: (typeof piPanes)[number]) => (p.pid && this.piStarts.get(p.pid)) || null;
+        const ownerOf = (cwd: string, kind: string, at: number) => {
+            let owner: { pane_id: string; start: number } | null = null;
+            for (const q of piPanes) {
+                const start = startOf(q);
+                if (q.cwd !== cwd || (q.agent === 'omp' ? 'omp' : 'pi') !== kind || start === null) continue;
+                if (start - PI_START_SLACK_MS <= at && at <= start + PI_BOOT_MS && (!owner || start > owner.start)) owner = { pane_id: q.pane_id, start };
+            }
+            return owner?.pane_id ?? null;
+        };
         for (const p of piPanes) {
             const kind = p.agent === 'omp' ? 'omp' : 'pi';
             let had = p.agent_session?.value;
@@ -927,14 +951,25 @@ export class HerdrCoreSource {
             // since it started. One that left a session moves only to one
             // begun after it.
             const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
+            // Not its own: a session another pi here began as it started, and,
+            // for a pi that has one, any it didn't begin as it started, since
+            // with another pi in the folder a session begun later (a `/new`)
+            // may be that one's. Its screen shows its own `/new`.
+            const notOwn = new Set(claimed);
+            if (!alone) {
+                for (const f of piSessionsIn(this.home, p.cwd!, kind)) {
+                    const owner = ownerOf(p.cwd!, kind, f.at);
+                    if ((owner !== null && owner !== p.pane_id) || (had && owner !== p.pane_id)) notOwn.add(f.id);
+                }
+            }
             const id =
                 left && !had
-                    ? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), claimed, alone, left.from + 1, kind)
+                    ? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), notOwn, alone, left.from + 1, kind)
                     : piSessionIn(
                           this.home,
                           p.cwd!,
                           Math.max(began - 60_000, hadBegan === null ? -Infinity : hadBegan + 1),
-                          claimed,
+                          notOwn,
                           alone && !had,
                           ownSince ?? -Infinity,
                           kind

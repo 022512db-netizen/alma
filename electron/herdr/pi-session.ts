@@ -84,6 +84,11 @@ function piSessionFiles(dir: string): PiSessionFile[] | null {
         .filter((f): f is PiSessionFile => !!f);
 }
 
+/** The pi sessions in `cwd`'s folder, by ID, with when each began. */
+export function piSessionsIn(home: string, cwd: string, agent: PiAgent = 'pi'): { id: string; at: number }[] {
+    return (piSessionFiles(piSessionDir(home, cwd, agent)) ?? []).map(f => ({ id: f.id, at: f.at }));
+}
+
 /**
  * The one pi session begun in `cwd` since `since` that no pane has, by its
  * ID. A pi that resumed an older session (`pi -c`, `/resume`) or began a
