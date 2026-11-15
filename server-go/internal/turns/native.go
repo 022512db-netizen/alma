@@ -1,6 +1,6 @@
 package turns
 
-// Native built-in tools: a Go turn runs Read, Write, Edit and Grep itself
+// Native built-in tools: a Go turn runs Read, Write, Edit, Grep and Glob itself
 // instead of sending them through /turn/tool, where Node would run
 // read.ts / write.ts / edit.ts (str_replace mode) / grep.ts inside
 // wrapToolExecute. Node marks them at prepare (TurnTool.Native) only for a
@@ -80,6 +80,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(context.Context) (any, error) { return nw.edit(in, p) }
 	case "Grep":
 		run = func(c context.Context) (any, error) { return nw.grep(c, in) }
+	case "Glob":
+		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
 	default:
 		return nil, false, nil
 	}

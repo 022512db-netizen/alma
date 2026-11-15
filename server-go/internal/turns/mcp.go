@@ -566,6 +566,15 @@ var mcpCleanProfile = func() cleanProfile {
 }()
 
 // grepProfile in toolResultCleaner.ts.
+// grepProfile and globProfile in toolResultCleaner.ts.
+var globCleanProfile = func() cleanProfile {
+	p := defaultCleanProfile
+	p.maxSerialized = 9000
+	p.defaultString = 180
+	p.minString = 80
+	return p
+}()
+
 var grepCleanProfile = func() cleanProfile {
 	p := defaultCleanProfile
 	p.maxSerialized = 5000
@@ -621,6 +630,8 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = mcpCleanProfile
 	} else if c.tool == "Grep" {
 		profile = grepCleanProfile
+	} else if c.tool == "Glob" {
+		profile = globCleanProfile
 	} else if compactTools[c.tool] || c.tool == "Read" {
 		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.

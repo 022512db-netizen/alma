@@ -6,6 +6,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceHostId, coercedBoolean } from './utils';
 import { wfsRemoteGlob } from '../remote/workspaceFs';
+import { tagNativeTool } from './nativeTool';
 
 type EntryType = 'file' | 'directory' | 'symlink' | 'other';
 
@@ -90,3 +91,4 @@ export const globTool = tool({
         };
     },
 });
+tagNativeTool(globTool, 'Glob'); // go-bridge(turns): native_glob.go (local workspaces)
