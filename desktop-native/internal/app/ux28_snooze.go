@@ -329,6 +329,9 @@ func (a *App) ux28SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs fun
 	now := time.Now()
 	for _, ps := range ux28Presets(now) {
 		when := ux28When(ps.at, now)
+		if ps.id == "tomorrow" {
+			when = ps.at.Format("15:04") // the label already says Tomorrow
+		}
 		tr := func() {
 			ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
 		}

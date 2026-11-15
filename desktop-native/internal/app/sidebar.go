@@ -224,7 +224,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
 				m1TitleDecorate(c, p, tt, id, title, false, false) // m1_title.go: thinking shimmer, typewriter caret
 				a.gwcRedact(tt, fg, gwcBar)
-				a.ux29Card(c, p, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
+				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it
+					a.ux29Card(c, p, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
+				}
 			}
 			m := sbThreadMeta(t)
 			if m.TeamShared != nil && m.TeamShared != false {
