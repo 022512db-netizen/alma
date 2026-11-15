@@ -286,6 +286,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if a.ux47Offer(t) {
+				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
+					a.ux47Discard(t.ID)
+					close()
+				}
+			}
 			if !gtd && !sbIsCron(t) && !a.generating[t.ID] {
 				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
 					a.ux38Archive(t.ID)

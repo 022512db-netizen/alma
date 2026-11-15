@@ -3298,6 +3298,8 @@
             "autoSettleOn": "Mark Done when inactive",
             "autoSettleOff": "Don't mark Done when inactive",
             "shareAsImage": "Share as image…",
+            "discardDraft": "Discard draft",
+            "draftDiscarded": "Draft discarded",
             "findInThread": "Find in thread",
             "copy": "Copy",
             "copyConversation": "Conversation",

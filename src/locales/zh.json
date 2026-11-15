@@ -3296,6 +3296,8 @@
             "autoSettleOn": "闲置时标为完成",
             "autoSettleOff": "闲置时不标为完成",
             "shareAsImage": "分享为图片…",
+            "discardDraft": "丢弃草稿",
+            "draftDiscarded": "已丢弃草稿",
             "findInThread": "在对话中查找",
             "copy": "复制",
             "copyConversation": "对话",
