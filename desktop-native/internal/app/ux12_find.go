@@ -53,6 +53,9 @@ type findState struct {
 	// builds; revealKey is that paragraph's key once Highlight saw it.
 	reveal    bool
 	revealKey string
+	// fromTop starts the next query at the thread's first match, not the
+	// first one in view (ux48: a palette pick of a message match).
+	fromTop bool
 }
 
 // findRanges is where q is in text, ignoring case, as rune ranges.
@@ -131,7 +134,7 @@ func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
 			f.hits = append(f.hits, findHit{row: i, id: msgs[i].ID, occ: k})
 		}
 	}
-	if !queryChanged {
+	if !queryChanged && !f.fromTop {
 		// The text grew (a reply streams): stay on the same match.
 		for i, h := range f.hits {
 			if h.id == prev.id && h.occ == prev.occ {
@@ -144,7 +147,11 @@ func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
 	// a browser's find does.
 	f.idx = 0
 	first, last := ts.list.Visible()
-	if last >= first {
+	if f.fromTop {
+		if len(f.hits) > 0 {
+			f.fromTop = false
+		}
+	} else if last >= first {
 		for i, h := range f.hits {
 			if h.row >= first {
 				f.idx = i
@@ -195,7 +202,7 @@ func (a *App) findOpen() {
 
 func (a *App) findClose() {
 	f := &a.find
-	f.open, f.reveal, f.sig = false, false, ""
+	f.open, f.reveal, f.sig, f.fromTop = false, false, "", false
 	f.hits = f.hits[:0]
 	f.bases, f.next = nil, nil
 }
@@ -348,4 +355,21 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 			a.findClose()
 		}
 	})
+}
+
+// ---- ux48: a palette message match opens find on it ----
+//
+// T3Code's command palette, picking a thread found by its messages, opens
+// the thread with find on the query at the match. Alma's palette showed
+// the matching snippet but opened the thread at its end, and the words
+// had to be looked for again. Now the find bar opens on the query and the
+// thread scrolls to its first match.
+
+func (a *App) ux48FindOn(id, q string) {
+	f := &a.find
+	if f.open {
+		a.findClose()
+	}
+	f.thread, f.query, f.idx, f.fromTop = id, q, 0, true
+	a.findOpen()
 }

@@ -757,8 +757,12 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 			return
 		}
 		rememberQuery(s.query)
+		q := strings.TrimSpace(s.query)
 		a.closePalette()
 		a.navigate(id)
+		if r.thread.matches > 0 && q != "" && !strings.HasPrefix(q, ">") {
+			a.ux48FindOn(id, q)
+		}
 	}
 }
 
