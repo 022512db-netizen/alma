@@ -31,6 +31,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/server"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -204,6 +205,7 @@ func main() {
 	if o.err || o.command != "serve" {
 		execNode(argv)
 	}
+	gctune.Start()
 
 	l, port, err := listen(o.port)
 	if err != nil {

@@ -25,6 +25,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -220,20 +221,31 @@ func surrogateCols(tx *sql.Tx, ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return false, nil
 	}
-	var conds []string
-	for _, col := range []string{`"message"`, `"metadata"`} {
-		for _, h := range "89abcdef" {
-			conds = append(conds, col+` LIKE '%\ud`+string(h)+`%'`) // LIKE is ASCII case-insensitive
-		}
-	}
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id
 	}
-	var n int
-	err := tx.QueryRow(`SELECT count(*) FROM "chat_messages" WHERE "id" IN (?`+strings.Repeat(", ?", len(ids)-1)+`) AND (`+strings.Join(conds, " OR ")+`)`, args...).Scan(&n)
-	return n > 0, err
+	// One LIKE per column narrows to the rows with any \ud (LIKE is ASCII
+	// case-insensitive); the escape is then matched exactly here.
+	rows, err := tx.Query(`SELECT "message", "metadata" FROM "chat_messages" WHERE "id" IN (?`+strings.Repeat(", ?", len(ids)-1)+`) AND ("message" LIKE '%\ud%' OR "metadata" LIKE '%\ud%')`, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var msg, meta sql.NullString
+		if err := rows.Scan(&msg, &meta); err != nil {
+			return false, err
+		}
+		if surrogateEscape.MatchString(msg.String) || surrogateEscape.MatchString(meta.String) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
+
+// surrogateEscape is a \uD800-\uDFFF escape, in any case.
+var surrogateEscape = regexp.MustCompile(`(?i)\\ud[89a-f]`)
 
 // readThread is getThreadWithMessages(id) when that call would not write:
 // nil (no error) when the thread does not exist, errDefer whenever Node's

@@ -19,8 +19,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -172,90 +170,12 @@ func IsJSObject(v any) bool {
 	return false
 }
 
-// ---- parse --------------------------------------------------------------
-
-// ErrTrailing is returned when data has more than one JSON value.
-var ErrTrailing = errors.New("jsonx: unexpected data after the JSON value")
-
-// Parse decodes one JSON value (JSON.parse).
-func Parse(data []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	v, err := parseValue(dec)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, ErrTrailing
-	}
-	return v, nil
-}
-
-func parseValue(dec *json.Decoder) (any, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, err
-	}
-	return fromToken(dec, tok)
-}
-
-func fromToken(dec *json.Decoder, tok json.Token) (any, error) {
-	switch t := tok.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			o := NewObject()
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return nil, err
-				}
-				k, ok := kt.(string)
-				if !ok {
-					return nil, fmt.Errorf("jsonx: object key %v", kt)
-				}
-				v, err := parseValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				o.Set(k, v)
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return o, nil
-		case '[':
-			a := []any{}
-			for dec.More() {
-				v, err := parseValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				a = append(a, v)
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return a, nil
-		}
-		return nil, fmt.Errorf("jsonx: unexpected %v", t)
-	case json.Number:
-		f, err := strconv.ParseFloat(string(t), 64)
-		if err != nil && !errors.Is(err, strconv.ErrRange) {
-			return nil, err
-		}
-		return f, nil // ErrRange: ±Inf or 0, as JS
-	case string, bool, nil:
-		return t, nil
-	}
-	return nil, fmt.Errorf("jsonx: unexpected token %v", tok)
-}
-
 // ---- marshal -----------------------------------------------------------
 
 // Marshal encodes v as JSON.stringify would.
 func Marshal(v any) []byte {
 	var b bytes.Buffer
+	b.Grow(256)
 	write(&b, v)
 	return b.Bytes()
 }
@@ -305,13 +225,17 @@ func write(b *bytes.Buffer, v any) {
 			return
 		}
 		b.WriteByte('{')
-		for i, k := range x.Keys() {
-			if i > 0 {
-				b.WriteByte(',')
+		first := true
+		for _, keys := range [2][]string{x.idx, x.keys} {
+			for _, k := range keys {
+				if !first {
+					b.WriteByte(',')
+				}
+				first = false
+				writeString(b, k)
+				b.WriteByte(':')
+				write(b, x.m[k])
 			}
-			writeString(b, k)
-			b.WriteByte(':')
-			write(b, x.m[k])
 		}
 		b.WriteByte('}')
 	default:
@@ -388,6 +312,16 @@ const hexDigits = "0123456789abcdef"
 func writeString(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
 	for i := 0; i < len(s); {
+		// Copy the run that needs no escaping in one write.
+		j := i
+		for j < len(s) && s[j] >= 0x20 && s[j] < utf8.RuneSelf && s[j] != '"' && s[j] != '\\' {
+			j++
+		}
+		if j > i {
+			b.WriteString(s[i:j])
+			i = j
+			continue
+		}
 		c := s[i]
 		if c < utf8.RuneSelf {
 			switch c {
