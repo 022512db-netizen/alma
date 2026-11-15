@@ -82,6 +82,7 @@ func (a *App) msgPending() *msgPendState {
 					if s.client == cl {
 						s.approvals = list
 						s.forgetStale()
+						a.ux31Settle(s)
 					}
 				})
 			}
@@ -89,8 +90,15 @@ func (a *App) msgPending() *msgPendState {
 			a.update(func() {
 				if s.client == cl {
 					a.w6ApprovalResolved(s, f) // w6_approvals.go
+					if f.Type == "show" {
+						var r api.ApprovalRequest
+						if json.Unmarshal(f.Request, &r) == nil {
+							a.ux31ApprovalShown(s, r) // ux31_approval_notify.go
+						}
+					}
 					s.approvals = msgHandoffApply(s.approvals, f, func(r api.ApprovalRequest) string { return r.RequestID })
 					s.forgetStale()
+					a.ux31Settle(s)
 				}
 			})
 		})
@@ -272,6 +280,7 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 			delete(s.reasonOpen, rid)
 			delete(s.reason, rid)
 			s.approvals = msgDropReq(s.approvals, rid, func(r api.ApprovalRequest) string { return r.RequestID })
+			a.ux31Settle(s)
 		})
 	}()
 }
