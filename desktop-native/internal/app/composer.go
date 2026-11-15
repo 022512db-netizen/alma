@@ -91,6 +91,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	fa7RetroHeroForm(form, p, home) // fa7_retro.go: after w3Composer
 
 	placeholder = a.hbPlaceholder(placeholder) // hb_chip.go
+	placeholder = a.ux30Placeholder(placeholder, home)
 	submit := func(s string) bool {
 		if !a.cmpCanSubmit(key, s) {
 			return false

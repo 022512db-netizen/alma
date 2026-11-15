@@ -266,6 +266,7 @@
             "leaveGroup": "Leave split group"
         },
         "sendMessage": "Send Message",
+        "redirectPlaceholder": "Or tell it what to do instead…",
         "typing": "Type a message...",
         "clearHistory": "Clear History",
         "noHistory": "No chat history",

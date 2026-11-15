@@ -450,6 +450,7 @@ func (a *App) sendTo(threadID, text string) {
 	a.writeLive(ts, opt)
 	ts.lastError = ""
 
+	a.ux30Redirect(threadID) // ux30_redirect.go: a waiting call is declined, the message steers
 	generating := a.generating[threadID]
 	typ := "generate_response"
 	if generating {
