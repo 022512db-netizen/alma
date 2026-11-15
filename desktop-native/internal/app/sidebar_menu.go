@@ -264,6 +264,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if ws := a.ux44Project(t); ws != "" {
+				if item("card", sbIIdCard, p.Foreground, i18n.T("projectCard.open", "Project card"), p.Foreground) { // ux39_project_scope.go
+					a.pjOpenProjectCard(ws)
+					close()
+				}
+			}
 			if lbl, ok := a.ux39MenuLabel(t); ok {
 				if item("scope", luFolderTree, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
 					a.ux39Toggle(t)

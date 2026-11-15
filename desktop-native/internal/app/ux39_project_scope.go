@@ -209,3 +209,22 @@ func (a *App) ux41Turn(t *api.Thread) {
 		})
 	}()
 }
+
+// ---- ux44: Project card from the thread menu ----
+//
+// T3Code's thread menu opens the thread's project settings. Alma's project
+// card (brief, focus, run config) opened only from the project row's hover
+// button, out of reach in the flat list modes. The thread menu now opens
+// the card of the project the thread files under.
+
+// ux44Project is the project whose card t's menu opens, "" for none.
+func (a *App) ux44Project(t *api.Thread) string {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
+		return ""
+	}
+	id := a.ux39Root(*t.WorkspaceID)
+	if ws := a.sbWorkspace(id); ws == nil || ws.IsTemporary {
+		return ""
+	}
+	return id
+}
