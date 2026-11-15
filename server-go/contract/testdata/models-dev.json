@@ -1,0 +1,1 @@
+{"llmgateway":{"id":"llmgateway","name":"LLM Gateway","models":{"custom":{"id":"custom","name":"Custom Model","attachment":true,"reasoning":false,"tool_call":true,"structured_output":true,"temperature":true,"modalities":{"input":["text","image"],"output":["text"]},"limit":{"context":128000,"output":16384},"cost":{"input":0,"output":0}}}}}

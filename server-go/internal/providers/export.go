@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -198,3 +199,29 @@ func SystemProxy(ctx context.Context, db func() *sql.DB, host string) bool {
 // WHATWG and Go read the same way, normalized as `new URL()` would be
 // (lowercase host, default port dropped); ok=false when Go cannot vouch.
 func ParseFetchURL(raw string) (*url.URL, bool) { return parseFetchURL(raw) }
+
+// NetFetchJSON is a networkFetch GET of url whose ok answer is parsed as
+// JSON, ctx aborting it and its retries (fetchJsonWithDeadline's shape):
+// a non-2xx status, a rejection or a body that is not JSON is an error.
+// network.proxy "system" resolves through resolve (nil = direct).
+func NetFetchJSON(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), url string, headers [][2]string) (any, error) {
+	if resolve == nil {
+		resolve = func(context.Context, string) (string, error) { return "", nil }
+	}
+	hs := make([]header, len(headers))
+	for i, h := range headers {
+		hs[i] = header{h[0], h[1]}
+	}
+	res, err := (&netFetcher{DB: db, ResolveSystemProxy: resolve, Cancelable: true}).Fetch(ctx, url, hs)
+	if err != nil {
+		return nil, err
+	}
+	if !res.ok() {
+		return nil, fmt.Errorf("HTTP %d: %s", res.Status, res.StatusText)
+	}
+	v, ok := res.json()
+	if !ok {
+		return nil, errors.New("invalid JSON")
+	}
+	return v, nil
+}

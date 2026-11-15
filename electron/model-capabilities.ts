@@ -8,6 +8,8 @@
  * provides instant access on cold start.
  */
 
+import { readFileSync } from 'node:fs';
+import { authTesting } from './auth-endpoint';
 import { databaseService } from './database-sqlite';
 import { networkFetch } from './network';
 import { fetchJsonWithDeadline } from './fetch-json-deadline';
@@ -272,7 +274,11 @@ export function mergeUnprefixedCapabilities(
 async function fetchCapabilitiesFromApi(): Promise<void> {
     try {
         // networkFetch so proxy settings (and the custom user agent) apply here too.
-        const apiData = await fetchJsonWithDeadline<ModelsDevApiResponse>(networkFetch, MODELS_DEV_API_URL, {}, REFRESH_TIMEOUT_MS, 'models.dev');
+        // Under the contract suite (ALMA_TEST_AUTH_BASE) the catalog is its
+        // fixture (ALMA_TEST_MODELS_DEV), or empty: no test reaches models.dev.
+        const apiData = authTesting()
+            ? (JSON.parse(process.env.ALMA_TEST_MODELS_DEV ? readFileSync(process.env.ALMA_TEST_MODELS_DEV, 'utf8') : '{}') as ModelsDevApiResponse)
+            : await fetchJsonWithDeadline<ModelsDevApiResponse>(networkFetch, MODELS_DEV_API_URL, {}, REFRESH_TIMEOUT_MS, 'models.dev');
         const capabilities: Record<string, ModelCapabilities> = {};
         const dbEntries: Array<{ modelId: string; capabilities: StoredModelCapabilities }> = [];
         // Which provider currently backs each unprefixed entry — see mergeUnprefixed.

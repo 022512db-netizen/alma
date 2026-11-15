@@ -1,0 +1,131 @@
+package modelcaps
+
+import (
+	"regexp"
+	"strings"
+)
+
+// The patterns of model-capabilities.ts. They are JS /i regexes without
+// the u flag, which fold ASCII letters only (no non-ASCII character
+// matches an ASCII one), so each is matched case-sensitively against the
+// id with its ASCII letters lowered; lowering keeps byte offsets.
+
+// jsSpace is JS's \s; Go's covers ASCII only.
+const jsSpace = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
+
+// jsDot is JS's . without the s flag.
+const jsDot = `[^\n\r\x{2028}\x{2029}]`
+
+func asciiLower(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; 'A' <= c && c <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if c := b[j]; 'A' <= c && c <= 'Z' {
+					b[j] = c + 32
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+var (
+	visionName = regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-4-vision|gpt-5|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-(?:1\.5|2|3)|llama-?3\.2-vision|pixtral|qwen[\w.-]*-?vl|internvl|llava`)
+
+	chatgpt4oLatest = regexp.MustCompile(`^chatgpt-4o-latest$`)
+	imageModel      = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)|mai-image|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`)
+
+	hcNanoBanana  = regexp.MustCompile(`nano-banana`)
+	hcGeminiImage = regexp.MustCompile(`gemini-` + jsDot + `*image`)
+	hcGrokImage   = regexp.MustCompile(`grok` + jsDot + `*imag(?:e|ine)`)
+	hcOpenAIImage = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)`)
+	hcModelRouter = regexp.MustCompile(`^model-router$`)
+
+	acpEffortSuffix = regexp.MustCompile(`/(?:none|minimal|low|medium|high|xhigh|max|ultra)$`)
+	claudeFamily    = regexp.MustCompile(`^(opus|sonnet|haiku|fable)` + jsSpace + `+(\d+(?:\.\d+)?)\b`)
+)
+
+// imagenWord is /(?<![a-z])imagen(?![a-z])/ on a lowered id (RE2 has no
+// lookaround).
+func imagenWord(l string) bool {
+	for i := 0; ; {
+		j := strings.Index(l[i:], "imagen")
+		if j < 0 {
+			return false
+		}
+		j += i
+		end := j + len("imagen")
+		if (j == 0 || !isLowerASCII(l[j-1])) && (end == len(l) || !isLowerASCII(l[end])) {
+			return true
+		}
+		i = j + 1
+	}
+}
+
+func isLowerASCII(c byte) bool { return 'a' <= c && c <= 'z' }
+
+func isImageModel(l string) bool { return imageModel.MatchString(l) || imagenWord(l) }
+
+// override is one HARDCODED_CAPABILITY_OVERRIDES entry.
+type override struct {
+	match func(lowered string) bool
+	set   func(o *object)
+}
+
+var capabilityOverrides = []override{
+	{chatgpt4oLatest.MatchString, func(o *object) { o.Set("functionCalling", false) }},
+	{isImageModel, func(o *object) { o.Set("imageOutput", true) }},
+}
+
+// hardcoded is one HARDCODED_CAPABILITIES entry; caps builds a fresh copy.
+type hardcoded struct {
+	re   *regexp.Regexp
+	caps func() *object
+}
+
+func kvs(pairs ...any) *object {
+	o := newObject()
+	for i := 0; i < len(pairs); i += 2 {
+		o.Set(pairs[i].(string), pairs[i+1])
+	}
+	return o
+}
+
+var hardcodedCapabilities = []hardcoded{
+	{hcNanoBanana, func() *object {
+		return kvs("reasoning", true, "imageOutput", true, "streaming", true, "functionCalling", false)
+	}},
+	{hcGeminiImage, func() *object {
+		return kvs("vision", true, "imageOutput", true, "reasoning", true, "streaming", true, "functionCalling", false)
+	}},
+	{hcGrokImage, func() *object {
+		return kvs("imageOutput", true, "streaming", false, "functionCalling", false)
+	}},
+	{hcOpenAIImage, func() *object {
+		return kvs("vision", true, "imageOutput", true, "streaming", false, "functionCalling", false)
+	}},
+	{hcModelRouter, func() *object {
+		return kvs("vision", true, "functionCalling", true, "streaming", true)
+	}},
+}
+
+// AcpCatalogModelID is acpCatalogModelId: the catalog id of the model
+// behind an ACP agent's model entry.
+func AcpCatalogModelID(modelID, description string) string {
+	id := trimJS(modelID)
+	if strings.HasSuffix(asciiLower(id), "[1m]") {
+		id = id[:len(id)-len("[1m]")]
+	}
+	if loc := acpEffortSuffix.FindStringIndex(asciiLower(id)); loc != nil {
+		id = id[:loc[0]]
+	}
+	d := trimJS(description)
+	if m := claudeFamily.FindStringSubmatchIndex(asciiLower(d)); m != nil && !strings.HasPrefix(asciiLower(id), "claude-") {
+		family := jsLower(d[m[2]:m[3]])
+		ver := strings.Replace(d[m[4]:m[5]], ".", "-", 1)
+		return "claude-" + family + "-" + ver
+	}
+	return id
+}

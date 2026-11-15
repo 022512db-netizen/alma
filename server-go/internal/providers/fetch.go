@@ -11,7 +11,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -74,9 +74,9 @@ func (s *Service) get(ctx context.Context, url string, h []header) (*fetchResult
 
 // forAPI is `await getModelCapabilitiesForApi(id, typ)` for each id.
 func (s *Service) forAPI(ctx context.Context, ids []string, typ string) ([]*jsonx.Object, error) {
-	ops := make([]nodebridge.CapOp, len(ids))
+	ops := make([]modelcaps.Op, len(ids))
 	for i, id := range ids {
-		ops[i] = nodebridge.CapOp{Fn: "forApi", ModelID: id, ProviderType: typ}
+		ops[i] = modelcaps.Op{Fn: "forApi", ModelID: id, ProviderType: typ}
 	}
 	return s.caps(ctx, false, ops)
 }
@@ -341,7 +341,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	// The answer's capabilities, computed before the write so a bridge
 	// failure still defers cleanly.
 	autos := make([]*jsonx.Object, len(toStore))
-	var ops []nodebridge.CapOp
+	var ops []modelcaps.Op
 	var at []int
 	for i, m := range toStore {
 		mid := m.Val("id").(string)
@@ -349,7 +349,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 			autos[i] = c
 			continue
 		}
-		ops = append(ops, nodebridge.CapOp{Fn: "forApi", ModelID: mid, ProviderType: typ})
+		ops = append(ops, modelcaps.Op{Fn: "forApi", ModelID: mid, ProviderType: typ})
 		at = append(at, i)
 	}
 	res, err := s.caps(ctx, false, ops)
@@ -359,9 +359,9 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	for k, i := range at {
 		autos[i] = res[k]
 	}
-	ops = make([]nodebridge.CapOp, len(toStore))
+	ops = make([]modelcaps.Op, len(toStore))
 	for i, m := range toStore {
-		ops[i] = nodebridge.CapOp{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: typ, Options: overrideOptions(m, autos[i], true)}
+		ops[i] = modelcaps.Op{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: typ, Options: overrideOptions(m, autos[i], true)}
 	}
 	merged, err := s.caps(ctx, false, ops)
 	if err != nil {

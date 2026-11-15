@@ -16820,34 +16820,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 this.closePhoneSockets();
             }
         );
-        // go-bridge(providers): the Go server serves /api/providers and /api/models
-        // but model capabilities come from the catalogs this process keeps in
-        // memory (models.dev, aihubmix, ACP), and plugin providers live here.
-        this.app.post('/__alma_go/model-capabilities', async (req, res) => {
-            if (!authorized(req)) return res.status(403).end();
-            try {
-                if (req.body?.warm === true && !isCapabilitiesCacheReady()) await initializeCapabilitiesCache();
-                const ops: Array<{ fn?: unknown; modelId: string; providerType: string; options?: Parameters<typeof getModelCapabilitiesWithOverrides>[2] }> =
-                    Array.isArray(req.body?.ops) ? req.body.ops : [];
-                const results = await Promise.all(
-                    ops.map(async op => {
-                        const type = op.providerType as Parameters<typeof getModelCapabilitiesForApi>[1];
-                        if (op.fn === 'forApi') return getModelCapabilitiesForApi(op.modelId, type);
-                        if (op.fn === 'forApiSync') return getModelCapabilitiesForApiSync(op.modelId, type);
-                        if (op.fn === 'withOverrides') return getModelCapabilitiesWithOverrides(op.modelId, type, op.options ?? {});
-                        if (op.fn === 'withOverridesSync') return getModelCapabilitiesWithOverridesSync(op.modelId, type, op.options ?? {});
-                        // B90: POST /api/tool-model/test's pricing.
-                        if (op.fn === 'pricing') return (await getModelPricing(op.modelId, type)) ?? null;
-                        throw new Error(`unknown op ${String(op.fn)}`);
-                    })
-                );
-                // GET /api/providers asks for both in one round trip.
-                if (req.body?.pluginProviders === true) return res.json({ results, plugins: await this.getPluginProvidersForAPI() });
-                res.json({ results });
-            } catch (error) {
-                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-            }
-        });
+        // go-bridge(providers): plugin providers live in this process.
         this.app.post('/__alma_go/plugin-providers', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {

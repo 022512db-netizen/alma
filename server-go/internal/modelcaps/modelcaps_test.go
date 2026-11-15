@@ -1,0 +1,225 @@
+package modelcaps
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/store"
+)
+
+// testdata/caps_golden.json is electron/model-capabilities.ts answering
+// testdata/caps_cases.json (server-go/scripts/gen-modelcaps-golden.sh).
+
+const cacheSchema = `CREATE TABLE IF NOT EXISTS model_capabilities_cache (
+                id TEXT PRIMARY KEY,
+                capabilities TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT, enabled INTEGER);`
+
+func openDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), store.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(cacheSchema); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func readJSON(t *testing.T, path string) *jsonx.Object {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := jsonx.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		t.Fatal(path)
+	}
+	return o
+}
+
+func TestGolden(t *testing.T) {
+	cases := readJSON(t, "testdata/caps_cases.json")
+	golden := readJSON(t, "testdata/caps_golden.json")
+	ops := cases.Val("ops").([]any)
+	for _, scenario := range []string{"feed", "offline"} {
+		t.Run(scenario, func(t *testing.T) {
+			g, _ := jsonx.AsObject(golden.Val(scenario))
+			want := g.Val("results").([]any)
+			if len(want) != len(ops) {
+				t.Fatal("golden is stale: run server-go/scripts/gen-modelcaps-golden.sh")
+			}
+			db := openDB(t)
+			c := &Catalog{DB: func() *sql.DB { return db }, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
+				if scenario == "offline" {
+					return nil, errors.New("fetch failed")
+				}
+				switch url {
+				case modelsDevURL:
+					return cases.Val("modelsDev"), nil
+				case aihubmixCatalogURL:
+					return cases.Val("aihubmix"), nil
+				}
+				t.Errorf("unexpected fetch %s", url)
+				return nil, errors.New("unexpected")
+			}}
+			ctx := context.Background()
+			c.Ensure(ctx)
+			if _, err := c.lookup(ctx, false, "prewarm", "aihubmix"); err != nil {
+				t.Fatal(err)
+			}
+
+			// What the refresh persisted, in rowid order.
+			rows, err := db.Query(`SELECT id, capabilities FROM model_capabilities_cache ORDER BY rowid`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []any
+			for rows.Next() {
+				var id, caps string
+				if err := rows.Scan(&id, &caps); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, []any{id, caps})
+			}
+			rows.Close()
+			if a, b := jsonx.MarshalString(got), jsonx.MarshalString(g.Val("persisted")); a != b && !(len(got) == 0 && b == "[]") {
+				t.Fatalf("persisted\n got %s\nwant %s", a, b)
+			}
+
+			for _, r := range cases.Val("dbRows").([]any) {
+				row := r.([]any)
+				if _, err := db.Exec(`INSERT INTO model_capabilities_cache (id, capabilities, fetched_at, created_at, updated_at) VALUES (?, ?, '2020-01-01T00:00:00.000Z', '', '')
+					ON CONFLICT(id) DO UPDATE SET capabilities = excluded.capabilities`, row[0], jsonx.MarshalString(row[1])); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for i, e := range ops {
+				o, _ := jsonx.AsObject(e)
+				op := Op{Fn: o.Val("fn").(string), ModelID: o.Val("modelId").(string), ProviderType: o.Val("providerType").(string)}
+				if opts, ok := jsonx.AsObject(o.Val("options")); ok {
+					op.Options = opts
+				}
+				res, err := c.Run(ctx, false, []Op{op})
+				if o.Val("goDefers") == true {
+					if !errors.Is(err, ErrUnported) {
+						t.Errorf("op %d %s: %v, want ErrUnported", i, jsonx.MarshalString(o), err)
+					}
+					continue
+				}
+				if err != nil {
+					t.Errorf("op %d %s: %v", i, jsonx.MarshalString(o), err)
+					continue
+				}
+				if a, b := jsonx.MarshalString(res[0]), jsonx.MarshalString(want[i]); a != b {
+					t.Errorf("op %d %s\n got %s\nwant %s", i, jsonx.MarshalString(o), a, b)
+				}
+			}
+		})
+	}
+}
+
+func TestAcpCatalogModelID(t *testing.T) {
+	for _, c := range [][3]string{
+		{"claude-sonnet-4-5[1m]/high", "", "claude-sonnet-4-5[1m]"}, {"opus[1m]", "", "opus"},
+		{" gpt-5/XHIGH ", "", "gpt-5"},
+		{"default", "Opus 4.5 · Most capable", "claude-opus-4-5"},
+		{"default", "sonnet\t4 for daily tasks", "claude-sonnet-4"},
+		{"claude-x", "Opus 4.5", "claude-x"},
+		{"sonnet[1M]", "Sonnet 4.5 with 1M context", "claude-sonnet-4-5"},
+		{"m", "Haiku 4.5.1", "claude-haiku-4-5"},
+	} {
+		if got := AcpCatalogModelID(c[0], c[1]); got != c[2] {
+			t.Errorf("AcpCatalogModelID(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestImagenWord(t *testing.T) {
+	for s, want := range map[string]bool{"imagen-4": true, "my-imagen": true, "imagenx": false, "ximagen": false, "x-imagen3": true, "imagi": false, "imagen": true} {
+		if imagenWord(s) != want {
+			t.Errorf("imagenWord(%q) != %v", s, want)
+		}
+	}
+}
+
+// A failed refresh is not retried within the backoff; a cold catalog then
+// answers with heuristics without waiting.
+func TestRefreshBackoff(t *testing.T) {
+	var calls atomic.Int32
+	now := time.Unix(1_800_000_000, 0)
+	c := &Catalog{Now: func() time.Time { return now }, Fetch: func(context.Context, string, [][2]string) (any, error) {
+		calls.Add(1)
+		return nil, errors.New("down")
+	}}
+	ctx := context.Background()
+	c.Ensure(ctx)
+	c.Ensure(ctx)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("%d fetches inside the backoff", n)
+	}
+	now = now.Add(fetchRetryBackoff + time.Second)
+	c.Ensure(ctx)
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("%d fetches after the backoff", n)
+	}
+	v, err := c.forAPI(ctx, false, "gpt-4o", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonx.MarshalString(v); got != `{"streaming":true,"vision":true,"functionCallingViaXml":true}` {
+		t.Fatal(got)
+	}
+}
+
+// A stale cache is served while the refresh runs in the background.
+func TestStaleServedWhileRefreshing(t *testing.T) {
+	db := openDB(t)
+	if _, err := db.Exec(`INSERT INTO model_capabilities_cache VALUES ('m', '{"reasoning":true}', '2020-01-01T00:00:00.000Z', '', '')`); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	c := &Catalog{DB: func() *sql.DB { return db }, Fetch: func(ctx context.Context, url string, _ [][2]string) (any, error) {
+		<-release
+		return jsonx.Parse([]byte(`{"p":{"id":"p","models":{"m":{"id":"m","tool_call":true}}}}`))
+	}}
+	ctx := context.Background()
+	v, err := c.lookup(ctx, false, "m", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonx.MarshalString(v); got != `{"reasoning":true}` {
+		t.Fatal(got)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, _ = c.lookup(ctx, true, "m", "")
+		if o, _ := jsonx.AsObject(v); o != nil && o.Val("functionCalling") == true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refresh never landed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

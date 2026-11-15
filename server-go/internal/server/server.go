@@ -72,6 +72,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/memories"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/people"
@@ -153,6 +154,7 @@ type Server struct {
 	SettingsW  *wshub.Channel
 	Threads    *threads.Service
 	Providers  *providers.Service
+	Caps       *modelcaps.Catalog
 	MCP        *mcpclient.Manager    // nil while Node owns the MCP connections
 	Cron       *cron.Service         // nil while Node runs its own CronService
 	Heartbeat  *heartbeat.Service    // nil while Node runs its own heartbeat timer
@@ -381,7 +383,10 @@ func New(cfg Config) *Server {
 	usage.RegisterStats(r, s.DB, s.Bridge.UsagePricing)                                         // B53
 	todos.Register(r, s.Bridge.Todos)                                                           // B79: POST and ?threadId=
 	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings}).Register(r) // B81
-	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS}
+	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
+		return providers.NetFetchJSON(ctx, s.DB, s.Bridge.ResolveProxy, url, headers)
+	}}
+	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS}
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
 		// testProvider's getAIModel call sends no llmRequestHints: networkFetch.
 		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}).FetchFunc()
@@ -427,7 +432,7 @@ func New(cfg Config) *Server {
 			}
 			return s.Chrome.Connected(), true
 		},
-		Pricing: s.Bridge.ModelPricing}).Register(r)
+		Pricing: s.Caps.Pricing}).Register(r)
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
 	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
@@ -708,6 +713,11 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	threads.Run(ctx, s.Registry, s.Threads)
 	go s.Providers.Run(ctx)
+	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
+		if s.waitReady(ctx) == nil {
+			s.Caps.Prewarm(ctx)
+		}
+	}()
 	if s.Registry.Enabled(refs.Group) {
 		go s.Refs.RunScratchClock(ctx, s.waitReady, 0)
 	}

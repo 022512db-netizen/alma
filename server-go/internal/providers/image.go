@@ -15,7 +15,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -284,7 +284,7 @@ func (s *Service) ImageModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		value, label, provider, id string
 	}
 	var cands []cand
-	var ops []nodebridge.CapOp
+	var ops []modelcaps.Op
 	for _, p := range rows {
 		pid, _ := p.Val("id").(string)
 		if pid == "" {
@@ -337,7 +337,7 @@ func (s *Service) ImageModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 			stored := byID[id]
 			md, _ := jsonx.AsObject(stored)
 			caps := propOf(stored, "capabilities")
-			ops = append(ops, nodebridge.CapOp{Fn: "withOverridesSync", ModelID: id, ProviderType: capabilityType(typ, md), Options: overrideOptions(md, caps, hasStoredCaps(caps))})
+			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: capabilityType(typ, md), Options: overrideOptions(md, caps, hasStoredCaps(caps))})
 			cands = append(cands, cand{value: pid + ":" + id, label: id + " · " + name, provider: name, id: id})
 		}
 	}

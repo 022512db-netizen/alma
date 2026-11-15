@@ -173,6 +173,9 @@ printf '%s\n%s\n' '{"role":"user","content":"fine"}' '{broken' >"$taskdir/logs/c
 port=${CT_PORT:-23671}
 authport=${CT_AUTH_PORT:-$((port + 1))}
 export ALMA_TEST_AUTH_BASE=http://127.0.0.1:$authport
+# Both servers read models.dev from this fixture instead of the network
+# (mock-custom matches its llmgateway "custom" entry by substring).
+export ALMA_TEST_MODELS_DEV=$root/server-go/contract/testdata/models-dev.json
 # Node's plugin update checker (20 s after boot, and GET /api/plugins/updates)
 # fetches the marketplace registry from GitHub: point it at a closed port.
 export ALMA_TEST_PLUGIN_REGISTRY_URL=http://127.0.0.1:9/registry.json

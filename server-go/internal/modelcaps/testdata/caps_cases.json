@@ -1,0 +1,3629 @@
+{
+ "modelsDev": {
+  "openrouter": {
+   "id": "openrouter",
+   "models": {
+    "gpt-4o": {
+     "id": "gpt-4o",
+     "modalities": {
+      "input": [
+       "text"
+      ],
+      "output": [
+       "text"
+      ]
+     },
+     "tool_call": false,
+     "limit": {
+      "context": 64000,
+      "output": 4096
+     }
+    },
+    "deepseek-r1": {
+     "id": "deepseek-r1",
+     "tool_call": false,
+     "reasoning": true,
+     "limit": {
+      "context": 64000,
+      "output": 8000
+     },
+     "cost": {
+      "input": 0.5
+     }
+    },
+    "union-model": {
+     "id": "union-model",
+     "tool_call": true,
+     "limit": {
+      "context": 32000
+     },
+     "cost": {}
+    },
+    "claude-opus-4-5": {
+     "id": "claude-opus-4-5",
+     "tool_call": true,
+     "attachment": true,
+     "limit": {
+      "context": 200000,
+      "output": 64000
+     }
+    }
+   }
+  },
+  "openai": {
+   "id": "openai",
+   "models": {
+    "gpt-4o": {
+     "id": "gpt-4o",
+     "modalities": {
+      "input": [
+       "text",
+       "image"
+      ],
+      "output": [
+       "text"
+      ]
+     },
+     "tool_call": true,
+     "structured_output": true,
+     "limit": {
+      "context": 128000,
+      "output": 16384
+     },
+     "cost": {
+      "input": 2.5,
+      "output": 10,
+      "cache_read": 1.25
+     }
+    },
+    "gpt-5-mini": {
+     "id": "gpt-5-mini",
+     "modalities": {
+      "input": [
+       "text",
+       "video"
+      ]
+     },
+     "tool_call": true,
+     "reasoning": true,
+     "cost": {
+      "input": 0.25,
+      "output": 2
+     }
+    },
+    "chatgpt-4o-latest": {
+     "id": "chatgpt-4o-latest",
+     "modalities": {
+      "input": [
+       "text",
+       "image"
+      ]
+     },
+     "tool_call": true
+    },
+    "gpt-image-1": {
+     "id": "gpt-image-1",
+     "modalities": {
+      "output": [
+       "image"
+      ]
+     },
+     "tool_call": true
+    }
+   }
+  },
+  "together": {
+   "id": "together",
+   "models": {
+    "union-model": {
+     "id": "union-model",
+     "reasoning": true,
+     "attachment": true,
+     "limit": {
+      "context": 131072,
+      "output": 8192
+     },
+     "cost": {
+      "input": 0.9,
+      "output": 0.9
+     }
+    },
+    "deepseek-r1": {
+     "id": "deepseek-r1",
+     "tool_call": true,
+     "limit": {
+      "context": 160000
+     }
+    },
+    "flux-dev": {
+     "id": "flux-dev",
+     "modalities": {
+      "output": [
+       "image"
+      ]
+     }
+    }
+   }
+  },
+  "deepseek": {
+   "id": "deepseek",
+   "models": {
+    "deepseek-r1": {
+     "id": "deepseek-r1",
+     "tool_call": true,
+     "reasoning": true,
+     "limit": {
+      "context": 128000,
+      "output": 32000
+     },
+     "cost": {
+      "input": 0.55,
+      "output": 2.19,
+      "cache_read": 0.14,
+      "cache_write": 0
+     }
+    }
+   }
+  },
+  "anthropic": {
+   "id": "anthropic",
+   "models": {
+    "claude-sonnet-4-5": {
+     "id": "claude-sonnet-4-5",
+     "attachment": true,
+     "tool_call": true,
+     "reasoning": true,
+     "limit": {
+      "context": 200000,
+      "output": 64000
+     },
+     "cost": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75
+     }
+    },
+    "claude-opus-4-5": {
+     "id": "claude-opus-4-5",
+     "attachment": true,
+     "tool_call": true,
+     "reasoning": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    }
+   }
+  },
+  "nomodels": {
+   "id": "nomodels"
+  },
+  "google": {
+   "id": "google",
+   "models": {
+    "gemini-2.5-flash-image": {
+     "id": "gemini-2.5-flash-image",
+     "tool_call": true
+    },
+    "gemini-2.5-pro": {
+     "id": "gemini-2.5-pro",
+     "modalities": {
+      "input": [
+       "text",
+       "image",
+       "audio"
+      ]
+     },
+     "tool_call": true,
+     "reasoning": true,
+     "limit": {
+      "context": 1048576,
+      "output": 65536
+     }
+    }
+   }
+  }
+ },
+ "aihubmix": {
+  "data": [
+   {
+    "model_id": "GPT-4o",
+    "features": "tools, Thinking",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "endpoints": [
+     "chat_completions"
+    ],
+    "context_length": 128000,
+    "max_output": "16384",
+    "pricing": {
+     "input": 2.5,
+     "output": "10",
+     "cache_read": "x"
+    }
+   },
+   {
+    "model_id": " flux-pro ",
+    "types": "image_generation",
+    "endpoints": "images"
+   },
+   {
+    "model_id": "nolimits",
+    "features": [
+     "function_calling",
+     "structured_outputs"
+    ],
+    "tool_call": false,
+    "reasoning": true,
+    "input_modalities": [
+     "text"
+    ]
+   },
+   {
+    "model_id": "",
+    "features": "tools"
+   },
+   {
+    "model_id": "claude-sonnet-4-5",
+    "endpoints": [
+     "claude_api"
+    ],
+    "context_length": "0",
+    "pricing": {}
+   },
+   "junk"
+  ]
+ },
+ "dbRows": [
+  [
+   "dbonly-model",
+   {
+    "vision": true,
+    "functionCalling": true,
+    "contextWindow": 1000,
+    "pricing": {
+     "input": 7
+    }
+   }
+  ],
+  [
+   "openai:dbonly-pref",
+   {
+    "reasoning": true
+   }
+  ],
+  [
+   "dbonly-pref",
+   {
+    "reasoning": false
+   }
+  ]
+ ],
+ "ops": [
+  {
+   "fn": "forApi",
+   "modelId": "",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o",
+   "providerType": "openrouter"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "deepseek-r1",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "deepseek-r1",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "union-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-5-mini",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "nano-banana-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gemini-2.5-flash-image",
+   "providerType": "google"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "grok-2-image",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "grok-imagine-v1",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-image-1",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "model-router",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "DALL-E-3",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "dall e 2",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "imagen-4",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "my-imagen",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "imagenx",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "Stable Diffusion XL",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "sdxl-turbo",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "flux",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "flux-dev",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "unknown-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4.1-custom",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "qwen2.5-vl-72b",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "Claude-Sonnet-X",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gemini-claude-opus-4-5-thinking",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "my-gemini-2.5-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o-mini-proxy",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "claude-sonnet-4-5[1m]/high",
+   "providerType": "acp"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "claude-opus-4-5/max",
+   "providerType": "ACP "
+  },
+  {
+   "fn": "forApi",
+   "modelId": "default",
+   "providerType": "acp"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "GPT-4O ",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "flux-pro",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "nolimits",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "claude-sonnet-4-5",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "absent-model",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "dbonly-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApi",
+   "modelId": "dbonly-model",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApi",
+   "modelId": "dbonly-pref",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o",
+   "providerType": "openrouter"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "deepseek-r1",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "deepseek-r1",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "union-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-5-mini",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "nano-banana-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gemini-2.5-flash-image",
+   "providerType": "google"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "grok-2-image",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "grok-imagine-v1",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-image-1",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "model-router",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "DALL-E-3",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "dall e 2",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "imagen-4",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "my-imagen",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "imagenx",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "Stable Diffusion XL",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "sdxl-turbo",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "flux",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "flux-dev",
+   "providerType": "together"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "unknown-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4.1-custom",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "qwen2.5-vl-72b",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "Claude-Sonnet-X",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gemini-claude-opus-4-5-thinking",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "my-gemini-2.5-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o-mini-proxy",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "claude-sonnet-4-5[1m]/high",
+   "providerType": "acp"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "claude-opus-4-5/max",
+   "providerType": "ACP "
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "default",
+   "providerType": "acp"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "GPT-4O ",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "flux-pro",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "nolimits",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "claude-sonnet-4-5",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "absent-model",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "dbonly-model",
+   "providerType": ""
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "dbonly-model",
+   "providerType": "openai"
+  },
+  {
+   "fn": "forApiSync",
+   "modelId": "dbonly-pref",
+   "providerType": "openai"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o",
+   "providerType": "openai"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o",
+   "providerType": "openrouter"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o",
+   "providerType": "together"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "deepseek-r1",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "deepseek-r1",
+   "providerType": "together"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "union-model",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-5-mini",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "openai"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "nano-banana-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gemini-2.5-flash-image",
+   "providerType": "google"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "grok-2-image",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "grok-imagine-v1",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-image-1",
+   "providerType": "openai"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "model-router",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "DALL-E-3",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "dall e 2",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "imagen-4",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "my-imagen",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "imagenx",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "Stable Diffusion XL",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "sdxl-turbo",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "flux",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "flux-dev",
+   "providerType": "together"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "unknown-model",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4.1-custom",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "qwen2.5-vl-72b",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "Claude-Sonnet-X",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gemini-claude-opus-4-5-thinking",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "my-gemini-2.5-pro",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o-mini-proxy",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "claude-sonnet-4-5[1m]/high",
+   "providerType": "acp"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "claude-opus-4-5/max",
+   "providerType": "ACP "
+  },
+  {
+   "fn": "pricing",
+   "modelId": "default",
+   "providerType": "acp"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "GPT-4O ",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "flux-pro",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "nolimits",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "claude-sonnet-4-5",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "absent-model",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "dbonly-model",
+   "providerType": ""
+  },
+  {
+   "fn": "pricing",
+   "modelId": "dbonly-model",
+   "providerType": "openai"
+  },
+  {
+   "fn": "pricing",
+   "modelId": "dbonly-pref",
+   "providerType": "openai"
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai"
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp"
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai"
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "openai",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "deepseek-r1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "chatgpt-4o-latest",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "unknown-model",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-image-1",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix"
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "gpt-4o",
+   "providerType": "aihubmix",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp"
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "claude-sonnet-4-5[1m]",
+   "providerType": "acp",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": ""
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {}
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {}
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCalling": true,
+     "vision": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "input": 1
+     }
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {
+      "output": 9
+     },
+     "contextWindow": 4096
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": {}
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": false,
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "forApiResponse": 0,
+    "userCapabilities": {
+     "reasoning": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "vision": true,
+     "functionCalling": false,
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": {
+     "functionCalling": true
+    },
+    "userCapabilities": {
+     "functionCalling": false
+    }
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "autoCapabilities": null
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": true
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": []
+   }
+  },
+  {
+   "fn": "withOverridesSync",
+   "modelId": "nano-banana",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "functionCallingViaXml": true
+    }
+   }
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "",
+   "options": {
+    "userCapabilities": "str"
+   },
+   "goDefers": true
+  },
+  {
+   "fn": "withOverrides",
+   "modelId": "gpt-4o",
+   "providerType": "",
+   "options": {
+    "userCapabilities": {
+     "pricing": "x"
+    }
+   },
+   "goDefers": true
+  }
+ ]
+}

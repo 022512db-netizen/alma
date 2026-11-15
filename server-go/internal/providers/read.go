@@ -6,19 +6,19 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
-// caps runs capability ops in Node; every result must be an object.
-func (s *Service) caps(ctx context.Context, warm bool, ops []nodebridge.CapOp) ([]*jsonx.Object, error) {
-	if s.Bridge == nil {
+// caps runs capability ops; every result must be an object.
+func (s *Service) caps(ctx context.Context, warm bool, ops []modelcaps.Op) ([]*jsonx.Object, error) {
+	if s.Caps == nil {
 		return nil, errDefer
 	}
 	if len(ops) == 0 && !warm {
 		return nil, nil
 	}
-	res, err := s.Bridge.ModelCapabilities(ctx, warm, ops)
+	res, err := s.Caps.Run(ctx, warm, ops)
 	if err != nil {
 		return nil, errDefer
 	}
@@ -78,7 +78,7 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		return errDefer
 	}
 	type ref struct{ row, model int }
-	var ops []nodebridge.CapOp
+	var ops []modelcaps.Op
 	var refs []ref
 	models := make([][]*jsonx.Object, len(rows))
 	for i, row := range rows {
@@ -100,7 +100,7 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 				return errDefer
 			}
 			stored := m.Val("capabilities")
-			ops = append(ops, nodebridge.CapOp{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(m, stored, hasStoredCaps(stored))})
+			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(m, stored, hasStoredCaps(stored))})
 			refs = append(refs, ref{i, j})
 			models[i] = append(models[i], m)
 		}
@@ -108,13 +108,13 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if s.Bridge == nil {
 		return errDefer
 	}
-	raw, plugins, err := s.Bridge.ProvidersList(ctx, ops)
-	if err != nil {
-		return errDefer
-	}
-	res, err := asObjects(raw)
+	res, err := s.caps(ctx, true, ops)
 	if err != nil {
 		return err
+	}
+	plugins, err := s.Bridge.PluginProviders(ctx)
+	if err != nil {
+		return errDefer
 	}
 	out := make([]any, 0, len(rows)+len(plugins))
 	processed := make([][]any, len(rows))
@@ -157,7 +157,7 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		data    *jsonx.Object // modelDataMap.get(modelId), nil when none
 	}
 	var entries []entry
-	var ops []nodebridge.CapOp
+	var ops []modelcaps.Op
 	for _, row := range rows {
 		if !jsonx.Truthy(row.Val("enabled")) {
 			continue
@@ -201,7 +201,7 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 			}
 			md := dataMap[id]
 			stored := propOf(md, "capabilities")
-			ops = append(ops, nodebridge.CapOp{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(md, stored, hasStoredCaps(stored))})
+			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(md, stored, hasStoredCaps(stored))})
 			entries = append(entries, entry{row, typ, id, md})
 		}
 	}
@@ -309,7 +309,7 @@ func (s *Service) ProviderModels(w http.ResponseWriter, r *http.Request, _ []byt
 	}
 	// Pass 1: the auto-detected capabilities (stored, else the lookup).
 	autos := make([]*jsonx.Object, len(valid))
-	var ops []nodebridge.CapOp
+	var ops []modelcaps.Op
 	var at []int
 	for i, m := range valid {
 		stored := m.Val("capabilities")
@@ -321,7 +321,7 @@ func (s *Service) ProviderModels(w http.ResponseWriter, r *http.Request, _ []byt
 			autos[i] = o
 			continue
 		}
-		ops = append(ops, nodebridge.CapOp{Fn: "forApiSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m)})
+		ops = append(ops, modelcaps.Op{Fn: "forApiSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m)})
 		at = append(at, i)
 	}
 	res, err := s.caps(ctx, false, ops)
@@ -334,7 +334,7 @@ func (s *Service) ProviderModels(w http.ResponseWriter, r *http.Request, _ []byt
 	// Pass 2: merged with the user's overrides.
 	ops = ops[:0]
 	for i, m := range valid {
-		ops = append(ops, nodebridge.CapOp{Fn: "withOverridesSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m), Options: overrideOptions(m, autos[i], true)})
+		ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m), Options: overrideOptions(m, autos[i], true)})
 	}
 	merged, err := s.caps(ctx, false, ops)
 	if err != nil {

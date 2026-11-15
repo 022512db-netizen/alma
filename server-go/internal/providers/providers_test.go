@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -14,52 +15,53 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
-// fakeNode answers the bridge: forApi(Sync) → {"auto": "<type>:<id>"},
+// fakeCaps answers capability ops: forApi(Sync) → {"auto": "<type>:<id>"},
 // withOverrides(Sync) → the auto capabilities with the user's on top and
 // "merged": true.
+type fakeCaps struct{}
+
+func (fakeCaps) Run(_ context.Context, _ bool, ops []modelcaps.Op) ([]any, error) {
+	var res []any
+	for _, op := range ops {
+		o := jsonx.NewObject()
+		if strings.HasPrefix(op.Fn, "forApi") {
+			o.Set("auto", op.ProviderType+":"+op.ModelID)
+		} else {
+			var opts any
+			if op.Options != nil {
+				opts = op.Options
+			}
+			if a, ok := jsonx.AsObject(propOf(opts, "autoCapabilities")); ok {
+				o = a.Clone()
+			}
+			if u, ok := jsonx.AsObject(propOf(opts, "userCapabilities")); ok {
+				for _, k := range u.Keys() {
+					o.Set(k, u.Val(k))
+				}
+			}
+			o.Set("merged", true)
+		}
+		res = append(res, o)
+	}
+	return res, nil
+}
+
+// fakeNode answers the bridge.
 type fakeNode struct {
 	mu      sync.Mutex
 	written int
 }
 
 func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	b, _ := io.ReadAll(r.Body)
-	v, _ := jsonx.Parse(b)
-	body, _ := jsonx.AsObject(v)
+	io.Copy(io.Discard, r.Body)
 	out := jsonx.NewObject()
 	switch r.URL.Path {
-	case "/__alma_go/model-capabilities":
-		var res []any
-		ops, _ := body.Val("ops").([]any)
-		for _, e := range ops {
-			op, _ := jsonx.AsObject(e)
-			fn, _ := op.Val("fn").(string)
-			o := jsonx.NewObject()
-			if strings.HasPrefix(fn, "forApi") {
-				o.Set("auto", op.Val("providerType").(string)+":"+op.Val("modelId").(string))
-			} else {
-				opts, _ := jsonx.AsObject(op.Val("options"))
-				if a, ok := jsonx.AsObject(propOf(opts, "autoCapabilities")); ok {
-					o = a.Clone()
-				}
-				if u, ok := jsonx.AsObject(propOf(opts, "userCapabilities")); ok {
-					for _, k := range u.Keys() {
-						o.Set(k, u.Val(k))
-					}
-				}
-				o.Set("merged", true)
-			}
-			res = append(res, o)
-		}
-		out.Set("results", res)
-		if body.Val("pluginProviders") == true {
-			out.Set("plugins", []any{})
-		}
 	case "/__alma_go/plugin-providers", "/__alma_go/plugin-models":
 		out.Set("data", []any{})
 	case "/__alma_go/providers-written":
@@ -130,7 +132,7 @@ CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, cre
 	up := &upstream{handle: func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }}
 	us := httptest.NewServer(up)
 	t.Cleanup(us.Close)
-	svc := &Service{DB: func() *sql.DB { return db }, Bridge: nodebridge.New(func() string { return strings.TrimPrefix(ns.URL, "http://") }, "s")}
+	svc := &Service{DB: func() *sql.DB { return db }, Bridge: nodebridge.New(func() string { return strings.TrimPrefix(ns.URL, "http://") }, "s"), Caps: fakeCaps{}}
 	reg := router.New("all")
 	svc.Register(reg)
 	svc.fetch.sleep = func(time.Duration) {}

@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/wshub"
@@ -42,6 +43,8 @@ const Group = "providers"
 type Service struct {
 	DB     func() *sql.DB // nil until the database is open
 	Bridge *nodebridge.Client
+	// Caps answers the capability lookups (modelcaps.Catalog); nil defers.
+	Caps Capabilities
 	// For the /ws/providers channel Register builds.
 	NodeAddr  func() string
 	WaitReady func(ctx context.Context) error
@@ -61,6 +64,11 @@ type Service struct {
 }
 
 var errDefer = httpx.ErrDefer
+
+// Capabilities runs model-capabilities calls (modelcaps.Catalog.Run).
+type Capabilities interface {
+	Run(ctx context.Context, warm bool, ops []modelcaps.Op) ([]any, error)
+}
 
 // Register adds the group's routes, in Express registration order.
 func (s *Service) Register(r *router.Registry) {
