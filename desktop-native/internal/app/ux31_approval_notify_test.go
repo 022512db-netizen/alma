@@ -50,3 +50,28 @@ func TestUx31ApprovalNotify(t *testing.T) {
 		t.Fatal("baseline approval notified")
 	}
 }
+
+// TestUx31QuestionNotify: a question raises a card with its text, and the
+// card goes when the question is no longer pending.
+func TestUx31QuestionNotify(t *testing.T) {
+	chime, speak, use := qwNtChime, qwNtSpeak, hdnUseSystem
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	hdnUseSystem = func() bool { return false }
+	qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem = chime, speak, use
+		qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+	})
+	a := New()
+	s := a.msgPending()
+	q := api.QuestionRequest{RequestID: "q1", ThreadID: "t9", Questions: []api.Question{{Question: "Which  chart\nlibrary?"}}}
+	a.ux31QuestionShown(s, q)
+	it := qwNtTop()
+	if it == nil || it.n.Title != "Alma" || it.n.Message != "Which chart library?" || !it.n.Sticky {
+		t.Fatalf("card %+v", it)
+	}
+	a.ux31Settle(s)
+	if len(qwNt.visible)+len(qwNt.queue) != 0 {
+		t.Fatal("card stayed after the question was answered")
+	}
+}

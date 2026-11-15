@@ -65,7 +65,40 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 	}
 }
 
-// ux31Settle drops the cards of approvals no longer pending.
+// ux31QuestionShown is ux31ApprovalShown for a question the agent asks:
+// the card says what it asks and opens the thread to answer.
+func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
+	if q.RequestID == "" || q.ThreadID == "" || ux31Cards[q.RequestID] != "" || len(q.Questions) == 0 {
+		return
+	}
+	for _, have := range s.questions {
+		if have.RequestID == q.RequestID {
+			return
+		}
+	}
+	if !a.qwNtClaim() || c2FocusedShowsThread(a, q.ThreadID) {
+		return
+	}
+	threadID, rid := q.ThreadID, q.RequestID
+	id := a.qwNtNotify(qwNtNotification{
+		Title:    a.ux31ThreadTitle(threadID),
+		Subtitle: i18n.T("sidebar.card.question", "Waiting for your answer"),
+		Message:  qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(q.Questions[0].Question, " "))),
+		CTA:      i18n.T("notifications.openConversation", "Open conversation"),
+		Sticky:   true,
+		OnClick: func() {
+			a.menusShowWindow()
+			a.navigate(threadID)
+		},
+		OnDismiss: func() { delete(ux31Cards, rid) },
+	})
+	if id != "" {
+		ux31Cards[rid] = id
+	}
+}
+
+// ux31Settle drops the cards of approvals and questions no longer
+// pending.
 func (a *App) ux31Settle(s *msgPendState) {
 	if len(ux31Cards) == 0 {
 		return
@@ -73,6 +106,9 @@ func (a *App) ux31Settle(s *msgPendState) {
 	live := map[string]bool{}
 	for _, r := range s.approvals {
 		live[r.RequestID] = true
+	}
+	for _, q := range s.questions {
+		live[q.RequestID] = true
 	}
 	for rid, id := range ux31Cards {
 		if !live[rid] {

@@ -109,14 +109,22 @@ func (a *App) msgPending() *msgPendState {
 					if s.client == cl {
 						s.questions = list
 						s.forgetStale()
+						a.ux31Settle(s)
 					}
 				})
 			}
 		}, func(f api.HandoffFrame) {
 			a.update(func() {
 				if s.client == cl {
+					if f.Type == "show" {
+						var q api.QuestionRequest
+						if json.Unmarshal(f.Request, &q) == nil {
+							a.ux31QuestionShown(s, q) // ux31_approval_notify.go
+						}
+					}
 					s.questions = msgHandoffApply(s.questions, f, func(r api.QuestionRequest) string { return r.RequestID })
 					s.forgetStale()
+					a.ux31Settle(s)
 				}
 			})
 		})
@@ -571,6 +579,7 @@ func (a *App) msgRespondQuestion(q *api.QuestionRequest, action string, d *msgQD
 			}
 			delete(s.drafts, rid)
 			s.questions = msgDropReq(s.questions, rid, func(r api.QuestionRequest) string { return r.RequestID })
+			a.ux31Settle(s)
 		})
 	}()
 }
