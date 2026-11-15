@@ -42,6 +42,7 @@ type Company struct {
 	openAPI      []openAPIDoc // loaded on demand (dest.go)
 	openAPIReady bool
 	ucp          []string // UCP service endpoints (dest.go)
+	ucpVersion   string   // the UCP version both sides speak; "" = none (ucp.go)
 	ucpReady     bool
 }
 

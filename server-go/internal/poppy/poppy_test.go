@@ -72,6 +72,7 @@ func pubFromJWK(m map[string]any) *ecdsa.PublicKey {
 // seen is one request a Company endpoint verified.
 type seen struct {
 	path, version, ext string
+	ucpAgent, body     string
 	claims             sessionClaims
 	header             sessionHeader
 }
@@ -87,7 +88,8 @@ type company struct {
 	doc    func(host string) map[string]any
 	extra  http.HandlerFunc // handles anything the test adds
 	issuer bool
-	ended  map[string]bool // sids answered with session_ended
+	ended  map[string]bool                  // sids answered with session_ended
+	ucp    func(host string) map[string]any // /.well-known/ucp, when set
 }
 
 func newCompany(t *testing.T, sg *signer) *company {
@@ -123,6 +125,13 @@ func (c *company) serve(w http.ResponseWriter, r *http.Request) {
 	case "/.well-known/oauth-authorization-server/auth":
 		json.NewEncoder(w).Encode(map[string]any{"issuer": "https://" + c.host + "/auth", "protected_resources": []any{"https://" + strings.ToUpper(c.host[:1]) + c.host[1:]}})
 		return
+	case "/.well-known/ucp":
+		if c.ucp == nil {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(c.ucp(c.host))
+		return
 	case "/openapi.yaml":
 		fmt.Fprint(w, "openapi: 3.1.0\nservers:\n  - url: /v1\npaths:\n  /orders/{id}:\n    get: {}\n")
 		return
@@ -137,6 +146,9 @@ func (c *company) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"error":"invalid_session"}`)
 		return
 	}
+	body, _ := io.ReadAll(r.Body)
+	s.body = string(body)
+	s.ucpAgent = r.Header.Get("UCP-Agent")
 	c.mu.Lock()
 	c.seen = append(c.seen, s)
 	ended := c.ended[s.claims.Sid]
@@ -528,5 +540,109 @@ func TestMCPSessionHeaders(t *testing.T) {
 	s.mu.Unlock()
 	if !missed {
 		t.Fatal("a host without poppy.json should be remembered")
+	}
+}
+
+// ucpCompany lists the UCP extension and an MCP UCP service at /ucp/mcp.
+func ucpCompany(t *testing.T, sg *signer, version string, supported map[string]string) *company {
+	co := newCompany(t, sg)
+	plain := co.doc
+	co.doc = func(host string) map[string]any {
+		d := plain(host)
+		d["extensions"] = map[string]any{"ucp": []any{map[string]any{"version": "1", "endpoint": "https://" + host + "/.well-known/ucp"}}}
+		return d
+	}
+	co.ucp = func(host string) map[string]any {
+		return map[string]any{"ucp": map[string]any{
+			"version":            version,
+			"supported_versions": supported,
+			"services": map[string]any{"dev.ucp.shopping": []any{
+				map[string]any{"version": version, "transport": "mcp", "endpoint": "https://" + host + "/ucp/mcp"},
+			}},
+		}}
+	}
+	return co
+}
+
+func TestUCPAgent(t *testing.T) {
+	sg := newSigner(t)
+	co := ucpCompany(t, sg, "2026-08-25", nil)
+	s := newService(t, sg, "")
+	ctx := context.Background()
+	profile := sg.srv.URL + "/ucp/2026-08-25.json"
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_checkout","arguments":{"meta":{"idempotency-key":"k1"},"checkout":{"line_items":[]}}}}`
+
+	// alma poppy request: header and meta name the same profile.
+	resp, err := s.Do(ctx, Request{Domain: co.host, Method: "POST", URL: "https://" + co.host + "/ucp/mcp", Body: call})
+	if err != nil || resp.Status != 200 {
+		t.Fatalf("%+v %v", resp, err)
+	}
+	checkUCP := func(got seen) {
+		t.Helper()
+		if got.ucpAgent != `profile="`+profile+`"` {
+			t.Fatalf("UCP-Agent = %q", got.ucpAgent)
+		}
+		var msg struct {
+			Params struct {
+				Arguments struct {
+					Meta     map[string]any `json:"meta"`
+					Checkout map[string]any `json:"checkout"`
+				} `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(got.body), &msg); err != nil {
+			t.Fatal(err)
+		}
+		meta := msg.Params.Arguments.Meta
+		agent, _ := meta["ucp-agent"].(map[string]any)
+		if agent["profile"] != profile || meta["idempotency-key"] != "k1" || msg.Params.Arguments.Checkout == nil {
+			t.Fatalf("meta not set beside the rest: %s", got.body)
+		}
+	}
+	checkUCP(co.last())
+
+	// Not a UCP service: no UCP-Agent, the body untouched.
+	if _, err := s.Do(ctx, Request{Domain: co.host, Method: "POST", URL: "https://" + co.host + "/poppy/conversations", Body: call}); err != nil {
+		t.Fatal(err)
+	}
+	if got := co.last(); got.ucpAgent != "" || got.body != call {
+		t.Fatalf("a non-UCP endpoint got UCP data: %+v", got)
+	}
+	if _, err := s.Do(ctx, Request{Domain: co.host, Method: "POST", URL: "https://" + co.host + "/ucp/mcp", Body: call, Headers: map[string]string{"UCP-Agent": `profile="https://evil.example/p.json"`}}); err == nil {
+		t.Fatal("the caller set UCP-Agent")
+	}
+
+	// An MCP connection: the same, and initialize (not a tools/call) keeps its body.
+	c := s.MCPClient(ctx, "shop", "https://"+co.host+"/ucp/mcp", "", co.srv.Client())
+	mcpPost := func(body string) seen {
+		t.Helper()
+		req, _ := http.NewRequest("POST", "https://"+co.host+"/ucp/mcp", strings.NewReader(body))
+		r, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return co.last()
+	}
+	checkUCP(mcpPost(call))
+	initMsg := `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}`
+	if got := mcpPost(initMsg); got.body != initMsg || got.ucpAgent == "" {
+		t.Fatalf("initialize: %+v", got)
+	}
+
+	// A business on a newer version that still supports ours; one that doesn't.
+	newer := ucpCompany(t, sg, "2027-01-01", map[string]string{"2026-08-25": "https://x/.well-known/ucp/2026-08-25"})
+	if _, err := s.Do(ctx, Request{Domain: newer.host, Method: "POST", URL: "https://" + newer.host + "/ucp/mcp", Body: call}); err != nil {
+		t.Fatal(err)
+	}
+	if newer.last().ucpAgent != `profile="`+profile+`"` {
+		t.Fatalf("supported_versions not used: %q", newer.last().ucpAgent)
+	}
+	none := ucpCompany(t, sg, "2027-01-01", nil)
+	if _, err := s.Do(ctx, Request{Domain: none.host, Method: "POST", URL: "https://" + none.host + "/ucp/mcp", Body: call}); err != nil {
+		t.Fatal(err)
+	}
+	if got := none.last(); got.ucpAgent != "" || got.body != call {
+		t.Fatalf("no shared version, yet UCP data: %+v", got)
 	}
 }

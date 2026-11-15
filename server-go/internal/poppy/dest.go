@@ -171,6 +171,7 @@ func (s *Service) loadUCP(ctx context.Context, c *Company) error {
 	}
 	profile := "https://" + strings.ToLower(c.Domain) + "/.well-known/ucp"
 	var eps []string
+	var version string
 	f, err := s.getDoc(ctx, profile, false, docLimit)
 	if err != nil {
 		return fmt.Errorf("poppy: fetching %s: %w", profile, err)
@@ -178,12 +179,15 @@ func (s *Service) loadUCP(ctx context.Context, c *Company) error {
 	if f.status == http.StatusOK {
 		var p struct {
 			UCP struct {
-				Services map[string][]struct {
+				Version           string            `json:"version"`
+				SupportedVersions map[string]string `json:"supported_versions"`
+				Services          map[string][]struct {
 					Endpoint string `json:"endpoint"`
 				} `json:"services"`
 			} `json:"ucp"`
 		}
 		if json.Unmarshal(f.body, &p) == nil {
+			version = selectUCPVersion(p.UCP.Version, p.UCP.SupportedVersions)
 			for _, list := range p.UCP.Services {
 				for _, svc := range list {
 					if b, ok := bareString(svc.Endpoint); ok && !slices.Contains(eps, b) {
@@ -194,7 +198,7 @@ func (s *Service) loadUCP(ctx context.Context, c *Company) error {
 		}
 	}
 	s.mu.Lock()
-	c.ucp, c.ucpReady = eps, true
+	c.ucp, c.ucpVersion, c.ucpReady = eps, version, true
 	s.mu.Unlock()
 	return nil
 }

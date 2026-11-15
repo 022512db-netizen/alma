@@ -48,6 +48,7 @@ var reserved = map[string]bool{
 	"poppy-session": true, "poppy-version": true, "poppy-extensions": true,
 	"authorization": true, "cookie": true, "host": true, "content-length": true,
 	"dpop": true, "signature": true, "signature-input": true, "signature-agent": true,
+	"ucp-agent": true,
 }
 
 // Do sends r with the Session header, handling session_ended and
@@ -144,6 +145,14 @@ func (s *Service) send(ctx context.Context, c *Company, sess session, kind destK
 	cur := *u
 	body := []byte(r.Body)
 	signed := true
+	// A UCP service: the platform profile in UCP-Agent and, for MCP, in meta.
+	profile := ""
+	if kind == protocol {
+		profile = s.ucpProfile(c, u)
+	}
+	if profile != "" {
+		body = withUCPMeta(body, profile)
+	}
 	for hop := 0; ; hop++ {
 		req, err := http.NewRequestWithContext(ctx, method, cur.String(), bytesOrNil(body))
 		if err != nil {
@@ -162,6 +171,9 @@ func (s *Service) send(ctx context.Context, c *Company, sess session, kind destK
 			}
 			req.Header.Set("Poppy-Session", jwt)
 			req.Header.Set("Poppy-Version", sess.version)
+			if profile != "" {
+				req.Header.Set("UCP-Agent", ucpAgentHeader(profile))
+			}
 			if sess.ext != "" {
 				req.Header.Set("Poppy-Extensions", sess.ext)
 			}
