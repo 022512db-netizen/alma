@@ -1,0 +1,127 @@
+// While a turn runs, the
+// state of it floats just above the composer as glass capsules, on the
+// same line as the scroll-to-end button: how long it has been working,
+// and the subagents still out.
+
+import SwiftUI
+
+struct TurnStatusCapsules: View {
+    @Environment(ThreadModel.self) private var model
+    let openSubagents: () -> Void
+
+    /// When the running turn began: the last message you sent.
+    private var startedAt: Date? {
+        model.messages.last(where: { $0.role == .user })?.createdAt
+    }
+
+    private var runningSubagents: Int {
+        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return 0 }
+        return last.parts.filter { SubagentCall.isSubagent($0) && ($0.state == nil || $0.state == "input-streaming" || $0.state == "input-available") }.count
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.isGenerating {
+                HStack(spacing: 7) {
+                    ThinkingOrb(size: 14)
+                    Text("Working")
+                        .font(.footnote.weight(.semibold))
+                    if let startedAt {
+                        TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
+                            Text(Self.elapsed(from: startedAt, to: ctx.date))
+                                .font(.footnote)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.leading, 11)
+                .padding(.trailing, 13)
+                .frame(height: 36)
+                .capsuleChrome()
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+                .accessibilityElement(children: .combine)
+            }
+            if runningSubagents > 0 {
+                Button {
+                    Haptics.selection()
+                    openSubagents()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2")
+                            .font(.footnote.weight(.semibold))
+                        Text("\(runningSubagents)")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 13)
+                    .frame(height: 36)
+                    .capsuleChrome()
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.pressable)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+                .accessibilityLabel("\(runningSubagents) subagents running")
+            }
+        }
+        .foregroundStyle(Theme.Text.primary)
+        .animation(Motion.snappy, value: model.isGenerating)
+        .animation(Motion.snappy, value: runningSubagents)
+    }
+
+    static func elapsed(from start: Date, to now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(start)))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+private extension View {
+    /// The connection note's glass: a light backing so the words stay
+    /// clear of the messages passing under it, lifted off them.
+    func capsuleChrome() -> some View {
+        background(Theme.Surface.background.opacity(0.72), in: Capsule())
+            .floatingChrome(Capsule(), interactive: false)
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+    }
+}
+
+/// A message waiting for the running reply to end, above
+/// the field in the editing and reply banners' frame. Send now steers the
+/// running turn with it instead.
+struct QueuedStrip: View {
+    let text: String
+    let sendNow: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+            Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: sendNow) {
+                Image(systemName: "arrow.up")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Send now")
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Remove from queue")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .padding(.vertical, 6)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 6)
+    }
+}

@@ -477,6 +477,19 @@ struct ChatView: View {
         }
     }
 
+    /// The running turn's capsules (how long it has worked, the subagents
+    /// still out), on the scroll-to-end button's line at the other end
+    /// (see toEndButton for the two homes).
+    @ViewBuilder
+    private func statusRow(inBand: Bool) -> some View {
+        if !personalChat, inBand != Self.composerInBar {
+            TurnStatusCapsules { showSubagents = true }
+                .padding(.leading, 16)
+                .padding(.bottom, inBand ? 0 : 8)
+                .offset(y: inBand ? -(36 + 8) : 0)
+        }
+    }
+
     var body: some View {
         // Found once per render: both halves below need it, and each lookup
         // walks the whole conversation.
@@ -671,6 +684,9 @@ struct ChatView: View {
                 }
                 .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
+                // The end of the conversation clears the turn's capsules
+                // that float over it while a reply runs.
+                .contentMargins(.bottom, model.isGenerating && !personalChat ? 44 : 0, for: .scrollContent)
                 // A tap anywhere in the conversation puts the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
                 // Runs alongside the scroll view's own pan: a pull toward
@@ -875,9 +891,13 @@ struct ChatView: View {
         // Inside the safe area, so above the composer's bar.
         // Aligned to the composer's column, as on the band.
         .overlay(alignment: .bottom) {
-            toEndButton(inBand: false)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .readableColumn()
+            ZStack(alignment: .bottom) {
+                statusRow(inBand: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                toEndButton(inBand: false)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .readableColumn()
         }
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
@@ -888,6 +908,7 @@ struct ChatView: View {
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.
                 .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
+                .overlay(alignment: .topLeading) { statusRow(inBand: true) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }

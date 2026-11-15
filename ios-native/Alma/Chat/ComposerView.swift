@@ -141,6 +141,16 @@ struct ComposerView: View {
                 CompactionStrip(state: compaction)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            ForEach(model.queued) { q in
+                QueuedStrip(text: q.text.isEmpty ? String(localized: "Attachment") : q.text, sendNow: {
+                    Haptics.impact(.light)
+                    Task { await model.sendQueued(q.id) }
+                }, remove: {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { model.unqueue(q.id) }
+                })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             switch trigger {
             case .slash(let query, _):
                 SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.messages.count > 1,
@@ -321,6 +331,26 @@ struct ComposerView: View {
                 }
 
                 if hold == nil && (canSend || (model.isGenerating && !personalChat)) {
+                    if model.isGenerating && canSend && !personalChat && model.editing == nil {
+                        // A tap still steers the running reply; held, the
+                        // message can wait for the reply to end instead.
+                        Menu {
+                            Button { primaryAction() } label: { Label("Send Now", systemImage: "arrow.up") }
+                            Button { queueDraft() } label: { Label("Send After This Reply", systemImage: "clock") }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Theme.Personal.onPrimary)
+                                .frame(width: 36, height: 36)
+                                .background(Theme.Personal.primary, in: Circle())
+                                .contentShape(Circle())
+                        } primaryAction: {
+                            primaryAction()
+                        }
+                        .accessibilityLabel("Send to the running reply")
+                        .accessibilityIdentifier("composerSend")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    } else {
                     Button { primaryAction() } label: {
                         Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                             .font(.system(size: 15, weight: .bold))
@@ -332,7 +362,9 @@ struct ComposerView: View {
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
+                    .accessibilityIdentifier("composerSend")
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    }
                 }
             }
             .padding(8)
@@ -382,6 +414,7 @@ struct ComposerView: View {
             .animation(Motion.snappy, value: tapDictating)
             .animation(Motion.snappy, value: canSend)
             .animation(Motion.snappy, value: model.isGenerating)
+            .animation(Motion.snappy, value: model.queued)
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.bottom, bottomGap)
             .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
@@ -698,6 +731,22 @@ struct ComposerView: View {
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
         tokens = refs
         text = plain
+    }
+
+    /// Long press on Send while a reply runs: the message waits for the
+    /// reply to end, then goes out as a turn of its own.
+    private func queueDraft() {
+        guard canSend else { return }
+        let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
+        let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
+        TextComposition.endComposition()
+        ComposerHistory.alma.add(text, box: model.threadId)
+        text = ""
+        TextComposition.dropUndo()
+        tokens = []
+        attachments = []
+        Haptics.impact(.light)
+        withAnimation(Motion.snappy) { model.enqueue(text: t, files: files) }
     }
 
     /// While a reply streams, an empty field offers Stop; typed text turns

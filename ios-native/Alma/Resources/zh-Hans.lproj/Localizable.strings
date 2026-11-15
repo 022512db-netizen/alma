@@ -996,3 +996,10 @@
 "In 1 Hour" = "1 小时后";
 "This Evening · %@" = "今晚 · %@";
 "Tomorrow Morning · %@" = "明早 · %@";
+
+/* Queued sends and the running turn's capsules */
+"Send Now" = "立即发送";
+"Send After This Reply" = "等这条回复结束再发";
+"Send now" = "立即发送";
+"Remove from queue" = "从队列移除";
+"%lld subagents running" = "%lld 个子代理在运行";

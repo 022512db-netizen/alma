@@ -296,6 +296,7 @@ final class ThreadModel {
         isGenerating = false
         for id in accumulators.keys { finalizeStreaming(id) }
         scheduleCacheSave()
+        drainQueue()
     }
 
     /// A "reply finished" notification for this thread arrived at `at`.
@@ -407,6 +408,8 @@ final class ThreadModel {
         // step (as on the Mac) rather than waiting or racing a second turn.
         // An edit branches the tree, so it is never a steer.
         let steer = isGenerating && replacing == nil
+        // A new turn: whatever held the queue was about the one before.
+        if !steer { holdQueue = false }
         if let optimisticId {
             ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice), into: &messages)
         }
@@ -789,7 +792,55 @@ final class ThreadModel {
 
     func stop() async {
         guard let socket = self.socket else { return }
+        // A reply you stopped is not one to follow up on by itself: what
+        // waits behind it stays until you send it.
+        if !queued.isEmpty { holdQueue = true }
         try? await socket.stopGeneration(threadId: threadId)
+    }
+
+    // MARK: Queue
+
+    /// A message held until the running reply ends (long press on Send).
+    struct QueuedSend: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let files: [(mediaType: String, dataURL: String, filename: String)]
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    }
+
+    /// Messages waiting for the running reply to end, oldest first. Each
+    /// goes out as its own turn once the one before it has finished.
+    private(set) var queued: [QueuedSend] = []
+    /// The reply was stopped by hand: the queue waits for the reader.
+    private var holdQueue = false
+
+    func enqueue(text: String, files: [(mediaType: String, dataURL: String, filename: String)]) {
+        guard isGenerating else {
+            Task { await send(text: text, files: files) }
+            return
+        }
+        queued.append(QueuedSend(text: text, files: files))
+    }
+
+    func unqueue(_ id: UUID) {
+        queued.removeAll { $0.id == id }
+    }
+
+    /// Out of the queue and sent now: into the running reply, if one is.
+    func sendQueued(_ id: UUID) async {
+        guard let q = queued.first(where: { $0.id == id }) else { return }
+        queued.removeAll { $0.id == id }
+        await send(text: q.text, files: q.files)
+    }
+
+    /// The reply finished on its own: the next message in line goes out.
+    private func drainQueue() {
+        if holdQueue {
+            holdQueue = false
+            return
+        }
+        guard let next = queued.first else { return }
+        Task { await sendQueued(next.id) }
     }
 
     // MARK: Events
@@ -841,6 +892,7 @@ final class ThreadModel {
                 for id in accumulators.keys { finalizeStreaming(id) }
                 turnEndTick &+= 1
                 scheduleCacheSave()
+                drainQueue()
             }
         case "message_added":
             guard let m = ChatMessage(e.data) else {
@@ -928,6 +980,8 @@ final class ThreadModel {
         case "generation_error":
             lastError = e.data["error"]?.string
             isGenerating = false
+            // After a failed reply, what waits is the reader's to send.
+            if !queued.isEmpty { holdQueue = true }
         case "generation_completed":
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
             turnEndTick &+= 1
@@ -991,3 +1045,17 @@ final class ThreadModel {
 private extension TimeInterval {
     var secs: String { String(format: "%.2fs", self) }
 }
+
+#if DEBUG
+extension ThreadModel {
+    /// A fixed conversation, mid-turn, with no Mac behind it (DevDesignSurface).
+    func devSeed(thread: ChatThread, messages: [ChatMessage], generating: Bool) {
+        loadTask?.cancel()
+        self.thread = thread
+        self.messages = messages
+        isGenerating = generating
+        loaded = true
+        loadError = nil
+    }
+}
+#endif
