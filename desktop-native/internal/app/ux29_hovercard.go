@@ -39,7 +39,11 @@ func (a *App) ux29Lines(t *api.Thread, now time.Time) []ux29Line {
 	case q > 0:
 		out = append(out, ux29Line{icon: luCircleAlert, text: i18n.T("sidebar.card.question", "Waiting for your answer"), tone: 1})
 	case t.IsGenerating:
-		out = append(out, ux29Line{icon: sbILoader, text: i18n.T("sidebar.card.working", "Working")})
+		txt := i18n.T("sidebar.card.working", "Working")
+		if at, ok := ux50Since[t.ID]; ok {
+			txt = i18n.T("activity.focus.workingForDuration", "Working for {{duration}}", "duration", fmtElapsed(int64(now.Sub(at)/time.Second)))
+		}
+		out = append(out, ux29Line{icon: sbILoader, text: txt})
 	case a.ux26Failed(t.ID):
 		out = append(out, ux29Line{icon: luCircleAlert, text: i18n.T("sidebar.card.failed", "The last turn failed"), tone: 2})
 	}
@@ -79,6 +83,9 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 		tip.MaxWidth(320).Padding(8, 10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.12))
 		tip.Children(func() {
+			if at, ok := ux50Since[t.ID]; ok && t.IsGenerating {
+				c.After(time.Second - time.Since(at)%time.Second) // the clock ticks while the card shows
+			}
 			ui.Column(c).Gap(6).Children(func() {
 				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.PopoverForeground).MaxLines(3).Ellipsis("…")
 				if len(lines) == 0 {
@@ -107,3 +114,11 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 		})
 	})
 }
+
+// ---- ux50: how long a thread has been working ----
+//
+// T3Code's sidebar row says how long a working thread has been at it. The
+// hover card's Working now reads "Working for 1m 05s", ticking while it
+// shows, from when this window saw the turn start.
+
+var ux50Since = map[string]time.Time{}

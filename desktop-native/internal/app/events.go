@@ -50,6 +50,9 @@ func (a *App) handleEvent(ev api.Event) {
 		was := a.generating[d.ID]
 		if d.IsGenerating {
 			a.generating[d.ID] = true
+			if !was {
+				ux50Since[d.ID] = time.Now() // ux50: the hover card's Working for
+			}
 			a.ux26Clear(d.ID) // ux26_failbadge.go
 			if ts := a.states[d.ID]; ts != nil {
 				ts.lastError = ""
@@ -61,6 +64,7 @@ func (a *App) handleEvent(ev api.Event) {
 			}
 		} else {
 			delete(a.generating, d.ID)
+			delete(ux50Since, d.ID)
 			// A real turn transition (postmortem/012): never on a reset sync.
 			if was && d.Reason != "reset" {
 				a.onTurnFinished(d.ID)
