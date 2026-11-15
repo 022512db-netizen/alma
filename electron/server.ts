@@ -7832,6 +7832,8 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/github/pr/merge', this.mergeWorkspacePR.bind(this));
         this.app.post('/api/workspaces/:id/github/pr/close', this.closeWorkspacePR.bind(this));
         this.app.get('/api/workspaces/:id/github/pr/refresh', this.refreshWorkspacePRStatus.bind(this));
+        this.app.get('/api/workspaces/:id/github/pr/:number', this.getWorkspacePRByNumber.bind(this));
+        this.app.post('/api/workspaces/:id/github/pr/:number/checkout', this.checkoutWorkspacePR.bind(this));
         this.app.get('/api/workspaces/:id/github/ci-logs', this.getCILogs.bind(this));
 
         // Git rebase and conflict resolution routes
@@ -34347,6 +34349,102 @@ Never:
         } catch (error: any) {
             console.error('Error getting GitHub status:', error);
             res.status(500).json({ error: error.message || 'Failed to get GitHub status' });
+        }
+    }
+
+    // A PR of the project by number (the Check out pull request dialog).
+    private async getWorkspacePRByNumber(req: express.Request, res: express.Response) {
+        try {
+            const workspace = databaseService.getWorkspaceById(req.params.id);
+            if (!workspace || !/^\d+$/.test(req.params.number)) {
+                return res.status(404).json({ error: 'Not found' });
+            }
+            res.json(await githubService.getPRStatus(workspace.path, Number(req.params.number)));
+        } catch (error: any) {
+            res.status(404).json({ error: error.message || 'Pull request not found' });
+        }
+    }
+
+    // Check out a PR: mode "local" in the project itself, "worktree" in a
+    // new worktree on the PR's branch (or the worktree already on it).
+    // Answers the workspace to start the chat in.
+    private async checkoutWorkspacePR(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const n = Number(req.params.number);
+            const mode = req.body?.mode === 'local' ? 'local' : 'worktree';
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace || !/^\d+$/.test(req.params.number)) {
+                return res.status(404).json({ error: 'Not found' });
+            }
+            const pr = await githubService.getPRStatus(workspace.path, n);
+            const prFields = {
+                prNumber: pr.number,
+                prUrl: pr.url,
+                prState: pr.state,
+                prBaseBranch: pr.baseRefName,
+            };
+            if (mode === 'local') {
+                await githubService.checkoutPR(workspace.path, n);
+                return res.json({ workspaceId: id });
+            }
+            const existing = databaseService
+                .getAllWorkspaces({ includeWorktrees: true })
+                .find(
+                    (w: any) =>
+                        w.isWorktree &&
+                        w.parentWorkspaceId === id &&
+                        (w.prNumber === n || w.worktreeBranch === pr.headRefName) &&
+                        fs.existsSync(w.path)
+                );
+            if (existing) {
+                return res.json({ workspaceId: existing.id });
+            }
+            let target = path.join(path.dirname(workspace.path), `${path.basename(workspace.path)}-pr-${n}`);
+            for (let i = 2; fs.existsSync(target); i++) {
+                target = path.join(path.dirname(workspace.path), `${path.basename(workspace.path)}-pr-${n}-${i}`);
+            }
+            await gitService.createDetachedWorktree(workspace.path, target);
+            try {
+                await githubService.checkoutPR(target, n);
+            } catch (error: any) {
+                await gitService.deleteWorktree(workspace.path, target, true).catch(() => {});
+                // The branch is already checked out in a worktree of its own:
+                // work there.
+                const used = /already used by worktree at '([^']+)'/.exec(String(error?.message ?? ''))?.[1];
+                if (!used || !fs.existsSync(used)) {
+                    throw error;
+                }
+                target = used;
+            }
+            const known = databaseService
+                .getAllWorkspaces({ includeWorktrees: true, includeHiddenTemporary: true })
+                .find((w: any) => path.resolve(w.path) === path.resolve(target));
+            if (known) {
+                if (known.isWorktree && !known.prNumber) {
+                    databaseService.updateWorkspace(known.id, prFields);
+                }
+                return res.json({ workspaceId: known.id });
+            }
+            const now = new Date().toISOString();
+            const newWorkspace = databaseService.createWorkspace({
+                path: target,
+                name: `${workspace.name} (${pr.headRefName})`,
+                isTemporary: false,
+                showInList: true,
+                isWorktree: true,
+                parentWorkspaceId: id,
+                worktreeBranch: pr.headRefName,
+                createdAt: now,
+                updatedAt: now,
+            });
+            databaseService.updateWorkspace(newWorkspace.id, prFields);
+            this.broadcastThreadSync('workspace_created', databaseService.getWorkspaceById(newWorkspace.id) ?? newWorkspace);
+            worktrunkService.runDependencySetup(target).catch(() => {});
+            res.json({ workspaceId: newWorkspace.id });
+        } catch (error: any) {
+            console.error('Error checking out PR:', error);
+            res.status(500).json({ error: error.message || 'Failed to check out the pull request' });
         }
     }
 

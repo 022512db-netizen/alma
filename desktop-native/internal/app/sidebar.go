@@ -75,6 +75,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		a.ux28Pill(c, p)       // ux28_snooze.go: Snoozed N
 		a.ux38Pill(c, p)       // ux38_archive.go: Archived N
 		a.ux49Dialog(c, p)     // ux49_custom_snooze.go: Snooze until
+		a.ux54Dialog(c, p)     // ux54_pr_checkout.go: Check out pull request
 		a.ux42Filter(c, p)     // ux42_scope_picker.go: filter by project
 		if a.sidebarMode == "project" {
 			a.sbmoProjUpdateBadge(c, p) // ProjectSidebar's rounded-full Update Badge

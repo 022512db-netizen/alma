@@ -4396,6 +4396,18 @@
         "close": "关闭",
         "maybeLater": "稍后再说"
     },
+    "prCheckout": {
+        "title": "检出拉取请求",
+        "placeholder": "PR 链接或 #42",
+        "looking": "正在查找 #{{number}}…",
+        "notFound": "这个项目里没有 #{{number}} 拉取请求",
+        "local": "本地",
+        "worktree": "工作树",
+        "open": "开放",
+        "merged": "已合并",
+        "closed": "已关闭",
+        "noProject": "请先打开一个项目里的对话"
+    },
     "artifactsUi": {
         "resizeColumn": "拖动调整宽度，双击恢复自动宽度",
         "railPin": "固定工具栏",

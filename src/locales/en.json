@@ -4400,6 +4400,18 @@
         "close": "Close",
         "maybeLater": "Maybe later"
     },
+    "prCheckout": {
+        "title": "Check out pull request",
+        "placeholder": "PR URL or #42",
+        "looking": "Looking up #{{number}}…",
+        "notFound": "No pull request #{{number}} in this project",
+        "local": "Local",
+        "worktree": "Worktree",
+        "open": "Open",
+        "merged": "Merged",
+        "closed": "Closed",
+        "noProject": "Open a chat in a project first"
+    },
     "artifactsUi": {
         "resizeColumn": "Drag to resize, double-click to fit",
         "railPin": "Keep toolbar open",

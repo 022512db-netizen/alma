@@ -210,6 +210,11 @@ export async function getPRForBranch(cwd: string, branch: string): Promise<PRInf
     }
 }
 
+// Check out a PR's branch in cwd (gh pr checkout), forks included.
+export async function checkoutPR(cwd: string, prNumber: number): Promise<void> {
+    await runGh(cwd, ['pr', 'checkout', prNumber.toString()]);
+}
+
 // Get PR status by number
 export async function getPRStatus(cwd: string, prNumber: number): Promise<PRInfo> {
     const output = await runGh(cwd, [

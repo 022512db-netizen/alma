@@ -4244,6 +4244,18 @@
         "close": "閉じる",
         "maybeLater": "あとで"
     },
+    "prCheckout": {
+        "title": "プルリクエストをチェックアウト",
+        "placeholder": "PR の URL または #42",
+        "looking": "#{{number}} を検索中…",
+        "notFound": "このプロジェクトに #{{number}} のプルリクエストはありません",
+        "local": "ローカル",
+        "worktree": "ワークツリー",
+        "open": "オープン",
+        "merged": "マージ済み",
+        "closed": "クローズ",
+        "noProject": "先にプロジェクト内のチャットを開いてください"
+    },
     "artifactsUi": {
         "resizeColumn": "ドラッグで幅を調整、ダブルクリックで自動幅に戻す",
         "railPin": "ツールバーを固定",

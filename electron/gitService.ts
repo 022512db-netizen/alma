@@ -1073,6 +1073,13 @@ export async function createWorktree(
     };
 }
 
+// Create a worktree at HEAD with no branch of its own (a PR checkout
+// then puts its branch there).
+export async function createDetachedWorktree(workspacePath: string, targetPath: string): Promise<string> {
+    await runGit(workspacePath, ['worktree', 'add', '--detach', targetPath]);
+    return targetPath;
+}
+
 // Delete a worktree
 export async function deleteWorktree(workspacePath: string, worktreePath: string, force: boolean = false): Promise<void> {
     const args = ['worktree', 'remove'];

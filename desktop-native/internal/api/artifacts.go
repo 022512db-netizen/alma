@@ -736,3 +736,22 @@ func (c *Client) ArtCILogs(ctx context.Context, id string) (logs, filePath strin
 func (c *Client) ArtWorktreeCleanup(ctx context.Context, id, action string) error {
 	return c.do(ctx, http.MethodPost, artWS(id)+"/worktree/cleanup", map[string]any{"action": action}, nil)
 }
+
+// ArtPRByNumber looks up the project's PR number n (ux54).
+func (c *Client) ArtPRByNumber(ctx context.Context, id string, n int) (*ArtPRInfo, error) {
+	var out ArtPRInfo
+	if err := c.do(ctx, http.MethodGet, artWS(id)+"/github/pr/"+strconv.Itoa(n), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ArtCheckoutPR checks PR n out, in a new worktree ("worktree") or the
+// project's own checkout ("local"), and returns the workspace to chat in.
+func (c *Client) ArtCheckoutPR(ctx context.Context, id string, n int, mode string) (string, error) {
+	var out struct {
+		WorkspaceID string `json:"workspaceId"`
+	}
+	err := c.do(ctx, http.MethodPost, artWS(id)+"/github/pr/"+strconv.Itoa(n)+"/checkout", map[string]any{"mode": mode}, &out)
+	return out.WorkspaceID, err
+}
