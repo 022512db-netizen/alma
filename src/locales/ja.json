@@ -3163,10 +3163,17 @@
         "soundEffects": "サウンドエフェクト",
         "hideExternalChats": "外部チャットを非表示",
         "showExternalChats": "外部チャットを表示",
+        "archive": {
+            "done": "アーカイブしました",
+            "banner": "アーカイブ済み",
+            "unarchive": "アーカイブを解除",
+            "shelf": "アーカイブ済み"
+        },
         "contextMenu": {
             "rename": "名前を変更",
             "regenerateTitle": "タイトルを再生成",
             "copyId": "スレッド ID をコピー",
+            "archive": "アーカイブ",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",

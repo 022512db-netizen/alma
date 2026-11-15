@@ -248,6 +248,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if !gtd && !sbIsCron(t) && !a.generating[t.ID] {
+				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
+					a.ux38Archive(t.ID)
+					close()
+				}
+			}
 			del := sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0)
 			a.ux20MenuItemFocus(del, "del", &first)
 			if del.Clicked() && open {

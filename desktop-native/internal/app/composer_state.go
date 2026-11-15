@@ -722,6 +722,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 		return true
 	}
 	a.ux21OwnMove() // the thread goes to the top of the sidebar (ux21_shift.go)
+	a.ux38Revive(key)
 	if a.client == nil || a.socket == nil {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return false

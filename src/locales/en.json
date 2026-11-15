@@ -3274,10 +3274,17 @@
         "settings": "Settings",
         "gallery": "Gallery",
         "soundEffects": "Sound Effects",
+        "archive": {
+            "done": "Archived",
+            "banner": "Archived",
+            "unarchive": "Unarchive",
+            "shelf": "Archived"
+        },
         "contextMenu": {
             "rename": "Rename",
             "regenerateTitle": "Regenerate title",
             "copyId": "Copy thread ID",
+            "archive": "Archive",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",

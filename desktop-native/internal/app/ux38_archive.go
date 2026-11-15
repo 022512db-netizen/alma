@@ -1,0 +1,187 @@
+package app
+
+// T3Code's Archive thread (threadActionMenu, ArchivedThreadsPanel): a
+// thread kept but out of the way. In Alma only GTD mode had an Archived
+// status; Chats and Projects had Delete or nothing. Now:
+//
+//   - the thread menu has Archive (not while it runs), the toast has Undo;
+//     the palette archives the open thread;
+//   - an archived thread is gone from Chats and Projects (GTD keeps
+//     showing it under Archived, since it is the same status); the
+//     footer's Archived pill lists them, each opened by a click or brought
+//     back by Unarchive;
+//   - an archived thread that is opened says so in a banner with
+//     Unarchive, and a message sent in it brings it back.
+//
+// The status is metadata.gtdStatus = "archived", so GTD mode and every
+// device read the same thing; Unarchive restores the status it had.
+
+import (
+	"encoding/json"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// ux38Shelf is the Archived pill's popover.
+var ux38Shelf struct {
+	open bool
+	pres presence
+}
+
+func init() {
+	palHooks["action:archive-thread"] = func(a *App) { a.ux38Archive(a.current) }
+	paletteActions = append(paletteActions,
+		paletteActionItem{id: "action:archive-thread", labelKey: "sidebar.contextMenu.archive", label: "Archive",
+			keywords: []string{"archive", "hide", "shelve", "put away"}, icon: sbIArchive, needsThread: true})
+}
+
+// ux38Archived reports whether t is archived.
+func ux38Archived(t *api.Thread) bool { return sbThreadMeta(t).GtdStatus == "archived" }
+
+// ux38Hides reports whether the sidebar's mode leaves archived threads out.
+func (a *App) ux38Hides() bool { return a.sidebarMode != "gtd" }
+
+// ux38Archive archives id.
+func (a *App) ux38Archive(id string) {
+	t := a.threadByID(id)
+	if t == nil || ux38Archived(t) || a.generating[id] {
+		return
+	}
+	prev := sbThreadMeta(t).GtdStatus
+	a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": prev})
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.done", "Archived"), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = func() { a.ux38Unarchive(id) }
+}
+
+// ux38Unarchive puts id back under the status it had.
+func (a *App) ux38Unarchive(id string) {
+	t := a.threadByID(id)
+	if t == nil || !ux38Archived(t) {
+		return
+	}
+	to := "inbox"
+	var m struct {
+		From string `json:"archivedFrom"`
+	}
+	if raw := t.Metadata; len(raw) > 0 {
+		_ = json.Unmarshal(raw, &m)
+	}
+	if m.From != "" && m.From != "archived" {
+		to = m.From
+	}
+	a.sbPatchMeta(id, map[string]any{"gtdStatus": to, "archivedFrom": nil})
+}
+
+// ux38Revive is a message sent in an archived thread: it comes back.
+func (a *App) ux38Revive(id string) {
+	if t := a.threadByID(id); t != nil && ux38Archived(t) {
+		a.ux38Unarchive(id)
+	}
+}
+
+// ux38List is the archived threads, newest first (a.threads' order).
+func (a *App) ux38List() []*api.Thread {
+	var out []*api.Thread
+	for i := range a.threads {
+		if t := &a.threads[i]; !hiddenFromThreadList(*t) && ux38Archived(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ux38Banner is the open archived thread's banner.
+func (a *App) ux38Banner(c *ui.Context, p *theme.Palette, id string) {
+	t := a.threadByID(id)
+	if t == nil || !ux38Archived(t) {
+		return
+	}
+	cvBanner(c, p, "cvb-archived", sbIArchive, func() {
+		ui.Text(c, i18n.T("sidebar.archive.banner", "Archived")).
+			FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if cvBannerAction(c, p, "cvb-unarchive", i18n.T("sidebar.archive.unarchive", "Unarchive")) {
+			a.ux38Unarchive(id)
+		}
+	})
+}
+
+// ux38Pill is the footer's Archived N, in Chats and Projects.
+func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
+	sh := &ux38Shelf
+	var list []*api.Thread
+	if a.ux38Hides() {
+		list = a.ux38List()
+	}
+	if len(list) == 0 {
+		sh.open = false
+		return
+	}
+	label := i18n.T("sidebar.archive.shelf", "Archived") + " " + itoa(len(list))
+	ui.Box(c).Width(4.875).Shrink(0)
+	b := ui.ButtonBase(c.Key("ux38-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
+	a.sbmoPillLook(c, p, b, sbIArchive, label)
+	if b.Clicked() {
+		sh.open = !sh.open
+	}
+	if !sh.pres.shown(sh.open) {
+		return
+	}
+	keep := true
+	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
+		menuPanel(panel, p, 260).MaxHeight(360)
+		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
+		v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
+		sc := .95 + .05*v
+		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
+		if !sh.open {
+			panel.IgnoreInput(true)
+		}
+		panel.Children(func() {
+			ui.Scroll(c.Key("ux38-list")).Grow(1).Shrink(1).Children(func() {
+				for _, t := range list {
+					a.ux38Row(c, p, t)
+				}
+			})
+		})
+	})
+	if !keep {
+		sh.open = false
+	}
+}
+
+// ux38Row is one archived thread in the pill's list.
+func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	id := t.ID
+	title := sbTitle(t)
+	r := ui.ButtonBase(c.Key("ar-"+id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	hov := r.Hovered()
+	if hov || r.FocusVisible() {
+		r.Background(p.Muted)
+	}
+	back := false
+	r.Children(func() {
+		ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
+		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
+		w := ui.ButtonBase(c.Key("unarchive")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
+		if w.Hovered() {
+			w.Background(p.Foreground.Alpha(0.08))
+		}
+		w.Opacity(boolf(hov || w.FocusVisible()))
+		w.Children(func() {
+			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+		})
+		back = w.Clicked()
+	})
+	switch {
+	case back:
+		a.ux38Unarchive(id)
+	case r.Clicked():
+		ux38Shelf.open = false
+		a.navigate(id)
+	}
+}

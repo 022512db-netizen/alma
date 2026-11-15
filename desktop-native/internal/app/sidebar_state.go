@@ -105,7 +105,8 @@ type sbVisKey struct {
 	ptr unsafe.Pointer
 	n   int
 	ver int
-	g   int // the ghosts' version
+	g   int  // the ghosts' version
+	arc bool // ux38: archived threads left out
 }
 
 type sbProjKey struct {
@@ -163,7 +164,7 @@ func (a *App) sbInit() {
 func (a *App) sbTouch() { a.sb.ver++ }
 
 func (a *App) sbVisKeyNow() sbVisKey {
-	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver}
+	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides()}
 	if len(a.threads) > 0 {
 		k.ptr = unsafe.Pointer(&a.threads[0])
 	}
@@ -181,9 +182,10 @@ func (a *App) sbVisible() []int {
 	out := a.sb.vis[:0]
 	now := time.Now()
 	a.ux28Scan(now)
+	arc := a.ux38Hides()
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) {
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) {
 			continue
 		}
 		out = append(out, i)

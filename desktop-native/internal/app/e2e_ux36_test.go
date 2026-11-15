@@ -92,6 +92,42 @@ func TestE2EUx36MarkUnread(t *testing.T) {
 		t.Fatalf("clip %q", clip)
 	}
 
+	// ux38: Archive takes it out of the list; the pill brings it back.
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if err := tt.Click("Archive"); err != nil {
+		t.Fatal(err)
+	}
+	p.until(t, "archived on server", 10*time.Second, tt, func() bool {
+		th, err := c.Thread(ctx, other.ID)
+		return err == nil && sbThreadMeta(&th.Thread).GtdStatus == "archived"
+	})
+	tt.Advance(time.Second) // the row's exit runs on the frame clock
+	pjSettle(p, t, tt, 200*time.Millisecond)
+	if _, ok := tt.Find("Later reading"); ok {
+		t.Fatal("the archived row is still in the list")
+	}
+	if err := tt.Click("Archived 1"); err != nil {
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	shot(t, tt, "ux38-1-shelf")
+	if err := tt.Click("Later reading"); err != nil {
+		t.Fatal(err)
+	}
+	p.until(t, "open archived", 10*time.Second, tt, func() bool { return a.current == other.ID })
+	pjSettle(p, t, tt, 500*time.Millisecond)
+	shot(t, tt, "ux38-2-banner")
+	if err := tt.Click("Unarchive"); err != nil {
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if ux38Archived(a.threadByID(other.ID)) {
+		t.Fatal("still archived")
+	}
+	a.navigate(open.ID)
+	p.until(t, "back to open", 10*time.Second, tt, func() bool { return a.current == open.ID })
+
 	palHooks["action:mark-unread"](a)
 	pjSettle(p, t, tt, 300*time.Millisecond)
 	if !a.unread[open.ID] || ux36Held != open.ID {
