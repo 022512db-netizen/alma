@@ -230,6 +230,17 @@
         "resumeAt": "Resume at {{time}}",
         "resumesAt": "Resumes at {{time}}",
         "cancelResume": "Don’t resume",
+        "sideChat": {
+            "label": "Side chat",
+            "title": "Side chat · {{title}}",
+            "bringBack": "Bring back",
+            "broughtBack": "Side chat brought back",
+            "broughtBackDesc": "The main thread gets it with your next message there.",
+            "refLabel": "Side chat: {{question}}",
+            "noNesting": "Side chats cannot start side chats.",
+            "needsMessage": "Side chats start after the first message.",
+            "commandDescription": "Ask a side question with this thread's context, apart from it"
+        },
         "stash": {
             "title": "Stash",
             "close": "Close stash",
@@ -1902,6 +1913,10 @@
             "regenerateTitle": {
                 "label": "Regenerate Title",
                 "description": "Name the open thread again from its conversation as it stands now"
+            },
+            "sideChat": {
+                "label": "Side Chat",
+                "description": "Ask a side question with the open thread's context, in a pane beside it"
             },
             "settleThread": {
                 "label": "Mark Done and Next",

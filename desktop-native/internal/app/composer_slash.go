@@ -130,6 +130,11 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		if search == "" || strings.Contains("compact", lower) || strings.Contains(strings.ToLower(desc), lower) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "compact", name: "compact", label: "/compact", desc: desc})
 		}
+		// ux34_side_chat.go: not in a side chat, which cannot start one
+		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this thread's context, apart from it"); ux34Of(key) == nil &&
+			(search == "" || strings.Contains("side", lower) || strings.Contains(strings.ToLower(sd), lower)) {
+			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
+		}
 	}
 	s.items = a.tkSlashItems(s.items, key, search, lower)
 	skStart := len(s.items)

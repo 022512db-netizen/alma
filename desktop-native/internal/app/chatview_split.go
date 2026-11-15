@@ -1078,16 +1078,18 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail 
 		ui.Row(c).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, pr, 0, 9.75).Children(func() {
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+			a.ux34Header(c, p, id) // ux34_side_chat.go: Bring back
 			label := i18n.T("chat.splitPane.close", "Close split")
 			x := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
 			if x.build(c, p, luX, label).Clicked() {
-				a.cvSplitClose(id)
+				a.ux34Close(id) // a side chat nobody wrote in goes too
 			}
 		})
 		// The pane's list keeps the same top inset as the routed one.
 		ui.Column(c).Grow(1).MinHeight(0).Padding(cvSplitLift, 0, 0, 0).Children(func() {
 			routed := a.current
 			a.cvSplitSwap(pc, id)
+			a.ux34Pane(ts) // ux34_side_chat.go: a /side question goes once loaded
 			body(ts)
 			moved := a.current // a build that navigated (openThread) wins
 			a.cvSplitSwap(pc, routed)

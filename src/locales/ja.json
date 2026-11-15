@@ -230,6 +230,17 @@
         "resumeAt": "{{time}} に再開",
         "resumesAt": "{{time}} に再開します",
         "cancelResume": "再開しない",
+        "sideChat": {
+            "label": "サイドチャット",
+            "title": "サイドチャット · {{title}}",
+            "bringBack": "持ち帰る",
+            "broughtBack": "サイドチャットを持ち帰りました",
+            "broughtBackDesc": "メインのスレッドには次のメッセージと一緒に渡されます。",
+            "refLabel": "サイドチャット: {{question}}",
+            "noNesting": "サイドチャットから別のサイドチャットは開けません。",
+            "needsMessage": "最初のメッセージの後にサイドチャットを開けます。",
+            "commandDescription": "このスレッドの文脈のまま、別に質問します"
+        },
         "stash": {
             "title": "一時保存",
             "close": "一時保存を閉じる",
@@ -1797,6 +1808,10 @@
             "regenerateTitle": {
                 "label": "タイトルを再生成",
                 "description": "開いているスレッドに、今の会話から名前を付け直す"
+            },
+            "sideChat": {
+                "label": "サイドチャット",
+                "description": "開いているスレッドの文脈のまま、隣のペインで別に質問します"
             },
             "settleThread": {
                 "label": "完了にして次へ",

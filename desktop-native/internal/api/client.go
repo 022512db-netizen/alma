@@ -175,8 +175,17 @@ func (c *Client) DeleteMessage(ctx context.Context, id string) error {
 
 // BranchThread copies a thread up to targetMessageID into a new thread.
 func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID string) (*ThreadWithMessages, error) {
+	return c.BranchThreadTitled(ctx, sourceID, targetMessageID, "")
+}
+
+// BranchThreadTitled is BranchThread with the new thread's title ("" lets
+// the server name it).
+func (c *Client) BranchThreadTitled(ctx context.Context, sourceID, targetMessageID, title string) (*ThreadWithMessages, error) {
 	var out ThreadWithMessages
 	body := map[string]any{"targetMessageId": targetMessageID}
+	if title != "" {
+		body["title"] = title
+	}
 	if err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(sourceID)+"/branch", body, &out); err != nil {
 		return nil, err
 	}

@@ -726,6 +726,10 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return false
 	}
+	if q, ok := ux34SideCommand(text); ok && key != "" {
+		a.ux34Open(key, q) // ux34_side_chat.go
+		return true
+	}
 	atts := a.cmpTakeReadyAtts(key, false)
 	if strings.TrimSpace(strings.ToLower(text)) == "/compact" {
 		if key == "" {

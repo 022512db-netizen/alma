@@ -230,6 +230,17 @@
         "resumeAt": "{{time}} 自动继续",
         "resumesAt": "将于 {{time}} 继续",
         "cancelResume": "取消自动继续",
+        "sideChat": {
+            "label": "旁聊",
+            "title": "旁聊 · {{title}}",
+            "bringBack": "带回",
+            "broughtBack": "旁聊已带回",
+            "broughtBackDesc": "主对话会在你下一条消息时一并收到。",
+            "refLabel": "旁聊：{{question}}",
+            "noNesting": "旁聊里不能再开旁聊。",
+            "needsMessage": "发出第一条消息后才能开旁聊。",
+            "commandDescription": "带着当前对话的上下文另问一句，不打扰主对话"
+        },
         "stash": {
             "title": "暂存",
             "close": "收起暂存",
@@ -1900,6 +1911,10 @@
             "regenerateTitle": {
                 "label": "重新生成标题",
                 "description": "按当前对话内容重新为打开的会话命名"
+            },
+            "sideChat": {
+                "label": "旁聊",
+                "description": "带着当前对话的上下文，在旁边的窗格里另问一句"
             },
             "settleThread": {
                 "label": "标记完成并前往下一个对话",

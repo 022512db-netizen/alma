@@ -14184,8 +14184,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const anchorMessage = sourceThread.messages[targetIndex];
             const branchTitle = title || this.buildBranchTitle(sourceThread, anchorMessage);
 
-            // Create new thread
-            const newThread = databaseService.createThread(branchTitle, sourceThread.model || undefined);
+            // Create new thread. A branch keeps its source's project (a coding
+            // thread's branch still works in that folder) and names its source
+            // as its parent, so the agent can read back what came after.
+            const newThread = databaseService.createThread(
+                branchTitle,
+                sourceThread.model || undefined,
+                sourceThread.workspaceId || undefined,
+                undefined,
+                sourceThreadId,
+            );
 
             // Copy messages up to and including target message
             const messagesToCopy = sourceThread.messages.slice(0, targetIndex + 1);
