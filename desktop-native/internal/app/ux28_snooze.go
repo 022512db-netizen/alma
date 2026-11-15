@@ -340,6 +340,10 @@ func (a *App) ux28SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs fun
 			close()
 		}
 	}
+	if fs(sbMenuItem(c, p, "sz-custom", nil, p.Foreground, i18n.T("sidebar.snooze.custom", "Custom…"), p.Foreground, nil)).Clicked() {
+		a.ux49Open(t.ID) // ux49_custom_snooze.go
+		close()
+	}
 }
 
 // ux28RowButton is the row's hover Snooze button, beside Delete, as
