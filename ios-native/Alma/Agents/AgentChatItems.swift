@@ -990,3 +990,90 @@ private struct AgentJobDetail: View {
         .padding(.top, 2)
     }
 }
+
+/// Where a finished turn ends: its last reply's id, all its replies'
+/// text, and how long it worked. The desktop's ux58Ends.
+struct AgentTurnEnd: Equatable {
+    var text: String
+    var worked: TimeInterval
+    var at: Date?
+
+    /// Each finished turn, keyed by its last reply. A turn starts at a
+    /// message the user sent (not one queued mid-turn); while the agent
+    /// works, the last turn isn't finished.
+    static func ends(_ items: [HerdrChatItem], working: Bool) -> [String: AgentTurnEnd] {
+        var out: [String: AgentTurnEnd] = [:]
+        var start: Date?
+        var texts: [String] = []
+        var lastID: String?
+        var lastTime: Date?
+        func close() {
+            if let id = lastID, !texts.isEmpty {
+                let worked = start.flatMap { s in lastTime.map { $0.timeIntervalSince(s) } } ?? 0
+                out[id] = AgentTurnEnd(text: texts.joined(separator: "\n\n"), worked: max(0, worked), at: lastTime)
+            }
+            texts = []; lastID = nil; lastTime = nil
+        }
+        for item in items {
+            if item.kind == .user, !item.queued {
+                close()
+                start = item.time
+                continue
+            }
+            if let t = item.time { lastTime = t }
+            if item.kind == .assistant, let text = item.text, !text.isEmpty {
+                texts.append(text)
+                lastID = item.id
+            }
+        }
+        if !working { close() }
+        return out
+    }
+}
+
+/// The quiet line under a finished turn: how long it worked, when it
+/// ended, and Copy for the whole reply.
+struct AgentTurnFooter: View {
+    let end: AgentTurnEnd
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if end.worked >= 10 {
+                Label {
+                    Text("Worked for \(Self.duration(end.worked))")
+                } icon: {
+                    Image(systemName: "waveform.path.ecg")
+                }
+                .labelStyle(.titleAndIcon)
+            }
+            if let at = end.at {
+                Text(at, format: .dateTime.hour().minute())
+            }
+            Button {
+                UIPasteboard.general.string = end.text
+                Haptics.impact(.light)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .foregroundStyle(copied ? Color.green : Theme.Text.tertiary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(copied ? "Copied" : "Copy")
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.Text.tertiary)
+        .padding(.top, -6)
+    }
+
+    static func duration(_ t: TimeInterval) -> String {
+        let s = Int(t.rounded())
+        if s >= 3600 { return "\(s / 3600)h \(String(format: "%02d", s / 60 % 60))m" }
+        if s >= 60 { return "\(s / 60)m \(String(format: "%02d", s % 60))s" }
+        return "\(s)s"
+    }
+}

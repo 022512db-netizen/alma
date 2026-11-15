@@ -9,6 +9,7 @@ import SwiftUI
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
+    @State private var started = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -16,7 +17,10 @@ struct DevHerdrSurface: View {
                 .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
         }
         .onAppear {
-            guard app.agents == nil else { return }
+            // A pairing left in the simulator's keychain starts the real
+            // model first; the stand-in Mac replaces it.
+            guard !started else { return }
+            started = true
             let env = ProcessInfo.processInfo.environment
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
@@ -87,6 +91,8 @@ enum DevHerdrFixture {
         [
             "start": 0, "end": 4000,
             "items": [
+                ["id": "c0", "kind": "user", "time": iso(900), "text": "Raise the deployment target to iOS 17."],
+                ["id": "c0r", "kind": "assistant", "time": iso(780), "text": "Raised the deployment target to 17 in `project.yml` and dropped the iOS 16 availability checks it made dead."],
                 ["id": "c1", "kind": "user", "time": iso(300), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
                 ["id": "c2", "kind": "tool", "time": iso(280), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "gh run view --log-failed | tail -40", "description": "Read the failed run"], "result": "ld: framework 'SQLite' not found for architecture arm64"]],
                 ["id": "c3", "kind": "tool", "time": iso(260), "tool": ["id": "k2", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml"], "result": "…"]],

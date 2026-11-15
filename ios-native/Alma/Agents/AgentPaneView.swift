@@ -717,6 +717,7 @@ private struct AgentChatView: View {
 
     private var transcript: some View {
         let split = min(model.olderCount, model.items.count)
+        let ends = AgentTurnEnd.ends(Array(model.items), working: showsWorking || pane.agentStatus == .blocked)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -730,6 +731,7 @@ private struct AgentChatView: View {
                         }
                         ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
                             AgentChatGroupView(group: group).id(group.id)
+                            if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
                     }
@@ -737,6 +739,7 @@ private struct AgentChatView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
                             AgentChatGroupView(group: group).id(group.id)
+                            if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
                     }

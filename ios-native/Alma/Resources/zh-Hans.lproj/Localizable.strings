@@ -1003,3 +1003,6 @@
 "Send now" = "立即发送";
 "Remove from queue" = "从队列移除";
 "%lld subagents running" = "%lld 个子代理在运行";
+
+"Worked for %@" = "用时 %@";
+"Copied" = "已复制";
