@@ -48,6 +48,14 @@ targets:
     platform: iOS
     sources:
       - path: Alma
+        excludes:
+          - Resources/AppIcon.icon
+      # The Liquid Glass app icon (Icon Composer): iOS 26+ draws it, layered,
+      # in every home-screen style (Clear makes the tile see-through glass);
+      # older iOS falls back to Assets.xcassets/AppIcon.appiconset.
+      - path: Alma/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
       - path: Shared
       # Alma's animated character (Personal/MascotView): a WebGL page and
       # its cut-up art, copied as one folder so the page finds its files.
