@@ -1,0 +1,856 @@
+package turns
+
+// Native built-in tools: a Go turn runs Read, Write, Edit and Grep itself
+// instead of sending them through /turn/tool, where Node would run
+// read.ts / write.ts / edit.ts (str_replace mode) / grep.ts inside
+// wrapToolExecute. Node marks them at prepare (TurnTool.Native) only for a
+// local, non-Windows workspace with no plugin tool hooks and outside the
+// personal agent's turns; Read only without hashline mode.
+//
+// Go handles the common success paths with Node's exact output. Anything
+// else -- an image, a missing file, invalid UTF-8, a secret reference, an rg
+// failure -- is not handled here: the call goes to Node as before, which
+// produces its own result or error text.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// errNativeFallback: the call goes to Node.
+var errNativeFallback = errors.New("native tool: fall back to Node")
+
+func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecutionOptions) (out any, handled bool, err error) {
+	nt := t.p.NativeTools
+	if nt == nil || def.Native == nil || !filepath.IsAbs(nt.Root) {
+		return nil, false, nil
+	}
+	kind := def.Native.Kind
+	if kind != def.Name {
+		return nil, false, nil
+	}
+	in, ok := input.(*jsjson.Object)
+	if !ok || in == nil || nativeInputNeedsNode(in) {
+		return nil, false, nil
+	}
+	ctx := opts.Ctx
+	if ctx == nil {
+		ctx = t.ctx
+	}
+	name := def.Name
+	nw := &nativeWorkspace{root: nt.Root}
+
+	var run func(context.Context) (any, error)
+	var lockPath string
+	switch kind {
+	case "Read":
+		if readNeedsNode(in) {
+			return nil, false, nil
+		}
+		run = func(context.Context) (any, error) { return nw.read(in) }
+	case "Write":
+		p, err := nw.resolve(in.GetString("file_path"))
+		if err != nil {
+			return nil, false, nil
+		}
+		lockPath = p
+		run = func(context.Context) (any, error) { return nw.write(in, p) }
+	case "Edit":
+		p, err := nw.resolve(in.GetString("file_path"))
+		if err != nil {
+			return nil, false, nil
+		}
+		lockPath = p
+		run = func(context.Context) (any, error) { return nw.edit(in, p) }
+	case "Grep":
+		run = func(c context.Context) (any, error) { return nw.grep(c, in) }
+	default:
+		return nil, false, nil
+	}
+
+	md := &nt.TurnMCPDirect
+	timeoutMs := resolveToolTimeoutMs(name, input, md)
+	callCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+
+	type outcome struct {
+		v       any
+		err     error
+		release func() // set with errNativeFallback: the path lock, held until Node is done
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		var unlock func()
+		if lockPath != "" {
+			unlock = nativeFileLocks.lock(lockPath)
+		}
+		v, err := run(callCtx)
+		if errors.Is(err, errNativeFallback) && unlock != nil {
+			// Node's run of this call must not interleave with a later Go
+			// edit of the same file: keep the lock until it is done.
+			done <- outcome{err: err, release: unlock}
+			return
+		}
+		if unlock != nil {
+			unlock()
+		}
+		done <- outcome{v: v, err: err}
+	}()
+
+	var o outcome
+	select {
+	case o = <-done:
+	case <-callCtx.Done():
+		go func() {
+			if late := <-done; late.release != nil {
+				late.release()
+			}
+		}()
+		if ctx.Err() != nil {
+			return nil, true, errors.New("Generation stopped")
+		}
+		t.visit(name, rearviewFail)
+		return "Error: tool '" + name + "' timed out after " + formatToolDuration(timeoutMs) + " and was terminated. The tool may have hung or the operation is taking too long. Consider a narrower request, a shorter input, or splitting the work — then try again.", true, nil
+	}
+	if o.err != nil {
+		if o.release != nil {
+			defer o.release()
+		}
+		if ctx.Err() != nil {
+			return nil, true, errors.New("Generation stopped")
+		}
+		// Node runs it (and reports its own errors).
+		v, err := t.execInNode(name, input, opts)
+		return v, true, err
+	}
+	if ctx.Err() != nil {
+		return nil, true, errors.New("Generation stopped")
+	}
+	t.visit(name, rearviewOK)
+
+	mode := def.Native.SafetyMode
+	if mode == "" {
+		mode = toolResultSafetyMode(name)
+	}
+	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
+	cleaned := c.clean(o.v, mode)
+	if c.fallback {
+		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
+	}
+	if kind == "Read" {
+		// read.ts toModelOutput for a text result.
+		content := ""
+		if obj, ok := cleaned.(*jsjson.Object); ok {
+			content = obj.GetString("content")
+		}
+		t.setModelOutput(opts.ToolCallID, provider.ToolResultOutput{Type: "text", Value: content})
+	}
+	return cleaned, true, nil
+}
+
+// nativeInputNeedsNode: a {{alma-secret:…}} reference is restored by Node's
+// process-local secret store; U+FFFD may stand for a lone surrogate that Go's
+// JSON decoding replaced.
+func nativeInputNeedsNode(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.Contains(x, "alma-secret:") || strings.ContainsRune(x, utf8.RuneError)
+	case []any:
+		for _, e := range x {
+			if nativeInputNeedsNode(e) {
+				return true
+			}
+		}
+	case *jsjson.Object:
+		if x == nil {
+			return false
+		}
+		for _, k := range x.Keys() {
+			e, _ := x.Get(k)
+			if nativeInputNeedsNode(k) || nativeInputNeedsNode(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// visionToolBlockReason's Read test (any vision setting: Node handles images).
+var imageFileRe = regexp.MustCompile(`(?i)\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$`)
+
+// read.ts IMAGE_EXTENSIONS.
+var readImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true, ".heic": true}
+
+func readNeedsNode(in *jsjson.Object) bool {
+	fp, ok := stringField(in, "file_path")
+	if !ok {
+		return true
+	}
+	if imageFileRe.MatchString(asciiFoldSafe(fp)) {
+		return true
+	}
+	if p, ok := stringField(in, "path"); ok && imageFileRe.MatchString(asciiFoldSafe(p)) {
+		return true
+	}
+	return false
+}
+
+// asciiFoldSafe keeps Go's (?i) from matching U+017F / U+212A, which JS's /i
+// never folds onto ASCII: such a name goes to Node.
+func asciiFoldSafe(s string) string {
+	if asciiFold(s) {
+		return ".png"
+	}
+	return s
+}
+
+func stringField(in *jsjson.Object, k string) (string, bool) {
+	v, ok := in.Get(k)
+	if !ok {
+		return "", false
+	}
+	s, ok := v.(string)
+	return s, ok
+}
+
+func boolField(in *jsjson.Object, k string, def bool) (bool, bool) {
+	v, ok := in.Get(k)
+	if !ok || v == nil || jsjson.IsUndefined(v) {
+		return def, true
+	}
+	b, ok := v.(bool)
+	return b, ok
+}
+
+// intField: a validated integer (absent: has=false).
+func intField(in *jsjson.Object, k string) (n int, has, ok bool) {
+	v, present := in.Get(k)
+	if !present || v == nil || jsjson.IsUndefined(v) {
+		return 0, false, true
+	}
+	f, isNum := v.(float64)
+	if !isNum || f != float64(int64(f)) || f < 0 || f > 1<<31 {
+		return 0, true, false
+	}
+	return int(f), true, true
+}
+
+// ---- workspace paths (tools/utils.ts, local workspace) ----
+
+type nativeWorkspace struct{ root string }
+
+func (w *nativeWorkspace) resolve(target string) (string, error) {
+	if jsTrim(target) == "" {
+		return "", errNativeFallback
+	}
+	p := target
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", errNativeFallback
+		}
+		p = filepath.Join(home, p[1:])
+	}
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p), nil
+	}
+	return filepath.Join(w.root, p), nil
+}
+
+func (w *nativeWorkspace) rel(p string) string {
+	r, err := filepath.Rel(w.root, p)
+	if err != nil || r == "" {
+		return "."
+	}
+	return r
+}
+
+// ---- Read (read.ts + readTextPage.ts, text files) ----
+
+const (
+	maxTextReadLines = 2000
+	maxTextReadBytes = 50 * 1024
+)
+
+func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
+	fp, _ := stringField(in, "file_path")
+	offset, has, ok := intField(in, "offset")
+	if !ok {
+		return nil, errNativeFallback
+	}
+	if !has {
+		offset = 1
+	}
+	limit, has, ok := intField(in, "limit")
+	if !ok || (has && limit <= 0) {
+		return nil, errNativeFallback
+	}
+	if !has {
+		limit = maxTextReadLines
+	}
+	resolved, err := w.resolve(fp)
+	if err != nil {
+		return nil, err
+	}
+	if readImageExts[strings.ToLower(nodeExtname(resolved))] {
+		return nil, errNativeFallback
+	}
+	st, err := os.Stat(resolved)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, errNativeFallback
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil || !utf8.Valid(data) {
+		return nil, errNativeFallback
+	}
+	return jsjson.Obj("content", readTextPage(string(data), offset, limit)), nil
+}
+
+// nodeExtname is path.extname: a leading dot of the base name starts no extension.
+func nodeExtname(p string) string {
+	base := filepath.Base(p)
+	i := strings.LastIndexByte(base, '.')
+	if i <= 0 || strings.Trim(base, ".") == "" {
+		return ""
+	}
+	return base[i:]
+}
+
+// readTextPage is readTextPage.ts without formatLine (hashline mode stays in Node).
+func readTextPage(text string, offset, limit int) string {
+	lines := strings.Split(text, "\n")
+	for i := 0; i < len(lines)-1; i++ {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
+	}
+	start := max(0, min(offset-1, len(lines)))
+	end := min(len(lines), start+min(limit, maxTextReadLines))
+	var out []string
+	n := 0
+	for i := start; i < end; i++ {
+		next := n + len(lines[i])
+		if len(out) > 0 {
+			next++
+		}
+		if next > maxTextReadBytes {
+			if len(out) == 0 {
+				return "[Line " + strconv.Itoa(i+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]"
+			}
+			break
+		}
+		out = append(out, lines[i])
+		n = next
+	}
+	shownEnd := start + len(out)
+	content := strings.Join(out, "\n")
+	if shownEnd < len(lines) {
+		stopped := ""
+		if shownEnd < end {
+			stopped = " (stopped before byte limit; no partial line returned)"
+		}
+		content += "\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(len(lines)) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]"
+	}
+	return content
+}
+
+// ---- Write (write.ts) ----
+
+func (w *nativeWorkspace) write(in *jsjson.Object, resolved string) (any, error) {
+	content, ok := stringField(in, "content")
+	if !ok {
+		return nil, errNativeFallback
+	}
+	mkdirp, ok := boolField(in, "create_directories", true)
+	if !ok {
+		return nil, errNativeFallback
+	}
+	if mkdirp {
+		if err := os.MkdirAll(filepath.Dir(resolved), 0o777); err != nil {
+			return nil, errNativeFallback
+		}
+	}
+	if err := os.WriteFile(resolved, []byte(content), 0o666); err != nil {
+		return nil, errNativeFallback
+	}
+	return jsjson.Obj(
+		"file_path", w.rel(resolved),
+		"bytes_written", float64(len(content)),
+		"updatedAt", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+	), nil
+}
+
+// ---- Edit (edit.ts strReplaceTool) ----
+
+func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) {
+	oldStr, ok := stringField(in, "old_string")
+	if !ok || oldStr == "" {
+		return nil, errNativeFallback
+	}
+	newStr := ""
+	if v, present := in.Get("new_string"); present && v != nil && !jsjson.IsUndefined(v) {
+		if newStr, ok = v.(string); !ok {
+			return nil, errNativeFallback
+		}
+	}
+	replaceAll, ok := boolField(in, "replace_all", false)
+	if !ok {
+		return nil, errNativeFallback
+	}
+	st, err := os.Stat(resolved)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, errNativeFallback
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil || !utf8.Valid(data) {
+		return nil, errNativeFallback
+	}
+	r, err := strReplace(string(data), oldStr, newStr, replaceAll)
+	if err != nil {
+		return nil, err
+	}
+	if r.write {
+		if err := os.WriteFile(resolved, []byte(r.updated), 0o666); err != nil {
+			return nil, errNativeFallback
+		}
+	}
+	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", r.write, "preview", r.preview)
+	if r.startLine > 0 {
+		out.Set("start_line", float64(r.startLine))
+	}
+	return out, nil
+}
+
+type strReplaceResult struct {
+	updated      string
+	write        bool
+	replacements int
+	preview      string
+	startLine    int // 0: none
+}
+
+func normalizeLineEndings(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+func convertLineEndings(s, le string) string {
+	n := normalizeLineEndings(s)
+	if le == "\r\n" {
+		return strings.ReplaceAll(n, "\n", "\r\n")
+	}
+	return n
+}
+
+// strReplace is strReplaceTool's execute after the file is read; offsets
+// are UTF-16, as in JS.
+func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceResult, error) {
+	occurrences := strings.Count(original, oldStr)
+	normalizedOld := oldStr
+	useNormalized := false
+	if occurrences == 0 {
+		normalizedOld = normalizeLineEndings(oldStr)
+		occurrences = strings.Count(normalizeLineEndings(original), normalizedOld)
+		useNormalized = occurrences > 0
+	}
+	le := "\n"
+	if strings.Contains(original, "\r\n") {
+		le = "\r\n"
+	}
+
+	if occurrences == 0 {
+		originalLines := strings.Split(normalizeLineEndings(original), "\n")
+		targetLines := strings.Split(normalizeLineEndings(oldStr), "\n")
+		startLine, endLine, ok := fuzzyMatch(originalLines, targetLines)
+		if !ok {
+			return strReplaceResult{preview: u16Slice(utf16.Encode([]rune(original)), 0, 400)}, nil
+		}
+		newLines := strings.Split(normalizeLineEndings(newStr), "\n")
+		for i, l := range newLines {
+			newLines[i] = strings.TrimRightFunc(l, isJSSpace)
+		}
+		before := originalLines[:startLine]
+		after := originalLines[endLine+1:]
+		all := make([]string, 0, len(before)+len(newLines)+len(after))
+		all = append(append(append(all, before...), newLines...), after...)
+		updated := strings.Join(all, "\n")
+		if le == "\r\n" {
+			updated = strings.ReplaceAll(updated, "\n", "\r\n")
+		}
+		changeIndex := utf16Len(strings.Join(before, "\n"))
+		if len(before) > 0 {
+			changeIndex++
+		}
+		anchor := changeIndex
+		if newStr != "" {
+			if i := strings.Index(updated, newLines[0]); i >= 0 {
+				anchor = utf16Len(updated[:i])
+			}
+		}
+		return strReplaceResult{updated: updated, write: true, replacements: 1, preview: previewAround(updated, anchor), startLine: startLine + 1}, nil
+	}
+
+	search := oldStr
+	working := original
+	repl := convertLineEndings(newStr, le)
+	if useNormalized {
+		search = normalizedOld
+		working = normalizeLineEndings(original)
+		repl = normalizeLineEndings(newStr)
+	}
+	ci := strings.Index(working, search)
+	changeIndex := utf16Len(working[:ci])
+	startLine := strings.Count(working[:ci], "\n") + 1
+	var updated string
+	replacements := 1
+	if replaceAll {
+		updated = strings.ReplaceAll(working, search, repl)
+		replacements = occurrences
+		if repl != "" {
+			changeIndex = utf16Len(updated[:strings.Index(updated, repl)])
+		}
+	} else {
+		updated = working[:ci] + repl + working[ci+len(search):]
+	}
+	if useNormalized && le == "\r\n" {
+		updated = strings.ReplaceAll(updated, "\n", "\r\n")
+	}
+	anchor := changeIndex
+	if final := convertLineEndings(newStr, le); final != "" {
+		if i := strings.Index(updated, final); i >= 0 {
+			anchor = utf16Len(updated[:i])
+		}
+	}
+	return strReplaceResult{updated: updated, write: true, replacements: replacements, preview: previewAround(updated, anchor), startLine: startLine}, nil
+}
+
+// previewAround is updated.slice(max(0, anchor-200), +400).
+func previewAround(s string, anchor int) string {
+	start := max(0, anchor-200)
+	return u16Slice(utf16.Encode([]rune(s)), start, start+400)
+}
+
+// u16Slice is String.prototype.slice in UTF-16 units; a cut surrogate pair
+// half becomes U+FFFD (JS would keep the lone surrogate).
+func u16Slice(u []uint16, a, b int) string {
+	a = min(max(a, 0), len(u))
+	b = min(max(b, a), len(u))
+	return string(utf16.Decode(u[a:b]))
+}
+
+func fuzzyMatch(orig, target []string) (int, int, bool) {
+	cmps := []func(a, b string) bool{
+		func(a, b string) bool { return a == b },
+		func(a, b string) bool { return trimTrailingSpace(a) == trimTrailingSpace(b) },
+		func(a, b string) bool { return trimAllSpace(a) == trimAllSpace(b) },
+		func(a, b string) bool { return a == trimEscapes(b) },
+		func(a, b string) bool { return trimAllSpace(a) == trimAllSpace(trimEscapes(b)) },
+	}
+	for _, cmp := range cmps {
+		if s, e, ok := tryFindMatch(orig, target, cmp); ok {
+			return s, e, true
+		}
+	}
+	return 0, 0, false
+}
+
+func tryFindMatch(orig, target []string, cmp func(a, b string) bool) (int, int, bool) {
+	if len(target) == 0 || len(orig) < len(target) {
+		return 0, 0, false
+	}
+	for i := 0; i <= len(orig)-len(target); i++ {
+		match := true
+		for j := range target {
+			if !cmp(orig[i+j], target[j]) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i, i + len(target) - 1, true
+		}
+	}
+	return 0, 0, false
+}
+
+// trimTrailingSpace is str.replace(/[ \t\r]+$/, "").
+func trimTrailingSpace(s string) string { return strings.TrimRight(s, " \t\r") }
+
+// trimAllSpace is str.replace(/\s+/g, "").
+func trimAllSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if isJSSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+var escapeTrimmer = []struct{ from, to string }{
+	{"//n", "/n"}, {"//r", "/r"}, {"//t", "/t"}, {`/"`, `"`}, {`\"`, `"`}, {`\n`, "\n"}, {`\r`, "\r"}, {`\t`, "\t"},
+}
+
+func trimEscapes(s string) string {
+	for _, r := range escapeTrimmer {
+		s = strings.ReplaceAll(s, r.from, r.to)
+	}
+	return s
+}
+
+// ---- Grep (grep.ts, local ripgrep) ----
+
+func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, error) {
+	pattern, ok := stringField(in, "pattern")
+	if !ok || pattern == "" {
+		return nil, errNativeFallback
+	}
+	target := "."
+	if v, present := in.Get("path"); present && v != nil && !jsjson.IsUndefined(v) {
+		if target, ok = v.(string); !ok {
+			return nil, errNativeFallback
+		}
+	}
+	mode := "files_with_matches"
+	if v, present := in.Get("output_mode"); present && v != nil && !jsjson.IsUndefined(v) {
+		mode, _ = v.(string)
+	}
+	if mode != "files_with_matches" && mode != "count" && mode != "content" {
+		return nil, errNativeFallback
+	}
+	resolved, err := w.resolve(target)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(resolved)
+	if err != nil {
+		return nil, errNativeFallback
+	}
+	cwd, searchTarget := resolved, "."
+	switch {
+	case st.Mode().IsRegular():
+		cwd, searchTarget = filepath.Dir(resolved), filepath.Base(resolved)
+	case st.IsDir():
+	default:
+		return nil, errNativeFallback
+	}
+
+	args := []string{"--color", "never"}
+	optBool := func(k string) (bool, bool) {
+		v, present := in.Get(k)
+		if !present || v == nil || jsjson.IsUndefined(v) {
+			return false, false
+		}
+		b, _ := v.(bool)
+		return b, true
+	}
+	if b, _ := optBool("-i"); b {
+		args = append(args, "-i")
+	}
+	if b, has := optBool("-n"); (has && b) || (!has && mode == "content") {
+		args = append(args, "-n")
+	}
+	for _, k := range []string{"-A", "-B", "-C"} {
+		n, has, ok := intField(in, k)
+		if !ok {
+			return nil, errNativeFallback
+		}
+		if has {
+			args = append(args, k, strconv.Itoa(n))
+		}
+	}
+	if b, _ := optBool("multiline"); b {
+		args = append(args, "-U")
+	}
+	for _, f := range []struct{ key, flag string }{{"glob", "--glob"}, {"type", "-t"}} {
+		if v, present := in.Get(f.key); present && v != nil && !jsjson.IsUndefined(v) {
+			s, ok := v.(string)
+			if !ok {
+				return nil, errNativeFallback
+			}
+			if s != "" {
+				args = append(args, f.flag, s)
+			}
+		}
+	}
+	headLimit, _, ok := intField(in, "head_limit")
+	if !ok {
+		return nil, errNativeFallback
+	}
+	if headLimit > 0 {
+		args = append(args, "-m", strconv.Itoa(headLimit))
+	}
+	offset, _, ok := intField(in, "offset")
+	if !ok {
+		return nil, errNativeFallback
+	}
+	switch mode {
+	case "files_with_matches":
+		args = append(args, "-l")
+	case "count":
+		args = append(args, "-c")
+	}
+	args = append(args, pattern, searchTarget)
+
+	cmd := exec.CommandContext(ctx, "rg", args...)
+	cmd.Dir = cwd
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+			return nil, errNativeFallback
+		}
+	}
+	if !utf8.Valid(stdout.Bytes()) {
+		return nil, errNativeFallback
+	}
+	out := stdout.String()
+	resolveIn := func(p string) string {
+		if filepath.IsAbs(p) {
+			return w.rel(filepath.Clean(p))
+		}
+		return w.rel(filepath.Join(cwd, p))
+	}
+	res := jsjson.Obj("cwd", w.rel(cwd), "pattern", pattern, "mode", mode)
+	switch mode {
+	case "files_with_matches":
+		files := []any{}
+		for _, l := range strings.Split(out, "\n") {
+			if l = jsTrim(l); l != "" {
+				files = append(files, resolveIn(l))
+			}
+		}
+		res.Set("files", files)
+	case "count":
+		counts := []any{}
+		for _, l := range strings.Split(out, "\n") {
+			if l = jsTrim(l); l == "" {
+				continue
+			}
+			parts := strings.Split(l, ":")
+			countStr := "0"
+			if len(parts) > 1 {
+				countStr = parts[1]
+			}
+			n, kind := jsNumber(countStr)
+			if kind != jsNumFinite {
+				return nil, errNativeFallback
+			}
+			counts = append(counts, jsjson.Obj("file", resolveIn(parts[0]), "count", n))
+		}
+		res.Set("counts", counts)
+	default:
+		var parsed []any
+		for _, l := range strings.Split(out, "\n") {
+			if jsTrim(l) == "" {
+				continue
+			}
+			ci := strings.IndexByte(l, ':')
+			if ci < 0 {
+				continue
+			}
+			file, rest := l[:ci], l[ci+1:]
+			si := strings.IndexByte(rest, ':')
+			if si < 0 {
+				continue
+			}
+			n, kind := jsNumber(rest[:si])
+			switch kind {
+			case jsNumNaN:
+				continue
+			case jsNumOther:
+				return nil, errNativeFallback
+			}
+			parsed = append(parsed, jsjson.Obj("file", resolveIn(file), "line", n, "preview", jsTrim(rest[si+1:])))
+		}
+		matches := []any{}
+		if offset < len(parsed) {
+			matches = append(matches, parsed[offset:]...)
+		}
+		res.Set("matches", matches)
+		res.Set("rawOutput", out)
+	}
+	res.Set("engine", "ripgrep")
+	return res, nil
+}
+
+const (
+	jsNumFinite = iota
+	jsNumNaN
+	jsNumOther // ±Infinity, or a 0x / 0o / 0b literal: Node handles it
+)
+
+var jsDecimalRe = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+
+// jsNumber is Number(string).
+func jsNumber(s string) (float64, int) {
+	t := jsTrim(s)
+	if t == "" {
+		return 0, jsNumFinite
+	}
+	if jsDecimalRe.MatchString(t) {
+		f, err := strconv.ParseFloat(t, 64)
+		if err != nil {
+			return 0, jsNumOther
+		}
+		return f, jsNumFinite
+	}
+	switch strings.TrimLeft(t, "+-") {
+	case "Infinity":
+		return 0, jsNumOther
+	}
+	if len(t) > 2 && t[0] == '0' && strings.ContainsRune("xXoObB", rune(t[1])) {
+		return 0, jsNumOther
+	}
+	return 0, jsNumNaN
+}
+
+// ---- fileLock.ts ----
+
+type keyedLocks struct {
+	mu    sync.Mutex
+	locks map[string]*keyedLock
+}
+
+type keyedLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var nativeFileLocks = &keyedLocks{locks: map[string]*keyedLock{}}
+
+func (k *keyedLocks) lock(key string) func() {
+	k.mu.Lock()
+	l := k.locks[key]
+	if l == nil {
+		l = &keyedLock{}
+		k.locks[key] = l
+	}
+	l.refs++
+	k.mu.Unlock()
+	l.mu.Lock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Unlock()
+			k.mu.Lock()
+			if l.refs--; l.refs == 0 {
+				delete(k.locks, key)
+			}
+			k.mu.Unlock()
+		})
+	}
+}

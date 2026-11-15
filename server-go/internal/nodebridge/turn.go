@@ -83,6 +83,25 @@ type TurnTool struct {
 	// MCP (B7) is set on an MCP tool when the turn has MCPDirect: Go calls
 	// the server itself instead of going through /turn/tool.
 	MCP *TurnMCPTool `json:"mcp,omitempty"`
+	// Native is set on a built-in tool Go runs itself this turn (Read, Write,
+	// Edit, Grep): the turn has NativeTools.
+	Native *TurnNativeTool `json:"native,omitempty"`
+}
+
+// TurnNativeTool: Kind is the tool Go implements; SafetyMode is
+// getToolResultSafetyMode(name) at prepare.
+type TurnNativeTool struct {
+	Kind       string `json:"kind"`
+	SafetyMode string `json:"safetyMode,omitempty"`
+}
+
+// TurnNativeTools is set when Go runs this turn's built-in file tools itself:
+// a local workspace (Root, absolute), no plugin tool hooks, not the personal
+// agent's main thread or a background turn. The limits are wrapToolExecute's,
+// as for MCPDirect.
+type TurnNativeTools struct {
+	Root string `json:"root"`
+	TurnMCPDirect
 }
 
 // TurnMCPTool (B7) names what an MCP tool calls: Server's Tool, or, for the
@@ -195,6 +214,8 @@ type TurnPrepareResponse struct {
 	ThinkingDisabled        bool     `json:"thinkingDisabled,omitempty"`
 	// MCPDirect (B7) is set when Go runs this turn's MCP calls itself.
 	MCPDirect *TurnMCPDirect `json:"mcpDirect,omitempty"`
+	// NativeTools is set when Go runs the tools marked Native itself.
+	NativeTools *TurnNativeTools `json:"nativeTools,omitempty"`
 }
 
 // TurnToolRequest runs one tool call of a Go-owned turn in Node.

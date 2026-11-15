@@ -168,6 +168,14 @@ export interface GoTurnHost {
      * personal agent's turns, MCP connections not on the Go server).
      */
     mcpDirect?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
+    /**
+     * The settings of Go's native built-in tools (Read/Write/Edit/Grep) for this
+     * turn, or null when they must go through /turn/tool (a remote or Windows
+     * workspace, plugin tool hooks, the personal agent's turns).
+     */
+    nativeTools?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
+    /** Whether Go may run this tagged built-in (Read: not in hashline mode). */
+    nativeToolAllowed?(kind: string): boolean;
     /** B7: getToolResultSafetyMode (the MCP `_meta` / description override included). */
     toolSafetyMode?(toolName: string): string;
     /** B7: cleanToolResult, for a direct MCP result Go cannot clean exactly (a possible secret). */
@@ -483,6 +491,8 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
 
 /** B7: mcp-client.ts MCP_TOOL_META (Symbol.for, so this module needs no MCP import). */
 const MCP_TOOL_META = Symbol.for('alma.mcpTool');
+/** tools/nativeTool.ts NATIVE_TOOL. */
+const NATIVE_TOOL = Symbol.for('alma.nativeTool');
 /** B10: pluginTools.ts PLUGIN_TOOL_META (Symbol.for, likewise). */
 const PLUGIN_TOOL_META = Symbol.for('alma.pluginTool');
 
@@ -512,7 +522,8 @@ export function goTurnToolBlocker(tools: Record<string, any> | undefined, builtI
  */
 export async function toolSchemas(
     tools: Record<string, any> | undefined,
-    safetyMode?: (toolName: string) => string
+    safetyMode?: (toolName: string) => string,
+    native?: { safetyMode: (toolName: string) => string; allowed: (kind: string) => boolean }
 ): Promise<Array<Record<string, unknown>>> {
     if (!tools) return [];
     const out: Array<Record<string, unknown>> = [];
@@ -534,6 +545,8 @@ export async function toolSchemas(
         if (t.providerOptions !== undefined) entry.providerOptions = toWire(t.providerOptions);
         const mcp = safetyMode ? t[MCP_TOOL_META] : undefined;
         if (isRecord(mcp)) entry.mcp = { ...mcp, safetyMode: safetyMode!(name) };
+        const kind = native ? t[NATIVE_TOOL] : undefined;
+        if (typeof kind === 'string' && kind === name && native!.allowed(kind)) entry.native = { kind, safetyMode: native!.safetyMode(name) };
         out.push(entry);
     }
     return out;
@@ -758,6 +771,7 @@ export class GoTurnBridge {
         this.touch(bt);
         if (controller.signal.aborted) this.onTurnAborted(bt);
         const mcpDirect = this.host.mcpDirect?.(turn, prepared) ?? null;
+        const nativeTools = this.host.nativeTools?.(turn, prepared) ?? null;
 
         return {
             status: 200,
@@ -774,7 +788,12 @@ export class GoTurnBridge {
                 ...preparedForWire(prepared, bt.perfOffsetMs),
                 ...(this.host.streamSettings?.(turn, prepared) ?? {}),
                 ...(mcpDirect ? { mcpDirect } : {}),
-                tools: await toolSchemas(prepared.selectedTools, mcpDirect ? name => this.host.toolSafetyMode?.(name) ?? 'exact' : undefined),
+                ...(nativeTools ? { nativeTools } : {}),
+                tools: await toolSchemas(
+                    prepared.selectedTools,
+                    mcpDirect ? name => this.host.toolSafetyMode?.(name) ?? 'exact' : undefined,
+                    nativeTools ? { safetyMode: name => this.host.toolSafetyMode?.(name) ?? 'exact', allowed: kind => this.host.nativeToolAllowed?.(kind) ?? true } : undefined
+                ),
             },
         };
     }

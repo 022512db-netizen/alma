@@ -565,6 +565,19 @@ var mcpCleanProfile = func() cleanProfile {
 	return p
 }()
 
+// grepProfile in toolResultCleaner.ts.
+var grepCleanProfile = func() cleanProfile {
+	p := defaultCleanProfile
+	p.maxSerialized = 5000
+	p.stringLimits = map[string]int{}
+	for k, v := range defaultCleanProfile.stringLimits {
+		p.stringLimits[k] = v
+	}
+	p.stringLimits["preview"] = 220
+	p.stringLimits["rawOutput"] = 1400
+	return p
+}()
+
 var (
 	exactTools   = map[string]bool{"AttemptCompletion": true, "CreateThread": true, "DeleteThread": true, "EnterPlanMode": true, "ExitPlanMode": true, "Read": true, "ReadSettings": true, "ReadThread": true, "Recall": true, "Skill": true, "SlashCommand": true, "Task": true, "TaskOutput": true, "TodoWrite": true, "ToolSearch": true, "UpdateSettings": true}
 	compactTools = map[string]bool{"Bash": true, "BashOutput": true, "BrowserEval": true, "BrowserRead": true, "BrowserReadDom": true, "ChromeRelayEval": true, "ChromeRelayRead": true, "ChromeRelayReadDom": true, "Glob": true, "Grep": true, "WebFetch": true, "WebSearch": true, "run_script": true}
@@ -606,7 +619,10 @@ func (c *resultCleaner) clean(result any, mode string) any {
 	profile := defaultCleanProfile
 	if strings.Contains(c.tool, "__") {
 		profile = mcpCleanProfile
-	} else if compactTools[c.tool] {
+	} else if c.tool == "Grep" {
+		profile = grepCleanProfile
+	} else if compactTools[c.tool] || c.tool == "Read" {
+		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.
 		c.fallback = true
 		return result

@@ -5,6 +5,7 @@ import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceHostId, spawnCom
 import { wfsStat } from '../remote/workspaceFs';
 import { execOnHost } from '../remote/remoteHostService';
 import { shq, remoteCdExpr } from '../remote/sshConfig';
+import { tagNativeTool } from './nativeTool';
 
 const grepInputSchema = z.object({
     pattern: z.string().min(1),
@@ -252,3 +253,4 @@ export const grepTool = tool({
         };
     },
 });
+tagNativeTool(grepTool, 'Grep'); // go-bridge(turns): native.go (local workspaces)

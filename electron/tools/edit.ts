@@ -4,6 +4,7 @@ import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './
 import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { applyHashlineEdits, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
 import { withFileLock } from './fileLock';
+import { tagNativeTool } from './nativeTool';
 
 // ============================================================================
 // Fuzzy Matching Utilities (for str_replace mode, ported from avante.nvim)
@@ -198,6 +199,7 @@ const strReplaceTool = tool({
         });
     },
 });
+tagNativeTool(strReplaceTool, 'Edit'); // go-bridge(turns): native.go (the hashline tool stays in Node)
 
 // ============================================================================
 // Hashline mode

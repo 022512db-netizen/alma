@@ -1672,39 +1672,12 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 				return out, err
 			}
 		}
-		ctx := opts.Ctx
-		if ctx == nil {
-			ctx = t.ctx
-		}
-		in, err := jsjson.Marshal(input)
-		if err != nil || jsjson.IsUndefined(input) || input == nil {
-			in = json.RawMessage("{}")
-		}
-		msgs, _ := json.Marshal(opts.Messages)
-		resp, err := t.r.Bridge.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
-		if err != nil {
-			return nil, err
-		}
-		if resp.Aborted {
-			t.abort()
-			return nil, errors.New("Generation stopped")
-		}
-		t.setInjected(resp.InjectedParts)
-		t.mu.Lock()
-		if len(resp.ModelOutput) > 0 && string(resp.ModelOutput) != "null" {
-			var mo provider.ToolResultOutput
-			if json.Unmarshal(resp.ModelOutput, &mo) == nil {
-				t.modelOutputs[opts.ToolCallID] = &mo
+		if def.Native != nil {
+			if out, handled, err := t.execNative(def, input, opts); handled {
+				return out, err
 			}
 		}
-		if d, ok := decodeOrNil(resp.ApprovalDecision).(*jsjson.Object); ok && d != nil {
-			t.approvals[opts.ToolCallID] = d
-		}
-		t.mu.Unlock()
-		if resp.Error != "" {
-			return nil, errors.New(resp.Error)
-		}
-		return decodeOrNil(resp.Output), nil
+		return t.execInNode(name, input, opts)
 	}
 	tool.ToModelOutput = func(o ai.ToModelOutputOptions) (provider.ToolResultOutput, error) {
 		t.mu.Lock()
@@ -1719,6 +1692,43 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		return provider.ToolResultOutput{Type: "json", Value: o.Output}, nil
 	}
 	return tool
+}
+
+// execInNode runs one tool call in Node (/turn/tool).
+func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) (any, error) {
+	ctx := opts.Ctx
+	if ctx == nil {
+		ctx = t.ctx
+	}
+	in, err := jsjson.Marshal(input)
+	if err != nil || jsjson.IsUndefined(input) || input == nil {
+		in = json.RawMessage("{}")
+	}
+	msgs, _ := json.Marshal(opts.Messages)
+	resp, err := t.r.Bridge.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Aborted {
+		t.abort()
+		return nil, errors.New("Generation stopped")
+	}
+	t.setInjected(resp.InjectedParts)
+	t.mu.Lock()
+	if len(resp.ModelOutput) > 0 && string(resp.ModelOutput) != "null" {
+		var mo provider.ToolResultOutput
+		if json.Unmarshal(resp.ModelOutput, &mo) == nil {
+			t.modelOutputs[opts.ToolCallID] = &mo
+		}
+	}
+	if d, ok := decodeOrNil(resp.ApprovalDecision).(*jsjson.Object); ok && d != nil {
+		t.approvals[opts.ToolCallID] = d
+	}
+	t.mu.Unlock()
+	if resp.Error != "" {
+		return nil, errors.New(resp.Error)
+	}
+	return decodeOrNil(resp.Output), nil
 }
 
 // validate runs safeValidateTypes against the tool's schema in Node.

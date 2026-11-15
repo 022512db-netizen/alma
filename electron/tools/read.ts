@@ -11,6 +11,7 @@ import { computeLineHash } from './hashline';
 import { localOverflowArchivePath } from './overflowStore';
 import { localCompactionArchivePath } from '../compaction-archive';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
+import { tagNativeTool } from './nativeTool';
 import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
 
 const execFileAsync = promisify(execFile);
@@ -151,6 +152,7 @@ export const readTool = tool({
         return { type: 'text' as const, value: output.content ?? '' };
     },
 });
+tagNativeTool(readTool, 'Read'); // go-bridge(turns): native.go
 
 /**
  * Read + downsample an image for model consumption.

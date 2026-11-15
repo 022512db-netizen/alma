@@ -195,7 +195,7 @@ import type {
     SubagentStreamContext,
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
-import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot } from './tools/utils';
+import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot } from './tools/utils';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
@@ -16459,6 +16459,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
             },
+            // go-bridge(turns): Go runs Read/Write/Edit/Grep itself in a local, non-Windows workspace.
+            nativeTools: turn => {
+                if (process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
+                if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
+                // Without a workspace path the tools' root is whatever context /turn/tool runs in.
+                const root = turn.workspacePath;
+                if (!root || !path.isAbsolute(root)) return null;
+                // The host lookup can find a remote host for a path with no explicit workspaceHostId.
+                if (runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId)) return null;
+                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
+            },
+            nativeToolAllowed: kind => kind !== 'Read' || !isHashlineEnabled(),
             toolSafetyMode: toolName => getToolResultSafetyMode(toolName),
             cleanToolResult: (toolName, result, input) => cleanToolResult(toolName, result, input as Record<string, unknown> | undefined),
             visitRearview: visits => visitRearviewForTools(visits),

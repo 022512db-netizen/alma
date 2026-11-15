@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, coercedBoolean } from './utils';
 import { wfsWriteFile } from '../remote/workspaceFs';
 import { withFileLock } from './fileLock';
+import { tagNativeTool } from './nativeTool';
 
 const writeInputSchema = z.object({
     file_path: z.string(),
@@ -34,3 +35,4 @@ export const writeTool = tool({
         };
     },
 });
+tagNativeTool(writeTool, 'Write'); // go-bridge(turns): native.go
