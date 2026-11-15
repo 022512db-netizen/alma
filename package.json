@@ -1,7 +1,7 @@
 {
   "name": "alma",
   "private": true,
-  "version": "0.4.639",
+  "version": "0.4.640",
   "packageManager": "pnpm@10.14.0",
   "type": "module",
   "description": "AI Provider Management Desktop App",
