@@ -21,6 +21,10 @@ struct DevHerdrSurface: View {
             // model first; the stand-in Mac replaces it.
             guard !started else { return }
             started = true
+            // Each run starts with empty message fields.
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.contains("agent.composer.drafts") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             let env = ProcessInfo.processInfo.environment
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
@@ -102,6 +106,67 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// The chat of the agent at work (p4): a finished turn, then one under
+    /// way with a plan and a test run going.
+    static var workingChat: JSONValue {
+        let todos: JSONValue = [
+            ["content": "Reproduce the flake 20 times", "status": "completed", "activeForm": "Reproducing"],
+            ["content": "Read the menu test and its waits", "status": "completed", "activeForm": "Reading"],
+            ["content": "Wait for the menu to settle before tapping", "status": "in_progress", "activeForm": "Fixing the wait"],
+            ["content": "Run the UI tests 20 times again", "status": "pending", "activeForm": "Running"],
+            ["content": "Commit the fix", "status": "pending", "activeForm": "Committing"],
+        ]
+        return [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "w1", "kind": "user", "time": iso(1900), "text": "Which UI tests failed on the last CI run?"],
+                ["id": "w2", "kind": "tool", "time": iso(1880), "tool": ["id": "a1", "name": "Bash", "done": true, "input": ["command": "gh run view 1834 --log-failed", "description": "Read the failed run"], "result": "MenuUITests.testOpensSettings failed"]],
+                ["id": "w3", "kind": "tool", "time": iso(1700), "tool": ["id": "a2", "name": "Grep", "done": true, "input": ["pattern": "testOpensSettings"], "result": "AlmaUITests/MenuUITests.swift"]],
+                ["id": "w4", "kind": "assistant", "time": iso(1648), "text": "Only `MenuUITests.testOpensSettings` failed, and it passed on the rerun, so it looks flaky rather than broken."],
+                ["id": "w5", "kind": "user", "time": iso(260), "text": "Find why it flakes and fix it."],
+                ["id": "w6", "kind": "tool", "time": iso(250), "tool": ["id": "a3", "name": "TodoWrite", "done": true, "input": ["todos": todos], "result": "ok"]],
+                ["id": "w7", "kind": "tool", "time": iso(200), "tool": ["id": "a4", "name": "Bash", "done": true, "input": ["command": "for i in $(seq 20); do xcodebuild test -only-testing:AlmaUITests/MenuUITests; done", "description": "Reproduce the flake 20 times"], "result": "3 of 20 failed"]],
+                ["id": "w8", "kind": "tool", "time": iso(120), "tool": ["id": "a5", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift"], "result": "…"]],
+                ["id": "w9", "kind": "tool", "time": iso(90), "tool": ["id": "a6", "name": "Grep", "done": true, "input": ["pattern": "waitForExistence"], "result": "…"]],
+                ["id": "w10", "kind": "tool", "time": iso(40), "tool": ["id": "a7", "name": "Edit", "done": false, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift", "old_string": "app.buttons[\"Settings\"].tap()", "new_string": "XCTAssertTrue(app.buttons[\"Settings\"].waitForExistence(timeout: 2))\napp.buttons[\"Settings\"].tap()"]]],
+            ],
+        ]
+    }
+
+    /// The asking agent's chat (p1) when what it asks is to edit a file.
+    static var editChat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "c1", "kind": "user", "time": iso(300), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
+                ["id": "c2", "kind": "tool", "time": iso(280), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "gh run view --log-failed | tail -40", "description": "Read the failed run"], "result": "ld: framework 'SQLite' not found for architecture arm64"]],
+                ["id": "c3", "kind": "tool", "time": iso(260), "tool": ["id": "k2", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml"], "result": "…"]],
+                ["id": "c4", "kind": "assistant", "time": iso(240), "text": "project.yml still links the iOS 15 build of SQLite. I'll point it at the one built for 17."],
+                ["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Edit", "done": false, "input": [
+                    "file_path": "/Users/me/alma/ios-native/project.yml",
+                    "old_string": "    deploymentTarget:\n      iOS: \"15.0\"\n    dependencies:\n      - framework: Vendor/SQLite-ios15.xcframework",
+                    "new_string": "    deploymentTarget:\n      iOS: \"17.0\"\n    dependencies:\n      - framework: Vendor/SQLite.xcframework"]]],
+            ],
+        ]
+    }
+
+    static let editScreen = """
+    ╭────────────────────────────────────────────────────────────────────────╮
+    │ Edit file                                                              │
+    │ ╭────────────────────────────────────────────────────────────────────╮ │
+    │ │ ios-native/project.yml                                             │ │
+    │ │                                                                    │ │
+    │ │ 14      deploymentTarget:                                          │ │
+    │ │ 15 -      iOS: "15.0"                                              │ │
+    │ │ 15 +      iOS: "17.0"                                              │ │
+    │ ╰────────────────────────────────────────────────────────────────────╯ │
+    │ Do you want to make this edit to project.yml?                          │
+    │ ❯ 1. Yes                                                               │
+    │   2. Yes, allow all edits during this session (shift+tab)              │
+    │   3. No, and tell Claude what to do differently (esc)                  │
+    ╰────────────────────────────────────────────────────────────────────────╯
+    """
+
     /// The terminal while Claude Code asks to run it.
     static let screen = """
     ╭────────────────────────────────────────────────────────────────────────╮
@@ -127,17 +192,34 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     var isEncrypted: Bool { true }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        guard reachable else { throw URLError(.timedOut) }
+        // A chat read before the link dropped: ALMA_DEV_HERDR_KEEP_CHAT=1.
+        let keep = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_KEEP_CHAT"] == "1" && (path.hasPrefix("/api/herdr/chat") || path.hasPrefix("/api/herdr/rpc"))
+        guard reachable || keep else { throw URLError(.timedOut) }
+        let edit = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "edit"
         let json: JSONValue
         if path.hasPrefix("/api/herdr/info") {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
         } else if path.hasPrefix("/api/herdr/chat") {
-            json = ["page": DevHerdrFixture.chat, "session_id": "s-p1"]
+            let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
+            let page = pane == "p4" ? DevHerdrFixture.workingChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
+            if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
+                out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
+            }
+            json = .object(out)
+        } else if path.hasPrefix("/api/herdr/commands") {
+            json = ["commands": [
+                ["name": "ship", "description": "Bump the version, tag and release", "source": "command"],
+                ["name": "tf", "description": "Build and upload to TestFlight", "source": "command"],
+                ["name": "skill:design-mockups", "description": "Render before/after mockups in the simulator", "source": "skill"],
+            ]]
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
-            json = method == "pane.read" ? ["result": ["read": ["text": .string(DevHerdrFixture.screen)]]] : ["result": .null]
+            let params = body.flatMap { JSONValue.parse($0) }?["params"]
+            let screen = params?["pane_id"]?.string == "p1" ? (edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            json = method == "pane.read" ? ["result": ["read": ["text": .string(screen)]]] : ["result": .null]
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())
         }

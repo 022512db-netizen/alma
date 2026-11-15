@@ -368,6 +368,15 @@ final class AgentsModel {
         return nil
     }
 
+    /// The pane's agent's own slash commands, from its folders on the Mac.
+    func commands(for pane: HerdrPane) async -> [AgentCommand] {
+        var c = URLComponents()
+        c.path = "/api/herdr/commands"
+        c.queryItems = [URLQueryItem(name: "agent", value: pane.agent ?? ""), URLQueryItem(name: "pane", value: pane.id)]
+        guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
+        return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
+    }
+
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
         try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
     }

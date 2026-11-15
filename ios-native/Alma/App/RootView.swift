@@ -21,6 +21,8 @@ struct RootView: View {
                 DevTerminalSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "design" {
                 DevDesignSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "threads" {
+                DevThreadsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "herdr" {
                 DevHerdrSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "folds" {

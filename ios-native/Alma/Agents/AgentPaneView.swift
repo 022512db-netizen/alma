@@ -286,6 +286,15 @@ extension AgentPaneView {
                         .foregroundStyle(Theme.Text.tertiary)
                 }
             }
+            if !agents.connected {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text("Reconnecting…")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                }
+            } else {
             HStack(spacing: 5) {
                 AgentStatusDot(status: pane.agentStatus)
                 Text([pane.agent == nil ? nil : pane.agentStatus.label, agents.snapshot.workspace(pane.workspaceID)?.label]
@@ -296,6 +305,7 @@ extension AgentPaneView {
                     .contentTransition(.interpolate)
             }
             .animation(Motion.snappy, value: pane.agentStatus)
+            }
         }
         // A phone's bar holds buttons either side, so the title keeps to
         // the gap between them. With the bar along the side (iPhone Duo)
@@ -439,6 +449,10 @@ private struct AgentChatView: View {
     @State private var statusLine: AgentStatusLine?
     /// When the agent's own counter says this step started.
     @State private var elapsedFrom: Date?
+    /// The plan's steps, unfolded from its pill.
+    @State private var planShown = ProcessInfo.processInfo.environment["ALMA_DEV_PLAN_OPEN"] == "1"
+    /// Stop was pressed and the agent hasn't stopped yet.
+    @State private var stopping = false
 
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
@@ -503,6 +517,11 @@ private struct AgentChatView: View {
                     }
                     .transition(.floatUp)
                 } else if showsWorking || !subagents.isEmpty {
+                    if planShown, let plan {
+                        AgentPlanCard(plan: plan)
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+                    }
                     if subagentsShown && !subagents.isEmpty {
                         SubagentList(subagents: subagents) { openSubagent = $0 }
                             .padding(.horizontal, Theme.Spacing.gutter)
@@ -518,8 +537,12 @@ private struct AgentChatView: View {
                             SubagentPill(count: subagents.count, expanded: $subagentsShown)
                                 .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
                         }
+                        if let plan, showsWorking {
+                            AgentPlanPill(plan: plan, expanded: $planShown)
+                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        }
                         if showsWorking {
-                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stop: stop)
+                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop)
                                 .transition(.floatUp)
                         } else {
                             Spacer(minLength: 0)
@@ -529,7 +552,7 @@ private struct AgentChatView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .transition(.floatUp)
                 }
-                AgentComposer(agents: agents, pane: pane, chat: model, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
+                AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
                               focusRequest: composerFocus, restoredPrompt: restoredPrompt) { message in
                     if pane.commandShowsOnScreen(message) { showScreen() }
@@ -552,7 +575,7 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
-        .onChange(of: pane.agentStatus) { answered = nil }
+        .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: answered) { await watchAnswered() }
         .task(id: pane.agentStatus) { await readStatusLine() }
         .onChange(of: pane.agentStatus) { model.nudge() }
@@ -618,10 +641,13 @@ private struct AgentChatView: View {
     /// message field, once, to edit and send again.
     private func stop() {
         Haptics.impact(.light)
+        withAnimation(Motion.snappy) { stopping = true }
         let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.queued.map(\.text)
         Task {
-            guard let text = await agents.stop(pane, sent: sent) else { return }
-            restoredPrompt = RestoredPrompt(text: text)
+            if let text = await agents.stop(pane, sent: sent) { restoredPrompt = RestoredPrompt(text: text) }
+            // An agent that ignored it can be stopped again.
+            try? await Task.sleep(for: .seconds(8))
+            if stopping { withAnimation(Motion.snappy) { stopping = false } }
         }
     }
 
@@ -668,6 +694,12 @@ private struct AgentChatView: View {
             if !working, (next == nil && waited > 2.5) || waited > 60 { return }
             try? await Task.sleep(for: .seconds(working ? 2 : next != nil ? 1 : 0.6))
         }
+    }
+
+    /// The agent's plan while steps remain; gone once all are done.
+    private var plan: AgentPlan? {
+        guard let plan = AgentPlan.latest(in: model.items.suffix(120)), plan.done < plan.steps.count else { return nil }
+        return plan
     }
 
     /// Subagents still at work in this turn, oldest first.
@@ -894,6 +926,7 @@ private struct WorkingBar: View {
     let activity: String?
     /// When the user's message that started this turn was written.
     let turnStart: Date?
+    var stopping = false
     let stop: () -> Void
     @State private var appeared = Date()
 
@@ -908,7 +941,7 @@ private struct WorkingBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AlmaBusy()
-            Text(activity ?? String(localized: "Working…"))
+            Text(stopping ? String(localized: "Stopping…") : activity ?? String(localized: "Working…"))
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
@@ -927,8 +960,13 @@ private struct WorkingBar: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Theme.Text.primary.opacity(0.08), in: Capsule())
+                    .opacity(stopping ? 0 : 1)
+                    .overlay { if stopping { ProgressView().controlSize(.small) } }
             }
             .buttonStyle(.pressable)
+            .disabled(stopping)
+            // Esc (or ⌘.) on a hardware keyboard.
+            .keyboardShortcut(.cancelAction)
             // A stuck agent: the hand is already on Stop.
             .contextMenu {
                 Button("Stop", systemImage: "stop.fill", action: stop)
@@ -1199,7 +1237,10 @@ private struct AgentPromptBanner: View {
                     .lineLimit(2)
                     .transition(.opacity)
             }
-            if let context = prompt?.context {
+            if let edit = pendingEdit {
+                EditPreview(tool: edit)
+                    .transition(.opacity)
+            } else if let context = prompt?.context {
                 PromptContextView(context: context) { showScreen = true }
                     .transition(.opacity)
             }
@@ -1251,6 +1292,7 @@ private struct AgentPromptBanner: View {
                                     in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.pressable)
+                    .optionShortcut(option.number)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
                 if let submit = prompt.submit, prompt.cursor != nil {
@@ -1300,8 +1342,19 @@ private struct AgentPromptBanner: View {
     private static func approval(_ prompt: PendingPrompt) -> Approval? {
         guard prompt.context != nil, prompt.submit == nil, prompt.options.count == 3 else { return nil }
         let labels = prompt.options.map(\.label)
-        guard labels[0] == "Yes", labels[1].hasPrefix("Yes, and "), labels[2].hasPrefix("No") else { return nil }
-        return Approval(allow: 0, always: 1, deny: 2, scope: String(labels[1].dropFirst("Yes, and ".count)))
+        guard labels[0] == "Yes", labels[2].hasPrefix("No") else { return nil }
+        if labels[1].hasPrefix("Yes, and ") {
+            return Approval(allow: 0, always: 1, deny: 2, scope: String(labels[1].dropFirst("Yes, and ".count)))
+        }
+        // An edit's: "Yes, allow all edits during this session (shift+tab)".
+        guard labels[1].hasPrefix("Yes, allow ") else { return nil }
+        let scope = labels[1].dropFirst("Yes, ".count).replacing(/\s*\(shift\+tab\)$/, with: "")
+        return Approval(allow: 0, always: 1, deny: 2, scope: String(scope))
+    }
+
+    /// The file change the agent asks to make, from its transcript.
+    private var pendingEdit: HerdrToolCall? {
+        pending.last { ["Edit", "MultiEdit", "Write"].contains($0.name) }
     }
 
     private func approvalRow(_ a: Approval, in prompt: PendingPrompt) -> some View {
@@ -1339,6 +1392,7 @@ private struct AgentPromptBanner: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
+        .optionShortcut(prompt.options[index].number)
     }
 
     private static func move(_ steps: Int) -> [String] {
@@ -1546,6 +1600,8 @@ private struct AgentComposer: View {
     private let mac = MacScope.current
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
+    /// The Mac doesn't answer: a draft can be written, not sent.
+    var offline = false
     var placeholder = String(localized: "Message")
     var suggestion: String? = nil
     var focusRequest = 0
@@ -1571,6 +1627,8 @@ private struct AgentComposer: View {
     @State private var restored = false
     @State private var typingModel = false
     @State private var typedModel = ""
+    /// The agent's slash commands, read once "/" is typed.
+    @State private var commands: [AgentCommand]?
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -1581,6 +1639,12 @@ private struct AgentComposer: View {
         var isVideo = false
     }
 
+    /// What follows a leading "/" while the command name is being typed.
+    private var slashQuery: String? {
+        guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return nil }
+        return String(text.dropFirst())
+    }
+
     /// An empty composer offers the microphone where Send would be.
     private var showsMic: Bool {
         dictation.state == .idle && !sending && attachments.isEmpty
@@ -1588,7 +1652,7 @@ private struct AgentComposer: View {
     }
 
     private var canSend: Bool {
-        !sending && attachments.allSatisfy { $0.path != nil }
+        !offline && !sending && attachments.allSatisfy { $0.path != nil }
             && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
@@ -1602,6 +1666,18 @@ private struct AgentComposer: View {
             }
             if let suggestion, text.isEmpty, attachments.isEmpty {
                 suggestionChip(suggestion).transition(.floatUp)
+            }
+            if let slash = slashQuery {
+                SlashCommandList(commands: AgentCommand.matching(slash, in: commands ?? AgentCommand.builtIn(pane.agent))) { command in
+                    Haptics.selection()
+                    text = "/\(command.name) "
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.floatUp)
+                .task {
+                    guard commands == nil else { return }
+                    commands = AgentCommand.builtIn(pane.agent) + (await agents.commands(for: pane))
+                }
             }
             if let error {
                 Text(error).font(.caption).foregroundStyle(Theme.Text.destructive)
@@ -1711,6 +1787,7 @@ private struct AgentComposer: View {
         .padding(.bottom, 8)
         .animation(Motion.snappy, value: suggestion)
         .animation(Motion.snappy, value: text.isEmpty)
+        .animation(Motion.snappy, value: slashQuery == nil)
         .animation(Motion.snappy, value: attachments.map(\.id))
         .animation(Motion.snappy, value: error)
         .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
@@ -2121,6 +2198,147 @@ struct RailProbe: UIViewRepresentable {
                 responder = next
             }
             return nil
+        }
+    }
+}
+
+/// A slash command the agent takes: a built-in one, or the user's own
+/// (GET /api/herdr/commands).
+struct AgentCommand: Identifiable, Equatable {
+    var name: String
+    var description: String
+    var hint: String?
+    var id: String { name }
+
+    init(_ name: String, _ description: String, hint: String? = nil) {
+        self.name = name
+        self.description = description
+        self.hint = hint
+    }
+
+    init?(_ json: JSONValue) {
+        guard let name = json["name"]?.string else { return nil }
+        self.init(name, json["description"]?.string ?? "", hint: json["hint"]?.string)
+    }
+
+    /// The agent's own commands people reach for most.
+    static func builtIn(_ agent: String?) -> [AgentCommand] {
+        switch agent {
+        case "claude": [
+            AgentCommand("compact", String(localized: "Summarize the conversation to free up context")),
+            AgentCommand("clear", String(localized: "Start a new conversation")),
+            AgentCommand("model", String(localized: "Choose the model")),
+            AgentCommand("review", String(localized: "Review a pull request")),
+            AgentCommand("context", String(localized: "Show how much context is used")),
+            AgentCommand("resume", String(localized: "Resume an earlier conversation")),
+        ]
+        case "codex": [
+            AgentCommand("compact", String(localized: "Summarize the conversation to free up context")),
+            AgentCommand("new", String(localized: "Start a new conversation")),
+            AgentCommand("model", String(localized: "Choose the model")),
+            AgentCommand("review", String(localized: "Review the current changes")),
+        ]
+        default: []
+        }
+    }
+
+    /// Names starting with what was typed first, then names containing it.
+    static func matching(_ query: String, in all: [AgentCommand]) -> [AgentCommand] {
+        let q = query.lowercased()
+        guard !q.isEmpty else { return all }
+        let starts = all.filter { $0.name.lowercased().hasPrefix(q) }
+        let contains = all.filter { !$0.name.lowercased().hasPrefix(q) && $0.name.lowercased().contains(q) }
+        return starts + contains
+    }
+}
+
+/// The agent's slash commands above the field, narrowing as the name is typed.
+private struct SlashCommandList: View {
+    let commands: [AgentCommand]
+    let pick: (AgentCommand) -> Void
+
+    var body: some View {
+        if !commands.isEmpty {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(commands) { command in
+                        Button { pick(command) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("/\(command.name)")
+                                    .font(.subheadline.weight(.semibold).monospaced())
+                                    .foregroundStyle(Theme.Text.primary)
+                                    .fixedSize()
+                                Text(command.description)
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.Text.secondary)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 240)
+            .fixedSize(horizontal: false, vertical: true)
+            .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+        }
+    }
+}
+
+/// A file change waiting for approval: the file, then what changes in it.
+private struct EditPreview: View {
+    let tool: HerdrToolCall
+
+    var body: some View {
+        let path = tool.string("file_path") ?? ""
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: tool.name == "Write" ? "doc.badge.plus" : "pencil.line")
+                Text((path as NSString).lastPathComponent).fontWeight(.semibold)
+                Text((path as NSString).deletingLastPathComponent.replacing(/^.*?\/(?=[^\/]+\/[^\/]+$)/, with: "…/"))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.Text.secondary)
+            ScrollView(.vertical) {
+                switch tool.name {
+                case "Write":
+                    EditDiff(old: "", new: tool.string("content") ?? "")
+                case "MultiEdit":
+                    VStack(spacing: 6) {
+                        ForEach(Array((tool.input["edits"]?.array ?? []).enumerated()), id: \.offset) { _, e in
+                            EditDiff(old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
+                        }
+                    }
+                default:
+                    EditDiff(old: tool.string("old_string") ?? "", new: tool.string("new_string") ?? "")
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 170)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private extension View {
+    /// ⌘ and the option's number picks it from a hardware keyboard, as
+    /// the number alone does in the terminal; ⌘ keeps the digit free for
+    /// the message field.
+    @ViewBuilder
+    func optionShortcut(_ number: String) -> some View {
+        if number.count == 1, let c = number.first, c.isNumber {
+            keyboardShortcut(KeyEquivalent(c), modifiers: .command)
+        } else {
+            self
         }
     }
 }

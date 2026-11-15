@@ -69,13 +69,16 @@ private struct AgentStepsGroup: View {
         } else {
             let running = tools.first { !$0.done }
             let images = tools.flatMap(\.resultImages)
+            // Live: the steps stay in view while they run, the last few
+            // under the count so far, and fold to the line once done.
+            let live = running != nil
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     withAnimation(Motion.snappy) { open.toggle() }
                 } label: {
                     HStack(spacing: 5) {
                         if running != nil { ProgressView().controlSize(.mini) }
-                        Text(running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
+                        Text(live ? (tools.contains(where: \.done) ? Self.summary(tools.filter(\.done)) : String(localized: "Working…")) : running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .shimmer(active: running != nil)
@@ -98,6 +101,16 @@ private struct AgentStepsGroup: View {
                     }
                     .padding(.bottom, 4)
                     .transition(.opacity)
+                } else if live {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(items.suffix(Self.liveTail)) { AgentChatItemView(item: $0) }
+                    }
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Theme.Text.primary.opacity(0.1)).frame(width: 2)
+                    }
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
                 } else if !images.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
@@ -109,6 +122,9 @@ private struct AgentStepsGroup: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    /// How many of the latest steps show while they run.
+    private static let liveTail = 4
 
     private enum Kind: CaseIterable { case command, edit, read, search, web, agent, other }
 
@@ -884,7 +900,7 @@ private struct ToolDetail: View {
 }
 
 /// Removed lines in red, added lines in green, trimmed to what changed.
-private struct EditDiff: View {
+struct EditDiff: View {
     let old: String
     let new: String
 
@@ -1075,5 +1091,78 @@ struct AgentTurnFooter: View {
         if s >= 3600 { return "\(s / 3600)h \(String(format: "%02d", s / 60 % 60))m" }
         if s >= 60 { return "\(s / 60)m \(String(format: "%02d", s % 60))s" }
         return "\(s)s"
+    }
+}
+
+/// The agent's plan as it last wrote it: Claude Code's TodoWrite, Codex's
+/// update_plan.
+struct AgentPlan: Equatable {
+    struct Step: Equatable { var text: String; var status: String }
+    var steps: [Step]
+    var done: Int { steps.filter { $0.status == "completed" }.count }
+    var current: Step? { steps.first { $0.status == "in_progress" } }
+
+    static func latest(in items: some BidirectionalCollection<HerdrChatItem>) -> AgentPlan? {
+        for item in items.reversed() {
+            guard let tool = item.tool else { continue }
+            if tool.name == "TodoWrite", let todos = tool.input["todos"]?.array {
+                return AgentPlan(steps: todos.map { Step(text: $0["content"]?.string ?? "", status: $0["status"]?.string ?? "") })
+            }
+            if tool.name == "update_plan", let plan = tool.input["plan"]?.array {
+                return AgentPlan(steps: plan.map { Step(text: $0["step"]?.string ?? "", status: $0["status"]?.string ?? "") })
+            }
+        }
+        return nil
+    }
+}
+
+/// The plan's progress beside the working bar; a tap unfolds the steps.
+struct AgentPlanPill: View {
+    let plan: AgentPlan
+    @Binding var expanded: Bool
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.settle) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "checklist")
+                    .font(.footnote.weight(.semibold))
+                Text("\(plan.done)/\(plan.steps.count)")
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(Theme.Text.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .floatingChrome(Capsule(), interactive: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Plan, \(plan.done) of \(plan.steps.count) done")
+    }
+}
+
+/// The plan's steps, unfolded from its pill.
+struct AgentPlanCard: View {
+    let plan: AgentPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(plan.steps.enumerated()), id: \.offset) { _, step in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: step.status == "completed" ? "checkmark.circle.fill" : step.status == "in_progress" ? "circle.dotted.circle" : "circle")
+                        .foregroundStyle(step.status == "completed" ? AgentStatus.done.color : step.status == "in_progress" ? Theme.Text.primary : Theme.Text.tertiary)
+                    Text(step.text)
+                        .font(.footnote.weight(step.status == "in_progress" ? .semibold : .regular))
+                        .foregroundStyle(step.status == "completed" ? Theme.Text.secondary : Theme.Text.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(14)
+        .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
     }
 }

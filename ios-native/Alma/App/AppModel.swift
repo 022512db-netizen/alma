@@ -969,6 +969,14 @@ final class AppModel {
 #if DEBUG
 extension AppModel {
     /// Design mockups: agents from a stand-in Mac, no pairing.
+    /// A fixed chat list with no Mac behind it (DevThreadsSurface).
+    func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace]) {
+        self.threads = threads
+        self.workspaces = workspaces
+        threadsLoaded = true
+        status = .online
+    }
+
     func devUseAgents(_ model: AgentsModel, snapshot: JSONValue?) {
         if let snapshot { model.devShow(snapshot) }
         agents?.stop()

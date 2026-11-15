@@ -1418,6 +1418,8 @@ struct UndoNote {
     let id = UUID()
     let text: String
     let undo: () -> Void
+    /// What makes it final once Undo is no longer on offer.
+    var commit: (() -> Void)? = nil
 }
 
 /// When a chat put off comes back: in an hour, this evening, tomorrow morning.

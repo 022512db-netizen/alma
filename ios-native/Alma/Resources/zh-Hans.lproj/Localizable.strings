@@ -1006,3 +1006,15 @@
 
 "Worked for %@" = "用时 %@";
 "Copied" = "已复制";
+"Chat deleted" = "已删除对话";
+
+/* herdr chat, second design */
+"Stopping…" = "正在停止…";
+"Plan, %lld of %lld done" = "计划，已完成 %1$lld / %2$lld";
+"Summarize the conversation to free up context" = "压缩对话，腾出上下文";
+"Start a new conversation" = "开始新对话";
+"Choose the model" = "选择模型";
+"Review a pull request" = "审查 Pull Request";
+"Review the current changes" = "审查当前改动";
+"Show how much context is used" = "查看上下文用量";
+"Resume an earlier conversation" = "继续之前的对话";

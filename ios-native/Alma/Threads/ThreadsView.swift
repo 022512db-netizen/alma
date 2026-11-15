@@ -17,6 +17,12 @@ struct ThreadsView: View {
     /// stacked over it in the detail column.
     @State private var path: [String] = []
     @State private var query = ""
+    /// Chats deleted a moment ago: off the list while Undo is still on
+    /// offer; the Mac deletes them when the toast goes.
+    @State private var removed: Set<String> = []
+    @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
+    @State private var snoozing: ChatThread?
+    @State private var toast: UndoNote?
     @State private var showSettings = false
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
@@ -121,6 +127,30 @@ struct ThreadsView: View {
     private let pullThreshold: CGFloat = 84
     private let refreshRoom: CGFloat = 36
 
+    /// Tap: a new chat. Hold: a new chat in a project.
+    private var composeMenu: some View {
+        Menu {
+            ForEach(projects) { ws in
+                Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
+            }
+            Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
+            Divider()
+            Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
+        } label: {
+            Image(systemName: "square.and.pencil")
+        } primaryAction: {
+            newChat(in: nil)
+        }
+        .disabled(!app.status.isOnline)
+    }
+
+    /// The system's search field along the bottom, with the new-chat
+    /// button beside it, as Mail does (a phone's list only).
+    private var bottomBar: Bool {
+        if #available(iOS 26.0, *) { return !usesSplit }
+        return false
+    }
+
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
         ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
@@ -132,7 +162,10 @@ struct ThreadsView: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         // Beside the list the personal conversation has its own row on top.
         let personal = personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil
-        let base = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
+        let all = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
+        let later = later
+        // A chat put off is under Later, but a search still finds it.
+        let base = all.filter { !removed.contains($0.id) && (!q.isEmpty || later[$0.id] == nil) }
         // Chats Alma started in the background sit one row away (see
         // `sessionsEntry`), unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { !Self.tucked($0, favorited: app.isFavorited($0)) } }
@@ -634,7 +667,7 @@ struct ThreadsView: View {
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
         .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
-        .modifier(ListSearch(query: $query, openPage: path.last))
+        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -720,22 +753,40 @@ struct ThreadsView: View {
                     .accessibilityLabel("Agents")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                // Tap: a new chat. Hold: a new chat in a project.
-                Menu {
-                    ForEach(projects) { ws in
-                        Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
-                    }
-                    Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
-                    Divider()
-                    Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                } primaryAction: {
-                    newChat(in: nil)
-                }
-                .disabled(!app.status.isOnline)
+            if !bottomBar {
+                ToolbarItem(placement: .topBarTrailing) { composeMenu }
             }
+        }
+        .modifier(BottomBarSearch(on: bottomBar, query: $query, compose: composeMenu))
+        .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { t in
+            ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
+                Button(choice.title) { setLater(t, choice.date) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                UndoToast(text: toast.text) {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) {
+                        toast.undo()
+                        self.toast = nil
+                    }
+                }
+                .id(toast.id)
+                .padding(.bottom, 8)
+            }
+        }
+        .task(id: toast?.id) {
+            guard toast != nil else { return }
+            try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_TOAST_HOLD"] != nil ? 60 : 4))
+            guard !Task.isCancelled else { return }
+            toast?.commit?()
+            withAnimation(Motion.snappy) { toast = nil }
+        }
+        // Leaving the list ends the chance to undo.
+        .onDisappear {
+            toast?.commit?()
+            toast = nil
         }
         // The toggle steps out only while the list is on show, its place
         // taken by the gear menu's Hide Sidebar. Hidden, the list's menu
@@ -895,6 +946,75 @@ struct ThreadsView: View {
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
         }
+        if !searching {
+            laterSection
+        }
+    }
+
+    // MARK: Later
+
+    /// A new toast; the one it replaces can no longer be undone.
+    fileprivate func show(_ note: UndoNote) {
+        toast?.commit?()
+        toast = note
+    }
+
+    /// Off the list at once, deleted on the Mac when Undo is no longer on
+    /// offer.
+    fileprivate func delete(_ t: ChatThread) {
+        Haptics.impact(.medium)
+        withAnimation(Motion.snappy) { _ = removed.insert(t.id) }
+        show(UndoNote(text: String(localized: "Chat deleted")) {
+            removed.remove(t.id)
+        } commit: {
+            Task {
+                await app.deleteThread(t.id)
+                removed.remove(t.id)
+            }
+        })
+    }
+
+    /// Chats put off until later, and until when; the ones whose time has
+    /// come are back on the list.
+    private var later: [String: Date] {
+        ThreadLater.decode(laterRaw).filter { $0.value > .now }
+    }
+
+    fileprivate func setLater(_ t: ChatThread, _ date: Date?) {
+        let before = later[t.id]
+        withAnimation(Motion.snappy) { storeLater(t.id, date) }
+        if let date {
+            show(UndoNote(text: String(localized: "Moved to Later · \(LaterChoice.when(date))")) {
+                storeLater(t.id, before)
+            })
+        }
+    }
+
+    /// Kept on this phone only, one "id<TAB>epoch" a line; chats gone from
+    /// the Mac drop out.
+    private func storeLater(_ id: String, _ date: Date?) {
+        var all = later
+        all[id] = date
+        let known = Set(app.threads.map(\.id))
+        laterRaw = ThreadLater.encode(all.filter { known.contains($0.key) })
+    }
+
+    @ViewBuilder
+    private var laterSection: some View {
+        let later = later
+        let shown = app.threads.filter { later[$0.id] != nil && !removed.contains($0.id) }.sorted { later[$0.id]! < later[$1.id]! }
+        if !shown.isEmpty {
+            Text("Later")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.secondary)
+                .padding(.top, 18)
+                .listRowInsets(Self.chatInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            ForEach(shown) { t in
+                row(t, showProject: true, laterUntil: later[t.id])
+            }
+        }
     }
 }
 
@@ -1010,9 +1130,9 @@ extension ThreadsView {
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil) -> some View {
         rowLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id])
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil)
                 .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
@@ -1026,13 +1146,22 @@ extension ThreadsView {
             Button { Task { await app.toggleFavorite(t) } } label: {
                 Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
             }
-            Button(role: .destructive) { Task { await app.deleteThread(t.id) } } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                Haptics.impact(.medium)
-                Task { await app.deleteThread(t.id) }
-            } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
+            if later[t.id] == nil {
+                Button {
+                    Haptics.selection()
+                    snoozing = t
+                } label: { Label("Later", systemImage: "clock") }
+                .tint(.indigo)
+            } else {
+                Button {
+                    setLater(t, nil)
+                } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
+                .tint(.indigo)
+            }
         }
         .swipeActions(edge: .leading) {
             Button {
@@ -1159,6 +1288,8 @@ struct ThreadRow: View {
     var project: String? = nil
     /// A favorite change the Mac hasn't confirmed: the state asked for.
     var favoritePending: Bool? = nil
+    /// Put off until then: dimmed, the time on the right.
+    var laterUntil: Date? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1191,7 +1322,15 @@ struct ThreadRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if let laterUntil {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").font(.caption.weight(.semibold))
+                    Text(LaterChoice.when(laterUntil)).font(.subheadline)
+                }
+                .foregroundStyle(Theme.Text.secondary)
+            }
         }
+        .opacity(laterUntil == nil ? 1 : 0.55)
         .padding(.vertical, 2)
     }
 }
@@ -1276,6 +1415,7 @@ private struct ListSearch: ViewModifier {
     @Binding var query: String
     /// The page on top of the stack: a new one means a chat was picked.
     var openPage: String?
+    var on = true
     @FocusState private var focused: Bool
     /// The window's bottom safe-area inset: the home indicator's band.
     @State private var bottomSafe: CGFloat = 0
@@ -1287,6 +1427,10 @@ private struct ListSearch: ViewModifier {
     private var sink: CGFloat { focused ? 0 : min(18, max(0, bottomSafe - 8)) }
 
     func body(content: Content) -> some View {
+        if on { applied(content) } else { content }
+    }
+
+    private func applied(_ content: Content) -> some View {
         content
             // A floating or split iPad keyboard (and many third-party ones)
             // has no hide key, so the field needs ways to let go of its own:
@@ -1355,6 +1499,28 @@ private struct ListSearch: ViewModifier {
         .contentShape(Capsule())
         .onTapGesture { focused = true }
         .floatingChrome(Capsule(), interactive: false)
+    }
+}
+
+/// The system's search field in the bottom toolbar, the new-chat button
+/// beside it.
+private struct BottomBarSearch<Compose: View>: ViewModifier {
+    let on: Bool
+    @Binding var query: String
+    let compose: Compose
+
+    func body(content: Content) -> some View {
+        if on, #available(iOS 26.0, *) {
+            content
+                .searchable(text: $query, prompt: Text("Search"))
+                .toolbar {
+                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                    ToolbarItem(placement: .bottomBar) { compose }
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -1475,5 +1641,21 @@ struct PersonalEntryRow: View {
         .overlay { if picked && !inCards { shape.strokeBorder(Theme.Personal.ink.opacity(0.22), lineWidth: 1) } }
         .contentShape(inCards ? AnyShape(Rectangle()) : AnyShape(shape))
         .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+}
+
+/// Chats put off until later, as kept in the phone's defaults.
+enum ThreadLater {
+    static func decode(_ raw: String) -> [String: Date] {
+        var out: [String: Date] = [:]
+        for line in raw.split(separator: "\n") {
+            let f = line.split(separator: "\t")
+            if f.count == 2, let s = Double(f[1]) { out[String(f[0])] = Date(timeIntervalSince1970: s) }
+        }
+        return out
+    }
+
+    static func encode(_ later: [String: Date]) -> String {
+        later.sorted { $0.key < $1.key }.map { "\($0.key)\t\(Int($0.value.timeIntervalSince1970))" }.joined(separator: "\n")
     }
 }
