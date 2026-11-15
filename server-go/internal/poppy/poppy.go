@@ -44,6 +44,7 @@ type Service struct {
 	sessions  map[string]session
 	keys      map[string]*delegated
 	feedback  map[string]string
+	misses    map[string]time.Time // MCP probes without a Company
 }
 
 func (s *Service) now() time.Time {

@@ -320,6 +320,10 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 			set("headers", v, has)
 			v, has = orElse(newCfg, "transport", et, htHas)
 			set("transport", v, has)
+			// "poppy" (a Company's domain, or false): kept unless the update sets it.
+			ep, hpHas := ex.Get("poppy")
+			v, has = orElse(newCfg, "poppy", ep, hpHas)
+			set("poppy", v, has)
 		} else {
 			var ec, ea, ee any = "", nil, nil
 			var hcHas, haHas, heHas = true, false, false

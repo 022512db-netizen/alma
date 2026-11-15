@@ -33,6 +33,9 @@ type Manager struct {
 	HTTP *http.Client
 	// OAuth is the remote servers' auth provider (nil: none).
 	OAuth OAuth
+	// Poppy gives remote servers that a Personal Agent Protocol Company
+	// lists its Session headers (nil: none).
+	Poppy SessionSigner
 	// Publish hands Node the state (mcp-state); nil in tests.
 	Publish func(ctx context.Context, state *jsonx.Object) error
 	// Emit hands Node a resources_changed / resource_updated event.
@@ -644,6 +647,20 @@ func (m *Manager) connectRemote(name string, cfg *jsonx.Object) (*rpc, *jsonx.Ob
 	client := m.HTTP
 	if client == nil {
 		client = http.DefaultClient
+	}
+	if m.Poppy != nil {
+		domain := ""
+		switch p := cfg.Val("poppy").(type) {
+		case string:
+			domain = strings.TrimSpace(p)
+		case bool:
+			if !p {
+				domain = "off"
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		client = m.Poppy.MCPClient(ctx, name, u.String(), domain, client)
+		cancel()
 	}
 	base := remote{name: name, url: u.String(), headers: headers, oauth: m.OAuth, client: client}
 	if !jsonx.Truthy(cfg.Val("transport")) || cfg.Val("transport") != "sse" {

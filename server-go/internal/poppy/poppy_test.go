@@ -462,3 +462,71 @@ func TestDelegationChecked(t *testing.T) {
 		t.Fatal("a delegation for another client_id was accepted")
 	}
 }
+
+func TestMCPSessionHeaders(t *testing.T) {
+	sg := newSigner(t)
+	co := newCompany(t, sg)
+	plain := co.doc
+	co.doc = func(host string) map[string]any {
+		d := plain(host)
+		d["apis"] = []any{map[string]any{"type": "mcp", "url": "https://" + host + "/mcp"}}
+		return d
+	}
+	s := newService(t, sg, "")
+	ctx := context.Background()
+	base := co.srv.Client()
+	post := func(c *http.Client, path string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", "https://"+co.host+path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	c := s.MCPClient(ctx, "shop", "https://"+co.host+"/mcp", "", base)
+	if c == base {
+		t.Fatal("the Company's MCP endpoint should get Session headers")
+	}
+	if post(c, "/mcp") != 200 {
+		t.Fatal("signed MCP request refused")
+	}
+	first := co.last()
+	if first.path != "/mcp" || first.claims.Htm != "POST" || first.claims.Aud != "https://"+co.host {
+		t.Fatalf("%+v", first)
+	}
+	post(c, "/mcp")
+	if co.last().claims.Sid != first.claims.Sid {
+		t.Fatal("one MCP connection is one Session")
+	}
+
+	// session_ended: a new Session, the request (and its body) sent again.
+	co.mu.Lock()
+	co.ended[first.claims.Sid] = true
+	co.mu.Unlock()
+	if post(c, "/mcp") != 200 || co.last().claims.Sid == first.claims.Sid {
+		t.Fatal("session_ended not handled on the MCP connection")
+	}
+
+	// Not an MCP endpoint the Company lists, switched off, or no Company.
+	if s.MCPClient(ctx, "x", "https://"+co.host+"/other", "", base) != base {
+		t.Fatal("an unlisted URL got Session headers")
+	}
+	if s.MCPClient(ctx, "shop", "https://"+co.host+"/mcp", "off", base) != base {
+		t.Fatal(`"poppy": false should switch it off`)
+	}
+	none := httptest.NewTLSServer(http.NotFoundHandler())
+	defer none.Close()
+	if s.MCPClient(ctx, "n", none.URL+"/mcp", "", base) != base {
+		t.Fatal("no poppy.json, no Session headers")
+	}
+	s.mu.Lock()
+	_, missed := s.misses[strings.ToLower(strings.TrimPrefix(none.URL, "https://"))]
+	s.mu.Unlock()
+	if !missed {
+		t.Fatal("a host without poppy.json should be remembered")
+	}
+}

@@ -2,7 +2,10 @@ package poppy
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -29,4 +32,23 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("ucp endpoints: %v", c.ucp)
+	// An MCP connection to the first UCP endpoint: initialize, signed.
+	if len(c.ucp) > 0 {
+		base := &http.Client{}
+		mc := s.MCPClient(ctx, "live", c.ucp[0], domain, base)
+		if mc == base {
+			t.Fatalf("%s should be a Session destination", c.ucp[0])
+		}
+		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"alma","version":"0"}}}`
+		req, _ := http.NewRequestWithContext(ctx, "POST", c.ucp[0], strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		resp, err := mc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 600))
+		resp.Body.Close()
+		t.Logf("mcp initialize: %d %s", resp.StatusCode, b)
+	}
 }

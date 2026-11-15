@@ -156,7 +156,8 @@ type Server struct {
 	Threads    *threads.Service
 	Providers  *providers.Service
 	Caps       *modelcaps.Catalog
-	MCP        *mcpclient.Manager    // nil while Node owns the MCP connections
+	MCP        *mcpclient.Manager // nil while Node owns the MCP connections
+	Poppy      *poppy.Service
 	Cron       *cron.Service         // nil while Node runs its own CronService
 	Heartbeat  *heartbeat.Service    // nil while Node runs its own heartbeat timer
 	Email      *email.Manager        // nil while Node runs the IMAP runners
@@ -496,7 +497,8 @@ func New(cfg Config) *Server {
 	fsbrowse.Register(r)
 	rtkstats.Register(r)
 	ghstatus.Register(r)
-	(&poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r)
+	s.Poppy = &poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}
+	s.Poppy.Register(r)
 	(&updatehost.Service{}).Register(r)
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
@@ -617,7 +619,7 @@ func New(cfg Config) *Server {
 	}
 	testworkspaceroute.Register(r)
 	if r.Enabled(mcpclient.Group) {
-		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Publish: s.Bridge.MCPState, Emit: s.Bridge.MCPEvent}
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.Bridge.MCPEvent}
 		mcpclient.Register(r, s.MCP)
 		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: s.Bridge.MCPMigrateOAuth})
 		// B74: the reconnect after sign-in needs Go to own the connections.

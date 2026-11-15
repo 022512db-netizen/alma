@@ -29,6 +29,13 @@ type OAuth interface {
 	Auth(ctx context.Context, name, url string, headers *jsonx.Object, resourceMetadataURL, scope string) (string, error)
 }
 
+// SessionSigner is poppy.Service: a client that adds Poppy Session headers
+// when url is a Company's MCP endpoint, else c itself. domain is the
+// config's "poppy" ("" = find out from the URL, "off" = never).
+type SessionSigner interface {
+	MCPClient(ctx context.Context, name, url, domain string, c *http.Client) *http.Client
+}
+
 // remote is what both HTTP transports share: the URL, the configured
 // headers, the auth provider and the HTTP client (the global dispatcher).
 type remote struct {
