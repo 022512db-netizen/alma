@@ -5545,6 +5545,7 @@
             "tooBig": "{{name}} 超过 30 MB。",
             "empty": "{{name}} 是空文件。",
             "suggestionHint": "点击发送，右键可先编辑。",
+            "interruptHint": "{{keys}} 打断当前任务并发送",
             "answerFirst": "{{name}} 正在上方提问，请先选择，你的消息会保留在这里。"
         },
         "annotate": {

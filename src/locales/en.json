@@ -5562,6 +5562,7 @@
             "tooBig": "{{name}} is over 30 MB.",
             "empty": "{{name}} is empty.",
             "suggestionHint": "Click to send. Right-click to edit first.",
+            "interruptHint": "{{keys}} stops the agent and sends",
             "answerFirst": "{{name}} is asking a question above. Answer it first; your message stays here."
         },
         "annotate": {

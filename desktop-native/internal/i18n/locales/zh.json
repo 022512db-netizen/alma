@@ -5564,7 +5564,8 @@
             "remove": "移除",
             "tooBig": "{{name}} 超过 30 MB。",
             "empty": "{{name}} 是空文件。",
-            "suggestionHint": "点击发送，右键可先编辑。"
+            "suggestionHint": "点击发送，右键可先编辑。",
+            "interruptHint": "{{keys}} 打断当前任务并发送"
         },
         "annotate": {
             "action": "标注",

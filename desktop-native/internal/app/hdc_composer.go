@@ -44,9 +44,12 @@ type hdcDraft struct {
 	saved string
 	atts  []*hdcAtt
 
-	sending  bool
-	err      string
-	showKeys bool
+	sending bool
+	err     string
+	// interrupt: ⌘Enter while the agent works — stop it, then send,
+	// rather than queue behind the running turn.
+	interrupt bool
+	showKeys  bool
 
 	// The "/" list: the agent's own commands (asked for once per agent),
 	// the row picked, and the text Esc closed it at.
@@ -237,9 +240,16 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 		return
 	}
 	d.sending, d.err = true, ""
+	interrupt := d.interrupt
+	d.interrupt = false
 	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		if interrupt {
+			// The Stop button's Esc, and a moment for the turn to end.
+			_ = b.SendKeys(ctx, pane, "esc")
+			time.Sleep(300 * time.Millisecond)
+		}
 		err := b.Prompt(ctx, pane, message)
 		cancel()
 		a.update(func() {
@@ -270,6 +280,7 @@ func (d *hdcDraft) canSend() bool {
 // hdcSubmit quotes a path with a space in it, so it stays one path.
 func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if !d.canSend() {
+		d.interrupt = false
 		return
 	}
 	typed, box := d.text, ps.key
@@ -466,6 +477,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}
 					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 						d.text = k.Text()
+						d.interrupt = k.Mods&ui.Cmd != 0 && pane.AgentStatus == "working"
 						a.hdcSubmit(ps, d, onSent)
 						return true
 					}
@@ -496,7 +508,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					d.showKeys = !d.showKeys
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
-				a.hdcSendButton(c, p, d, func() { a.hdcSubmit(ps, d, onSent) })
+				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() { a.hdcSubmit(ps, d, onSent) })
 			})
 		})
 	})
@@ -512,11 +524,15 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 }
 
 // hdcSendButton: a 28px dark circle with the arrow, a spinner while it
-// sends; faint when there's nothing to send.
-func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, submit func()) {
+// sends; faint when there's nothing to send. While the agent works its
+// tooltip tells of ⌘Enter, which stops the turn before sending.
+func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working bool, submit func()) {
 	can := d.canSend()
 	b := ui.ButtonBase(c.Key("send")).Size(22.75, 22.75).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).
 		Label(i18n.T("herdr.composer.send", "Send"))
+	if working {
+		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
+	}
 	// disabled:opacity-100: its own faint look, not Disabled's half
 	// opacity (mygo's ownAlpha); clicks check can.
 	if !can {
