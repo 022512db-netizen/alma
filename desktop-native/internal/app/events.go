@@ -113,6 +113,7 @@ func (a *App) handleEvent(ev api.Event) {
 			msg = a1GenErrorText(ev.Data, msg) // a1_main.go
 			ts.lastError = msg
 			ts.lastErrKey = a1AuthErrorProvider(ev.Data)
+			a.ux33OnError(ts, ev.Data) // ux33_usage_limit.go
 		}
 
 	case "message_added", "message_updated":

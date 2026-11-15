@@ -86,15 +86,16 @@ type App struct {
 
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
-	n1    n1State    // origin/main renderer catch-up (n1_*.go)
-	ux2   ux2State   // persistent drafts (ux2_*.go)
-	ux7   ux7State   // undoable deletes (ux7_undo.go)
-	ux3   ux3State   // ⌘1–9 thread jumps (ux3_jump.go)
-	ux4   ux4State   // the Reconnecting… pill (ux4_conn.go)
-	ux30G ux30Guard  // approvals held while typing (ux30_redirect.go)
-	stash stashState // the prompt stash (composer_stash.go)
-	swipe swipeState // two-finger back/forward swipes (ux11_swipe.go)
-	find  findState  // find in thread (ux12_find.go)
+	n1    n1State  // origin/main renderer catch-up (n1_*.go)
+	ux2   ux2State // persistent drafts (ux2_*.go)
+	ux7   ux7State // undoable deletes (ux7_undo.go)
+	ux3   ux3State // ⌘1–9 thread jumps (ux3_jump.go)
+	ux4   ux4State // the Reconnecting… pill (ux4_conn.go)
+	ux30G ux30Guard
+	ux33  map[string]*ux33Limit // ux33_usage_limit.go  // approvals held while typing (ux30_redirect.go)
+	stash stashState            // the prompt stash (composer_stash.go)
+	swipe swipeState            // two-finger back/forward swipes (ux11_swipe.go)
+	find  findState             // find in thread (ux12_find.go)
 
 	gd1 gd1State // the launch target and client-only mode (gd1_launch.go)
 

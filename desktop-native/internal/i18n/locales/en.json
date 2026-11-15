@@ -225,6 +225,11 @@
         "continueTurn": "Continue",
         "retryTurn": "Retry",
         "checkApiKey": "Check API key",
+        "usageLimit": "Usage limit reached",
+        "usageLimitResets": "Resets at {{time}}",
+        "resumeAt": "Resume at {{time}}",
+        "resumesAt": "Resumes at {{time}}",
+        "cancelResume": "Don’t resume",
         "stash": {
             "title": "Stash",
             "close": "Close stash",

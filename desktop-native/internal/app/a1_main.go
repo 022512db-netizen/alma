@@ -453,8 +453,11 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		AlignItems(ui.Start).Background(p.Destructive.Alpha(0.1)).Border(1, p.Destructive.Alpha(0.4)).Children(func() {
 		ui.Icon(c, a1iTriangleAlert).Size(13, 13).Shrink(0).Margin(1.6, 0, 0, 0).TextColor(p.Destructive)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Text(c, i18n.T("errors.generationError", "Generation error")).FontSize(textSm).LineHeight(lhSm).
+			ui.Text(c, a.ux33Title(ts)).FontSize(textSm).LineHeight(lhSm).
 				FontWeight(500).TextColor(p.Destructive)
+			if line := a.ux33Line(ts); line != "" { // ux33_usage_limit.go
+				ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+			}
 			ui.Text(c, ts.lastError).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive.Alpha(.9))
 		})
 		// A turn that failed partway (a timeout, a dropped stream) leaves its
@@ -472,6 +475,7 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 				a.sendTo(ts.id, i18n.T("chat.continueTurnMessage", "Continue"))
 			}
 		}
+		a.ux33Resume(c, p, ts) // ux33_usage_limit.go: resume when the limit lifts
 		// Retry runs the failed turn again; a refused key also offers the
 		// provider's settings, where the key is fixed.
 		if !a.generating[ts.id] && ts.data != nil && len(ts.data.Messages) > 0 {

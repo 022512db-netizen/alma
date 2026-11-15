@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { condenseErrorResponseBody, describeContextOverflowError, toPublicGenerationError, isTokenLimitError } from './generation-error';
+import {
+    condenseErrorResponseBody,
+    describeContextOverflowError,
+    toPublicGenerationError,
+    isTokenLimitError,
+    limitResetAt,
+    parseDurationMs,
+} from './generation-error';
 
 describe('toPublicGenerationError', () => {
     it('exposes structured OpenAI-compatible provider errors', () => {
@@ -167,5 +174,48 @@ describe('describeContextOverflowError (input too large for the model)', () => {
         expect(text).toContain("the model's context window.");
         expect(text).toContain('Automatic context compaction is turned off.');
         expect(text).not.toContain('Details:');
+    });
+});
+
+describe('limitResetAt', () => {
+    const now = Date.parse('2026-11-15T10:00:00.000Z');
+    it('reads Retry-After seconds and dates', () => {
+        expect(limitResetAt({ 'retry-after': '90' }, undefined, now)).toBe('2026-11-15T10:01:30.000Z');
+        expect(limitResetAt({ 'Retry-After': 'Sun, 15 Nov 2026 11:00:00 GMT' }, undefined, now)).toBe('2026-11-15T11:00:00.000Z');
+    });
+    it('reads a spent Anthropic budget and OpenAI reset durations', () => {
+        expect(
+            limitResetAt(
+                {
+                    'anthropic-ratelimit-tokens-remaining': '0',
+                    'anthropic-ratelimit-tokens-reset': '2026-11-15T10:05:00Z',
+                    'anthropic-ratelimit-requests-remaining': '40',
+                    'anthropic-ratelimit-requests-reset': '2026-11-15T12:00:00Z',
+                },
+                undefined,
+                now
+            )
+        ).toBe('2026-11-15T10:05:00.000Z');
+        expect(
+            limitResetAt(
+                { 'x-ratelimit-remaining-requests': '0', 'x-ratelimit-reset-requests': '6m0s', 'x-ratelimit-remaining-tokens': '900', 'x-ratelimit-reset-tokens': '2h' },
+                undefined,
+                now
+            )
+        ).toBe('2026-11-15T10:06:00.000Z');
+    });
+    it('reads a Google retryDelay and a Headers object', () => {
+        expect(limitResetAt(undefined, '{"error":{"details":[{"retryDelay":"23s"}]}}', now)).toBe('2026-11-15T10:00:23.000Z');
+        expect(limitResetAt(new Headers({ 'retry-after-ms': '1500' }), undefined, now)).toBe('2026-11-15T10:00:01.500Z');
+    });
+    it('returns nothing without a hint', () => {
+        expect(limitResetAt({ 'content-type': 'application/json' }, '{}', now)).toBeUndefined();
+        expect(parseDurationMs('soon')).toBeUndefined();
+        expect(parseDurationMs('1h2m3.5s')).toBe(3_723_500);
+    });
+    it('rides on the public error', () => {
+        const e = toPublicGenerationError({ statusCode: 429, message: 'rate limited', responseHeaders: { 'retry-after': '120' } });
+        expect(e.statusCode).toBe(429);
+        expect(e.resetAt).toBeDefined();
     });
 });

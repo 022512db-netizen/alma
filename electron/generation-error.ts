@@ -5,6 +5,12 @@ export interface PublicGenerationError {
     code?: string;
     retryable?: boolean;
     responseBody?: string;
+    /**
+     * When a rate/usage limit lifts (ISO time), read from the provider's
+     * Retry-After / x-ratelimit-reset-* / anthropic-ratelimit-*-reset
+     * headers or a Google RetryInfo retryDelay in the body.
+     */
+    resetAt?: string;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -55,6 +61,74 @@ function parseResponseBody(value: unknown): { raw?: string; message?: string; ty
     }
 }
 
+function headerOf(headers: unknown, name: string): string | undefined {
+    if (!headers || typeof headers !== 'object') return undefined;
+    const h = headers as { get?: (k: string) => string | null } & Record<string, unknown>;
+    if (typeof h.get === 'function') return optionalString(h.get(name));
+    for (const [k, v] of Object.entries(h)) {
+        if (k.toLowerCase() === name) return optionalString(v);
+    }
+    return undefined;
+}
+
+/** Parses "1s", "6m0s", "1h2m3.5s", "250ms" or bare seconds into ms. */
+export function parseDurationMs(value: string): number | undefined {
+    const v = value.trim();
+    if (/^\d+(\.\d+)?$/.test(v)) return Number(v) * 1000;
+    const re = /(\d+(?:\.\d+)?)(ms|h|m|s)/g;
+    let total = 0;
+    let matched = '';
+    for (let m = re.exec(v); m; m = re.exec(v)) {
+        const n = Number(m[1]);
+        total += m[2] === 'h' ? n * 3_600_000 : m[2] === 'm' ? n * 60_000 : m[2] === 's' ? n * 1000 : n;
+        matched += m[0];
+    }
+    return matched && matched === v ? total : undefined;
+}
+
+/**
+ * The moment a rate/usage limit lifts, from response headers or a body's
+ * retryDelay; the latest of the hints, since every limit must lift.
+ */
+export function limitResetAt(headers: unknown, body: string | undefined, now = Date.now()): string | undefined {
+    const at: number[] = [];
+    const ms = headerOf(headers, 'retry-after-ms');
+    if (ms && Number.isFinite(Number(ms))) at.push(now + Number(ms));
+    const ra = headerOf(headers, 'retry-after');
+    if (ra) {
+        if (Number.isFinite(Number(ra))) at.push(now + Number(ra) * 1000);
+        else if (Number.isFinite(Date.parse(ra))) at.push(Date.parse(ra));
+    }
+    if (headers && typeof headers === 'object') {
+        const names =
+            typeof (headers as { keys?: unknown }).keys === 'function' && typeof (headers as { get?: unknown }).get === 'function'
+                ? [...(headers as { keys: () => Iterable<string> }).keys()]
+                : Object.keys(headers as object);
+        for (const name of names) {
+            const k = name.toLowerCase();
+            const v = headerOf(headers, k);
+            if (!v) continue;
+            // anthropic-ratelimit-{requests,tokens,...}-reset: RFC 3339, only
+            // for a budget that is spent.
+            if (/^anthropic-ratelimit-.*-reset$/.test(k)) {
+                const left = headerOf(headers, k.replace(/-reset$/, '-remaining'));
+                if (left === '0' && Number.isFinite(Date.parse(v))) at.push(Date.parse(v));
+            } else if (/^x-ratelimit-reset(-|$)/.test(k)) {
+                const left = headerOf(headers, k.replace('-reset', '-remaining'));
+                const d = parseDurationMs(v);
+                if (d !== undefined && (left === undefined || left === '0')) at.push(now + d);
+            }
+        }
+    }
+    if (body) {
+        const m = /"retryDelay"\s*:\s*"([^"]+)"/.exec(body);
+        const d = m ? parseDurationMs(m[1]) : undefined;
+        if (d !== undefined) at.push(now + d);
+    }
+    if (at.length === 0) return undefined;
+    return new Date(Math.max(...at)).toISOString();
+}
+
 /**
  * Convert an arbitrary AI SDK/provider error into fields that are safe and
  * useful to expose in the renderer. Request bodies, headers, URLs and API keys
@@ -70,6 +144,7 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
     let code: string | undefined;
     let retryable: boolean | undefined;
     let responseBody: string | undefined;
+    let resetAt: string | undefined;
 
     while (queue.length > 0 && seen.size < 12) {
         const current = queue.shift();
@@ -92,6 +167,13 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         providerMessage ??= dataError.message;
         type ??= dataError.type;
         code ??= dataError.code;
+
+        if (!resetAt && (record.responseHeaders || typeof record.responseBody === 'string')) {
+            resetAt = limitResetAt(
+                record.responseHeaders,
+                typeof record.responseBody === 'string' ? record.responseBody : undefined
+            );
+        }
 
         const bodyError = parseResponseBody(record.responseBody);
         responseBody ??= bodyError.raw;
@@ -123,6 +205,7 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         ...(code ? { code } : {}),
         ...(retryable !== undefined ? { retryable } : {}),
         ...(responseBody ? { responseBody } : {}),
+        ...(resetAt ? { resetAt } : {}),
     };
 }
 

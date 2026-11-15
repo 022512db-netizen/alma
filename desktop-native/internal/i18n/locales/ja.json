@@ -225,6 +225,11 @@
         "continueTurn": "続ける",
         "retryTurn": "再試行",
         "checkApiKey": "API キーを確認",
+        "usageLimit": "利用上限に達しました",
+        "usageLimitResets": "{{time}} にリセット",
+        "resumeAt": "{{time}} に再開",
+        "resumesAt": "{{time}} に再開します",
+        "cancelResume": "再開しない",
         "stash": {
             "title": "一時保存",
             "close": "一時保存を閉じる",

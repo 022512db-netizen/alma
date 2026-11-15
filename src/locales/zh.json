@@ -225,6 +225,11 @@
         "continueTurn": "继续",
         "retryTurn": "重试",
         "checkApiKey": "检查 API Key",
+        "usageLimit": "已达到用量上限",
+        "usageLimitResets": "{{time}} 重置",
+        "resumeAt": "{{time}} 自动继续",
+        "resumesAt": "将于 {{time}} 继续",
+        "cancelResume": "取消自动继续",
         "stash": {
             "title": "暂存",
             "close": "收起暂存",

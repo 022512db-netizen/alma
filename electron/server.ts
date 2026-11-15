@@ -28576,6 +28576,9 @@ Never:
                                 error: isTimeout
                                     ? `Stream timed out after ${GENERATION_RETRY_MAX} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
                                     : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
+                                // The status and, for a rate/usage limit, when it lifts; a
+                                // timeout keeps its own advice instead.
+                                ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
                                 source: opts?.source,
                                 cronRunId: opts?.userMessageMetadata?.cronRunId,
                                 cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
