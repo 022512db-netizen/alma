@@ -162,24 +162,30 @@ func (t *mcpTransport) send(req *http.Request, c *Company, renew, again bool) (*
 		out.Body = body
 	}
 	for k := range out.Header {
-		if lk := strings.ToLower(k); strings.HasPrefix(lk, "poppy-") || lk == "ucp-agent" {
+		if lk := strings.ToLower(k); strings.HasPrefix(lk, "poppy-") || lk == "ucp-agent" || lk == "signature" || lk == "signature-input" || lk == "signature-agent" || lk == "content-digest" {
 			out.Header.Del(k)
 		}
 	}
-	// A UCP service: the platform profile in UCP-Agent and in each
+	// The body as sent: the operator signature digests it, and a UCP
+	// service gets the platform profile in UCP-Agent and in each
 	// tools/call's arguments.meta, the same URL in both.
-	if profile := t.s.ucpProfile(c, req.URL); profile != "" {
-		if out.Body != nil && out.Body != http.NoBody {
-			raw, err := io.ReadAll(out.Body)
-			out.Body.Close()
-			if err != nil {
-				return nil, err
-			}
-			raw = withUCPMeta(raw, profile)
-			out.Body = io.NopCloser(bytes.NewReader(raw))
-			out.ContentLength = int64(len(raw))
-			out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+	profile := t.s.ucpProfile(c, req.URL)
+	var raw []byte
+	if out.Body != nil && out.Body != http.NoBody {
+		var err error
+		raw, err = io.ReadAll(out.Body)
+		out.Body.Close()
+		if err != nil {
+			return nil, err
 		}
+		if profile != "" {
+			raw = withUCPMeta(raw, profile)
+		}
+		out.Body = io.NopCloser(bytes.NewReader(raw))
+		out.ContentLength = int64(len(raw))
+		out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+	}
+	if profile != "" {
 		out.Header.Set("UCP-Agent", ucpAgentHeader(profile))
 	}
 	sess := t.s.session(c, t.thread, renew)
@@ -193,6 +199,7 @@ func (t *mcpTransport) send(req *http.Request, c *Company, renew, again bool) (*
 	if sess.ext != "" {
 		out.Header.Set("Poppy-Extensions", sess.ext)
 	}
+	t.s.signOperator(req.Context(), out, raw, profile)
 	return t.base.RoundTrip(out)
 }
 

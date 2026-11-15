@@ -2,6 +2,7 @@ package poppy
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -51,4 +52,38 @@ func TestLive(t *testing.T) {
 		resp.Body.Close()
 		t.Logf("mcp initialize: %d %s", resp.StatusCode, b)
 	}
+}
+
+// TestLiveOperatorSignature has the real identity service sign a request
+// and verifies it with the key the real UCP profile publishes.
+// ALMA_POPPY_LIVE_SIGN=1 go test -run TestLiveOperatorSignature
+func TestLiveOperatorSignature(t *testing.T) {
+	if os.Getenv("ALMA_POPPY_LIVE_SIGN") == "" {
+		t.Skip("ALMA_POPPY_LIVE_SIGN not set")
+	}
+	s := &Service{DataDir: t.TempDir()}
+	ctx := context.Background()
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://shop.example/api/ucp/mcp?a=1", strings.NewReader(string(body)))
+	req.Host = req.URL.Host
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Poppy-Session", "x.y.z")
+	profile := s.signerURL() + "/ucp/2026-08-25.json"
+	req.Header.Set("UCP-Agent", ucpAgentHeader(profile))
+	s.signOperator(ctx, req, body, profile)
+	resp, err := http.Get(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Keys []map[string]any `json:"keys"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil || len(doc.Keys) != 1 {
+		t.Fatalf("profile keys: %v %v", doc.Keys, err)
+	}
+	resp.Body.Close()
+	if sc := checkSignature(req, body, pubFromJWK(doc.Keys[0])); sc.err != "" {
+		t.Fatalf("%s: %+v\n%s\n%s", sc.err, sc, req.Header.Get("Signature-Input"), req.Header.Get("Signature-Agent"))
+	}
+	t.Logf("verified: %s", req.Header.Get("Signature-Input"))
 }

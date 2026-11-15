@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -18,11 +19,57 @@ import (
 	"time"
 )
 
-// signer stands in for poppy.alma.now: it signs delegations with its key.
+// signer stands in for poppy.alma.now: it signs delegations with its key,
+// and digests with the operator key.
 type signer struct {
 	srv  *httptest.Server
 	priv *ecdsa.PrivateKey
 	kid  string
+
+	mu      sync.Mutex
+	op      *ecdsa.PrivateKey
+	opKid   string
+	signs   int  // /sign calls
+	sigDown bool // /sign answers 500
+}
+
+func (sg *signer) operator() (*ecdsa.PrivateKey, string) {
+	sg.mu.Lock()
+	defer sg.mu.Unlock()
+	return sg.op, sg.opKid
+}
+
+func (sg *signer) rotate() {
+	op, _ := newKey()
+	jwk, _ := jwkOf(op)
+	sg.mu.Lock()
+	sg.op, sg.opKid = op, thumbprint(jwk)
+	sg.mu.Unlock()
+}
+
+func (sg *signer) serveSign(w http.ResponseWriter, r *http.Request) {
+	sg.mu.Lock()
+	sg.signs++
+	down, op, kid := sg.sigDown, sg.op, sg.opKid
+	sg.mu.Unlock()
+	if down {
+		http.Error(w, "down", 500)
+		return
+	}
+	var in struct {
+		Digest string `json:"digest"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	d, err := b64.DecodeString(in.Digest)
+	if err != nil || len(d) != 32 {
+		http.Error(w, "digest", 400)
+		return
+	}
+	rr, ss, _ := ecdsa.Sign(rand.Reader, op, d)
+	sig := make([]byte, 64)
+	rr.FillBytes(sig[:32])
+	ss.FillBytes(sig[32:])
+	json.NewEncoder(w).Encode(map[string]any{"signature": b64.EncodeToString(sig), "keyid": kid})
 }
 
 func newSigner(t *testing.T) *signer {
@@ -30,7 +77,17 @@ func newSigner(t *testing.T) *signer {
 	priv, _ := newKey()
 	jwk, _ := jwkOf(priv)
 	sg := &signer{priv: priv, kid: thumbprint(jwk)}
+	sg.rotate()
 	sg.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/sign":
+			sg.serveSign(w, r)
+			return
+		case r.URL.Path == "/.well-known/http-message-signatures-directory":
+			_, kid := sg.operator()
+			json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kid": kid}}})
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/delegations" {
 			http.NotFound(w, r)
 			return
@@ -73,23 +130,25 @@ func pubFromJWK(m map[string]any) *ecdsa.PublicKey {
 type seen struct {
 	path, version, ext string
 	ucpAgent, body     string
+	sig                sigCheck
 	claims             sessionClaims
 	header             sessionHeader
 }
 
 // company is a fake Company that verifies Session headers as 5.3 does.
 type company struct {
-	t      *testing.T
-	srv    *httptest.Server
-	sg     *signer
-	host   string
-	mu     sync.Mutex
-	seen   []seen
-	doc    func(host string) map[string]any
-	extra  http.HandlerFunc // handles anything the test adds
-	issuer bool
-	ended  map[string]bool                  // sids answered with session_ended
-	ucp    func(host string) map[string]any // /.well-known/ucp, when set
+	t       *testing.T
+	srv     *httptest.Server
+	sg      *signer
+	host    string
+	mu      sync.Mutex
+	seen    []seen
+	doc     func(host string) map[string]any
+	extra   http.HandlerFunc // handles anything the test adds
+	issuer  bool
+	ended   map[string]bool                    // sids answered with session_ended
+	ucp     func(host string) map[string]any   // /.well-known/ucp, when set
+	capture func(r *http.Request, body []byte) // sees each verified request
 }
 
 func newCompany(t *testing.T, sg *signer) *company {
@@ -149,6 +208,11 @@ func (c *company) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.body = string(body)
 	s.ucpAgent = r.Header.Get("UCP-Agent")
+	op, _ := c.sg.operator()
+	s.sig = checkSignature(r, body, &op.PublicKey)
+	if c.capture != nil {
+		c.capture(r, body)
+	}
 	c.mu.Lock()
 	c.seen = append(c.seen, s)
 	ended := c.ended[s.claims.Sid]

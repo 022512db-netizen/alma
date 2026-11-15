@@ -34,7 +34,8 @@ alma poppy request POST https://shop.example.com/api/mcp --data @/tmp/body.json 
 
 - Works only for the company's **destinations**: endpoints poppy.json lists, requests its OpenAPI descriptions define, UCP service endpoints, and pages on exactly its domain. Anything else is refused (HTTP 422) — use normal web tools there, without the header.
 - Pass `--domain` when the URL is on another host than the company's domain (e.g. a `myshopify.com` API for `allbirds.com`).
-- `--data` defaults to `Content-Type: application/json`; set `-H 'Content-Type: …'` for anything else. You can't set `Authorization`, `Cookie` or `Poppy-*` headers.
+- `--data` defaults to `Content-Type: application/json`; set `-H 'Content-Type: …'` for anything else. You can't set `Authorization`, `Cookie`, `Poppy-*`, `Signature*` or `Content-Digest` headers.
+- Alma also signs each of these requests with its operator signature (HTTP Message Signatures, Web Bot Auth), so the company's edge can tell it's Alma. It covers the method, URL, body and an `Idempotency-Key` you pass with `-H`; you don't need to do anything for it.
 - `--json` prints the whole response object (status, headers, body, note).
 - One conversation is one Session with the company. If the session ended or the protocol version changed, Alma starts a new one and retries once; a `Note:` line tells you.
 - Protocol endpoints aren't followed through redirects; the `location` header comes back to you.

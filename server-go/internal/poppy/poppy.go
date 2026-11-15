@@ -45,6 +45,9 @@ type Service struct {
 	keys      map[string]*delegated
 	feedback  map[string]string
 	misses    map[string]time.Time // MCP probes without a Company
+	opKid     string               // the operator key's id (sig.go)
+	opKidAt   time.Time
+	sigFailed time.Time // when the signing service last failed
 }
 
 func (s *Service) now() time.Time {
