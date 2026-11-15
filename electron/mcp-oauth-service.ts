@@ -14,9 +14,9 @@
 
 import { shell, safeStorage, BrowserWindow } from 'electron';
 import crypto from 'crypto';
-import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientMetadata, OAuthTokens, OAuthClientInformationMixed } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { InvalidGrantError, InvalidClientError, ServerError, OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { loadMcpSdk } from './mcp-sdk';
 import { databaseService as db } from './database-sqlite';
 
 // Constants
@@ -482,6 +482,7 @@ class MCPOAuthManager {
      */
     async startOAuth(serverId: string, serverUrl: string, retryAfterClientClear = false): Promise<{ success: boolean; error?: string }> {
         console.log(`[MCP OAuth] Starting OAuth for server ${serverId} at ${serverUrl}${retryAfterClientClear ? ' (retry after client clear)' : ''}`);
+        const { auth } = await loadMcpSdk();
 
         const provider = this.getProviderForServer(serverId, serverUrl);
 
@@ -769,6 +770,7 @@ class MCPOAuthManager {
         }
 
         const provider = this.getProviderForServer(serverId, serverUrl);
+        const { auth, InvalidGrantError, InvalidClientError, ServerError, OAuthError } = await loadMcpSdk();
 
         try {
             // Keep interactive mode disabled - we don't want to open browser on startup

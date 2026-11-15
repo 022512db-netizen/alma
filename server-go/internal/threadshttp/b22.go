@@ -759,6 +759,14 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 				return errDefer
 			}
 		}
+		// A branch keeps its source's project and names its source as its
+		// parent, as branchThread's createThread call does.
+		var workspace any
+		if v := src.Val("workspaceId"); jsonx.Truthy(v) {
+			if workspace, ok = v.(string); !ok {
+				return errDefer
+			}
+		}
 
 		// The copies, as branchThread's addMessage calls make them.
 		type copyRow struct {
@@ -853,8 +861,8 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 
 		last := at(len(copies))
 		if _, err := tx.Exec(`INSERT INTO "chat_threads" ("id", "title", "model", "tools", "tools_compact_view", "prompt_app_id", "workspace_id", "artifact_workspace_id", "is_generating", "is_favorited", "is_favorite_pinned", "favorite_pinned_order", "sidebar_pin_slot", "is_incognito", "enable_artifacts", "parent_thread_id", "reasoning_effort", "fast_mode", "skill_ids", "metadata", "created_at", "updated_at")
-			VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, NULL, 0, 0, NULL, 'medium', NULL, NULL, ?, ?, ?)`,
-			newID, title, model, string(jsonx.Marshal(meta)), at(0), last); err != nil {
+			VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, ?, 'medium', NULL, NULL, ?, ?, ?)`,
+			newID, title, model, workspace, srcID, string(jsonx.Marshal(meta)), at(0), last); err != nil {
 			return err
 		}
 		var parent any

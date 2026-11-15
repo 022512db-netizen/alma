@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // DBFile is the database's name inside the data directory.
@@ -48,6 +50,10 @@ func Open(path string) (*sql.DB, error) {
 	}
 	db := sql.OpenDB(c)
 	db.SetMaxOpenConns(4)
+	// A connection's Wasm memory grows to its largest query (page cache,
+	// sorter, statements) and never shrinks; closing one that sat idle is
+	// what gives that back. Reopening costs about a millisecond.
+	db.SetConnMaxIdleTime(ConnMaxIdle)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
@@ -75,14 +81,38 @@ func TableExists(db *sql.DB, name string) (bool, error) {
 }
 
 // DSN is path as a SQLite "file:" URI with the server's settings: Node's
-// busy timeout, WAL, better-sqlite3's 16 MB page cache (its
-// SQLITE_DEFAULT_CACHE_SIZE; a vec0 scan rereads 6 MB vector chunks, and
-// SQLite's 2 MB default makes Node's memory search 5x slower), BEGIN
-// IMMEDIATE for every transaction, and time values left as the strings Node
-// wrote (driver.go).
+// busy timeout, WAL, SQLite's 2 MB page cache (CacheKiB), BEGIN IMMEDIATE
+// for every transaction, and time values left as the strings Node wrote
+// (driver.go).
 func DSN(path string) string {
 	return uriPath(path) +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-16000)&_txlock=immediate&_timefmt=sqlite"
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-" + strconv.Itoa(CacheKiB) + ")&_txlock=immediate&_timefmt=sqlite"
+}
+
+// CacheKiB is each connection's page cache. Every connection is its own
+// Wasm instance whose memory only grows, so a cache the size of Node's would
+// stay resident four times over once the pool has read that many pages; the
+// OS file cache holds the rest. ScanCacheKiB is for the one query that wants
+// more (WithScanCache).
+const (
+	ConnMaxIdle  = 15 * time.Second
+	CacheKiB     = 2000
+	ScanCacheKiB = 16000
+)
+
+// WithScanCache runs fn with tx's connection holding a 16 MB page cache
+// (better-sqlite3's SQLITE_DEFAULT_CACHE_SIZE): a vec0 scan rereads 6 MB
+// vector chunks, and 2 MB makes the memory search 5x slower. The cache goes
+// back to CacheKiB after, freeing the pages for the connection's next query.
+func WithScanCache(tx *sql.Tx, fn func() error) error {
+	if _, err := tx.Exec("PRAGMA cache_size = -" + strconv.Itoa(ScanCacheKiB)); err != nil {
+		return err
+	}
+	err := fn()
+	if _, rerr := tx.Exec("PRAGMA cache_size = -" + strconv.Itoa(CacheKiB)); err == nil {
+		err = rerr
+	}
+	return err
 }
 
 // uriPath is path as a SQLite "file:" URI without a query. SQLite decodes

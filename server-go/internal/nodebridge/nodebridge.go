@@ -29,6 +29,8 @@ type Client struct {
 
 	mu        sync.Mutex
 	lastPhone time.Time
+
+	plugins pluginSet
 }
 
 // New returns a bridge client.

@@ -282,7 +282,7 @@ func jsonBody(r *http.Request, body []byte, over bool) (*jsonx.Object, bool) {
 
 // isCronThread is server.ts isCronThread.
 func isCronThread(t *jsonx.Object) (bool, error) {
-	if meta, ok := jsonx.AsObject(t.Val("metadata")); ok && jsonx.Truthy(meta.Val("isCron")) {
+	if jsonx.Truthy(metaField(t, "isCron")) {
 		return true, nil
 	}
 	title, ok := t.Val("title").(string)
@@ -293,7 +293,12 @@ func isCronThread(t *jsonx.Object) (bool, error) {
 }
 
 func metaField(t *jsonx.Object, k string) any {
-	if meta, ok := jsonx.AsObject(t.Val("metadata")); ok {
+	m := t.Val("metadata")
+	if r, ok := m.(jsonx.Raw); ok {
+		v, _ := jsonx.RawField(r, k)
+		return v
+	}
+	if meta, ok := jsonx.AsObject(m); ok {
 		return meta.Val(k)
 	}
 	return nil
@@ -322,7 +327,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		if len(list) > 30000 {
 			return httpx.ErrDefer // past SQLite's host-parameter limit: Node's 500
 		}
-		rows, err := threadsTable.All(db, `WHERE "id" IN (?`+strings.Repeat(", ?", len(list)-1)+`)`, list...)
+		rows, err := threadsTable.AllRaw(db, `WHERE "id" IN (?`+strings.Repeat(", ?", len(list)-1)+`)`, list...)
 		if err != nil {
 			return httpx.ErrDefer
 		}
@@ -337,7 +342,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		if q["fields"] == "list" {
 			rows, err = listItems(tx)
 		} else {
-			rows, err = threadsTable.All(tx, listOrder)
+			rows, err = threadsTable.AllRaw(tx, listOrder)
 		}
 		if err != nil {
 			return err
@@ -386,7 +391,7 @@ func listItems(tx *sql.Tx) ([]any, error) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		o, err := threadsTable.Scan(rows)
+		o, err := threadsTable.ScanRaw(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -425,7 +430,7 @@ func (s *Service) messages(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	}
 	threadID := router.Param(r, "threadId")
 	if q["page"] != "1" {
-		rows, err := messagesTable.All(db, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID)
+		rows, err := messagesTable.AllRaw(db, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID)
 		if err != nil {
 			return httpx.ErrDefer
 		}
@@ -500,7 +505,7 @@ func messagePage(tx *sql.Tx, t *jsonx.Object, threadID string, offset, limit int
 			for _, id := range pageIDs {
 				args = append(args, id)
 			}
-			rows, err := messagesTable.All(tx, `WHERE "thread_id" = ? AND "id" IN (?`+strings.Repeat(", ?", len(pageIDs)-1)+`)`, args...)
+			rows, err := messagesTable.AllRaw(tx, `WHERE "thread_id" = ? AND "id" IN (?`+strings.Repeat(", ?", len(pageIDs)-1)+`)`, args...)
 			if err != nil {
 				return nil, err
 			}
@@ -526,7 +531,7 @@ func messagePage(tx *sql.Tx, t *jsonx.Object, threadID string, offset, limit int
 	if err := tx.QueryRow(`SELECT count(*) FROM "chat_messages" WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL`, threadID).Scan(&total); err != nil {
 		return nil, err
 	}
-	rows, err := messagesTable.All(tx, `WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL ORDER BY "timestamp" ASC, "id" ASC LIMIT ? OFFSET ?`, threadID, limit, offset)
+	rows, err := messagesTable.AllRaw(tx, `WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL ORDER BY "timestamp" ASC, "id" ASC LIMIT ? OFFSET ?`, threadID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +547,7 @@ func (s *Service) subagentMessages(w http.ResponseWriter, r *http.Request, _ []b
 	if err != nil {
 		return err
 	}
-	rows, err := messagesTable.All(db, `WHERE "thread_id" = ? AND "parent_tool_call_id" IS NOT NULL ORDER BY "timestamp"`, router.Param(r, "threadId"))
+	rows, err := messagesTable.AllRaw(db, `WHERE "thread_id" = ? AND "parent_tool_call_id" IS NOT NULL ORDER BY "timestamp"`, router.Param(r, "threadId"))
 	if err != nil {
 		return httpx.ErrDefer
 	}

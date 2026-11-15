@@ -46,7 +46,8 @@ import { createOpenaiCompatible as createCopilotSDK, type OpenaiCompatibleProvid
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { generateImageAsynchronously } from './async-image-generation';
 import { createAzure } from '@ai-sdk/azure';
-import { createACPProvider, acpTools } from '@mcpc-tech/acp-ai-provider';
+import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { loadAcpSdk } from './acp-sdk';
 import {
     streamText,
     generateText,
@@ -3000,6 +3001,11 @@ delete process.env.ALMA_GO_TERMINAL_URL;
 // (server-go/PLAN.md "B15"); emailChannelManager then connects to no mailbox.
 const GO_EMAIL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_EMAIL_URL) || '';
 delete process.env.ALMA_GO_EMAIL_URL;
+// The Go server lists plugin providers by asking us; told of every registry
+// change, it skips the ask while the registry is empty.
+const GO_PLUGIN_SET_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_SET_URL) || '';
+delete process.env.ALMA_GO_PLUGIN_SET_URL;
+const PLUGIN_SET_EPOCH = `${process.pid}-${Date.now()}`;
 // go-bridge(claude-subscription, copilot): the Go server owns the
 // subscription token stores when it says so (server-go/PLAN.md "B16"); the
 // services then read, refresh and save through it and touch no file here.
@@ -9282,7 +9288,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
                         ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
                     };
-                    const tempProvider = createACPProvider(acpOptions);
+                    const tempProvider = (await loadAcpSdk()).createACPProvider(acpOptions);
 
                     try {
                         const session = await tempProvider.initSession();
@@ -10983,7 +10989,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         let tempProvider!: ReturnType<typeof createACPProvider>;
                         let session!: Awaited<ReturnType<ReturnType<typeof createACPProvider>['initSession']>>;
                         for (let attempt = 1; ; attempt++) {
-                            tempProvider = createACPProvider(acpDiscoverOptions);
+                            tempProvider = (await loadAcpSdk()).createACPProvider(acpDiscoverOptions);
                             try {
                                 session = await withTimeout(
                                     tempProvider.initSession(),
@@ -16824,7 +16830,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.post('/__alma_go/plugin-providers', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
-                res.json({ data: await this.getPluginProvidersForAPI() });
+                const set = providerRegistry.snapshot();
+                res.json({ data: await this.getPluginProvidersForAPI(), epoch: PLUGIN_SET_EPOCH, ...set });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
@@ -16963,7 +16970,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.post('/__alma_go/plugin-models', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
-                res.json({ data: await this.getPluginModelsForAPI() });
+                const set = providerRegistry.snapshot();
+                res.json({ data: await this.getPluginModelsForAPI(), epoch: PLUGIN_SET_EPOCH, ...set });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
@@ -23255,7 +23263,7 @@ ${memoryList}`;
                 if (Object.keys(selectedMcpTools).length > 0) {
                     // First wrap with hooks for plugin event tracking, then wrap with acpTools
                     const wrappedMcpTools = wrapToolsWithHooks(selectedMcpTools);
-                    selectedTools = acpTools(wrappedMcpTools);
+                    selectedTools = (await loadAcpSdk()).acpTools(wrappedMcpTools);
                     console.log('[ACP] Using acpTools() for MCP tools:', Object.keys(selectedMcpTools));
                 } else {
                     // No valid MCP tools found, use ACP provider's built-in tools
@@ -30584,7 +30592,14 @@ Never:
 
         // Subscribe to provider registry changes to auto-broadcast when plugin providers are registered/unregistered
         providerRegistry.onProvidersChanged(() => {
-            this.broadcastProviderSync('provider_updated', {});
+            // Go first: a window refetching on the broadcast must not meet
+            // Go's "no plugin providers" from before the change.
+            const tellGo = GO_PLUGIN_SET_URL
+                ? goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/plugin-set-node', { epoch: PLUGIN_SET_EPOCH, ...providerRegistry.snapshot() }).catch(error =>
+                      console.warn('[Plugins] Go server not told of the provider change:', error)
+                  )
+                : Promise.resolve();
+            void tellGo.then(() => this.broadcastProviderSync('provider_updated', {}));
         });
         logServer('Background tasks scheduled');
 

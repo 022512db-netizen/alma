@@ -216,6 +216,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION")        // B55
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")                 // B76
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")                // B94
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")                      // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	userReady := cfg.Child.OnReady
@@ -793,6 +794,10 @@ var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
 
 // ServeHTTP routes one request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.Bridge != nil && r.Method == http.MethodPost && r.URL.Path == nodebridge.PluginSetPath && s.fromNode(r) {
+		s.Bridge.ServePluginSet(w, r)
+		return
+	}
 	if s.MCP != nil && r.Method == http.MethodPost && r.URL.Path == mcpclient.BridgePath && s.fromNode(r) {
 		s.MCP.ServeBridge(w, r)
 		return

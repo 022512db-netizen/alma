@@ -5,15 +5,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
 import { EventEmitter } from 'events';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
-import { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { McpError } from '@modelcontextprotocol/sdk/types.js'; // go-bridge(mcp)
-import { auth } from '@modelcontextprotocol/sdk/client/auth.js'; // go-bridge(mcp)
+import { loadMcpSdk, mcpSdk } from './mcp-sdk';
 import * as http from 'http'; // go-bridge(mcp)
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
@@ -245,7 +240,9 @@ class MCPClientManager extends EventEmitter {
                         this.applyGoState(r.state);
                         const err = r.error;
                         if (err && typeof err === 'object') {
-                            return reject(typeof err.code === 'number' ? new McpError(err.code, err.message, err.data) : new Error(err.message));
+                            if (typeof err.code !== 'number') return reject(new Error(err.message));
+                            // The SDK is loaded only here: behind Go, Node never runs MCP itself.
+                            return void loadMcpSdk().then(({ McpError }) => reject(new McpError(err.code, err.message, err.data)), reject);
                         }
                         resolve(r);
                     });
@@ -258,6 +255,7 @@ class MCPClientManager extends EventEmitter {
 
     /** The Go server's calls into the OAuth provider (tokens and PKCE state live here). */
     async handleGoOAuth(body: any): Promise<Record<string, unknown>> {
+        const { auth } = await loadMcpSdk();
         const name = String(body?.name ?? '');
         const url = String(body?.url ?? '');
         switch (body?.op) {
@@ -375,6 +373,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     private async startServer(name: string, config: MCPServerConfig): Promise<void> {
+        const { Client } = await loadMcpSdk();
         console.log(`[MCP] Starting server: ${name}`);
 
         // Connection timeout: 30 seconds for remote servers (OAuth can be slow), 60 seconds for stdio
@@ -535,6 +534,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     private async createStdioTransport(name: string, config: MCPStdioConfigData): Promise<Transport> {
+        const { StdioClientTransport } = await loadMcpSdk();
         // Initialize stderr buffer for this server
         this.stderrBuffers.set(name, []);
 
@@ -566,6 +566,7 @@ class MCPClientManager extends EventEmitter {
     }
 
     private async connectRemoteServer(name: string, config: MCPRemoteConfigData, connectionTimeout: number): Promise<{ transport: Transport; client: Client }> {
+        const { Client, SSEClientTransport, StreamableHTTPClientTransport } = await loadMcpSdk();
         const url = new URL(config.url);
 
         // Get OAuth provider for this server (will be used if server requires OAuth)
@@ -969,6 +970,7 @@ class MCPClientManager extends EventEmitter {
 
     private setupResourceNotificationHandlers(serverName: string, client: Client): void {
         // Handle resource list changed notification
+        const { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } = mcpSdk();
         client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
             console.log(`[MCP:${serverName}] Resources list changed`);
             await this.refreshServerResources(serverName);

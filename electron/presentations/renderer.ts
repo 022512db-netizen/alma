@@ -12,7 +12,6 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createCanvas } from '@napi-rs/canvas';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const DEFAULT_RENDER_TIMEOUT_MS = 120_000;
@@ -178,6 +177,7 @@ async function renderPdfPage(input: {
     const baseViewport = input.page.getViewport({ scale: 1 });
     const scale = Math.min(input.width / baseViewport.width, input.height / baseViewport.height);
     const viewport = input.page.getViewport({ scale });
+    const { createCanvas } = await import('@napi-rs/canvas'); // Skia only when a slide renders
     const canvas = createCanvas(input.width, input.height);
     const context = canvas.getContext('2d');
     context.fillStyle = '#ffffff';

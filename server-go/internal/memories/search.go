@@ -31,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/sqlitevec"
+	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -406,7 +407,10 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	var results []any
 	var mismatch *errDimMismatch
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
-		results, err = searchTx(tx, vec, opts)
+		err := store.WithScanCache(tx, func() (err error) {
+			results, err = searchTx(tx, vec, opts)
+			return err
+		})
 		if errors.As(err, &mismatch) {
 			return errDefer
 		}

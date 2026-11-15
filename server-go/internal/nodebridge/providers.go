@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -56,7 +57,12 @@ func (c *Client) PluginModels(ctx context.Context) ([]any, error) {
 	return c.list(ctx, "/__alma_go/plugin-models")
 }
 
+// list is a plugin list from Node: none while Node last said its
+// registry was empty (pluginSet), without asking.
 func (c *Client) list(ctx context.Context, path string) ([]any, error) {
+	if c.plugins.knownEmpty(time.Now()) {
+		return []any{}, nil
+	}
 	v, err := c.call(ctx, path, jsonx.NewObject())
 	if err != nil {
 		return nil, err
@@ -69,6 +75,7 @@ func (c *Client) list(ctx context.Context, path string) ([]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("nodebridge: %s: bad answer", path)
 	}
+	c.plugins.noteAnswer(o)
 	return l, nil
 }
 

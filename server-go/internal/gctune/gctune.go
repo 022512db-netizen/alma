@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"time"
 )
 
 // Floor is the smallest heap goal Start keeps.
@@ -49,6 +50,48 @@ func Start() {
 			tune()
 		}
 	}()
+	// The first collection only moves sync.Pool contents (httpx's response
+	// buffers, MBs after a thread list) to the victim cache; the second
+	// frees them, and FreeOSMemory returns the pages.
+	go releaseWhenIdle(time.NewTicker(idleTick).C, func() { runtime.GC(); debug.FreeOSMemory() })
+}
+
+// The floor lets garbage pile up to 96 MB between collections, which is
+// right while requests come and wrong once they stop: a server sitting
+// idle would keep its last burst's garbage resident. After a quiet tick
+// (under idleAlloc allocated) with that much to give back, collect and
+// return the pages, once per quiet spell.
+const (
+	idleTick  = 2 * time.Second
+	idleAlloc = 1 << 20
+	idleSlack = 8 << 20
+)
+
+func releaseWhenIdle(ticks <-chan time.Time, release func()) {
+	s := []metrics.Sample{
+		{Name: "/gc/heap/allocs:bytes"},
+		{Name: "/gc/heap/live:bytes"},
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+		{Name: "/memory/classes/heap/free:bytes"},
+	}
+	var last uint64
+	released := false
+	for range ticks {
+		metrics.Read(s)
+		allocs := s[0].Value.Uint64()
+		quiet := allocs-last < idleAlloc
+		last = allocs
+		if !quiet {
+			released = false
+			continue
+		}
+		resident := s[2].Value.Uint64() + s[3].Value.Uint64() + s[4].Value.Uint64()
+		if !released && resident > s[1].Value.Uint64()+idleSlack {
+			release()
+			released = true
+		}
+	}
 }
 
 var cycles = make(chan struct{}, 1)

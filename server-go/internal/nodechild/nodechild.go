@@ -257,6 +257,10 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 func (s *Supervisor) waitHealthy(ctx context.Context, port int) error {
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
 	u := fmt.Sprintf("http://127.0.0.1:%d%s", port, s.cfg.HealthPath)
+	// Every Go route waits for this, so a coarse poll is boot time: ask
+	// often while Node is booting (a refused local connect costs nothing),
+	// then settle down for a child that is slow to come up.
+	start := time.Now()
 	for {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if resp, err := client.Do(req); err == nil {
@@ -269,7 +273,14 @@ func (s *Supervisor) waitHealthy(ctx context.Context, port int) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(healthPoll(time.Since(start))):
 		}
 	}
+}
+
+func healthPoll(waited time.Duration) time.Duration {
+	if waited < 5*time.Second {
+		return 5 * time.Millisecond
+	}
+	return 100 * time.Millisecond
 }

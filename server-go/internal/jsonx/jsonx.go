@@ -48,6 +48,19 @@ const indexAfter = 12
 // NewObject returns an empty object.
 func NewObject() *Object { return &Object{} }
 
+// NewRecord is an object with room for n keys, for Append.
+func NewRecord(n int) *Object { return &Object{keys: make([]kv, 0, n)} }
+
+// Append adds k, which the caller knows is new and not an array index (a
+// table row's column keys): Set without the lookup, whose index a row of
+// more than indexAfter columns would otherwise build for every row.
+func (o *Object) Append(k string, v any) {
+	o.keys = append(o.keys, kv{k, v})
+	if o.pos != nil {
+		o.pos[k] = len(o.keys) - 1
+	}
+}
+
 // arrayIndex reports whether k is a canonical array index (JS ToString(ToUint32(k)) === k, k != 2^32-1).
 func arrayIndex(k string) (uint64, bool) {
 	if k == "" || len(k) > 10 {
@@ -296,6 +309,8 @@ func write(b *bytes.Buffer, v any) {
 		b.WriteString(strconv.FormatInt(x, 10))
 	case string:
 		writeString(b, x)
+	case Raw:
+		b.WriteString(string(x))
 	case []any:
 		b.WriteByte('[')
 		for i, e := range x {

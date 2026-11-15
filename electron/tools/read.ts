@@ -3,7 +3,6 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
@@ -162,6 +161,9 @@ export const readTool = tool({
  *     model is guaranteed to understand (JPEG).
  */
 export async function readImageForModel(resolved: string, originalMime: string): Promise<z.infer<typeof readOutputSchema>> {
+    // Skia is loaded on first use: at boot it would cost every idle server
+    // ~35 MB for a tool most turns never call.
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const sourceBytes = await fs.readFile(resolved);
     let image: Awaited<ReturnType<typeof loadImage>>;
     try {

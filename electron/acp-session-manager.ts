@@ -5,7 +5,8 @@
  * Each chat thread gets its own persistent session that is cleaned up when the thread is deleted.
  */
 
-import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
@@ -919,7 +920,7 @@ class ACPSessionManager {
         (providerOptions as unknown as Record<string, unknown>).env = env;
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
-        const provider = createACPProvider(providerOptions);
+        const provider = (await loadAcpSdk()).createACPProvider(providerOptions);
 
         const session: ACPSession = {
             provider,

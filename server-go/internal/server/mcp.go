@@ -40,11 +40,13 @@ func (s *Server) fromNode(r *http.Request) bool {
 // cronChildEnv tells Node (ALMA_GO_CRON_URL, ALMA_GO_HEARTBEAT_URL,
 // ALMA_GO_TERMINAL_URL, ALMA_GO_EMAIL_URL) that the Go server owns the cron
 // scheduler, the heartbeat timer, the terminals and the IMAP runners, when
-// the groups are on: Node then starts none of them, and asks Go instead.
+// the groups are on: Node then starts none of them, and asks Go instead;
+// and where to report plugin provider registry changes
+// (ALMA_GO_PLUGIN_SET_URL, nodebridge.PluginSetPath).
 func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") {
+		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_PLUGIN_SET_URL=") {
 			out = append(out, kv)
 		}
 	}
@@ -61,5 +63,8 @@ func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	if r.Enabled(email.Group) {
 		out = append(out, "ALMA_GO_EMAIL_URL="+url)
 	}
+	// Always: the plugin lists Go asks Node for (providers, models,
+	// consult) skip the ask while the registry is known empty.
+	out = append(out, "ALMA_GO_PLUGIN_SET_URL="+url)
 	return out
 }

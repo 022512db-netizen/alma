@@ -390,8 +390,10 @@ export class DatabaseService {
             // Electron main process.
             sqlite.pragma('synchronous = NORMAL');
             // 64MB page cache: chat_messages rows are large JSON blobs and the
-            // default ~2MB cache forces constant re-reads from disk.
-            sqlite.pragma('cache_size = -64000');
+            // default ~2MB cache forces constant re-reads from disk. Behind the
+            // Go server (ALMA_GO_DB_READS) Go answers the reads from its own
+            // cache, and a second 64MB here would only hold the same pages.
+            sqlite.pragma(process.env.ALMA_GO_DB_READS === '1' ? 'cache_size = -8000' : 'cache_size = -64000');
             sqlite.pragma('temp_store = MEMORY');
             this.sqlite = sqlite;
             this.db = drizzle(sqlite);

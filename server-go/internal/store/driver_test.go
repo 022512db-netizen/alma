@@ -51,7 +51,7 @@ func TestDriverScansLikeBetterSqlite3(t *testing.T) {
 		t.Fatalf("journal_mode = %q %v", mode, err)
 	}
 	var cache int
-	if err := db.QueryRow(`PRAGMA cache_size`).Scan(&cache); err != nil || cache != -16000 {
+	if err := db.QueryRow(`PRAGMA cache_size`).Scan(&cache); err != nil || cache != -CacheKiB {
 		t.Fatalf("cache_size = %d %v", cache, err)
 	}
 	var busy int
@@ -104,5 +104,31 @@ func TestDriverHasFTS5(t *testing.T) {
 	var id string
 	if err := db.QueryRow(`SELECT message_id FROM messages_fts WHERE messages_fts MATCH '"hello" "world"' ORDER BY rank`).Scan(&id); err != nil || id != "t--a" {
 		t.Fatalf("match = %q %v", id, err)
+	}
+}
+
+func TestWithScanCache(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1) // the pool's next query meets the same connection
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inside int
+	if err := WithScanCache(tx, func() error {
+		return tx.QueryRow(`PRAGMA cache_size`).Scan(&inside)
+	}); err != nil || inside != -ScanCacheKiB {
+		t.Fatalf("inside = %d %v", inside, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var after int
+	if err := db.QueryRow(`PRAGMA cache_size`).Scan(&after); err != nil || after != -CacheKiB {
+		t.Fatalf("after = %d %v", after, err)
 	}
 }

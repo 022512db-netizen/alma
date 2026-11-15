@@ -73,7 +73,13 @@ func (t *Table) Has(key string) bool {
 type scanner interface{ Scan(dest ...any) error }
 
 // Scan reads one row selected with Columns() into a JSON object.
-func (t *Table) Scan(s scanner) (*jsonx.Object, error) {
+func (t *Table) Scan(s scanner) (*jsonx.Object, error) { return t.scan(s, false) }
+
+// ScanRaw is Scan with each canonical JSON column left as a jsonx.Raw: for
+// a row that is written out, not looked into (jsonx.RawField reads a key).
+func (t *Table) ScanRaw(s scanner) (*jsonx.Object, error) { return t.scan(s, true) }
+
+func (t *Table) scan(s scanner, raw bool) (*jsonx.Object, error) {
 	vals := make([]any, len(t.Cols))
 	ptrs := make([]any, len(t.Cols))
 	for i := range vals {
@@ -82,18 +88,18 @@ func (t *Table) Scan(s scanner) (*jsonx.Object, error) {
 	if err := s.Scan(ptrs...); err != nil {
 		return nil, err
 	}
-	o := jsonx.NewObject()
+	o := jsonx.NewRecord(len(t.Cols))
 	for i, c := range t.Cols {
-		v, err := fromDriver(c, vals[i])
+		v, err := fromDriver(c, vals[i], raw)
 		if err != nil {
 			return nil, err
 		}
-		o.Set(c.Key, v)
+		o.Append(c.Key, v)
 	}
 	return o, nil
 }
 
-func fromDriver(c Col, v any) (any, error) {
+func fromDriver(c Col, v any, raw bool) (any, error) {
 	if c.Kind == Bool && v != nil {
 		switch x := v.(type) {
 		case int64:
@@ -120,6 +126,9 @@ func fromDriver(c Col, v any) (any, error) {
 		return x, nil
 	case string:
 		if c.Kind == JSON {
+			if raw && jsonx.Canonical(x) {
+				return jsonx.Raw(x), nil
+			}
 			p, err := jsonx.Parse([]byte(x))
 			if err != nil {
 				return nil, httpx.ErrDefer // JSON.parse throws: Node's 500
@@ -148,6 +157,19 @@ func (t *Table) One(q interface {
 func (t *Table) All(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }, rest string, args ...any) ([]any, error) {
+	return t.all(q, false, rest, args...)
+}
+
+// AllRaw is All with ScanRaw's rows.
+func (t *Table) AllRaw(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, rest string, args ...any) ([]any, error) {
+	return t.all(q, true, rest, args...)
+}
+
+func (t *Table) all(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, raw bool, rest string, args ...any) ([]any, error) {
 	rows, err := q.Query(`SELECT `+t.Columns()+` FROM "`+t.Name+`" `+rest, args...)
 	if err != nil {
 		return nil, err
@@ -155,7 +177,7 @@ func (t *Table) All(q interface {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		o, err := t.Scan(rows)
+		o, err := t.scan(rows, raw)
 		if err != nil {
 			return nil, err
 		}

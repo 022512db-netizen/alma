@@ -15,6 +15,7 @@ import * as esbuild from 'esbuild';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { asciiBundle } from '../electron/headless/ascii-bundle';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -138,5 +139,9 @@ if (result.errors.length > 0) {
     console.error('Build failed');
     process.exit(1);
 }
+
+// Pure ASCII keeps V8's copy of the source one byte a character.
+const outfile = path.join(root, 'bin/server.mjs');
+await fs.writeFile(outfile, asciiBundle(await fs.readFile(outfile, 'utf8'), outfile));
 
 console.log('✅ Server bundled → bin/server.mjs');

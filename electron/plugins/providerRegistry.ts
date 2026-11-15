@@ -373,6 +373,15 @@ class ProviderRegistry {
     // =========================================================================
 
     private changeListeners: Array<() => void> = [];
+    private changeGeneration = 0;
+
+    /**
+     * The registry's state for the Go server's plugin list shortcut: how
+     * many providers there are, and a counter every change bumps.
+     */
+    snapshot(): { gen: number; count: number } {
+        return { gen: this.changeGeneration, count: this.providers.size };
+    }
 
     /**
      * Subscribe to provider list changes.
@@ -390,6 +399,7 @@ class ProviderRegistry {
     }
 
     private notifyProvidersChanged(): void {
+        this.changeGeneration++;
         for (const listener of this.changeListeners) {
             try {
                 listener();
