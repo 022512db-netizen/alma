@@ -567,6 +567,9 @@ func (a *App) deleteMessage(threadID, messageID string) {
 
 func (a *App) newChat() {
 	a.navigate("")
+	if scope := a.ux39Active(); scope != "" { // ux39: the list's project is the new chat's
+		a.cmpWsPatch("", map[string]any{"workspaceId": scope})
+	}
 }
 
 func (a *App) renameThread(id, title string) {

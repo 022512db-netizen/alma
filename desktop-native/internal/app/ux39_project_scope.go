@@ -11,6 +11,7 @@ package app
 //     its project's); the open thread always stays listed, so a new chat
 //     does not vanish from under the cursor;
 //   - the footer shows the project as a pill; a click shows all again;
+//   - New Chat starts in the project while the list keeps to it;
 //   - the choice is remembered across launches, and a project that is
 //     gone filters nothing.
 

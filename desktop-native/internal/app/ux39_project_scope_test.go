@@ -60,6 +60,10 @@ func TestUx39ProjectScope(t *testing.T) {
 	if lbl, _ := a.ux39MenuLabel(&a.threads[0]); lbl != "Show all projects" {
 		t.Fatalf("label %q", lbl)
 	}
+	a.newChat() // a new chat starts in the list's project
+	if sel := a.cmpWsSelection(""); sel.id != "p" {
+		t.Fatalf("new chat in %q", sel.id)
+	}
 	ux39Loaded = false // remembered
 	if a.ux39Active() != "p" {
 		t.Fatal("scope not remembered")
