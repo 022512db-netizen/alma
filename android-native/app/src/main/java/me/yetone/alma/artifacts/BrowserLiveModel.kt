@@ -158,6 +158,7 @@ class BrowserLiveModel(private val app: AppModel) {
                     connected = true
                     lastError = null
                     attempt = 0
+                    sendViewSize()
                     for (m in s.messages) {
                         val text = (m as? SocketMessage.Text)?.text ?: continue
                         val json = JsonValue.parse(text) ?: continue
@@ -357,6 +358,24 @@ class BrowserLiveModel(private val app: AppModel) {
     private fun sendOnSocket(msg: JsonValue) {
         val socket = socket ?: return
         app.scope.launch { try { socket.send(msg.text) } catch (_: Throwable) {} }
+    }
+
+    /** The room the page has on this phone, in dp: the computer's Chrome
+     *  lays the tab out at that size (a phone-shaped page that fills the
+     *  screen, not the desktop window's wide strip). Only /ws/chrome takes
+     *  it; the Mac's own sidebar browser keeps its size. */
+    private var viewSize: Pair<Int, Int>? = null
+
+    fun setViewSize(width: Int, height: Int) {
+        if (width < 240 || height < 240 || viewSize == width to height) return
+        viewSize = width to height
+        sendViewSize()
+    }
+
+    private fun sendViewSize() {
+        val (w, h) = viewSize ?: return
+        // 2×: sharp on a phone, and frames half the size of 3×'s.
+        sendOnSocket(JsonValue.of("type" to "view_size", "width" to w.toDouble(), "height" to h.toDouble(), "scale" to 2.0))
     }
 
     fun tap(at: Offset) {

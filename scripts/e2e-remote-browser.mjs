@@ -73,7 +73,9 @@ const profile = mkdtempSync(path.join(tmpdir(), 'alma-chrome-'));
 const ctx = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: true,
-    viewport: { width: 1000, height: 700 },
+    // No viewport of Playwright's own: it would override the size a phone
+    // asks the tab for, which a real Chrome never does.
+    viewport: null,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
 try {
@@ -131,6 +133,23 @@ try {
         send({ type: 'navigate', url: `${siteUrl}sent?q=typed+address` });
         await waitFor('navigate', () => typed === 'typed address');
         step('address bar navigate');
+
+        // A phone says its size: the tab is laid out at it, as a mobile
+        // viewport, and a drag on the phone still scrolls the page.
+        const tabPage = await waitFor('the tab in Playwright', () => ctx.pages().find(p => p.url().includes('typed+address')));
+        send({ type: 'view_size', width: 390, height: 700, scale: 2 });
+        await waitFor('phone-sized frames', () => msgs.some(m => m.type === 'frame' && m.width === 390 && m.height === 700));
+        await tabPage.setContent(
+            '<meta name=viewport content="width=device-width, initial-scale=1, minimum-scale=1"><div style="height:4000px;width:2000px"></div>'
+        );
+        const inner = await tabPage.evaluate(() => [innerWidth, innerHeight]);
+        if (inner[0] !== 390 || inner[1] !== 700) fail(`viewport ${inner}`);
+        send({ type: 'scroll', x: 100, y: 300, dx: 60, dy: 400 });
+        await waitFor('scrolled', async () => {
+            const [x, y] = await tabPage.evaluate(() => [scrollX, scrollY]);
+            return x > 0 && y > 0;
+        });
+        step('view_size lays the tab out at 390x700; a drag scrolls it both ways');
 
         if (shot) {
             const last = [...msgs].reverse().find(m => m.type === 'frame');

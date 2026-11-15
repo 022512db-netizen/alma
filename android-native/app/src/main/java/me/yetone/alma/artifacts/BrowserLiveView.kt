@@ -68,6 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.platform.LocalDensity
 import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.Hairline
@@ -201,7 +206,18 @@ fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
             )
             Hairline(color = Theme.Surface.separator)
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped), contentAlignment = Alignment.TopCenter) {
+        // The computer's Chrome lays the page out at this room's size, so it
+        // fills the phone. Not while the keyboard is up: the room it leaves
+        // is the page's for a moment, not a new page size.
+        val density = LocalDensity.current
+        val imeUp = WindowInsets.ime.getBottom(density) > 0
+        var room by remember { mutableStateOf(IntSize.Zero) }
+        LaunchedEffect(room, imeUp, chrome) {
+            if (!chrome || imeUp || room.width <= 0) return@LaunchedEffect
+            delay(300)
+            with(density) { live.setViewSize(room.width.toDp().value.roundToInt(), room.height.toDp().value.roundToInt()) }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped).onSizeChanged { room = it }, contentAlignment = Alignment.TopCenter) {
             BrowserContent(path, chrome, live, zoom) { zoom = it }
             if (live.loading) LoadingHairline(Modifier.fillMaxWidth().height(2.dp))
         }

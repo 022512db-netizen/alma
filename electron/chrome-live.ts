@@ -23,7 +23,14 @@
  *                   {type:'audio', data, rate, channels, codec}  // with audio=1
  *   viewer -> mac : tap, double_tap, scroll, text, key, navigate, back,
  *                   forward, reload, tab{action:view|close|new},
- *                   frame_ack{seq}
+ *                   frame_ack{seq}, view_size{width, height, scale}
+ *
+ * Size: a viewer that sends `view_size` (the CSS size of the room it has
+ * for the page, a phone's portrait screen) gets the tab laid out at that
+ * size, as a mobile viewport, the way DevTools' device mode does it: the
+ * page then fills the phone instead of being the desktop window's wide
+ * strip shrunk to its width. The tab goes back to its window's size when
+ * that viewer leaves it (or another viewer asks for its own size).
  *
  * Frames: a viewer that connects with `ack=1` acknowledges each frame it
  * has taken in, and only a few unacknowledged frames are on their way at
@@ -147,7 +154,40 @@ interface Cast {
     last: ChromeFrame | null;
     stop: () => void;
 }
+
+/** A picture of the tab at the size it was just given, to everyone
+ *  watching it: a still page paints nothing after a resize, and the
+ *  screencast's next frame would be the old shape until it does. */
+async function sendResized(relay: ChromeRelay, tabId: number, size: { width: number; height: number }): Promise<void> {
+    const c = casts.get(tabId);
+    if (!c) return;
+    const shot = await relay.sendCDP(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 60 }).catch(() => null);
+    if (!shot?.data || casts.get(tabId) !== c) return;
+    // Its own frame may have come first: then the screencast is painting the new shape already.
+    if (c.last && c.last.width === size.width && c.last.height === size.height) return;
+    const frame = { data: String(shot.data), width: size.width, height: size.height };
+    c.last = frame;
+    for (const sub of c.subscribers) sub(frame);
+}
 const casts = new Map<number, Cast>();
+
+/** The viewer whose size a tab is laid out at, per tab (the last to ask). */
+const sizedBy = new Map<number, symbol>();
+
+export interface ViewSize {
+    width: number;
+    height: number;
+    scale: number;
+}
+
+/** A viewer's `view_size`, or null when it is not one worth laying a page out at. */
+export function viewSizeOf(msg: Record<string, unknown>): ViewSize | null {
+    const w = Math.round(Number(msg.width));
+    const h = Math.round(Number(msg.height));
+    const scale = Number(msg.scale);
+    if (!(w >= 240 && w <= 2400 && h >= 240 && h <= 2400)) return null;
+    return { width: w, height: h, scale: Number.isFinite(scale) ? Math.min(Math.max(scale, 1), 3) : 2 };
+}
 
 function subscribeCast(relay: ChromeRelay, tabId: number, onFrame: (f: ChromeFrame) => void, onError: (e: unknown) => void): () => void {
     let cast = casts.get(tabId);
@@ -230,6 +270,9 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     let pendingUrl: string | null = null;
     let page = { url: '', title: '', loading: false };
     let tabsKey = '';
+    /** The size this viewer asked for, and its claim on a tab's size. */
+    let viewSize: ViewSize | null = null;
+    const sizer = Symbol('viewer');
     remoteTabs.add(firstTab);
     // Frames sent and not yet acknowledged (ack mode), oldest first.
     const unacked: { seq: number; bytes: number }[] = [];
@@ -312,7 +355,27 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
         send({ type: 'audio', data, rate: AUDIO_RATE, channels: AUDIO_CHANNELS, codec: AUDIO_CODEC });
     };
+    /** Lays the tab out at this viewer's size (nothing until it has sent one). */
+    const applySize = async (id: number) => {
+        if (!viewSize) return;
+        sizedBy.set(id, sizer);
+        await relay.sendCDP(id, 'Emulation.setDeviceMetricsOverride', {
+            width: viewSize.width,
+            height: viewSize.height,
+            deviceScaleFactor: viewSize.scale,
+            mobile: true,
+            screenWidth: viewSize.width,
+            screenHeight: viewSize.height,
+        });
+    };
+    /** The tab back at its window's size, unless another viewer has sized it since. */
+    const releaseSize = (id: number) => {
+        if (sizedBy.get(id) !== sizer) return;
+        sizedBy.delete(id);
+        relay.sendCDP(id, 'Emulation.clearDeviceMetricsOverride', {}).catch(() => {});
+    };
     const unbind = () => {
+        releaseSize(tabId);
         unsubscribe?.();
         unsubscribe = null;
         unsubscribeAudio?.();
@@ -382,6 +445,9 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             send({ type: 'status', bound: false, error: 'The tab was closed' });
             return;
         }
+        // Sized before the cast starts, so the first frame is already the viewer's shape.
+        await applySize(id).catch(() => {});
+        if (closed || tabId !== id) return;
         unsubscribe = subscribeCast(relay, id, onFrame, fail);
         if (opts.audio) unsubscribeAudio = subscribeAudio(relay, id, onAudio);
         send({ type: 'status', bound: true, ...page });
@@ -498,6 +564,20 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
                     return bind(await openChromeTab(relay, url));
                 }
                 return;
+            }
+            case 'view_size': {
+                const next = viewSizeOf(msg);
+                if (!next) return;
+                const same =
+                    viewSize &&
+                    sizedBy.get(tabId) === sizer &&
+                    next.width === viewSize.width &&
+                    next.height === viewSize.height &&
+                    next.scale === viewSize.scale;
+                viewSize = next;
+                if (same || !unsubscribe) return;
+                await applySize(tabId);
+                return sendResized(relay, tabId, next);
             }
             case 'rtc_start':
                 send({ type: 'rtc', state: 'unavailable' });

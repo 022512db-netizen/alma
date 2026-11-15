@@ -34,6 +34,9 @@ struct BrowserLiveView: View {
     @FocusState private var typingFocused: Bool
     /// The local magnification of the streamed page (see `page`).
     @State private var zoom = PageZoom()
+    /// The room the page has below the bars, in points.
+    @State private var pageRoom: CGSize = .zero
+    @State private var roomReport: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,6 +60,15 @@ struct BrowserLiveView: View {
                 content
                 if live.loading { LoadingHairline().frame(height: 2) }
             }
+            // The computer's Chrome lays the page out at this room's size,
+            // so it fills the phone. Not while a keyboard is up: the room
+            // it leaves is the page's for a moment, not a new page size.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                pageRoom = size
+                reportPageRoom()
+            }
+            .onChange(of: typingFocused) { _, _ in reportPageRoom() }
+            .onChange(of: addressFocused) { _, _ in reportPageRoom() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { typingBar }
@@ -77,6 +89,18 @@ struct BrowserLiveView: View {
                 try? await Task.sleep(for: .milliseconds(250))
                 addressFocused = true
             }
+        }
+    }
+
+    /// A size settles before it is sent: a sheet growing or the phone
+    /// turning passes through sizes no page should be laid out at.
+    private func reportPageRoom() {
+        guard chrome, !typingFocused, !addressFocused, pageRoom.width > 0 else { return }
+        roomReport?.cancel()
+        roomReport = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, !typingFocused, !addressFocused else { return }
+            live.setViewSize(pageRoom)
         }
     }
 

@@ -124,6 +124,7 @@ final class BrowserLiveModel {
                     connected = true
                     lastError = nil
                     attempt = 0
+                    sendViewSize()
                     for await m in s.messages {
                         guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                         handle(json)
@@ -329,6 +330,25 @@ final class BrowserLiveModel {
     private func sendOnSocket(_ msg: JSONValue) {
         guard let socket else { return }
         Task { try? await socket.send(text: msg.text) }
+    }
+
+    /// The room the page has on this phone, in points: the computer's
+    /// Chrome lays the tab out at that size (a phone-shaped page that fills
+    /// the screen, not the desktop window's wide strip). Only /ws/chrome
+    /// takes it; the Mac's own sidebar browser keeps its size.
+    @ObservationIgnored private var viewSize: CGSize?
+
+    func setViewSize(_ size: CGSize) {
+        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        guard s.width >= 240, s.height >= 240, s != viewSize else { return }
+        viewSize = s
+        sendViewSize()
+    }
+
+    private func sendViewSize() {
+        guard let viewSize else { return }
+        // 2×: sharp on a phone, and frames half the size of 3×'s.
+        sendOnSocket(["type": "view_size", "width": .number(viewSize.width), "height": .number(viewSize.height), "scale": .number(2)])
     }
 
     func tap(at p: CGPoint) {

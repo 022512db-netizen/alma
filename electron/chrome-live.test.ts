@@ -26,6 +26,7 @@ function fakeRelay() {
             sent.push({ tab, method, params });
             if (method === 'Page.getNavigationHistory') return { currentIndex: 1, entries: [{ id: 41 }, { id: 42 }, { id: 43 }] };
             if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'S1' };
+            if (method === 'Page.captureScreenshot') return { data: 'SHOT' };
             return {};
         },
         onCDPEvent: (m: string, l: Listener) => {
@@ -101,6 +102,60 @@ describe('attachChromeLiveSocket', () => {
         ]);
         // Only the tabs opened for viewing are in the strip, not the user's mail.
         expect(ws.of('tabs')[0]).toMatchObject({ activeId: '7', tabs: [{ id: '7', title: 'Artifact' }] });
+    });
+
+    it("lays the tab out at the viewer's size as a mobile viewport, and back when it leaves", async () => {
+        const relay = fakeRelay();
+        const phone = new FakeSocket();
+        attachChromeLiveSocket(phone as never, 7, relay);
+        await flush();
+        const sized = () => relay.sent.filter(s => s.method.startsWith('Emulation.')).map(s => [s.tab, s.method, s.params.width ?? null]);
+        // Nothing is resized for a viewer that never says its size (the desktop's).
+        expect(sized()).toEqual([]);
+        phone.input({ type: 'view_size', width: 390.4, height: 700, scale: 3 });
+        await flush();
+        expect(relay.sent.find(s => s.method === 'Emulation.setDeviceMetricsOverride')).toMatchObject({
+            tab: 7,
+            params: { width: 390, height: 700, deviceScaleFactor: 3, mobile: true },
+        });
+        // A still page paints nothing after the resize: a picture of it goes out at the new size.
+        expect(relay.sent.map(s => s.method).slice(-2)).toEqual(['Emulation.setDeviceMetricsOverride', 'Page.captureScreenshot']);
+        expect(phone.of('frame').at(-1)).toMatchObject({ data: 'SHOT', width: 390, height: 700 });
+        // The same size again is not sent again; nonsense is ignored.
+        phone.input({ type: 'view_size', width: 390, height: 700, scale: 3 });
+        phone.input({ type: 'view_size', width: 0, height: 700 });
+        await flush();
+        expect(sized()).toEqual([[7, 'Emulation.setDeviceMetricsOverride', 390]]);
+        // Another tab: the first goes back to its window's size, the new one takes the phone's.
+        phone.input({ type: 'tab', action: 'view', id: 8 });
+        await flush();
+        expect(sized()).toEqual([
+            [7, 'Emulation.setDeviceMetricsOverride', 390],
+            [7, 'Emulation.clearDeviceMetricsOverride', null],
+            [8, 'Emulation.setDeviceMetricsOverride', 390],
+        ]);
+        phone.emit('close');
+        await flush();
+        expect(sized().at(-1)).toEqual([8, 'Emulation.clearDeviceMetricsOverride', null]);
+    });
+
+    it('leaves a tab at the size of the viewer that sized it last', async () => {
+        const relay = fakeRelay();
+        const a = new FakeSocket();
+        const b = new FakeSocket();
+        attachChromeLiveSocket(a as never, 7, relay);
+        attachChromeLiveSocket(b as never, 7, relay);
+        await flush();
+        a.input({ type: 'view_size', width: 390, height: 700, scale: 2 });
+        await flush();
+        b.input({ type: 'view_size', width: 800, height: 1000, scale: 2 });
+        await flush();
+        a.emit('close');
+        await flush();
+        expect(relay.sent.filter(s => s.method === 'Emulation.clearDeviceMetricsOverride')).toEqual([]);
+        b.emit('close');
+        await flush();
+        expect(relay.sent.filter(s => s.method === 'Emulation.clearDeviceMetricsOverride')).toHaveLength(1);
     });
 
     it('with ack=1, keeps only a few frames on their way and sends the newest when acked', async () => {
