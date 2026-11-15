@@ -3285,6 +3285,8 @@
             "archive": "归档",
             "filterByProject": "只看 {{name}}",
             "showAllProjects": "显示所有项目",
+            "newThreadInProject": "在 {{name}} 中新建对话",
+            "newThreadOnBranch": "在 {{branch}} 分支新建对话",
             "copy": "复制",
             "copyConversation": "对话",
             "copyPath": "路径",

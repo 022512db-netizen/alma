@@ -3287,6 +3287,8 @@
             "archive": "Archive",
             "filterByProject": "Filter by {{name}}",
             "showAllProjects": "Show all projects",
+            "newThreadInProject": "New thread in {{name}}",
+            "newThreadOnBranch": "New thread on {{branch}}",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",

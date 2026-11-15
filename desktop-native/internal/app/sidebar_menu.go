@@ -248,6 +248,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if lbl, ok := a.ux40NewLabel(t); ok {
+				if item("newin", luSquarePen, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
+					a.sbNewThreadIn(*t.WorkspaceID)
+					close()
+				}
+			}
 			if lbl, ok := a.ux39MenuLabel(t); ok {
 				if item("scope", luFolderTree, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
 					a.ux39Toggle(t)

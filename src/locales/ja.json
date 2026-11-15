@@ -3176,6 +3176,8 @@
             "archive": "アーカイブ",
             "filterByProject": "{{name}} で絞り込む",
             "showAllProjects": "すべてのプロジェクトを表示",
+            "newThreadInProject": "{{name}} で新しいスレッド",
+            "newThreadOnBranch": "{{branch}} で新しいスレッド",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",

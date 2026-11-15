@@ -1,6 +1,6 @@
 package app
 
-// T3Code scopes its thread list to a project: the thread menu has
+// ux39/ux40. T3Code scopes its thread list to a project: the thread menu has
 // "Filter by <project>" (and "Show all projects" while it filters), and
 // the list shows only that project's threads. Alma listed every thread of
 // every project at once. Now:
@@ -111,4 +111,21 @@ func (a *App) ux39Pill(c *ui.Context, p *theme.Palette) {
 	if b.Clicked() {
 		a.ux39Set("")
 	}
+}
+
+// ux40NewLabel is the thread menu's "New thread on <branch>" (T3Code's
+// new-thread-on-branch) for a thread in a worktree, "New thread in
+// <project>" for one in a project: a new thread where t works.
+func (a *App) ux40NewLabel(t *api.Thread) (string, bool) {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
+		return "", false
+	}
+	ws := a.sbWorkspace(*t.WorkspaceID)
+	if ws == nil {
+		return "", false
+	}
+	if ws.IsWorktree && ws.WorktreeBranch != nil && *ws.WorktreeBranch != "" {
+		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New thread on {{branch}}", "branch", *ws.WorktreeBranch), true
+	}
+	return i18n.T("sidebar.contextMenu.newThreadInProject", "New thread in {{name}}", "name", sbWsName(ws)), true
 }

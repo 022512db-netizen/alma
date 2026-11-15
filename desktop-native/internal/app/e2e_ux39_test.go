@@ -77,6 +77,19 @@ func TestE2EUx39ProjectScope(t *testing.T) {
 		t.Fatal("the project's thread left the list")
 	}
 	shot(t, tt, "ux39-2-scoped")
+	// ux40: New thread in the project, from its thread's menu.
+	r, _ = tt.Find("In orbit")
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if err := tt.Click("New thread in Orbit"); err != nil {
+		t.Fatal(err)
+	}
+	p.until(t, "new thread in the project", 10*time.Second, tt, func() bool {
+		th := a.threadByID(a.current)
+		return a.current != in.ID && th != nil && th.WorkspaceID != nil && *th.WorkspaceID == ws.ID
+	})
+	pjSettle(p, t, tt, 300*time.Millisecond)
+	shot(t, tt, "ux40-new-in-project")
 	if err := tt.Click("Orbit"); err != nil {
 		t.Fatal(err)
 	}
