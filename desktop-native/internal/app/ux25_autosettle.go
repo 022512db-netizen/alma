@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -48,7 +49,7 @@ func (a *App) ux25AutoSettle(now time.Time) []string {
 			t.SidebarPinSlot != nil || a.goneThreads[t.ID] || sbIsCron(t) {
 			continue
 		}
-		if s := sbThreadMeta(t).GtdStatus; s != "" && s != "inbox" {
+		if m := sbThreadMeta(t); m.AutoSettleOff || m.GtdStatus != "" && m.GtdStatus != "inbox" {
 			continue
 		}
 		u := sbParseTime(t.UpdatedAt)
@@ -108,4 +109,26 @@ func (a *App) ux25AutoSettleCard(c *ui.Context, p *theme.Palette) {
 			})
 		})
 	})
+}
+
+// ---- ux45: per-thread opt-out ----
+//
+// T3Code's thread menu turns auto-settle off for one thread. With
+// auto-settle on, Alma's menu does the same: Don't mark Done when inactive
+// keeps a thread out of the pass, Mark Done when inactive lets it back in.
+
+// ux45Label is the menu item for t, while auto-settle is on.
+func (a *App) ux45Label(t *api.Thread) (string, bool) {
+	if a.ux25SettleDays() <= 0 || sbIsCron(t) {
+		return "", false
+	}
+	if sbThreadMeta(t).AutoSettleOff {
+		return i18n.T("sidebar.contextMenu.autoSettleOn", "Mark Done when inactive"), true
+	}
+	return i18n.T("sidebar.contextMenu.autoSettleOff", "Don't mark Done when inactive"), true
+}
+
+// ux45Toggle flips t's opt-out.
+func (a *App) ux45Toggle(t *api.Thread) {
+	a.sbPatchMeta(t.ID, map[string]any{"autoSettleOff": !sbThreadMeta(t).AutoSettleOff})
 }

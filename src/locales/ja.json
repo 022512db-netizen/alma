@@ -3184,6 +3184,8 @@
             "filterThreadsByProject": "プロジェクトで絞り込む",
             "allProjects": "すべてのプロジェクト",
             "projectsCount": "{{count}} 件のプロジェクト",
+            "autoSettleOn": "放置で完了にする",
+            "autoSettleOff": "放置で完了にしない",
             "findInThread": "スレッド内を検索",
             "copy": "コピー",
             "copyConversation": "会話",

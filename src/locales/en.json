@@ -3295,6 +3295,8 @@
             "filterThreadsByProject": "Filter by project",
             "allProjects": "All projects",
             "projectsCount": "{{count}} projects",
+            "autoSettleOn": "Mark Done when inactive",
+            "autoSettleOff": "Don't mark Done when inactive",
             "findInThread": "Find in thread",
             "copy": "Copy",
             "copyConversation": "Conversation",

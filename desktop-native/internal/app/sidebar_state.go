@@ -370,7 +370,8 @@ type sbMeta struct {
 	AutoTodo   *struct {
 		What string `json:"what"`
 	} `json:"autoTodo"`
-	ConversationEnd any `json:"lastConversationTime"`
+	ConversationEnd any  `json:"lastConversationTime"`
+	AutoSettleOff   bool `json:"autoSettleOff"` // ux25_autosettle.go
 }
 
 func sbThreadMeta(t *api.Thread) sbMeta {

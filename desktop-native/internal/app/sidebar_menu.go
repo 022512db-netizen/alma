@@ -258,6 +258,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if lbl, ok := a.ux45Label(t); ok {
+				if item("autosettle", sbIClock, p.Foreground, lbl, p.Foreground) { // ux25_autosettle.go
+					a.ux45Toggle(t)
+					close()
+				}
+			}
 			if a.ux41Offer(t) && !a.generating[t.ID] {
 				if item("toproj", luFolderPlus, p.Foreground, i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project"), p.Foreground) { // ux39_project_scope.go
 					a.ux41Turn(t)
