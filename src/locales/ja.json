@@ -3174,6 +3174,8 @@
             "regenerateTitle": "タイトルを再生成",
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",
+            "filterByProject": "{{name}} で絞り込む",
+            "showAllProjects": "すべてのプロジェクトを表示",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",

@@ -248,6 +248,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if lbl, ok := a.ux39MenuLabel(t); ok {
+				if item("scope", luFolderTree, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
+					a.ux39Toggle(t)
+					close()
+				}
+			}
 			if !gtd && !sbIsCron(t) && !a.generating[t.ID] {
 				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
 					a.ux38Archive(t.ID)

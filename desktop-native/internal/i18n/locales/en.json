@@ -3289,6 +3289,8 @@
             "regenerateTitle": "Regenerate title",
             "copyId": "Copy thread ID",
             "archive": "Archive",
+            "filterByProject": "Filter by {{name}}",
+            "showAllProjects": "Show all projects",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",

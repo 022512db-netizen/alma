@@ -105,8 +105,10 @@ type sbVisKey struct {
 	ptr unsafe.Pointer
 	n   int
 	ver int
-	g   int  // the ghosts' version
-	arc bool // ux38: archived threads left out
+	g   int    // the ghosts' version
+	arc bool   // ux38: archived threads left out
+	sc  string // ux39: the project the list keeps to
+	cur string // ux39: the open thread, which a scope keeps
 }
 
 type sbProjKey struct {
@@ -164,7 +166,10 @@ func (a *App) sbInit() {
 func (a *App) sbTouch() { a.sb.ver++ }
 
 func (a *App) sbVisKeyNow() sbVisKey {
-	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides()}
+	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39Active()}
+	if k.sc != "" {
+		k.cur = a.current
+	}
 	if len(a.threads) > 0 {
 		k.ptr = unsafe.Pointer(&a.threads[0])
 	}
@@ -182,10 +187,10 @@ func (a *App) sbVisible() []int {
 	out := a.sb.vis[:0]
 	now := time.Now()
 	a.ux28Scan(now)
-	arc := a.ux38Hides()
+	arc, scope := a.ux38Hides(), k.sc
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) {
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || a.ux39Out(t, scope) {
 			continue
 		}
 		out = append(out, i)
