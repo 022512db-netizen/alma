@@ -73,6 +73,9 @@ func TestListAndGet(t *testing.T) {
 		t.Fatalf("404 = %s", jsonx.Marshal(o))
 	}
 
+	// Newest learned first: created_at, not updated_at (every recall bumps it).
+	exec(t, db, `UPDATE memories SET created_at = CASE id WHEN 'a' THEN '2026-02-03' WHEN 'b' THEN '2026-02-01' ELSE '2026-02-02' END`)
+
 	ids := func(v any) string {
 		s := ""
 		for _, it := range v.([]any) {
@@ -80,22 +83,22 @@ func TestListAndGet(t *testing.T) {
 		}
 		return s
 	}
-	if got := ids(routetest.Want(t, reg, "GET", "/api/memories", "", 200)); got != "bca" {
+	if got := ids(routetest.Want(t, reg, "GET", "/api/memories", "", 200)); got != "acb" {
 		t.Fatalf("order = %s", got)
 	}
-	if got := ids(routetest.Want(t, reg, "GET", "/api/memories?threadId=t1", "", 200)); got != "ca" {
+	if got := ids(routetest.Want(t, reg, "GET", "/api/memories?threadId=t1", "", 200)); got != "ac" {
 		t.Fatalf("thread = %s", got)
 	}
-	if got := ids(routetest.Want(t, reg, "GET", "/api/memories?threadId=", "", 200)); got != "bca" {
+	if got := ids(routetest.Want(t, reg, "GET", "/api/memories?threadId=", "", 200)); got != "acb" {
 		t.Fatalf("empty threadId = %s", got)
 	}
 	p := routetest.Obj(t, reg, "GET", "/api/memories?limit=1&offset=1&threadId=t1", "", 200)
-	if ids(p.Val("items")) != "a" || p.Val("total") != 2.0 || p.Val("limit") != 1.0 || p.Val("offset") != 1.0 {
+	if ids(p.Val("items")) != "c" || p.Val("total") != 2.0 || p.Val("limit") != 1.0 || p.Val("offset") != 1.0 {
 		t.Fatalf("page = %s", jsonx.Marshal(p))
 	}
 	// limit=0 is parseInt 0: `limit || 20`.
 	p = routetest.Obj(t, reg, "GET", "/api/memories?limit=0", "", 200)
-	if p.Val("limit") != 20.0 || p.Val("offset") != 0.0 || ids(p.Val("items")) != "bca" || p.Val("total") != 3.0 {
+	if p.Val("limit") != 20.0 || p.Val("offset") != 0.0 || ids(p.Val("items")) != "acb" || p.Val("total") != 3.0 {
 		t.Fatalf("limit=0 page = %s", jsonx.Marshal(p))
 	}
 

@@ -745,6 +745,9 @@ func NormalizeSubject(subject string) string {
 // InboundMessage is an external message for the user.
 type InboundMessage struct {
 	Source, From, Subject, Text, URL, ThreadKey string
+	// Self is the user's own identity on this channel (their email
+	// address), so their words are not taken for the sender's.
+	Self string
 }
 
 // InboundKey is inboundKey: same key, same thread.
@@ -863,14 +866,18 @@ const noOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有
 var (
 	noOutputBare = regexp.MustCompile("(?i)^[\\s\"'`*_“”「」『』]*" + noOutputWords + "[\\s\"'`*_“”「」『』。.]*$")
 	noOutputTail = regexp.MustCompile("(?i)[(（]\\s*" + noOutputWords + "\\s*[)）][\\s\"'`*_“”「」『』。.]*$")
-	hbHead       = regexp.MustCompile(`(?i)^HEARTBEAT_OK`)
-	hbTail       = regexp.MustCompile(`(?i)HEARTBEAT_OK\s*$`)
+	// The whole reply is the bracketed sentinel with a stray token the
+	// model let slip inside it ("(no output京)"): still silence. Only the
+	// whole reply, so "… (no output from the linter)" is never taken for one.
+	noOutputBracketStray = regexp.MustCompile("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
+	hbHead               = regexp.MustCompile(`(?i)^HEARTBEAT_OK`)
+	hbTail               = regexp.MustCompile(`(?i)HEARTBEAT_OK\s*$`)
 )
 
 // IsQuietRunReply is isQuietRunReply: nothing worth telling the user.
 func IsQuietRunReply(text string) bool {
 	t := jsonx.TrimJS(text)
-	if t == "" || noOutputBare.MatchString(t) || noOutputTail.MatchString(t) {
+	if t == "" || noOutputBare.MatchString(t) || noOutputTail.MatchString(t) || noOutputBracketStray.MatchString(t) {
 		return true
 	}
 	h := jsonx.TrimJS(collapseJSSpace(t))

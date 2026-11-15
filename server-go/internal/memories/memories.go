@@ -249,7 +249,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	return nil
 }
 
-// allMemories is memoryService.getAllMemories: newest update first,
+// allMemories is memoryService.getAllMemories: newest learned first (not
+// updatedAt, which every recall bumps), then id;
 // `limit || 100`, OFFSET only when truthy.
 func allMemories(db *sql.DB, threadID string, limit, offset int64) ([]any, error) {
 	rest := ``
@@ -258,7 +259,7 @@ func allMemories(db *sql.DB, threadID string, limit, offset int64) ([]any, error
 		rest += `WHERE "thread_id" = ? `
 		args = append(args, threadID)
 	}
-	rest += `ORDER BY "updated_at" DESC LIMIT ?`
+	rest += `ORDER BY "created_at" DESC, "id" DESC LIMIT ?`
 	if limit == 0 {
 		limit = 100
 	}

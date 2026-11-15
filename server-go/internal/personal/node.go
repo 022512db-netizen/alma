@@ -303,7 +303,7 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 			a.ThreadEvent(ctx, sv(in, "type"), data)
 		}
 	case "inbound":
-		m := InboundMessage{Source: sv(in, "source"), From: sv(in, "from"), Subject: sv(in, "subject"), Text: sv(in, "text"), URL: sv(in, "url"), ThreadKey: sv(in, "threadKey")}
+		m := InboundMessage{Source: sv(in, "source"), From: sv(in, "from"), Subject: sv(in, "subject"), Text: sv(in, "text"), URL: sv(in, "url"), ThreadKey: sv(in, "threadKey"), Self: sv(in, "self")}
 		if m.Source == "" {
 			m.Source = "external"
 		}

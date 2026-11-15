@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, TurnContext } from './chat-turn-context';
+import { toPublicGenerationError } from './generation-error';
 import { GoTurnBridge, type GoTurnHost, deserializeError, goClaimAgrees, goTurnToolBlocker, publicProviderConfig, registerGoTurnBridgeRoutes, toWire } from './go-turn-bridge';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- stubbed host objects */
@@ -924,6 +925,18 @@ describe('wire helpers', () => {
         expect(err.statusCode).toBe(429);
         expect(err.originalError.message).toBe('inner');
         expect(deserializeError('plain').message).toBe('plain');
+    });
+
+    it("a Go turn's rate-limit headers give the error its resetAt", () => {
+        const now = Date.now();
+        const err = deserializeError({
+            message: 'retries',
+            name: 'AI_RetryError',
+            lastError: { message: 'rate', name: 'AI_APICallError', statusCode: 429, responseHeaders: { 'retry-after': '60' } },
+        });
+        const at = Date.parse(toPublicGenerationError(err).resetAt ?? '');
+        expect(at - now).toBeGreaterThanOrEqual(59_000);
+        expect(at - now).toBeLessThan(70_000);
     });
 });
 

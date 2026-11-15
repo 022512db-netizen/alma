@@ -10254,3 +10254,19 @@ Final test pass before the merge:
 for macOS 13.0. almapack now builds it with its own toolchain
 (`GOTOOLCHAIN=runtime.Version()`, Go 1.27) and `-macos=12.0`; shipped as
 0.4.590.
+
+## Catch-up with TS fixes made during the port (2026-11-15)
+
+TS server fixes that landed on main while the port was under way, now in Go:
+
+- personal: a stray `(no output …)` reply counts as quiet
+  (IsQuietRunReply's bracket form).
+- memories: newest first (`created_at DESC, id DESC`).
+- workspaces: AI commit messages follow Settings → Git
+  `commitMessageLanguage`.
+- personal: an email's own address (`self`) reaches the triage prompt
+  ("To: the user (…)") and the incoming head.
+- turns: TurnError carries `responseHeaders`, so a rate limit's resetAt
+  (retry-after, *-ratelimit-reset) survives a Go turn.
+- cron: GET /api/cron/jobs carries `nextRunAt` (cron pattern + timezone,
+  a future one-shot, an interval's live phase; null otherwise).

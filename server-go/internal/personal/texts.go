@@ -231,6 +231,11 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 	} else {
 		lines = append(lines, "")
 	}
+	if m.Self != "" {
+		lines = append(lines, "To: the user ("+m.Self+"). Anything "+m.Self+" wrote, quoted below, is the user's own words, not the sender's.")
+	} else {
+		lines = append(lines, "")
+	}
 	if m.Subject != "" {
 		lines = append(lines, "Subject: "+m.Subject)
 	} else {

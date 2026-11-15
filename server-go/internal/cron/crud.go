@@ -282,10 +282,15 @@ func (s *Service) observePhase(k string, id any, schedule string, ms float64) {
 	o.Set("schedule", schedule)
 	o.Set("intervalMs", ms)
 	o.Set("nextTickAt", float64(s.nowMS())+ms)
+	if s.live == nil {
+		s.live = map[string]livePhase{}
+	}
+	s.live[k] = livePhase{schedule: schedule, intervalMs: ms, nextTickAt: float64(s.nowMS()) + ms}
 	s.queuePhase(o)
 }
 
 func (s *Service) forgetPhase(k string) {
+	delete(s.live, k)
 	o := jsonx.NewObject()
 	o.Set("key", k)
 	o.Set("forget", true)

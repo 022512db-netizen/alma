@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -212,6 +213,14 @@ func TestToTurnError(t *testing.T) {
 	e = toTurnError(&ai.RetryError{Message: "retries", LastError: io.EOF})
 	if e.Name != "AI_RetryError" || e.LastError == nil || e.LastError.Message != "EOF" {
 		t.Fatalf("got %+v", e)
+	}
+	// generation-error.ts limitResetAt reads the headers off the API error.
+	e = toTurnError(&ai.RetryError{Message: "retries", LastError: &provider.APICallError{Message: "rate", StatusCode: 429, ResponseHeaders: map[string]string{"retry-after": "30"}}})
+	if e.LastError == nil || e.LastError.ResponseHeaders["retry-after"] != "30" || e.LastError.StatusCode != 429 {
+		t.Fatalf("headers lost: %+v", e.LastError)
+	}
+	if raw, _ := json.Marshal(e.LastError); !strings.Contains(string(raw), `"responseHeaders":{"retry-after":"30"}`) {
+		t.Fatalf("wire = %s", raw)
 	}
 }
 

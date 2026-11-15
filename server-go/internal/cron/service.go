@@ -67,6 +67,9 @@ type Service struct {
 	ws         *wsClient
 
 	phases chan *jsonx.Object
+	// live is the interval phases this loop observed (liveIntervalPhases),
+	// read by nextRunAt.
+	live map[string]livePhase
 }
 
 type stopper interface{ stop() }

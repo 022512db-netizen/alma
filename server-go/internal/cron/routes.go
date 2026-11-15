@@ -82,6 +82,14 @@ func (s *Service) routeList(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			return
 		}
 		out = s.listJobs()
+		now := float64(s.nowMS())
+		for i, j := range out {
+			if o, ok := j.(*jsonx.Object); ok {
+				c := o.Clone()
+				c.Set("nextRunAt", s.nextRunAt(o, now))
+				out[i] = c
+			}
+		}
 	})
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil

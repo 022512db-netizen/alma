@@ -1136,6 +1136,9 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 			if msg.From != "" {
 				head += " from " + msg.From
 			}
+			if msg.Self != "" {
+				head += " to the user (" + msg.Self + ")"
+			}
 			if msg.Subject != "" {
 				head += " — " + msg.Subject
 			}

@@ -1749,7 +1749,7 @@ func toTurnError(err any) *nodebridge.TurnError {
 		return &nodebridge.TurnError{Message: "unknown error", Name: "Error"}
 	case *provider.APICallError:
 		retryable := e.IsRetryable
-		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name(), StatusCode: e.StatusCode, ResponseBody: e.ResponseBody, URL: e.URL, IsRetryable: &retryable}
+		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name(), StatusCode: e.StatusCode, ResponseBody: e.ResponseBody, ResponseHeaders: e.ResponseHeaders, URL: e.URL, IsRetryable: &retryable}
 		if e.Cause != nil {
 			out.Cause = toTurnError(e.Cause)
 		}

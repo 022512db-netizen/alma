@@ -308,12 +308,15 @@ type TurnOutcome struct {
 
 // TurnError is a failed attempt as Node's error path classifies it.
 type TurnError struct {
-	Message       string     `json:"message"`
-	Name          string     `json:"name,omitempty"`
-	Code          string     `json:"code,omitempty"`
-	StatusCode    int        `json:"statusCode,omitempty"`
-	ResponseBody  string     `json:"responseBody,omitempty"`
-	OriginalError *TurnError `json:"originalError,omitempty"`
+	Message      string `json:"message"`
+	Name         string `json:"name,omitempty"`
+	Code         string `json:"code,omitempty"`
+	StatusCode   int    `json:"statusCode,omitempty"`
+	ResponseBody string `json:"responseBody,omitempty"`
+	// ResponseHeaders feed generation-error.ts limitResetAt (retry-after,
+	// *-ratelimit-reset): when a rate limit lifts.
+	ResponseHeaders map[string]string `json:"responseHeaders,omitempty"`
+	OriginalError   *TurnError        `json:"originalError,omitempty"`
 	// B3: what Node's error classification reads off an AI SDK error.
 	IsRetryable *bool      `json:"isRetryable,omitempty"`
 	URL         string     `json:"url,omitempty"`

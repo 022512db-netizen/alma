@@ -15,6 +15,8 @@ package workspaces
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -28,19 +30,64 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
-const commitMessageInstructions = `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
+// commitMessageLanguages is commitMessagePrompt.ts COMMIT_MESSAGE_LANGUAGES:
+// the description's language is its own setting (Settings → Git →
+// git.commitMessageLanguage), not the app's; English when unset or unknown.
+var commitMessageLanguages = map[string]string{
+	"en":    "English",
+	"zh":    "Simplified Chinese",
+	"zh-TW": "Traditional Chinese",
+	"ja":    "Japanese",
+	"ko":    "Korean",
+}
+
+// commitMessageLanguage is commitMessageLanguageFromSettingsJson over the
+// stored settings row; "" when unset or unreadable.
+func commitMessageLanguage(ctx context.Context, db *sql.DB) string {
+	if db == nil {
+		return ""
+	}
+	var raw sql.NullString
+	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil || !raw.Valid || raw.String == "" {
+		return ""
+	}
+	var v struct {
+		Git *struct {
+			CommitMessageLanguage any `json:"commitMessageLanguage"`
+		} `json:"git"`
+	}
+	if json.Unmarshal([]byte(raw.String), &v) != nil || v.Git == nil {
+		return ""
+	}
+	l, _ := v.Git.CommitMessageLanguage.(string)
+	return l
+}
+
+// commitMessageInstructions is buildCommitMessageInstructions.
+func commitMessageInstructions(language string) string {
+	name := commitMessageLanguages[language]
+	if name == "" {
+		name = "English"
+	}
+	rule := "- Write the description in English"
+	if name != "English" {
+		rule = "- Write the description in " + name + `; keep the type and scope as the English keywords (e.g. "fix(auth): …" followed by ` + name + " text)"
+	}
+	return `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
 
 Format: <type>(<optional scope>): <description>
 
 Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
 
 Rules:
+` + rule + `
 - Use imperative mood ("add" not "added")
 - Keep the first line under 72 characters
 - Be specific but concise
 - Do NOT include quotes around the message
 - Do NOT include any explanation, just output the commit message directly
 - If changes span multiple areas, focus on the most significant change`
+}
 
 const conflictInstructions = `You are an expert software engineer helping to resolve git merge conflicts.
 
@@ -191,7 +238,7 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 		}
 		diff = cut + "\n\n... (diff truncated)"
 	}
-	text, err := s.ask(r.Context(), providerID, modelID, commitMessageInstructions,
+	text, err := s.ask(r.Context(), providerID, modelID, commitMessageInstructions(commitMessageLanguage(r.Context(), db)),
 		"Generate a conventional commit message for these staged changes:\n\n"+diff, nil)
 	if errors.Is(err, errDefer) {
 		return errDefer
