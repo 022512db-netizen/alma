@@ -326,6 +326,9 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return h.createThread(str(b.title), str(b.model), b.metadata ?? {});
         case 'messageText':
             return h.messageText(str(b.messageId));
+        case 'stopGeneration':
+            h.stopGeneration?.(str(b.threadId));
+            return null;
         case 'pushPhone':
             h.pushPhone(str(b.threadId), str(b.title), str(b.body));
             return null;

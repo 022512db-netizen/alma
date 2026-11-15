@@ -524,14 +524,21 @@ function killTree(child: import('child_process').ChildProcess, signal: NodeJS.Si
     }
 }
 
-// Track active foreground processes so they can be killed on generation stop
-const activeForegroundProcesses = new Set<import('child_process').ChildProcess>();
+// Track active foreground processes so they can be killed on generation stop,
+// with the thread that ran each one (undefined when it isn't known).
+const activeForegroundProcesses = new Map<import('child_process').ChildProcess, string | undefined>();
 
 /**
- * Kill all active foreground bash processes (called when generation is stopped).
+ * Kill the active foreground bash processes (called when generation is stopped).
+ * Given a thread, only that thread's commands and those of no known thread:
+ * stopping one conversation must not kill the commands another is running —
+ * the main conversation stopping a background run used to kill its own
+ * `alma personal stop` and every other run's command with it.
  */
-export function killAllForegroundProcesses(): void {
-    for (const child of activeForegroundProcesses) {
+export function killAllForegroundProcesses(threadId?: string): void {
+    for (const [child, owner] of activeForegroundProcesses) {
+        if (threadId && owner && owner !== threadId) continue;
+        activeForegroundProcesses.delete(child);
         try {
             killTree(child, 'SIGTERM');
             setTimeout(() => {
@@ -541,7 +548,6 @@ export function killAllForegroundProcesses(): void {
             /* already dead */
         }
     }
-    activeForegroundProcesses.clear();
 }
 
 /**
@@ -624,7 +630,7 @@ export async function runForegroundCommand(
     });
     // Immediately close stdin so interactive prompts get EOF and fail fast
     child.stdin?.end();
-    activeForegroundProcesses.add(child);
+    activeForegroundProcesses.set(child, options?.env?.ALMA_THREAD_ID || options?.originThreadId || undefined);
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
     let timedOut = false;

@@ -95,6 +95,16 @@ describe('main conversation prompt', () => {
         expect(text).toMatch(/worktree/);
     });
 
+    it('sends to and stops a job it handed off instead of dispatching another', () => {
+        for (const herdr of [true, false]) {
+            const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr });
+            expect(text).toContain('`alma personal send <run id> "<message>"`');
+            expect(text).toContain('`alma personal stop <run id>`');
+            expect(text).toContain('`alma personal stop --all`');
+            expect(text).toContain('Never dispatch a new run to add to, ask about or stop one that exists.');
+        }
+    });
+
     it('does not route coding to herdr when herdr is not on this Mac', () => {
         const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr: false });
         expect(text).not.toMatch(/Coding work always goes to herdr/);
@@ -483,6 +493,58 @@ describe('PersonalAgent', () => {
         agent.onThreadEvent('generation_stopped', { threadId: run.threadId! });
         expect(agent.getRun(run.id)?.status).toBe('failed');
         expect(agent.getRun(run.id)?.error).toBe('Stopped');
+        expect(posted).toHaveLength(0);
+    });
+
+    it('sends to a running job as a steer, and a finished one picks the job up again on its thread', async () => {
+        const { agent, posted, turns, setGenerating } = setup();
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        await expect(agent.send({ runId: run.id, text: '  ' })).rejects.toMatchObject({ status: 400 });
+        await expect(agent.send({ runId: 'nope', text: 'x' })).rejects.toMatchObject({ status: 404 });
+
+        setGenerating([run.threadId!]);
+        const steer = await agent.send({ runId: run.id.slice(0, 4), text: 'Only nonstop ones' });
+        expect(steer.steered).toBe(true);
+        expect(turns[1]).toMatchObject({ threadId: run.threadId, source: 'dispatch', metadata: { personalRunId: run.id } });
+        expect(turns[1].text).toMatch(/^\[From the user's main conversation, about the job you are on\./);
+        expect(turns[1].text).toContain('Only nonstop ones');
+        setGenerating([]);
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(run.id)?.status).toBe('done');
+        expect(posted).toHaveLength(1);
+
+        const again = await agent.send({ runId: run.id, text: 'Now check hotels too', sourceThreadId: 'main' });
+        expect(again.steered).toBe(false);
+        expect(again.run).toMatchObject({ id: run.id, status: 'running', resumed: true });
+        expect(again.run.completedAt).toBeUndefined();
+        expect(again.run.summary).toBeUndefined();
+        expect(turns[2].threadId).toBe(run.threadId);
+        expect(turns[2].text).toMatch(/^Now check hotels too\n\n\[Sent from the user's main conversation about this job\./);
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a2' });
+        expect(agent.getRun(run.id)?.status).toBe('done');
+        expect(posted).toHaveLength(2);
+        expect(posted[1].meta).toMatchObject({ runId: run.id, status: 'done' });
+        // One job, one run: nothing new was dispatched.
+        expect(agent.listRuns(50).filter(r => r.kind === 'dispatch')).toHaveLength(1);
+    });
+
+    it('stops a job, or every running one, without posting anything back', async () => {
+        const stopped: string[] = [];
+        const { agent, posted, setGenerating } = setup({ stopGeneration: id => stopped.push(id) });
+        const a = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        const b = await agent.dispatch({ title: 'Hotels', task: 'Find hotels' });
+        setGenerating([a.threadId!]);
+        expect(agent.stop({ runId: a.id }).stopped.map(r => r.id)).toEqual([a.id]);
+        expect(stopped).toEqual([a.threadId]);
+        expect(agent.getRun(a.id)).toMatchObject({ status: 'failed', error: 'Stopped' });
+        // The abort's own event and a late completion change nothing.
+        agent.onThreadEvent('generation_stopped', { threadId: a.threadId! });
+        agent.onThreadEvent('generation_completed', { threadId: a.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(a.id)?.status).toBe('failed');
+        expect(() => agent.stop({ runId: a.id })).toThrow(/is not running \(it is failed\)/);
+        setGenerating([]);
+        expect(agent.stop({ all: true }).stopped.map(r => r.id)).toEqual([b.id]);
+        expect(agent.stop({ all: true }).stopped).toEqual([]);
         expect(posted).toHaveLength(0);
     });
 

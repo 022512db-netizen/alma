@@ -20353,8 +20353,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // in the thread history, so the next turn still sees them as context.
         this.pendingSteeringMessages.delete(threadId);
 
-        // Kill any running foreground bash processes
-        killAllForegroundProcesses();
+        // Kill this thread's running foreground bash processes (not other threads')
+        killAllForegroundProcesses(threadId);
         toolHooksContext.clearContext();
         return true;
     }
@@ -37357,6 +37357,7 @@ ${result.logs}
                 if (!Array.isArray(parts)) return null;
                 return finalReplyText(parts);
             },
+            stopGeneration: threadId => this.stopGeneration(threadId),
             pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),
             costOf: (model, usage) => {
                 if (!isCapabilitiesCacheReady()) {

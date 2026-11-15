@@ -798,6 +798,9 @@ func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		if jsonx.Truthy(run.Val("stopped")) {
+			return // stopped from the main conversation: its turn ending is no failure to report
+		}
 		a.finishRunLocked(context.Background(), run, "failed", nil, sp(err.Error()), report)
 	}()
 }
@@ -832,6 +835,173 @@ func (a *Agent) DispatchWhileBusy(ctx context.Context, threadID, text, contextFi
 		return nil
 	}
 	return run.Clone()
+}
+
+// ── send and stop: the main conversation talking to a run ──────────────
+
+// SendInput is send()'s input: a message from the main conversation for a
+// run that already has a work thread.
+type SendInput struct {
+	RunID, Text, SourceThreadID, SourceMessageID string
+}
+
+func liveRun(r *jsonx.Object) bool {
+	return r.Val("status") == "running" || r.Val("status") == "waiting"
+}
+
+// Send is send(): the message goes to the run's own work thread. A run
+// that is generating takes it into the turn it is on (a steer); a finished
+// one picks the job up again with a follow-up turn on the same thread, and
+// is tracked again, so its conclusion comes back as a dispatch's does. It
+// never makes a new run: one job keeps one thread. steered says which.
+func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, steered bool, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	host, err := a.need()
+	if err != nil {
+		return nil, false, err
+	}
+	text := jsonx.TrimJS(in.Text)
+	if text == "" {
+		return nil, false, perr(400, "text is required")
+	}
+	r, threadID, err := a.runToTouchLocked(ctx, in.RunID)
+	if err != nil {
+		return nil, false, err
+	}
+	if threadID == "" || !host.ThreadExists(ctx, threadID) {
+		return nil, false, perr(409, "Run "+sv(r, "id")+" has no work thread left to send to")
+	}
+	s := a.settingsLocked()
+	if OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd) {
+		return nil, false, perr(402, "Daily background budget ($"+budgetText(s.DailyBudgetUsd)+") reached; raise it or wait until tomorrow")
+	}
+	model := host.ThreadModel(ctx, threadID)
+	if model == "" {
+		model = host.DefaultModel(ctx)
+	}
+	if model == "" {
+		return nil, false, perr(400, "No model configured")
+	}
+	steered = liveRun(r) && host.IsGenerating(ctx, threadID)
+	if !liveRun(r) {
+		// Picked up again: the next completion is this run's to report,
+		// quoting the message that asked for more. startedAt is this turn's,
+		// so the stale sweep does not end it as hours old.
+		r.Set("status", "running")
+		r.Set("resumed", true)
+		r.Set("startedAt", a.iso())
+		r.Delete("completedAt")
+		r.Delete("summary")
+		r.Delete("error")
+		r.Delete("stopped")
+		if main := a.mainThreadIDLocked(ctx); main != "" && (in.SourceThreadID == "" || in.SourceThreadID == main) {
+			if rt := a.replyTargetLocked(ctx, main, obj("before?", in.SourceMessageID, "always", true)); rt != nil {
+				r.Set("replyTo", rt)
+			}
+		}
+		a.save()
+		a.updateProgressLocked(r, true)
+	}
+	var turn string
+	if steered {
+		turn = "[From the user's main conversation, about the job you are on. Take it into account and carry on.]\n\n" + text
+	} else {
+		turn = text + "\n\n[Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.]"
+	}
+	source := sv(r, "source")
+	if source == "" {
+		source = "dispatch"
+	}
+	// Handing work to a run keeps the main conversation's word, as a dispatch does.
+	a.turns.lastDispatchAt = a.now()
+	a.startTurnAsync(threadID, model, turn, source, obj("personalRunId", r.Val("id")), r, true)
+	a.changedLocked()
+	return r.Clone(), steered, nil
+}
+
+// runToTouchLocked is the run send and stop act on, with its thread: never
+// one in the main conversation itself (that would be this very turn).
+func (a *Agent) runToTouchLocked(ctx context.Context, id string) (*jsonx.Object, string, error) {
+	id = jsonx.TrimJS(id)
+	if id == "" {
+		return nil, "", perr(400, "run id is required (alma personal runs lists them)")
+	}
+	r := a.getRunLocked(id)
+	if r == nil {
+		return nil, "", perr(404, "No such run")
+	}
+	threadID := sv(r, "threadId")
+	if threadID != "" && threadID == a.mainThreadIDLocked(ctx) {
+		return nil, "", perr(409, "Run "+sv(r, "id")+" runs in the main conversation itself")
+	}
+	return r, threadID, nil
+}
+
+// Stop is stop(): the runs' turns are aborted and the runs end as stopped,
+// with nothing posted back. One run by id, or (all) every running one.
+func (a *Agent) Stop(ctx context.Context, runID string, all bool) ([]any, error) {
+	a.mu.Lock()
+	host, err := a.need()
+	if err != nil {
+		a.mu.Unlock()
+		return nil, err
+	}
+	var runs []*jsonx.Object
+	if all {
+		main := a.mainThreadIDLocked(ctx)
+		for _, r := range a.st.runs {
+			if liveRun(r) && (main == "" || sv(r, "threadId") != main) {
+				runs = append(runs, r)
+			}
+		}
+	} else {
+		r, _, err := a.runToTouchLocked(ctx, runID)
+		if err != nil {
+			a.mu.Unlock()
+			return nil, err
+		}
+		if !liveRun(r) {
+			a.mu.Unlock()
+			return nil, perr(409, "Run "+sv(r, "id")+" is not running (it is "+sv(r, "status")+")")
+		}
+		runs = append(runs, r)
+	}
+	out := make([]any, 0, len(runs))
+	var threads []string
+	for _, r := range runs {
+		// Ended first, so the generation_stopped that follows finds it over.
+		a.dropApprovalsLocked(ctx, r)
+		r.Set("stopped", true)
+		a.finishRunLocked(ctx, r, "failed", nil, sp("Stopped"), false)
+		out = append(out, r.Clone())
+		if th := sv(r, "threadId"); th != "" {
+			threads = append(threads, th)
+		}
+	}
+	a.mu.Unlock()
+	for _, th := range threads {
+		if host.IsGenerating(ctx, th) {
+			host.StopGeneration(ctx, th)
+		}
+	}
+	return out, nil
+}
+
+// dropApprovalsLocked expires a stopped run's pending requests: approving
+// one later must not start it again.
+func (a *Agent) dropApprovalsLocked(ctx context.Context, run *jsonx.Object) {
+	for _, ap := range a.st.approvals {
+		if ap.Val("runId") != run.Val("id") || ap.Val("status") != "pending" {
+			continue
+		}
+		ap.Set("status", "expired")
+		ap.Set("decidedAt", a.iso())
+		if msg := sv(ap, "messageId"); msg != "" {
+			a.host.UpdateNoticeMeta(ctx, msg, obj("type", "approval", "approvalId", ap.Val("id"), "runId", run.Val("id"), "threadId", ap.Val("threadId"),
+				"category", ap.Val("category"), "status", "expired", "title", run.Val("title"), "action", ap.Val("action")))
+		}
+	}
 }
 
 // HerdrWatch is the stopped herdr chat (watch.ts HerdrTaskStop.watch).
@@ -1469,6 +1639,9 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	run := a.runForCronLocked(cronRunID)
+	if run != nil && jsonx.Truthy(run.Val("stopped")) {
+		return // stopped from the main conversation: nothing of it is reported
+	}
 	if run == nil {
 		run = a.newRunLocked(obj("kind", "routine", "title", job.Val("name"), "source", "cron", "jobId", job.Val("id"), "cronRunId", cronRunID, "threadId?", threadID))
 	}

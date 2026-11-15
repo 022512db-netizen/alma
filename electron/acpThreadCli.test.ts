@@ -119,3 +119,35 @@ describe('commands that need a thread fail clearly without one', () => {
         expect(requests).toHaveLength(0);
     });
 });
+
+describe('alma personal send / stop', () => {
+    it('send posts to the run with the turn it came from, and says whether it steered', async () => {
+        reply = { run: { id: 'r1', title: 'Flights', threadId: 't9' }, steered: false };
+        const { stdout } = await run(process.execPath, [bin, 'personal', 'send', 'r1', 'only', 'nonstop'], {
+            env: env({ ALMA_THREAD_ID: 'main', ALMA_MESSAGE_ID: 'm7' }),
+        });
+        expect(requests[0]).toEqual({ url: '/api/personal/send', body: { runId: 'r1', text: 'only nonstop', sourceThreadId: 'main', sourceMessageId: 'm7' } });
+        expect(stdout).toContain('picks the job up again on thread t9');
+        reply = { run: { id: 'r1', title: 'Flights', threadId: 't9' }, steered: true };
+        const steered = await run(process.execPath, [bin, 'personal', 'send', 'r1', 'x'], { env: env({}) });
+        expect(steered.stdout).toContain('takes this in now');
+    });
+
+    it('send without a message sends nothing', async () => {
+        const err = await run(process.execPath, [bin, 'personal', 'send', 'r1'], { env: env({}) }).catch(e => e);
+        expect(err.code).toBe(1);
+        expect(requests).toHaveLength(0);
+    });
+
+    it('stop names what it stopped; --all stops every running run', async () => {
+        reply = { stopped: [{ id: 'r1', title: 'Flights' }] };
+        const { stdout } = await run(process.execPath, [bin, 'personal', 'stop', 'r1'], { env: env({}) });
+        expect(requests[0]).toEqual({ url: '/api/personal/stop', body: { runId: 'r1' } });
+        expect(stdout).toContain('Stopped 1 run');
+        expect(stdout).toContain('r1  Flights');
+        reply = { stopped: [] };
+        const all = await run(process.execPath, [bin, 'personal', 'stop', '--all'], { env: env({}) });
+        expect(requests[1].body).toEqual({ all: true });
+        expect(all.stdout).toContain('Nothing was running.');
+    });
+});

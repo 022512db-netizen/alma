@@ -752,6 +752,8 @@ Usage:
 
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
+  alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
+  alma personal stop <id> | --all      Stop a background run, or every running one; nothing from it is posted
   alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
   alma personal runs [--kind K] [-n N] Background runs (routines, dispatched work, routed messages)
   alma personal run <id>               One run in detail
@@ -5065,6 +5067,41 @@ Environment:
                 sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
             });
             console.log(`Dispatched "${run.title}" (run ${run.id}) to thread ${run.threadId}. Its conclusion will be posted to the main conversation when it finishes.`);
+            return;
+        }
+        if (sub === 'send') {
+            const runId = rest.shift();
+            const text = rest.join(' ').trim();
+            if (!runId || !text) {
+                console.error('Usage: alma personal send <run id> "<message>"   (alma personal runs lists the ids)');
+                process.exit(1);
+            }
+            const { run, steered } = await api('POST', '/api/personal/send', {
+                runId,
+                text,
+                sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
+                sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
+            });
+            console.log(
+                steered
+                    ? `Sent to "${run.title}" (run ${run.id}); it is still working and takes this in now. Its conclusion comes to the main conversation as before.`
+                    : `Sent to "${run.title}" (run ${run.id}); it picks the job up again on thread ${run.threadId}, and its conclusion will be posted to the main conversation.`
+            );
+            return;
+        }
+        if (sub === 'stop') {
+            const all = rest.includes('--all');
+            const runId = rest.filter(a => a !== '--all')[0];
+            if (!all && !runId) {
+                console.error('Usage: alma personal stop <run id> | --all   (alma personal runs lists the ids)');
+                process.exit(1);
+            }
+            const { stopped } = await api('POST', '/api/personal/stop', all ? { all: true } : { runId });
+            if (!stopped.length) console.log('Nothing was running.');
+            else {
+                console.log(`Stopped ${stopped.length} run${stopped.length === 1 ? '' : 's'}; nothing from ${stopped.length === 1 ? 'it' : 'them'} will be posted:`);
+                for (const r of stopped) console.log(`  ${r.id}  ${r.title}`);
+            }
             return;
         }
         if (sub === 'progress') {

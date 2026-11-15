@@ -23,6 +23,9 @@ type Host interface {
 	// StartTurn starts a turn (or steers the running one) and returns when
 	// it is over.
 	StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error
+	// StopGeneration aborts the thread's running turn, as the Stop button
+	// does (server.ts stopGeneration); it returns at once.
+	StopGeneration(ctx context.Context, threadID string)
 	// PostNotice appends an assistant notice; "" when the thread is
 	// mid-turn (try later).
 	PostNotice(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) string
@@ -98,6 +101,7 @@ func (nopHost) Cron(context.Context, *jsonx.Object) (any, error)         { retur
 func (nopHost) AttachTask(_ context.Context, task, _, _ string) string   { return task }
 func (nopHost) PollNotifications(context.Context) *jsonx.Object          { return nil }
 func (nopHost) OpenAccess(context.Context) error                         { return nil }
+func (nopHost) StopGeneration(context.Context, string)                   {}
 func (nopHost) PostNotice(context.Context, string, string, *jsonx.Object, any) string {
 	return ""
 }

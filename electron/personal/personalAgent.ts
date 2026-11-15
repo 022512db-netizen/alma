@@ -88,6 +88,8 @@ export interface BackgroundRun {
     inbound?: { source: string; from?: string; subject?: string; action: string; interrupt: boolean; reason: string };
     /** An approval resumed this run: its next completion is ours to report. */
     resumed?: boolean;
+    /** Stopped from the main conversation (`alma personal stop`): nothing of it is reported. */
+    stopped?: boolean;
     /** The report message in the main conversation, once posted. */
     reportMessageId?: string;
     /** Tool calls the run has made so far. */
@@ -218,6 +220,8 @@ export interface PersonalHost {
     /** Start a turn (or fold into the running one). */
     startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>): Promise<void>;
     messageText(messageId: string): string | null;
+    /** Abort the thread's running turn, as the Stop button does. */
+    stopGeneration?(threadId: string): void;
     pushPhone(threadId: string, title: string, body: string): void;
     costOf(model: string, usage: Record<string, number | undefined>): number;
     /** A quick completion from the tool model, or from `model` when given. */
@@ -688,6 +692,8 @@ export class PersonalAgent implements PersonalAgentApi {
 
     onRoutineEnd(job: RoutineJob, cronRunId: string, result: string | null, error: string | null, threadId?: string): void {
         let run = this.state.runs.find(r => r.cronRunId === cronRunId);
+        // Stopped from the main conversation: nothing of it is reported.
+        if (run?.stopped) return;
         if (!run) run = this.newRun({ kind: 'routine', title: job.name, source: 'cron', jobId: job.id, cronRunId, threadId });
         if (threadId) run.threadId = threadId;
         // A routine the user asked for answers that ask; a check-in is Alma texting first.
@@ -951,10 +957,118 @@ export class PersonalAgent implements PersonalAgentApi {
         // The main conversation keeping its word by handing the work off.
         if (!input.busy) this.lastDispatchAt = Date.now();
         host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }).catch(err => {
+            if (run.stopped) return;
             this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
         });
         this.changed();
         return run;
+    }
+
+    // ── send and stop: the main conversation talking to a run ─────────────
+
+    /** The run send and stop act on: never one in the main conversation itself (that is this very turn). */
+    private runToTouch(id: string): BackgroundRun {
+        const runId = (id ?? '').trim();
+        if (!runId) throw new PersonalError(400, 'run id is required (alma personal runs lists them)');
+        const run = this.getRun(runId);
+        if (!run) throw new PersonalError(404, 'No such run');
+        if (run.threadId && run.threadId === this.mainThreadId()) throw new PersonalError(409, `Run ${run.id} runs in the main conversation itself`);
+        return run;
+    }
+
+    /**
+     * A message from the main conversation for a run already handed off. It
+     * goes to the run's own work thread: a run that is generating takes it into
+     * the turn it is on (a steer); a finished one picks the job up again with a
+     * follow-up turn there and is tracked again, so its conclusion comes back as
+     * a dispatch's does. It never makes a new run: one job keeps one thread.
+     */
+    async send(input: { runId: string; text: string; sourceThreadId?: string; sourceMessageId?: string }): Promise<{ run: BackgroundRun; steered: boolean }> {
+        const host = this.need();
+        const text = (input.text ?? '').trim();
+        if (!text) throw new PersonalError(400, 'text is required');
+        const run = this.runToTouch(input.runId);
+        const threadId = run.threadId;
+        if (!threadId || !host.threadExists(threadId)) throw new PersonalError(409, `Run ${run.id} has no work thread left to send to`);
+        const s = this.settings();
+        if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
+            throw new PersonalError(402, `Daily background budget ($${s.dailyBudgetUsd?.toFixed(2)}) reached; raise it or wait until tomorrow`);
+        }
+        const model = host.threadModel(threadId) || host.defaultModel();
+        if (!model) throw new PersonalError(400, 'No model configured');
+        const live = run.status === 'running' || run.status === 'waiting';
+        const steered = live && host.isGenerating(threadId);
+        if (!live) {
+            // Picked up again: the next completion is this run's to report,
+            // quoting the message that asked for more. startedAt is this
+            // turn's, so the stale sweep does not end it as hours old.
+            run.status = 'running';
+            run.resumed = true;
+            run.startedAt = new Date().toISOString();
+            delete run.completedAt;
+            delete run.summary;
+            delete run.error;
+            delete run.stopped;
+            const main = this.mainThreadId();
+            if (main && (input.sourceThreadId ?? main) === main) {
+                const replyTo = this.replyTarget(main, { before: input.sourceMessageId, always: true });
+                if (replyTo) run.replyTo = replyTo;
+            }
+            this.save();
+            this.updateProgress(run, true);
+        }
+        const turn = steered
+            ? `[From the user's main conversation, about the job you are on. Take it into account and carry on.]\n\n${text}`
+            : `${text}\n\n[Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.]`;
+        // Handing work to a run keeps the main conversation's word, as a dispatch does.
+        this.lastDispatchAt = Date.now();
+        host.startTurn(threadId, model, turn, run.source ?? 'dispatch', { personalRunId: run.id }).catch(err => {
+            if (run.stopped) return;
+            this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
+        });
+        this.changed();
+        return { run, steered };
+    }
+
+    /** Stops one run, or (all) every running one: its turn is aborted and it ends as stopped, with nothing posted back. */
+    stop(input: { runId?: string; all?: boolean }): { stopped: BackgroundRun[] } {
+        const host = this.need();
+        let runs: BackgroundRun[];
+        if (input.all) {
+            const main = this.mainThreadId();
+            runs = this.state.runs.filter(r => (r.status === 'running' || r.status === 'waiting') && (!main || r.threadId !== main));
+        } else {
+            const run = this.runToTouch(input.runId ?? '');
+            if (run.status !== 'running' && run.status !== 'waiting') throw new PersonalError(409, `Run ${run.id} is not running (it is ${run.status})`);
+            runs = [run];
+        }
+        for (const run of runs) {
+            // Approving one of its requests later must not start it again.
+            for (const a of this.state.approvals) {
+                if (a.runId !== run.id || a.status !== 'pending') continue;
+                a.status = 'expired';
+                a.decidedAt = new Date().toISOString();
+                if (a.messageId) {
+                    host.updateNoticeMeta(a.messageId, {
+                        type: 'approval',
+                        approvalId: a.id,
+                        runId: run.id,
+                        threadId: a.threadId,
+                        category: a.category,
+                        status: 'expired',
+                        title: run.title,
+                        action: a.action,
+                    });
+                }
+            }
+            // Ended first, so the generation_stopped that follows finds it over.
+            run.stopped = true;
+            this.finishRun(run, 'failed', undefined, 'Stopped', false);
+        }
+        for (const run of runs) {
+            if (run.threadId && host.isGenerating(run.threadId)) host.stopGeneration?.(run.threadId);
+        }
+        return { stopped: runs };
     }
 
     // ── progress ───────────────────────────────────────────────────────

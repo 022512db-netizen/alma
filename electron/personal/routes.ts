@@ -140,6 +140,39 @@ export function registerPersonalRoutes(
         }
     });
 
+    // The main conversation adding to or changing a job it handed off (`alma personal send`).
+    app.post('/api/personal/send', async (req, res) => {
+        try {
+            const b = req.body ?? {};
+            res.json(
+                await need().send({
+                    runId: typeof b.runId === 'string' ? b.runId : '',
+                    text: typeof b.text === 'string' ? b.text : '',
+                    sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
+                    sourceMessageId: typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined,
+                })
+            );
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    // Stopping a job, or every running one (`alma personal stop`).
+    app.post('/api/personal/stop', (req, res) => {
+        try {
+            const b = req.body ?? {};
+            const all = b.all === true;
+            const runId = typeof b.runId === 'string' ? b.runId : '';
+            if (!all && !runId.trim()) {
+                res.status(400).json({ error: 'runId or all is required' });
+                return;
+            }
+            res.json(need().stop({ runId, all }));
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     // A background run's own milestone (`alma personal progress`, from inside the run's thread).
     app.post('/api/personal/progress', (req, res) => {
         try {

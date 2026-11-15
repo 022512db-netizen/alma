@@ -65,6 +65,10 @@ func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source 
 	return err
 }
 
+func (h *NodeHost) StopGeneration(ctx context.Context, threadID string) {
+	h.quick(ctx, "stopGeneration", "threadId", threadID)
+}
+
 func (h *NodeHost) PostNotice(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) string {
 	return h.str(ctx, "postNotice", "threadId", threadID, "text", text, "meta", meta, "replyTo", replyTo)
 }

@@ -32,6 +32,13 @@ type fakeHost struct {
 	busy       bool
 	nextID     int
 	voices     []string
+	stopped    []string
+}
+
+func (h *fakeHost) StopGeneration(_ context.Context, threadID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stopped = append(h.stopped, threadID)
 }
 
 func (h *fakeHost) VoiceReply(_ context.Context, threadID, messageID string) {

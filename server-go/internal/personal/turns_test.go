@@ -263,3 +263,144 @@ func TestVoiceReplyHook(t *testing.T) {
 		t.Fatal(h.voices)
 	}
 }
+
+func TestSendSteersThenPicksUpAgain(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},"runs":[{"id":"rmain0001","kind":"inbound","status":"running","threadId":"main","title":"Here"}]}`)
+	s := &Service{Agent: a}
+	ctx := context.Background()
+	run, err := a.Dispatch(ctx, DispatchInput{Title: "Flights", Task: "Find flights to Tokyo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sv(run, "id")
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+
+	for _, c := range []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{"runId":"` + id + `","text":"  "}`, 400, `{"error":"text is required"}`},
+		{`{"text":"x"}`, 400, `{"error":"run id is required (alma personal runs lists them)"}`},
+		{`{"runId":"nope","text":"x"}`, 404, `{"error":"No such run"}`},
+		{`{"runId":"rmain0001","text":"x"}`, 409, `{"error":"Run rmain0001 runs in the main conversation itself"}`},
+	} {
+		if code, body := serve(t, s, "POST", "/api/personal/send", c.body); code != c.code || body != c.want {
+			t.Fatal(c.body, code, body)
+		}
+	}
+
+	// Still working: the message goes into the turn it is on.
+	h.mu.Lock()
+	h.generating = 1
+	h.mu.Unlock()
+	code, body := serve(t, s, "POST", "/api/personal/send", `{"runId":"`+id[:4]+`","text":"Only nonstop ones"}`)
+	if code != 200 || !strings.Contains(body, `"steered":true`) || !strings.Contains(body, `"status":"running"`) {
+		t.Fatal(code, body)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|[From the user's main conversation, about the job you are on.") || !strings.Contains(h.turns[1], "Only nonstop ones|{\"personalRunId\":\""+id+"\"}") {
+		t.Fatal(h.turns[1])
+	}
+	if len(a.ListRuns(50, "")) != 2 {
+		t.Fatal("send made a new run")
+	}
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m1"))
+	if got := a.GetRun(id); got.Val("status") != "done" || len(h.notices) != 1 {
+		t.Fatal(jsonx.MarshalString(got), h.notices)
+	}
+
+	// Finished: the same run picks the job up again and reports again.
+	code, body = serve(t, s, "POST", "/api/personal/send", `{"runId":"`+id+`","text":"Now check hotels too","sourceThreadId":"main"}`)
+	if code != 200 || !strings.Contains(body, `"steered":false`) || !strings.Contains(body, `"status":"running"`) || strings.Contains(body, `"completedAt"`) || strings.Contains(body, `"summary"`) {
+		t.Fatal(code, body)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 3 })
+	if !strings.HasPrefix(h.turns[2], "bg1|p:m|dispatch|Now check hotels too\n\n[Sent from the user's main conversation about this job.") {
+		t.Fatal(h.turns[2])
+	}
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m2"))
+	if got := a.GetRun(id); got.Val("status") != "done" || len(h.notices) != 2 || !strings.HasPrefix(h.notices[1], "main|All done: the report is shipped.|") {
+		t.Fatal(jsonx.MarshalString(got), h.notices)
+	}
+	if len(a.ListRuns(50, "")) != 2 {
+		t.Fatal("send made a new run")
+	}
+}
+
+func TestStopRunsWithoutReporting(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},
+		"runs":[{"id":"rwait0001","kind":"dispatch","status":"waiting","threadId":"other","title":"Pay"},{"id":"rmain0001","kind":"inbound","status":"running","threadId":"main","title":"Here"},{"id":"rcron0001","kind":"routine","status":"running","threadId":"cr1","cronRunId":"c1","source":"cron","title":"Morning"}],
+		"approvals":[{"id":"ap1","runId":"rwait0001","threadId":"other","status":"pending","category":"spend","action":"pay $5","messageId":"n7","createdAt":"2026-11-12T09:59:00.000Z"}]}`)
+	s := &Service{Agent: a}
+	ctx := context.Background()
+	run, err := a.Dispatch(ctx, DispatchInput{Title: "Flights", Task: "Find flights"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sv(run, "id")
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+
+	if code, body := serve(t, s, "POST", "/api/personal/stop", `{}`); code != 400 || body != `{"error":"runId or all is required"}` {
+		t.Fatal(code, body)
+	}
+	if code, body := serve(t, s, "POST", "/api/personal/stop", `{"runId":"rmain0001"}`); code != 409 {
+		t.Fatal(code, body)
+	}
+	h.mu.Lock()
+	h.generating = 1
+	h.mu.Unlock()
+	code, body := serve(t, s, "POST", "/api/personal/stop", `{"runId":"`+id+`"}`)
+	if code != 200 || !strings.Contains(body, `"status":"failed"`) || !strings.Contains(body, `"error":"Stopped"`) || !strings.Contains(body, `"title":"Flights"`) {
+		t.Fatal(code, body)
+	}
+	if len(h.stopped) != 1 || h.stopped[0] != "bg1" {
+		t.Fatal(h.stopped)
+	}
+	// The abort's own event and a late completion change nothing and post nothing.
+	a.ThreadEvent(ctx, "generation_stopped", obj("threadId", "bg1"))
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m1"))
+	if got := a.GetRun(id); got.Val("status") != "failed" || len(h.notices) != 0 {
+		t.Fatal(jsonx.MarshalString(got), h.notices)
+	}
+	if code, body := serve(t, s, "POST", "/api/personal/stop", `{"runId":"`+id+`"}`); code != 409 || body != `{"error":"Run `+id+` is not running (it is failed)"}` {
+		t.Fatal(code, body)
+	}
+
+	// --all: every running or waiting run but the main conversation's own.
+	code, body = serve(t, s, "POST", "/api/personal/stop", `{"all":true}`)
+	if code != 200 || !strings.Contains(body, `"id":"rwait0001"`) || !strings.Contains(body, `"id":"rcron0001"`) || strings.Contains(body, "rmain0001") {
+		t.Fatal(code, body)
+	}
+	// A stopped routine's own end reports nothing either.
+	a.OnRoutineEnd(ctx, obj("id", "j1", "name", "Morning"), "c1", sp("Good morning! Here is the news."), nil, "cr1")
+	if got := a.GetRun("rcron0001"); got.Val("status") != "failed" || got.Val("error") != "Stopped" {
+		t.Fatal(jsonx.MarshalString(got))
+	}
+	if got := a.GetRun("rwait0001"); got.Val("status") != "failed" {
+		t.Fatal(jsonx.MarshalString(got))
+	}
+	if got := a.GetRun("rmain0001"); got.Val("status") != "running" {
+		t.Fatal(jsonx.MarshalString(got))
+	}
+	if len(a.PendingApprovals()) != 0 || len(h.metas) != 1 || !strings.Contains(h.metas[0], `"status":"expired"`) {
+		t.Fatal(a.PendingApprovals(), h.metas)
+	}
+	if code, body := serve(t, s, "POST", "/api/personal/stop", `{"all":true}`); code != 200 || body != `{"stopped":[]}` {
+		t.Fatal(code, body)
+	}
+	if len(h.notices) != 0 {
+		t.Fatal(h.notices)
+	}
+}
+
+func TestMainThreadTextSendsToRuns(t *testing.T) {
+	for _, herdr := range []bool{true, false} {
+		got := MainThreadContextText(nil, herdr)
+		for _, want := range []string{"`alma personal send <run id> \"<message>\"`", "`alma personal stop <run id>`", "`alma personal stop --all`", "Never dispatch a new run to add to, ask about or stop one that exists."} {
+			if !strings.Contains(got, want) {
+				t.Fatal(herdr, want)
+			}
+		}
+	}
+}

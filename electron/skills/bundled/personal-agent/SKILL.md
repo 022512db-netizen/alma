@@ -1,6 +1,6 @@
 ---
 name: personal-agent
-description: The user's main conversation and the work it runs in the background — dispatch a big job to its own work thread (`alma personal dispatch`), check background runs (routines, dispatched work, routed messages), answer requests that wait for the user's OK, and route an outside message through the main conversation. Use in the main conversation for anything longer than a few steps, when the user asks what ran or what it cost, or when they approve or decline a held action in words.
+description: The user's main conversation and the work it runs in the background — dispatch a big job to its own work thread (`alma personal dispatch`), add to, change or stop a job already handed off (`alma personal send`, `alma personal stop`), check background runs (routines, dispatched work, routed messages), answer requests that wait for the user's OK, and route an outside message through the main conversation. Use in the main conversation for anything longer than a few steps, when the user asks what ran or what it cost, or when they approve or decline a held action in words.
 allowed-tools:
   - Bash
 ---
@@ -27,6 +27,21 @@ alma personal dispatch --title "Compare flights to Tokyo" "Find round-trip fligh
 - Tell the user in one line that the job is under way, then carry on. Don't wait for it and don't poll it. Its conclusion is posted into the main conversation, with a link to the thread, when it finishes.
 - Several independent jobs can run at once.
 - The main conversation shows one progress card per dispatched job. It updates in place as the job moves (steps taken, waiting for the user's OK, done), so you don't need to post updates yourself.
+
+### Adding to, changing or stopping a job
+
+A job you handed off keeps its own thread. When the user adds details, changes their mind or asks about it, send to that run. Don't dispatch a new one:
+
+```bash
+alma personal runs                                   # the ids
+alma personal send <run id> "Only nonstop flights, and Mar 4 works too"
+alma personal stop <run id>                          # stop one job
+alma personal stop --all                             # stop every running job
+```
+
+- A run that is still working takes the message in at once. A finished run picks the job up again on its own thread, and its conclusion is posted back to the main conversation as before.
+- A stopped run ends there. Nothing from it is posted, and any request of its still waiting for the user's OK is dropped.
+- Never dispatch a new run to add to, ask about or stop one that exists. That leaves two jobs doing the same work.
 
 ### Inside a dispatched job
 

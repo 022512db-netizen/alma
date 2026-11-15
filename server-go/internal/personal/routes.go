@@ -45,6 +45,8 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/personal/approvals", Group, false, s.approvals)
 	r.Handle(http.MethodPost, "/api/personal/approvals/:id", Group, true, s.decide)
 	r.Handle(http.MethodPost, "/api/personal/dispatch", Group, true, s.dispatch)
+	r.Handle(http.MethodPost, "/api/personal/send", Group, true, s.send)
+	r.Handle(http.MethodPost, "/api/personal/stop", Group, true, s.stop)
 	r.Handle(http.MethodPost, "/api/personal/progress", Group, true, s.progress)
 	r.Handle(http.MethodPost, "/api/personal/inbound", Group, true, s.inbound)
 	r.Handle(http.MethodPost, "/api/personal/notifications/open-access", Group, false, s.openAccess)
@@ -275,6 +277,51 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, b []byte, ove
 		return fail(w, r, err)
 	}
 	httpx.JSON(w, r, 200, run)
+	return nil
+}
+
+func (s *Service) send(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+	in, err := body(r, b, over)
+	if err != nil {
+		return err
+	}
+	a, err := s.need()
+	if err != nil {
+		return fail(w, r, err)
+	}
+	run, steered, err := a.Send(r.Context(), SendInput{
+		RunID:           strField(in, "runId"),
+		Text:            strField(in, "text"),
+		SourceThreadID:  strField(in, "sourceThreadId"),
+		SourceMessageID: strField(in, "sourceMessageId"),
+	})
+	if err != nil {
+		return fail(w, r, err)
+	}
+	httpx.JSON(w, r, 200, obj("run", run, "steered", steered))
+	return nil
+}
+
+func (s *Service) stop(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+	in, err := body(r, b, over)
+	if err != nil {
+		return err
+	}
+	all := in.Val("all") == true
+	runID := strField(in, "runId")
+	if !all && jsonx.TrimJS(runID) == "" {
+		httpx.Error(w, r, 400, "runId or all is required")
+		return nil
+	}
+	a, err := s.need()
+	if err != nil {
+		return fail(w, r, err)
+	}
+	stopped, err := a.Stop(r.Context(), runID, all)
+	if err != nil {
+		return fail(w, r, err)
+	}
+	httpx.JSON(w, r, 200, obj("stopped", stopped))
 	return nil
 }
 
