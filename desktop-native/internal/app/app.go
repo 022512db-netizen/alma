@@ -91,6 +91,7 @@ type App struct {
 	ux7   ux7State   // undoable deletes (ux7_undo.go)
 	ux3   ux3State   // ⌘1–9 thread jumps (ux3_jump.go)
 	ux4   ux4State   // the Reconnecting… pill (ux4_conn.go)
+	ux30G ux30Guard  // approvals held while typing (ux30_redirect.go)
 	stash stashState // the prompt stash (composer_stash.go)
 	swipe swipeState // two-finger back/forward swipes (ux11_swipe.go)
 	find  findState  // find in thread (ux12_find.go)

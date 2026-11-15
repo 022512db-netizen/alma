@@ -229,6 +229,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			a.cmp.refFocus = nil
 		}
 		a.f6.inCmp = ta.Focused() // ux19_focus.go
+		if !home && key == a.current {
+			a.ux30Track(key, text, ta.Focused()) // ux30_redirect.go: the typing guard
+		}
 		if a.cmp.caret >= 0 && a.cmp.caretKey == key {
 			ta.SetTextSelection(a.cmp.caret, a.cmp.caret)
 			a.cmp.caret = -1

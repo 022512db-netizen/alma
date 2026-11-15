@@ -128,3 +128,68 @@ func TestE2EUx31QuestionNotify(t *testing.T) {
 	a.msgRespondQuestion(q, "decline", nil)
 	p.until(t, "card gone", 20*time.Second, tt, func() bool { return len(ux31Cards) == 0 })
 }
+
+// TestE2EUx30TypingGuard: the user is typing when the approval shows up;
+// the Enter that ends their sentence sends it without declining the call
+// they never saw.
+func TestE2EUx30TypingGuard(t *testing.T) {
+	a, p, tt, _ := msgE2EStart(t, msgGapSeed)
+	defer a.Close()
+	a.msgUI = msgUIState{}
+	a.newChat()
+	tt.Advance(100 * time.Millisecond)
+	a.send("Clean the build output")
+	p.until(t, "thread", 10*time.Second, tt, func() bool { return a.current != "" })
+	id := a.current
+	tt.Frame()
+	// The guard's clock moves with the keys, 200ms a key: a loaded
+	// machine's software-rendered frames take over a second each, which
+	// would read as the user pausing.
+	clock := time.Now()
+	ux30Now = func() time.Time { return clock }
+	defer func() { ux30Now = time.Now }()
+	// Keys go in a few times a second, each with its frame; between them
+	// the pump only takes the server's events, which a frame per tick
+	// would starve.
+	last := time.Time{}
+	p.until(t, "approval while typing", 20*time.Second, nil, func() bool {
+		if len(a.ux30Waiting(id)) > 0 {
+			return true
+		}
+		if time.Since(last) > 300*time.Millisecond {
+			tt.Type("a")
+			tt.Frame()
+			clock = clock.Add(200 * time.Millisecond)
+			last = time.Now()
+		}
+		return false
+	})
+	tt.Frame()
+	if w := a.ux30Waiting(id); len(w) == 0 || !a.ux30Held(w[0].RequestID) {
+		t.Fatalf("not held: n=%d focused=%v since=%v held=%v seen=%v", len(w), a.ux30G.focused, time.Since(a.ux30G.typed), a.ux30G.held, a.ux30G.seen)
+	}
+	tt.Type(" thanks")
+	clock = clock.Add(200 * time.Millisecond)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	// Steered while the turn is blocked: it leaves the composer and goes
+	// in once the turn moves on.
+	p.until(t, "sent", 10*time.Second, tt, func() bool { return a.draft[id] == "" })
+	clock = clock.Add(2 * time.Second) // past the idle window: no key held it
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	p.until(t, "a beat", 3*time.Second, tt, func() bool { return time.Now().After(deadline) })
+	w := a.ux30Waiting(id)
+	if len(w) == 0 {
+		t.Fatal("the send declined an approval that arrived mid-sentence")
+	}
+	a.msgRespondApproval(&w[0], api.ApprovalResponse{Action: "deny"})
+	p.until(t, "turn ends", 30*time.Second, tt, func() bool { return !a.generating[id] })
+	p.until(t, "message in", 10*time.Second, tt, func() bool {
+		for i := range a.states[id].data.Messages {
+			if m := &a.states[id].data.Messages[i]; m.Role() == "user" && strings.Contains(messageText(m), "thanks") {
+				return true
+			}
+		}
+		return false
+	})
+}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -29,5 +30,38 @@ func TestUx30Redirect(t *testing.T) {
 	}
 	if got := a.ux30Placeholder(ph, true); got != ph {
 		t.Fatalf("home %q", got)
+	}
+}
+
+// TestUx30TypingGuard: an approval that shows up mid-sentence is held, so
+// the Enter that ends the sentence does not decline it; once the user
+// pauses, a send redirects again. One seen before typing is never held.
+func TestUx30TypingGuard(t *testing.T) {
+	now := time.Unix(1000, 0)
+	old := ux30Now
+	ux30Now = func() time.Time { return now }
+	t.Cleanup(func() { ux30Now = old })
+	a, _ := liveApp()
+	a.current = "t1"
+	s := a.msgPending()
+	s.approvals = []api.ApprovalRequest{{RequestID: "seen", ThreadID: "t1"}}
+	a.ux30Track("t1", "", true)
+	a.ux30Track("t1", "no, use", true) // typing
+	if a.ux30Held("seen") {
+		t.Fatal("an approval on screen before typing is held")
+	}
+	now = now.Add(300 * time.Millisecond)
+	s.approvals = append(s.approvals, api.ApprovalRequest{RequestID: "new", ThreadID: "t1"})
+	a.ux30Track("t1", "no, use make", true)
+	if !a.ux30Held("new") {
+		t.Fatal("an approval arriving mid-sentence is not held")
+	}
+	now = now.Add(2 * time.Second) // a pause
+	if a.ux30Held("new") {
+		t.Fatal("still held after a pause")
+	}
+	a.ux30Track("t1", "no, use make", true)
+	if a.ux30G.held != nil {
+		t.Fatal("the pause did not release it")
 	}
 }
