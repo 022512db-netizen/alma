@@ -109,8 +109,12 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	var runs []run
 	isStreaming, hasContent := false, false
 	latestTask := ""
+	var startMs int64
 	if !isOutput && m != nil {
 		for _, r := range a.msgTaskRuns(pt.ToolCallID, out.taskID) {
+			if t := msgSubKeyTime(r.key); t > 0 && (startMs == 0 || t < startMs) {
+				startMs = t
+			}
 			if r.taskID != "" {
 				latestTask = r.taskID
 			}
@@ -270,6 +274,9 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							ui.Text(c, agent).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap()
 						}
 						tkTaskBadge(c, p, pt.State, isStreaming, asyncRunning || liveRunning)
+						if el := ux32TaskElapsed(c, key, startMs, isStreaming || asyncRunning || liveRunning, out.durationMs); el != "" {
+							ui.Text(c, el).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap().FontFeatures("tnum")
+						}
 					})
 				})
 			})

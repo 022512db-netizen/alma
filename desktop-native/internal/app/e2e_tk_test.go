@@ -84,6 +84,9 @@ func TestE2ETkTask(t *testing.T) {
 		tt.Move(640, 20)
 		tt.Advance(800 * time.Millisecond)
 		shot(t, tt, scheme+"-tk-task-rest")
+		if !tt.HasText("4s") { // ux32: the done run's own durationMs
+			t.Errorf("%s: no elapsed on the done task: %v", scheme, tt.Texts())
+		}
 
 		// TaskOutput is an activity row: open the group, then the row, whose
 		// detail is the TaskOutput card and starts the live poll.
