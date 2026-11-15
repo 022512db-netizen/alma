@@ -1917,6 +1917,10 @@
                 "label": "上一个工作树",
                 "description": "在最近工作过的工作树中开始新对话"
             },
+            "newLocalChat": {
+                "label": "新建本地对话",
+                "description": "在当前对话的项目中新建对话，使用项目本身的检出而非工作树"
+            },
             "copyThreadReference": {
                 "label": "复制对话引用",
                 "description": "把当前对话复制为引用，粘贴到其他对话中"

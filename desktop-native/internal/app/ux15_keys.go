@@ -38,6 +38,8 @@ import (
 //     ⌘⇧C is the inspector's pick key);
 //   - ⌘⇧K copies the open chat's PR number as #123
 //     (pullRequest.copyNumber);
+//   - ⌘⇧N starts a new chat in the open chat's project, on its own
+//     checkout, not a worktree (chat.newLocal);
 //   - ⌘⇧L starts a new chat in the worktree worked in last
 //     (composer.previousWorktree);
 //   - ⌘Z, with no text field focused, takes back the last delete while
@@ -125,6 +127,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 		a.ux51CopyPR(c) // ux51_copy_pr.go
 	}
 	a.ux51Flush(c)
+	if !a.pal.open && a.palKey(c, "newLocalChat") {
+		a.ux53NewLocal() // ux53_new_local.go
+	}
 	if !a.pal.open && a.palKey(c, "previousWorktree") {
 		a.ux52NewInPrev() // ux52_prev_worktree.go
 	}

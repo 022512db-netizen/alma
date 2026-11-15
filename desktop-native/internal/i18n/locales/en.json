@@ -1919,6 +1919,10 @@
                 "label": "Previous Worktree",
                 "description": "Start a new chat in the worktree worked in most recently"
             },
+            "newLocalChat": {
+                "label": "New Local Chat",
+                "description": "Start a new chat in the open chat's project, on its own checkout rather than a worktree"
+            },
             "copyThreadReference": {
                 "label": "Copy Thread Reference",
                 "description": "Copy the open thread as a reference to paste into another chat"

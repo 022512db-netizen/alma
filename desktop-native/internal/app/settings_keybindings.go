@@ -30,6 +30,7 @@ type kbSConfig struct {
 var kbSConfigs = []kbSConfig{
 	{"newChatThread", "newChatThread", "New Chat Thread", "Create a new chat thread", "Cmd+N", "Ctrl+N"},
 	{"newChatWithoutProject", "newChatWithoutProject", "New Chat Without Project", "Start a new chat with no project, whatever the default is", "Cmd+Alt+N", "Ctrl+Alt+N"},
+	{"newLocalChat", "newLocalChat", "New Local Chat", "Start a new chat in the open chat's project, on its own checkout rather than a worktree", "Cmd+Shift+N", "Ctrl+Shift+N"},
 	{"quickChat", "", "Quick Chat", "Open quick chat overlay window", "Cmd+Shift+Space", "Ctrl+Shift+Space"},
 	{"searchThreads", "", "Open Search", "Open thread search modal", "Cmd+F", "Ctrl+F"},
 	{"sendMessage", "sendMessage", "Send Message", "Send the current message", "Enter", "Enter"},
