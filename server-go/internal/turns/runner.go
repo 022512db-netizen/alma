@@ -164,7 +164,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		if err != nil {
 			return nil, err
 		}
-		return withUniversalMultimodalInput(m), nil
+		return withDSMLToolCalls(withUniversalMultimodalInput(m)), nil
 	}
 	db := r.DB()
 	if db == nil {
@@ -283,7 +283,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		}
 		m = tm
 	}
-	return withHostedProviderTools(withUniversalMultimodalInput(m), persist), nil
+	return withHostedProviderTools(withDSMLToolCalls(withUniversalMultimodalInput(m)), persist), nil
 }
 
 // toolContextOpener is the bridge's tool-context/open call (*nodebridge.Client).
