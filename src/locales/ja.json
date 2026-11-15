@@ -218,6 +218,7 @@
         "threadReferenceCopied": "スレッド参照をコピーしました",
         "prNumberCopied": "PR 番号をコピーしました",
         "noPullRequest": "このチャットにはプルリクエストがありません",
+        "noPreviousWorktree": "戻れる別のワークツリーがありません",
         "windowTitleWorking": "作業中",
         "windowTitleNeedsInput": "入力待ち",
         "settled": "完了にしました",
@@ -1808,6 +1809,10 @@
             "copyPRNumber": {
                 "label": "PR 番号をコピー",
                 "description": "開いているチャットのプルリクエスト番号を #123 の形でコピー"
+            },
+            "previousWorktree": {
+                "label": "前のワークツリー",
+                "description": "直近に作業したワークツリーで新しいチャットを始める"
             },
             "copyThreadReference": {
                 "label": "スレッド参照をコピー",

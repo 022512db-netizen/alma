@@ -218,6 +218,7 @@
         "threadReferenceCopied": "Thread reference copied",
         "prNumberCopied": "PR number copied",
         "noPullRequest": "This chat has no pull request",
+        "noPreviousWorktree": "No other worktree to go back to",
         "windowTitleWorking": "Working",
         "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
@@ -1913,6 +1914,10 @@
             "copyPRNumber": {
                 "label": "Copy PR Number",
                 "description": "Copy the number of the open chat's pull request, as #123"
+            },
+            "previousWorktree": {
+                "label": "Previous Worktree",
+                "description": "Start a new chat in the worktree worked in most recently"
             },
             "copyThreadReference": {
                 "label": "Copy Thread Reference",
