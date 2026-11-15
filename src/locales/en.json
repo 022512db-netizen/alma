@@ -4161,6 +4161,20 @@
         "enterName": "Please enter your name:"
     },
     "activity": {
+        "verbIng": {
+            "read": "Reading",
+            "globbed": "Finding",
+            "searched": "Searching",
+            "searchedWeb": "Searching web",
+            "fetched": "Fetching",
+            "edited": "Editing",
+            "wrote": "Writing",
+            "ran": "Running",
+            "checked": "Checking",
+            "killed": "Stopping",
+            "usedSkill": "Using skill",
+            "updated": "Updating"
+        },
         "verb": {
             "read": "Read",
             "globbed": "Globbed",

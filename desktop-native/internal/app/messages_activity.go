@@ -308,7 +308,8 @@ func msgRowFor(pt *api.Part) msgRowLabel {
 		}
 		return s
 	}
-	v := func(key, fb string) string { return i18n.T("activity.verb."+key, fb) }
+	vkey := ""
+	v := func(key, fb string) string { vkey = key; return i18n.T("activity.verb."+key, fb) }
 	switch name {
 	case "Read":
 		r.verb, r.object = v("read", "Read"), orDots(file)
@@ -377,7 +378,17 @@ func msgRowFor(pt *api.Part) msgRowLabel {
 			}
 		}
 	}
+	if ing, ok := msgVerbIng[vkey]; ok && r.running {
+		r.verb = i18n.T("activity.verbIng."+vkey, ing) // a call still at work says so: Running, not Ran
+	}
 	return r
+}
+
+// msgVerbIng is each verb while its call is still at work.
+var msgVerbIng = map[string]string{
+	"read": "Reading", "globbed": "Finding", "searched": "Searching", "searchedWeb": "Searching web",
+	"fetched": "Fetching", "edited": "Editing", "wrote": "Writing", "ran": "Running",
+	"checked": "Checking", "killed": "Stopping", "usedSkill": "Using skill", "updated": "Updating",
 }
 
 func msgPrettyName(n string) string {

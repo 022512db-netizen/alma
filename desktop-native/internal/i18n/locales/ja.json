@@ -4017,6 +4017,20 @@
         "tools": "ツール"
     },
     "activity": {
+        "verbIng": {
+            "read": "読み込み中",
+            "globbed": "検索中",
+            "searched": "検索中",
+            "searchedWeb": "ウェブ検索中",
+            "fetched": "取得中",
+            "edited": "編集中",
+            "wrote": "書き込み中",
+            "ran": "実行中",
+            "checked": "確認中",
+            "killed": "停止中",
+            "usedSkill": "スキル使用中",
+            "updated": "更新中"
+        },
         "verb": {
             "read": "読み取り",
             "globbed": "パターン検索",
