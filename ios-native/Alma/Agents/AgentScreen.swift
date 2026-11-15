@@ -18,7 +18,10 @@ enum ANSIText {
 
     /// `kern`, when given, returns the extra advance a character needs so it
     /// takes exactly its terminal cells (see `TerminalCells`).
-    static func parse(_ input: String, kern: ((Character) -> CGFloat)? = nil) -> AttributedString {
+    /// `scheme`, when given, paints the 16 ANSI colours and the default
+    /// foreground and background (the Terminal colour scheme in Settings);
+    /// without one they follow the app's own theme.
+    static func parse(_ input: String, kern: ((Character) -> CGFloat)? = nil, scheme: TerminalScheme? = nil) -> AttributedString {
         var out = AttributedString()
         var style = Style()
         var run = ""
@@ -30,8 +33,12 @@ enum ANSIText {
             var piece = kern.map { cellAligned(run, kern: $0) } ?? AttributedString(run)
             var fg = style.fg
             var bg = style.bg
-            if style.inverse { (fg, bg) = (bg ?? Theme.Surface.background, fg ?? Theme.Text.primary) }
-            if let fg { piece.foregroundColor = style.dim ? fg.opacity(0.6) : fg } else if style.dim { piece.foregroundColor = Theme.Text.secondary }
+            if style.inverse {
+                (fg, bg) = (bg ?? scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background,
+                            fg ?? scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary)
+            }
+            if let fg { piece.foregroundColor = style.dim ? fg.opacity(0.6) : fg }
+            else if style.dim { piece.foregroundColor = scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary }
             if let bg { piece.backgroundColor = bg }
             if style.bold { piece.inlinePresentationIntent = .stronglyEmphasized }
             if style.italic { piece.inlinePresentationIntent = (piece.inlinePresentationIntent ?? []).union(.emphasized) }
@@ -53,7 +60,7 @@ enum ANSIText {
                     }
                     if j < scalars.count, scalars[j] == "m" {
                         flush()
-                        apply(params, to: &style)
+                        apply(params, to: &style, scheme: scheme)
                     }
                     i = j + 1
                     continue
@@ -99,7 +106,7 @@ enum ANSIText {
         return out
     }
 
-    private static func apply(_ params: String, to s: inout Style) {
+    private static func apply(_ params: String, to s: inout Style, scheme: TerminalScheme?) {
         let codes = params.isEmpty ? [0] : params.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
         var k = 0
         while k < codes.count {
@@ -115,16 +122,16 @@ enum ANSIText {
             case 23: s.italic = false
             case 24: s.underline = false
             case 27: s.inverse = false
-            case 30...37: s.fg = basic(c - 30, bright: false)
-            case 90...97: s.fg = basic(c - 90, bright: true)
+            case 30...37: s.fg = basic(c - 30, bright: false, scheme)
+            case 90...97: s.fg = basic(c - 90, bright: true, scheme)
             case 39: s.fg = nil
-            case 40...47: s.bg = basic(c - 40, bright: false)
-            case 100...107: s.bg = basic(c - 100, bright: true)
+            case 40...47: s.bg = basic(c - 40, bright: false, scheme)
+            case 100...107: s.bg = basic(c - 100, bright: true, scheme)
             case 49: s.bg = nil
             case 38, 48:
                 var color: Color?
                 if k + 2 < codes.count, codes[k + 1] == 5 {
-                    color = indexed(codes[k + 2])
+                    color = indexed(codes[k + 2], scheme)
                     k += 2
                 } else if k + 4 < codes.count, codes[k + 1] == 2 {
                     color = Color(red: Double(codes[k + 2]) / 255, green: Double(codes[k + 3]) / 255, blue: Double(codes[k + 4]) / 255)
@@ -146,7 +153,8 @@ enum ANSIText {
         (0.45, 0.65, 0.98), (0.85, 0.50, 0.92), (0.40, 0.85, 0.90), (1.0, 1.0, 1.0),
     ]
 
-    private static func basic(_ n: Int, bright: Bool) -> Color {
+    private static func basic(_ n: Int, bright: Bool, _ scheme: TerminalScheme?) -> Color {
+        if let scheme { return Color(uiColor: scheme.uiColor(scheme.ansi[n + (bright ? 8 : 0)])) }
         // Black and white follow the appearance, so text stays readable in both.
         if n == 7 && !bright { return Theme.Text.primary }
         if n == 0 && !bright { return Theme.Text.secondary }
@@ -154,10 +162,10 @@ enum ANSIText {
         return Color(red: r, green: g, blue: b)
     }
 
-    private static func indexed(_ n: Int) -> Color {
+    private static func indexed(_ n: Int, _ scheme: TerminalScheme?) -> Color {
         switch n {
-        case 0..<8: return basic(n, bright: false)
-        case 8..<16: return basic(n - 8, bright: true)
+        case 0..<8: return basic(n, bright: false, scheme)
+        case 8..<16: return basic(n - 8, bright: true, scheme)
         case 16..<232:
             let v = n - 16
             let steps = [0.0, 95, 135, 175, 215, 255].map { $0 / 255 }
@@ -569,9 +577,9 @@ enum TerminalCells {
     static func cell(_ font: UIFont) -> CGFloat { advance("0", in: font) }
 
     /// Styled terminal text in which every character spans exactly its cells.
-    static func aligned(_ raw: String, font: UIFont) -> AttributedString {
+    static func aligned(_ raw: String, font: UIFont, scheme: TerminalScheme? = nil) -> AttributedString {
         let cell = cell(font)
-        return ANSIText.parse(raw) { ch in CGFloat(width(of: ch)) * cell - advance(ch, in: font) }
+        return ANSIText.parse(raw, kern: { ch in CGFloat(width(of: ch)) * cell - advance(ch, in: font) }, scheme: scheme)
     }
 }
 
@@ -771,11 +779,11 @@ final class AgentScreenFeed {
     /// given) and cell-aligned. Built once per frame and size, not on every
     /// redraw of the page: typing in the command field or a pinch redrew it
     /// all for each key, and on a long, wide screen that held up the phone.
-    func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont) -> [AttributedString] {
-        let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize)
+    func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont, scheme: TerminalScheme) -> [AttributedString] {
+        let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize, scheme: scheme.id)
         if key == renderKey { return rendered }
         let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
-        rendered = TerminalGrid.lines(TerminalCells.aligned(raw, font: font))
+        rendered = TerminalGrid.lines(TerminalCells.aligned(raw, font: font, scheme: scheme))
         renderKey = key
         return rendered
     }
@@ -786,6 +794,7 @@ final class AgentScreenFeed {
         let phoneColumns: Int?
         let font: String
         let size: CGFloat
+        let scheme: String
     }
     @ObservationIgnored private var renderKey: RenderKey?
     @ObservationIgnored private var rendered: [AttributedString] = []
@@ -811,6 +820,11 @@ struct AgentScreenView: View {
     var focusInput = false
     @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
     @AppStorage("agents.screen.fontSize") private var fontSize: Double = 12
+    /// The Terminal colour scheme from Settings; the Mac's themes it may
+    /// follow change behind it, which `schemeTick` hears.
+    @AppStorage(TerminalScheme.defaultsKey) private var schemeRaw = "mac"
+    @State private var schemeTick = 0
+    @Environment(\.colorScheme) private var colorScheme
     @State private var feed = AgentScreenFeed()
     @State private var pinchBase: Double?
     @State private var viewport: CGSize = .zero
@@ -839,6 +853,11 @@ struct AgentScreenView: View {
         return max(1, (viewport.width - Self.inset * 2) / (CGFloat(columns) * perPoint))
     }
 
+    private var scheme: TerminalScheme {
+        _ = (schemeRaw, schemeTick)
+        return TerminalScheme.resolved(dark: colorScheme == .dark)
+    }
+
     private var shownSize: CGFloat { widthMode == .fit ? fitSize : CGFloat(fontSize) }
 
     /// The phone's width in cells at the chosen size.
@@ -854,9 +873,9 @@ struct AgentScreenView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let font = TerminalFont.current.uiFont(size: shownSize)
                     if widthMode == .reflow {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font), fontSize: shownSize, columns: phoneColumns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font, scheme: scheme), fontSize: shownSize, columns: phoneColumns)
                     } else {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font), fontSize: shownSize, columns: columns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font, scheme: scheme), fontSize: shownSize, columns: columns)
                     }
                     Color.clear.frame(width: 1, height: 1).id("end")
                 }
@@ -872,7 +891,9 @@ struct AgentScreenView: View {
             .softScrollEdges()
             // Fill the page whatever the text's width.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.Surface.background)
+            .foregroundStyle(Color(uiColor: scheme.foregroundColor))
+            .background(Color(uiColor: scheme.backgroundColor))
+            .onReceive(NotificationCenter.default.publisher(for: TerminalScheme.changed)) { _ in schemeTick += 1 }
             .gesture(
                 MagnifyGesture()
                     .onChanged { value in
