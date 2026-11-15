@@ -1586,32 +1586,44 @@ export function findCodexTranscript(id: string, home = os.homedir()): string | n
  * (`<time>_<id>.jsonl` in a folder per cwd under ~/.pi/agent/sessions).
  */
 export function findPiTranscript(kind: string, value: string, home = os.homedir()): string | null {
-    const root = path.join(home, '.pi', 'agent', 'sessions');
+    // pi's and oh-my-pi's (omp's): the same files, each under its own root.
+    const roots = [path.join(home, '.pi', 'agent', 'sessions'), path.join(home, '.omp', 'agent', 'sessions')];
     if (kind === 'path' || path.isAbsolute(value)) {
         // Only pi's own session files, whatever the pane reports.
         try {
             const p = fs.realpathSync(value);
-            return p.endsWith('.jsonl') && p.startsWith(fs.realpathSync(root) + path.sep) ? p : null;
+            if (!p.endsWith('.jsonl')) return null;
+            return roots.some(root => {
+                try {
+                    return p.startsWith(fs.realpathSync(root) + path.sep);
+                } catch {
+                    return false;
+                }
+            })
+                ? p
+                : null;
         } catch {
             return null;
         }
     }
     if (!validSessionId(value)) return null;
-    let dirs: string[];
-    try {
-        dirs = fs.readdirSync(root);
-    } catch {
-        return null;
-    }
-    for (const dir of dirs) {
-        let files: string[];
+    for (const root of roots) {
+        let dirs: string[];
         try {
-            files = fs.readdirSync(path.join(root, dir));
+            dirs = fs.readdirSync(root);
         } catch {
             continue;
         }
-        const f = files.find(f => f.endsWith(`_${value}.jsonl`));
-        if (f) return path.join(root, dir, f);
+        for (const dir of dirs) {
+            let files: string[];
+            try {
+                files = fs.readdirSync(path.join(root, dir));
+            } catch {
+                continue;
+            }
+            const f = files.find(f => f.endsWith(`_${value}.jsonl`));
+            if (f) return path.join(root, dir, f);
+        }
     }
     return null;
 }

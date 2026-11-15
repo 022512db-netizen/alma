@@ -5,6 +5,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcPath } from './client';
+import { findPiTranscript } from './transcript';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
 import {
@@ -940,7 +941,10 @@ describe('HerdrCoreSource', () => {
         const now = new Date();
         const pad = (n: number) => String(n).padStart(2, '0');
         const rollout = `/home/u/.codex/sessions/${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())}/rollout-x-${sid}.jsonl`;
-        const meta = { type: 'session_meta', payload: { id: sid, cwd: '/home/u/proj', timestamp: new Date(Date.now() - 20_000).toISOString(), originator: 'codex-tui' } };
+        const meta = {
+            type: 'session_meta',
+            payload: { id: sid, cwd: '/home/u/proj', timestamp: new Date(Date.now() - 20_000).toISOString(), originator: 'codex-tui' },
+        };
         const body = `${JSON.stringify(meta)}\n`;
         const asked: string[][] = [];
         const lines: string[] = [];
@@ -1022,6 +1026,25 @@ describe('HerdrCoreSource', () => {
         core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         const snap = await source.snapshot();
         expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'resumed' } })]);
+    });
+
+    it("finds an omp's (oh-my-pi's) session under ~/.omp and gives it as a pi session, which the chat reads (X: OrangeTimon)", async () => {
+        // A folder outside home and the temp folder: omp names it as pi does.
+        const sessions = path.join(dir, '.omp', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        const id = '01a1dd56-b194-77fb-b7bb-a033d7a19258';
+        const file = path.join(sessions, `2026-11-15T03-53-28-724Z_${id}.jsonl`);
+        fs.writeFileSync(file, '{"type":"session","version":3}\n');
+        // A pi session in the same folder is not the omp's.
+        const pi = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(pi, { recursive: true });
+        fs.writeFileSync(path.join(pi, '2026-11-15T04-00-00-000Z_pi-one.jsonl'), '');
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 0, name: 'omp', argv: ['omp', '-c'], cwd: '/work/app' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent: 'omp', agent_session: { agent: 'pi', kind: 'id', value: id } })]);
+        await vi.waitFor(() => expect(core.terminals.get('t1')?.labels?.['alma.session']).toBe(`omp:id:${id}`));
+        expect(findPiTranscript('id', id, dir)).toBe(file);
     });
 
     it('moves a pi seen before it wrote its session to the one it then begins, off the older one it was guessed into', async () => {

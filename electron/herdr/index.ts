@@ -25,7 +25,7 @@ import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
-import { PiSessionFinder, piSessionReport } from './pi-session';
+import { isPiAgent, PiSessionFinder, piSessionReport } from './pi-session';
 import { AgySessions, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -865,7 +865,7 @@ class HerdrService {
         const remote = this.remoteAddress(paneId);
         if (remote) return this.remoteTranscriptFor(paneId, remote, s);
         if (!s?.value || !s.kind) return { error: 'no_agent_session' };
-        if (s.agent === 'pi') {
+        if (isPiAgent(s.agent)) {
             const file = findPiTranscript(s.kind, s.value);
             if (!file) return { error: 'transcript_not_found' };
             return { transcript: new HerdrTranscript(file, this.images, false, 'pi'), sessionId: s.value };

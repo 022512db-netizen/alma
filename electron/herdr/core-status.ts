@@ -140,7 +140,7 @@ export function piTurn(lines: string[]): Turn | null {
     return null;
 }
 
-export const TURN_READERS: Record<string, (lines: string[]) => Turn | null> = { claude: claudeTurn, codex: codexTurn, pi: piTurn };
+export const TURN_READERS: Record<string, (lines: string[]) => Turn | null> = { claude: claudeTurn, codex: codexTurn, pi: piTurn, omp: piTurn };
 
 /** The last whole lines of a file, from its final `bytes`. */
 export function tailLines(file: string, bytes = 256 * 1024): string[] {

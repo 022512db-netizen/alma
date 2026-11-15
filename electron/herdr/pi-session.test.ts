@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chatSessionLeft } from './index';
-import { PiSessionFinder, piResumes, piScreenShowsNewSession, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
+import { PiSessionFinder, ompSessionDirName, piResumes, piScreenShowsNewSession, piSessionIn, piSessionReport, piSessionTouchedSince } from './pi-session';
 
 const A = '/work/app';
 const B = '/work/other';
@@ -109,5 +109,33 @@ describe("a pi's screen after /new (Discord: heliar0352)", () => {
     it('not once it is talked to, nor without /new', () => {
         expect(piScreenShowsNewSession(` ✓ New session started\n\n hi\n\n Hello! How can I help?\n Ask away.\n${rule}\n> \n${rule}\n`)).toBe(false);
         expect(piScreenShowsNewSession(` v1.5.0\n\n model · ~/app\n${rule}\n> \n${rule}\n`)).toBe(false);
+    });
+});
+
+describe("omp's (oh-my-pi's) session folders, named as its session-paths.ts names them", () => {
+    it('home-relative, temp-relative (looked at first) and absolute', () => {
+        expect(ompSessionDirName('/Users/me/.cache/omp-probe', '/Users/me', '/private/var/T')).toBe('-.cache-omp-probe');
+        expect(ompSessionDirName('/Users/me/work/alma', '/Users/me', '/private/var/T')).toBe('-work-alma');
+        expect(ompSessionDirName('/Users/me', '/Users/me', '/private/var/T')).toBe('-');
+        expect(ompSessionDirName('/Users/me/tmp/x', '/Users/me', '/Users/me/tmp')).toBe('-tmp-x');
+        expect(ompSessionDirName('/private/var/T', '/Users/me', '/private/var/T')).toBe('-tmp');
+        expect(ompSessionDirName('/work/app', '/Users/me', '/private/var/T')).toBe('--work-app--');
+        expect(ompSessionDirName('/Users/meow/x', '/Users/me', '/private/var/T')).toBe('--Users-meow-x--');
+    });
+
+    it("an omp's session is found in its own folder under ~/.omp, never in pi's", () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omp-sess-'));
+        try {
+            const at = Date.parse('2026-11-15T03:53:28.724Z');
+            const name = '2026-11-15T03-53-28-724Z_01a1dd56-b194-77fb-b7bb-a033d7a19258.jsonl';
+            const dir = path.join(home, '.omp', 'agent', 'sessions', '--work-app--');
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, name), '{}\n');
+            expect(piSessionIn(home, A, at - 1_000, new Set(), true, -Infinity, 'omp')).toBe('01a1dd56-b194-77fb-b7bb-a033d7a19258');
+            expect(piSessionIn(home, A, at - 1_000, new Set(), true)).toBeNull();
+            expect(piSessionTouchedSince(home, A, '01a1dd56-b194-77fb-b7bb-a033d7a19258', at - 1_000, 'omp')).toBe(true);
+        } finally {
+            fs.rmSync(home, { recursive: true, force: true });
+        }
     });
 });

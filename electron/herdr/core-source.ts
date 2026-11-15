@@ -21,7 +21,7 @@ import {
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
 import { looksLikeShellPrompt, shellQuestion } from './prompt';
-import { piResumes, piScreenShowsNewSession, piSessionBeganAt, piSessionIn, piSessionTouchedSince, piSessionWrittenAt } from './pi-session';
+import { isPiAgent, piResumes, piScreenShowsNewSession, piSessionBeganAt, piSessionIn, piSessionTouchedSince, piSessionWrittenAt } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
@@ -512,7 +512,9 @@ export class HerdrCoreSource {
         const label = t.labels?.[SESSION_LABEL];
         const m = label?.match(/^([a-z-]+):(id|path):(.+)$/);
         if (!m || m[1] !== agent) return null;
-        return { agent: m[1], kind: m[2], value: m[3] };
+        // An omp (oh-my-pi) session is a pi session file: the chat reads it
+        // as pi's, and phones that open pi's chats open it without an update.
+        return { agent: m[1] === 'omp' ? 'pi' : m[1], kind: m[2], value: m[3] };
     }
 
     /**
@@ -872,13 +874,14 @@ export class HerdrCoreSource {
         // seen before it wrote its session file (pi writes none until the
         // first message) was given an older session in its folder, and kept
         // it, so the chat never showed what it said.
-        const piPanes = panes.filter(p => p.agent === 'pi' && p.cwd);
+        const piPanes = panes.filter(p => isPiAgent(p.agent) && p.cwd);
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
         for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         for (const p of piPanes) {
+            const kind = p.agent === 'omp' ? 'omp' : 'pi';
             let had = p.agent_session?.value;
             if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
             if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
@@ -894,7 +897,7 @@ export class HerdrCoreSource {
             // the terminal showed the new pi empty.
             const ownSince = start && !piResumes(p.argv) ? start - PI_START_SLACK_MS : null;
             let drop = false;
-            if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince)) {
+            if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince, kind)) {
                 had = undefined;
                 drop = true;
             }
@@ -909,7 +912,7 @@ export class HerdrCoreSource {
             if (had || left) this.readPiScreen(p.pane_id);
             const screen = this.piScreens.get(p.pane_id);
             if (had && screen?.fresh && screen.since !== null && had !== left?.id) {
-                const written = piSessionWrittenAt(this.home, p.cwd!, had);
+                const written = piSessionWrittenAt(this.home, p.cwd!, had, kind);
                 if (written === null || written < screen.since - PI_START_SLACK_MS) {
                     left = { pid: p.pid, id: had, from: written ?? screen.since };
                     this.piLeft.set(p.pane_id, left);
@@ -923,21 +926,22 @@ export class HerdrCoreSource {
             // nor back to the one it left: after a `/new` it has two begun
             // since it started. One that left a session moves only to one
             // begun after it.
-            const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had) : null;
+            const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
             const id =
                 left && !had
-                    ? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), claimed, alone, left.from + 1)
+                    ? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), claimed, alone, left.from + 1, kind)
                     : piSessionIn(
                           this.home,
                           p.cwd!,
                           Math.max(began - 60_000, hadBegan === null ? -Infinity : hadBegan + 1),
                           claimed,
                           alone && !had,
-                          ownSince ?? -Infinity
+                          ownSince ?? -Infinity,
+                          kind
                       );
             if (id) {
                 claimed.add(id);
-                found.push({ address: p.pane_id, value: `pi:id:${id}` });
+                found.push({ address: p.pane_id, value: `${kind}:id:${id}` });
             } else if (drop) {
                 found.push({ address: p.pane_id, value: '' });
             }
@@ -1007,7 +1011,7 @@ export class HerdrCoreSource {
                 ? findClaudeTranscript(session.value, cwd, this.home, this.claudeDirs())
                 : agent === 'codex'
                   ? findCodexTranscript(session.value, this.home)
-                  : agent === 'pi'
+                  : isPiAgent(agent)
                     ? findPiTranscript(session.kind, session.value, this.home)
                     : null;
         if (file) this.transcripts.set(key, { file, at: Date.now() });

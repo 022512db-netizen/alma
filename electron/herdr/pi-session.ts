@@ -25,8 +25,48 @@ interface PiSessionFile {
     name: string;
 }
 
-function piSessionDir(home: string, cwd: string): string {
+/**
+ * The pi agents whose sessions Alma reads: pi itself and oh-my-pi (`omp`), a
+ * fork of it that writes the same session files under ~/.omp, in folders
+ * named its own way (Timon on X asked for omp's chats).
+ */
+export type PiAgent = 'pi' | 'omp';
+
+export const isPiAgent = (agent: string | null | undefined): agent is PiAgent => agent === 'pi' || agent === 'omp';
+
+function piSessionDir(home: string, cwd: string, agent: PiAgent = 'pi'): string {
+    if (agent === 'omp') return path.join(home, '.omp', 'agent', 'sessions', ompSessionDirName(real(cwd), real(home), real(os.tmpdir())));
     return path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+}
+
+function real(p: string): string {
+    try {
+        return fs.realpathSync(p);
+    } catch {
+        return path.resolve(p);
+    }
+}
+
+/**
+ * The folder omp keeps `cwd`'s sessions in, as its session-paths.ts names
+ * it from the folder's real path: one under the temp folder is `-tmp-a-b`
+ * (the temp folder is looked at first, as it may be inside home), one under
+ * home `-a-b` (home itself `-`), any other pi's `--a-b--`.
+ */
+export function ompSessionDirName(cwd: string, home: string, tmp: string): string {
+    const under = (root: string): string | null => {
+        const rel = path.relative(root, cwd);
+        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) ? rel : null;
+    };
+    const named = (prefix: string, rel: string): string => {
+        const e = rel.replace(/[/\\:]/g, '-');
+        return e ? (prefix.endsWith('-') ? prefix + e : `${prefix}-${e}`) : prefix;
+    };
+    const inTmp = under(tmp);
+    if (inTmp !== null) return named('-tmp', inTmp);
+    const inHome = under(home);
+    if (inHome !== null) return named('-', inHome);
+    return `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`;
 }
 
 function piSessionFiles(dir: string): PiSessionFile[] | null {
@@ -58,9 +98,10 @@ export function piSessionIn(
     since: number,
     claimed: Set<string | undefined>,
     alone: boolean,
-    writtenSince = -Infinity
+    writtenSince = -Infinity,
+    agent: PiAgent = 'pi'
 ): string | null {
-    const dir = piSessionDir(home, cwd);
+    const dir = piSessionDir(home, cwd, agent);
     const fits = piSessionFiles(dir)?.filter(f => !claimed.has(f.id));
     if (!fits) return null;
     const begun = fits.filter(f => f.at >= since);
@@ -83,8 +124,8 @@ export function piSessionIn(
  * `since`: the session of a pi begun then, or one it took up and wrote to.
  * A session whose file is gone is no pi's.
  */
-export function piSessionTouchedSince(home: string, cwd: string, id: string, since: number): boolean {
-    const dir = piSessionDir(home, cwd);
+export function piSessionTouchedSince(home: string, cwd: string, id: string, since: number, agent: PiAgent = 'pi'): boolean {
+    const dir = piSessionDir(home, cwd, agent);
     const f = piSessionFiles(dir)?.find(f => f.id === id);
     if (!f) return false;
     if (f.at >= since) return true;
@@ -96,13 +137,13 @@ export function piSessionTouchedSince(home: string, cwd: string, id: string, sin
 }
 
 /** When pi session `id` in `cwd`'s folder began, by its file's name; null when its file is gone. */
-export function piSessionBeganAt(home: string, cwd: string, id: string): number | null {
-    return piSessionFiles(piSessionDir(home, cwd))?.find(f => f.id === id)?.at ?? null;
+export function piSessionBeganAt(home: string, cwd: string, id: string, agent: PiAgent = 'pi'): number | null {
+    return piSessionFiles(piSessionDir(home, cwd, agent))?.find(f => f.id === id)?.at ?? null;
 }
 
 /** When pi session `id` in `cwd`'s folder was last written to, null when its file is gone. */
-export function piSessionWrittenAt(home: string, cwd: string, id: string): number | null {
-    const dir = piSessionDir(home, cwd);
+export function piSessionWrittenAt(home: string, cwd: string, id: string, agent: PiAgent = 'pi'): number | null {
+    const dir = piSessionDir(home, cwd, agent);
     const f = piSessionFiles(dir)?.find(f => f.id === id);
     if (!f) return null;
     try {
