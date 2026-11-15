@@ -1,0 +1,39 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
+import { describe, expect, it } from 'vitest';
+import { editTool } from './edit';
+import { globTool } from './glob';
+import { grepTool } from './grep';
+import { readTool } from './read';
+import { writeTool } from './write';
+
+// server-go/internal/turns/native_validate.go validates the native tools'
+// input in Go, without a round trip to Node. This file pins its fixture to
+// the real schemas: if a schema changes, update native_validate.go and
+// regenerate the fixture together.
+const fixture = JSON.parse(readFileSync(path.join(__dirname, '../../server-go/internal/turns/testdata/native_validate.json'), 'utf8')) as {
+    keys: Record<string, string[]>;
+    cases: Array<{ tool: string; input: unknown; output: unknown }>;
+};
+const tools = { Read: readTool, Write: writeTool, Edit: editTool, Grep: grepTool, Glob: globTool } as Record<string, { inputSchema: unknown }>;
+
+describe('native tool input validation fixture (Go native_validate.go)', () => {
+    it('lists each schema key in order', async () => {
+        expect(Object.keys(fixture.keys).sort()).toEqual(Object.keys(tools).sort());
+        for (const [name, keys] of Object.entries(fixture.keys)) {
+            const js = (await asSchema(tools[name].inputSchema as never).jsonSchema) as { properties: Record<string, unknown> };
+            expect(Object.keys(js.properties), name).toEqual(keys);
+        }
+    });
+
+    it.each(fixture.cases.map((c, i) => [i, c] as const))('case %i', async (_i, c) => {
+        const r = await safeValidateTypes({ value: c.input, schema: tools[c.tool].inputSchema as never });
+        if (c.output === null) {
+            expect(r.success).toBe(false);
+        } else {
+            expect(r.success).toBe(true);
+            if (r.success) expect(JSON.stringify(r.value)).toBe(JSON.stringify(c.output));
+        }
+    });
+});

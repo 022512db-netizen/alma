@@ -1,0 +1,361 @@
+{
+  "keys": {
+    "Read": [
+      "file_path",
+      "offset",
+      "limit"
+    ],
+    "Write": [
+      "file_path",
+      "content",
+      "create_directories"
+    ],
+    "Edit": [
+      "file_path",
+      "old_string",
+      "new_string",
+      "replace_all"
+    ],
+    "Grep": [
+      "pattern",
+      "path",
+      "glob",
+      "type",
+      "output_mode",
+      "-i",
+      "-n",
+      "-A",
+      "-B",
+      "-C",
+      "multiline",
+      "head_limit",
+      "offset"
+    ],
+    "Glob": [
+      "pattern",
+      "path",
+      "limit",
+      "includeStats"
+    ]
+  },
+  "cases": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a.txt"
+      },
+      "output": {
+        "file_path": "a.txt",
+        "offset": 1
+      }
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "limit": 20,
+        "file_path": "a.txt",
+        "offset": 3,
+        "extra": true
+      },
+      "output": {
+        "file_path": "a.txt",
+        "offset": 3,
+        "limit": 20
+      }
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": 0
+      },
+      "output": {
+        "file_path": "a",
+        "offset": 0
+      }
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "limit": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "limit": 10001
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": 1.5
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": -1
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "offset": "2"
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "a",
+        "limit": null
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {},
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": 5
+      },
+      "output": null
+    },
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": ""
+      },
+      "output": {
+        "file_path": "",
+        "offset": 1
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "content": "x",
+        "file_path": "o.txt"
+      },
+      "output": {
+        "file_path": "o.txt",
+        "content": "x",
+        "create_directories": true
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "o",
+        "content": "",
+        "create_directories": "false"
+      },
+      "output": {
+        "file_path": "o",
+        "content": "",
+        "create_directories": false
+      }
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "o",
+        "content": "x",
+        "create_directories": "no"
+      },
+      "output": null
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "o"
+      },
+      "output": null
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "e",
+        "old_string": "a",
+        "new_string": "b"
+      },
+      "output": {
+        "file_path": "e",
+        "old_string": "a",
+        "new_string": "b",
+        "replace_all": false
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "replace_all": "true",
+        "old_string": "a",
+        "file_path": "e"
+      },
+      "output": {
+        "file_path": "e",
+        "old_string": "a",
+        "new_string": "",
+        "replace_all": true
+      }
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "e",
+        "old_string": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "Edit",
+      "input": {
+        "file_path": "e",
+        "old_string": "a",
+        "new_string": null
+      },
+      "output": null
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "x"
+      },
+      "output": {
+        "pattern": "x",
+        "path": ".",
+        "output_mode": "files_with_matches",
+        "offset": 0
+      }
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "x",
+        "-i": "true",
+        "-C": 2,
+        "output_mode": "content",
+        "head_limit": 5,
+        "multiline": false,
+        "glob": "*.ts",
+        "type": "ts",
+        "-n": true,
+        "-A": 0,
+        "-B": 1,
+        "offset": 3,
+        "path": "src"
+      },
+      "output": {
+        "pattern": "x",
+        "path": "src",
+        "glob": "*.ts",
+        "type": "ts",
+        "output_mode": "content",
+        "-i": true,
+        "-n": true,
+        "-A": 0,
+        "-B": 1,
+        "-C": 2,
+        "multiline": false,
+        "head_limit": 5,
+        "offset": 3
+      }
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "x",
+        "output_mode": "lines"
+      },
+      "output": null
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "x",
+        "head_limit": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "Grep",
+      "input": {
+        "pattern": "x",
+        "-A": -1
+      },
+      "output": null
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "**/*.ts"
+      },
+      "output": {
+        "pattern": "**/*.ts",
+        "path": ".",
+        "limit": 200,
+        "includeStats": true
+      }
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "limit": 2000,
+        "includeStats": "false",
+        "path": "src"
+      },
+      "output": {
+        "pattern": "*",
+        "path": "src",
+        "limit": 2000,
+        "includeStats": false
+      }
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "limit": 2001
+      },
+      "output": null
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "limit": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "Glob",
+      "input": {
+        "pattern": "*",
+        "includeStats": 1
+      },
+      "output": null
+    }
+  ]
+}

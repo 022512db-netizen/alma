@@ -1658,8 +1658,20 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 	}
 	name := def.Name
 	// The AI SDK validates a call's input when it parses it (and repairs it
-	// on failure); the validator is the tool's real schema in Node.
-	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) { return t.validate(name, v) }}
+	// on failure); the validator is the tool's real schema in Node, or for a
+	// native tool Go's copy of it (native_validate.go) when the input passes.
+	nativeKind := ""
+	if def.Native != nil && def.Native.Kind == def.Name {
+		nativeKind = def.Native.Kind
+	}
+	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) {
+		if nativeKind != "" {
+			if out, ok := nativeValidate(nativeKind, v); ok {
+				return out, nil
+			}
+		}
+		return t.validate(name, v)
+	}}
 	if len(def.ProviderOptions) > 0 && string(def.ProviderOptions) != "null" {
 		var po provider.ProviderOptions
 		if json.Unmarshal(def.ProviderOptions, &po) == nil {
