@@ -1242,6 +1242,19 @@ final class Daemon {
             RemoteSession.setCursorHidden(req.args.bool("hidden") ?? false)
             return ["ok": true]
 
+        case "remote_cursor_shape":
+            // What the Mac's cursor looks like now, for the pointer the
+            // phone draws itself (mouse mode).
+            guard let shape = RemoteSession.cursorShape(known: req.args.str("known")) else {
+                return ["ok": false]
+            }
+            var out: [String: Any] = [
+                "ok": true, "id": shape.id, "width": shape.width, "height": shape.height,
+                "hot_x": shape.hotX, "hot_y": shape.hotY,
+            ]
+            if let png = shape.png { out["png"] = png.base64EncodedString() }
+            return out
+
         case "remote_focus":
             // Whether the keyboard focus takes text: the phone raises or
             // lowers its keyboard by it.

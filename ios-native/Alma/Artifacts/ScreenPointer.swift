@@ -20,10 +20,52 @@ struct ScreenCursor: View {
         // A steady size on the phone, not the Mac's: it would be a speck at
         // 1× and a slab at 4×. It grows only a little as the picture does.
         let height = 18 + 4 * (zoom.scale - 1) / (PageTouchSurface.maxScale - 1)
-        ArrowCursor(height: height)
-            .offset(x: live.cursor.x * k + zoom.offset.width, y: live.cursor.y * k + zoom.offset.height)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let x = live.cursor.x * k + zoom.offset.width, y = live.cursor.y * k + zoom.offset.height
+        Group {
+            if let shape = live.cursorShape {
+                // The Mac's own cursor, its 17pt arrow as tall as the drawn one.
+                let s = height / 17.3
+                Image(uiImage: shape.image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: shape.size.width * s, height: shape.size.height * s)
+                    .offset(x: x - shape.hotSpot.x * s, y: y - shape.hotSpot.y * s)
+                    .accessibilityIdentifier("screen.cursorShape")
+            } else {
+                ArrowCursor(height: height)
+                    .offset(x: x, y: y)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(!Self.exposed)
+    }
+
+    /// UI tests find the drawn pointer (ALMA_DEV_SCREEN_CURSOR_SHAPE).
+    #if DEBUG
+    private static let exposed = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CURSOR_SHAPE"] == "1"
+    #else
+    private static let exposed = false
+    #endif
+}
+
+/// The Mac's cursor as it is now, sent whenever it changes: the image at
+/// 2×, with its size and hotspot in the Mac's points.
+struct ScreenCursorShape {
+    let id: String
+    let image: UIImage
+    let size: CGSize
+    let hotSpot: CGPoint
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string,
+              let b64 = json["png"]?.string, let data = Data(base64Encoded: b64),
+              let image = UIImage(data: data, scale: 2),
+              let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0
+        else { return nil }
+        self.id = id
+        self.image = image
+        size = CGSize(width: w, height: h)
+        hotSpot = CGPoint(x: json["hot_x"]?.double ?? 0, y: json["hot_y"]?.double ?? 0)
     }
 }
 

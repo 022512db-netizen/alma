@@ -319,6 +319,9 @@ final class ScreenLiveModel: Identifiable {
 
     /// The pointer, in display points (the input space); always inside it.
     private(set) var cursor: CGPoint = .zero
+    /// What the Mac's cursor looks like now (an I-beam over text, a hand
+    /// over a link…), drawn as the pointer; nil until the Mac says.
+    private(set) var cursorShape: ScreenCursorShape?
     /// The gestures card, the first time mouse mode comes on.
     private(set) var mouseHintShown = false
     @ObservationIgnored private var mouseHintTask: Task<Void, Never>?
@@ -719,6 +722,7 @@ final class ScreenLiveModel: Identifiable {
         ]
         handle(status)
         seedFakeFrame()
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CURSOR_SHAPE"] == "1" { debugSendCursorShape() }
         guard targeting, let first = Self.debugWindows().first else {
             if let frame { debugFeedVideo(frame) }
             return
@@ -731,6 +735,22 @@ final class ScreenLiveModel: Identifiable {
             "window": ["id": .number(Double(first.id)), "app": .string(first.app), "title": .string(first.title)],
         ]
         handle(status)
+    }
+
+    /// The stand-in Mac's cursor turning into an I-beam (9×18 pt, hotspot
+    /// in the middle), sent as screen-live.ts sends the real one.
+    private func debugSendCursorShape() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 18, height: 36)).image { ctx in
+            UIColor.black.setFill()
+            ctx.fill(CGRect(x: 7, y: 0, width: 4, height: 36))
+            ctx.fill(CGRect(x: 0, y: 0, width: 18, height: 3))
+            ctx.fill(CGRect(x: 0, y: 33, width: 18, height: 3))
+        }
+        guard let png = image.pngData() else { return }
+        handle([
+            "type": "cursor", "id": "debug-ibeam", "png": .string(png.base64EncodedString()),
+            "width": .number(9), "height": .number(18), "hot_x": .number(4.5), "hot_y": .number(9),
+        ])
     }
 
     /// The stand-in Mac answering a reopened socket as screen-live.ts
@@ -885,6 +905,8 @@ final class ScreenLiveModel: Identifiable {
             finishUnlock(json)
         case "focus":
             noteFocus(json)
+        case "cursor":
+            if let shape = ScreenCursorShape(json), shape.id != cursorShape?.id { cursorShape = shape }
         case "error":
             lastError = json["message"]?.string
         case "clipboard":

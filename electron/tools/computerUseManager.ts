@@ -166,6 +166,16 @@ export type RemoteInputArgs =
     | { kind: 'key'; key: string; display_id?: number; window_id?: number }
     | { kind: 'text'; text: string; display_id?: number; window_id?: number };
 
+export interface RemoteCursorShape {
+    ok: boolean;
+    id?: string;
+    png?: string;
+    width?: number;
+    height?: number;
+    hot_x?: number;
+    hot_y?: number;
+}
+
 export interface ScreenWindowRow {
     id: number;
     pid: number;
@@ -450,6 +460,16 @@ class ComputerUseManager {
      */
     async remoteCursor(hidden: boolean): Promise<{ ok: boolean }> {
         return this.call('remote_cursor', { hidden }, 3000) as Promise<{ ok: boolean }>;
+    }
+
+    /**
+     * What the Mac's cursor looks like now (I-beam, hand, resize arrow…), for
+     * the pointer the phone draws itself. Pass the id already held: the same
+     * shape comes back without `png`. Sizes and hotspot are in points; the PNG
+     * is drawn at 2×.
+     */
+    async remoteCursorShape(known?: string): Promise<RemoteCursorShape> {
+        return this.call('remote_cursor_shape', known ? { known } : {}, 1500) as Promise<RemoteCursorShape>;
     }
 
     /** Whether the keyboard focus is in something that takes text (and whether it is a password field). */

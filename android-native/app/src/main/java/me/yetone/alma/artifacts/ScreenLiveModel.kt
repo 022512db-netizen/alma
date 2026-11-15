@@ -690,6 +690,9 @@ class ScreenLiveModel(private val app: AppModel) {
             }
             "unlock_result" -> finishUnlock(json)
             "focus" -> noteFocus(json)
+            "cursor" -> {
+                if (json["id"]?.string != cursorShape?.id) ScreenCursorShape.from(json)?.let { cursorShape = it }
+            }
             "windows" -> receiveWindows(json)
             "error" -> handleError(json["message"]?.string, json["code"]?.string)
             "clipboard" -> {
@@ -1027,6 +1030,11 @@ class ScreenLiveModel(private val app: AppModel) {
 
     /** Where mouse mode's pointer is (display points); null is the middle. */
     private var cursorAt: Offset? by mutableStateOf(null)
+
+    /** What the Mac's cursor looks like now (an I-beam over text, a hand
+     *  over a link…), drawn as the pointer; null until the Mac says. */
+    var cursorShape: ScreenCursorShape? by mutableStateOf(null)
+        private set
     private var moveJob: Job? = null
     private var moveSentAt = 0L
 

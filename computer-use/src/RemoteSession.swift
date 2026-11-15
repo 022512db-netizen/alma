@@ -60,6 +60,68 @@ enum RemoteSession {
         _ = unsafeBitCast(setSym, to: SetProperty.self)(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
     }
 
+    // MARK: - Cursor shape
+
+    struct CursorShape {
+        /// Changes whenever the picture does; the same shape keeps it.
+        var id: String
+        /// PNG at twice the cursor's point size (straight alpha).
+        var png: Data?
+        /// Size and hotspot in the Mac's points.
+        var width: Double
+        var height: Double
+        var hotX: Double
+        var hotY: Double
+    }
+
+    private static let shapeLock = NSLock()
+    private static var lastShape: CursorShape?
+
+    /// The cursor the Mac is showing right now — an I-beam over text, a
+    /// hand over a link, a resize arrow at a window's edge — so the phone,
+    /// which draws the pointer itself in mouse mode, draws that one. The
+    /// system knows it even while the cursor is hidden for the phone.
+    /// `known` is the id the caller already has: the same shape comes back
+    /// without its picture.
+    static func cursorShape(known: String?) -> CursorShape? {
+        var out: CursorShape?
+        let read = {
+            guard let cursor = NSCursor.currentSystem else { return }
+            let image = cursor.image
+            let size = image.size
+            guard size.width > 0, size.height > 0, size.width < 512, size.height < 512 else { return }
+            let scale: CGFloat = 2
+            let pw = Int((size.width * scale).rounded()), ph = Int((size.height * scale).rounded())
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pw, pixelsHigh: ph,
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: pw * 4, bitsPerPixel: 32)
+            else { return }
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            image.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1)
+            NSGraphicsContext.restoreGraphicsState()
+            guard let bytes = rep.bitmapData else { return }
+            var hasher = Hasher()
+            hasher.combine(bytes: UnsafeRawBufferPointer(start: bytes, count: pw * ph * 4))
+            hasher.combine(cursor.hotSpot.x)
+            hasher.combine(cursor.hotSpot.y)
+            let id = String(UInt64(bitPattern: Int64(hasher.finalize())), radix: 36)
+            shapeLock.lock(); defer { shapeLock.unlock() }
+            if let last = lastShape, last.id == id {
+                out = last
+            } else {
+                guard let png = rep.representation(using: .png, properties: [:]) else { return }
+                out = CursorShape(id: id, png: png, width: size.width, height: size.height,
+                                  hotX: cursor.hotSpot.x, hotY: cursor.hotSpot.y)
+                lastShape = out
+            }
+        }
+        if Thread.isMainThread { read() } else { DispatchQueue.main.sync(execute: read) }
+        if var shape = out, shape.id == known { shape.png = nil; return shape }
+        return out
+    }
+
     // MARK: - Keyboard focus
 
     struct Focus {

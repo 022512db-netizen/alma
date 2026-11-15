@@ -71,7 +71,14 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import kotlin.math.abs
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import me.yetone.alma.support.JsonValue
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
 
@@ -189,6 +196,37 @@ internal fun ScreenMouseHint(modifier: Modifier = Modifier) {
 
 // MARK: - Cursor
 
+/** dp per Mac point for the Mac's own cursor: the arrow comes out the size
+ *  the drawn one below is. */
+private const val MAC_POINT = 1.15f
+
+/** The Mac's cursor as it is now, sent whenever it changes: the image at
+ *  2×, with its size and hotspot in the Mac's points. */
+class ScreenCursorShape(
+    val id: String,
+    val image: ImageBitmap,
+    val width: Float,
+    val height: Float,
+    val hotX: Float,
+    val hotY: Float,
+) {
+    companion object {
+        fun from(json: JsonValue): ScreenCursorShape? {
+            val id = json["id"]?.string ?: return null
+            val b64 = json["png"]?.string ?: return null
+            val w = json["width"]?.double ?: return null
+            val h = json["height"]?.double ?: return null
+            if (w <= 0 || h <= 0) return null
+            val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            return ScreenCursorShape(
+                id, bitmap.asImageBitmap(), w.toFloat(), h.toFloat(),
+                (json["hot_x"]?.double ?: 0.0).toFloat(), (json["hot_y"]?.double ?: 0.0).toFloat(),
+            )
+        }
+    }
+}
+
 /** The macOS arrow, tip at the origin, in points of a 17pt-tall cursor. */
 private val arrowPoints = listOf(
     0f to 0f, 0f to 15.6f, 3.7f to 12.2f, 6.2f to 17.6f,
@@ -199,7 +237,23 @@ private val arrowPoints = listOf(
  *  the hotspot. A fixed size on the phone: zooming shows the Mac bigger,
  *  not the pointer. */
 @Composable
-internal fun ScreenCursor(at: Offset, modifier: Modifier = Modifier) {
+internal fun ScreenCursor(at: Offset, shape: ScreenCursorShape?, modifier: Modifier = Modifier) {
+    if (shape != null) {
+        Canvas(modifier.fillMaxSize()) {
+            // The Mac's own cursor, a Mac point to MAC_POINT dp.
+            val u = MAC_POINT.dp.toPx()
+            drawImage(
+                shape.image,
+                dstOffset = IntOffset(
+                    (at.x * density - shape.hotX * u).roundToInt(),
+                    (at.y * density - shape.hotY * u).roundToInt(),
+                ),
+                dstSize = IntSize((shape.width * u).roundToInt(), (shape.height * u).roundToInt()),
+                filterQuality = FilterQuality.High,
+            )
+        }
+        return
+    }
     Canvas(modifier.fillMaxSize()) {
         val u = 1.15.dp.toPx()
         val path = Path().apply {

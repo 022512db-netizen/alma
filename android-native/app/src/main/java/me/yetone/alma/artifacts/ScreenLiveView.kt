@@ -798,7 +798,7 @@ fun ScreenStage(
                     val page = live.displaySize
                     val perPoint = if (page.width > 0) fit.width / page.width else 0f
                     val c = live.cursor
-                    ScreenCursor(Offset(c.x * perPoint * zoom.scale + zoom.offset.x, c.y * perPoint * zoom.scale + zoom.offset.y))
+                    ScreenCursor(Offset(c.x * perPoint * zoom.scale + zoom.offset.x, c.y * perPoint * zoom.scale + zoom.offset.y), live.cursorShape)
                     ScreenTrackpad(
                         live = live,
                         size = fit,

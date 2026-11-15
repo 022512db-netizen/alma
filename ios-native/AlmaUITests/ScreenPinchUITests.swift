@@ -68,6 +68,24 @@ final class ScreenPinchUITests: XCTestCase {
                           file: file, line: line)
     }
 
+    /// Mouse mode draws the pointer in the Mac's own shape (an I-beam here),
+    /// its hotspot on the pointer's spot, as big as the Mac's arrow is drawn.
+    func testMousePointerTakesMacCursorShape() {
+        let app = launch(["ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_CURSOR_SHAPE": "1"])
+        let stage = app.otherElements["screen.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 20), "no stage")
+        let cursor = app.images["screen.cursorShape"]
+        XCTAssertTrue(cursor.waitForExistence(timeout: 10), "the pointer is not the Mac's shape")
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        let f = cursor.frame
+        XCTAssertEqual(f.height, 18 * 18 / 17.3, accuracy: 1.5, "pointer \(f)")
+        XCTAssertEqual(f.width, 9 * 18 / 17.3, accuracy: 1.5, "pointer \(f)")
+        // It starts in the middle of the picture: the hotspot is there.
+        let s = stage.frame
+        XCTAssertEqual(f.midX, s.midX, accuracy: 3, "pointer \(f) on stage \(s)")
+        XCTAssertEqual(f.midY, s.midY, accuracy: 3, "pointer \(f) on stage \(s)")
+    }
+
     func testPinchZoomsDesktop() {
         pinchZooms(launch(["ALMA_DEV_SCREEN_MOUSE": "touch"]))
     }

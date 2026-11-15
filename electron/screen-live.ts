@@ -150,6 +150,68 @@ const setCursorHiddenBy = (who: symbol, hidden: boolean) => {
     else cursorHiders.delete(who);
     applyCursorHidden();
 };
+
+// ---- the Mac's cursor shape ----
+// The pointer the phone draws in mouse mode takes the shape the Mac's
+// cursor has now — an I-beam over text, a hand over a link, a resize arrow
+// at a window's edge — or the phone's arrow claims a click does what it
+// won't. The helper reads it (the Mac knows it even while hidden); it goes
+// to the phone only when it changes.
+const CURSOR_SHAPE_POLL_MS = 100;
+/** Failed reads in a row (an older helper without the command) before polling stops. */
+const CURSOR_SHAPE_MAX_FAILURES = 5;
+type CursorShapeMsg = { type: 'cursor'; id: string; png: string; width: number; height: number; hot_x: number; hot_y: number };
+const cursorShapeWatchers = new Map<symbol, (msg: CursorShapeMsg) => void>();
+let cursorShape: CursorShapeMsg | null = null;
+let cursorShapeTimer: NodeJS.Timeout | null = null;
+let cursorShapeReading = false;
+let cursorShapeFailures = 0;
+const readCursorShape = async () => {
+    if (cursorShapeReading) return;
+    cursorShapeReading = true;
+    try {
+        const r = await computerUseManager.remoteCursorShape(cursorShape?.id);
+        if (!r.ok || !r.id) throw new Error('no cursor');
+        cursorShapeFailures = 0;
+        if (r.id === cursorShape?.id || !r.png) return;
+        cursorShape = {
+            type: 'cursor',
+            id: r.id,
+            png: r.png,
+            width: Number(r.width) || 0,
+            height: Number(r.height) || 0,
+            hot_x: Number(r.hot_x) || 0,
+            hot_y: Number(r.hot_y) || 0,
+        };
+        for (const deliver of cursorShapeWatchers.values()) deliver(cursorShape);
+    } catch {
+        cursorShapeFailures += 1;
+        if (cursorShapeFailures >= CURSOR_SHAPE_MAX_FAILURES && cursorShapeTimer) {
+            clearInterval(cursorShapeTimer);
+            cursorShapeTimer = null;
+        }
+    } finally {
+        cursorShapeReading = false;
+    }
+};
+const watchCursorShape = (who: symbol, deliver: ((msg: CursorShapeMsg) => void) | null) => {
+    if (process.platform !== 'darwin' || !computerUseManager.isAvailable()) return;
+    if (deliver) {
+        const fresh = !cursorShapeWatchers.has(who);
+        cursorShapeWatchers.set(who, deliver);
+        if (fresh && cursorShape) deliver(cursorShape);
+    } else {
+        cursorShapeWatchers.delete(who);
+    }
+    if (cursorShapeWatchers.size > 0 && !cursorShapeTimer) {
+        cursorShapeFailures = 0;
+        cursorShapeTimer = setInterval(() => void readCursorShape(), CURSOR_SHAPE_POLL_MS);
+        void readCursorShape();
+    } else if (cursorShapeWatchers.size === 0 && cursorShapeTimer) {
+        clearInterval(cursorShapeTimer);
+        cursorShapeTimer = null;
+    }
+};
 let liveSockets = 0;
 
 /** A screen socket opened: a pending re-lock now belongs to it. */
@@ -754,6 +816,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             case 'mouse_mode': {
                 // The phone draws its own pointer: hide the Mac's (see above).
                 setCursorHiddenBy(cursorClaim, msg.on === true);
+                // …and draws it in the Mac's current shape.
+                watchCursorShape(cursorClaim, msg.on === true ? send : null);
                 break;
             }
             case 'scroll':
@@ -1058,6 +1122,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
         for (const t of focusFollowups.splice(0)) clearTimeout(t);
         setCursorHiddenBy(cursorClaim, false);
+        watchCursorShape(cursorClaim, null);
         liveSockets = Math.max(0, liveSockets - 1);
         // Unlocked from the phone and the phone has gone: lock it again.
         if (unlockedByPhone) scheduleRelock();
