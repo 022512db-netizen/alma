@@ -292,13 +292,21 @@ func msgStr(v any) string {
 }
 
 // msgRowFor is rowForToolPart: one terse verb + object (+ diffstat).
-func msgRowFor(pt *api.Part) msgRowLabel {
+func msgRowFor(pt *api.Part) msgRowLabel { return msgRowHeld(pt, false) }
+
+// msgRowHeld is msgRowFor with held set when a pending approval names the
+// call: the server keeps such a part at input-available, so its state
+// alone reads as running.
+func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 	name := msgToolName(pt)
 	in := msgInput(pt)
 	r := msgRowLabel{
 		err:     pt.State == "output-error" || pt.State == "output-denied",
 		running: pt.State == "input-streaming" || pt.State == "input-available",
-		waiting: pt.State == "approval-requested" || pt.State == "permission-requested",
+		waiting: held || pt.State == "approval-requested" || pt.State == "permission-requested",
+	}
+	if r.waiting {
+		r.running = false
 	}
 	file := ""
 	if s, ok := in["file_path"].(string); ok {
@@ -479,12 +487,19 @@ func msgThinkSeconds(m *api.Message, ph *msgPhase) int {
 // msgPhaseLabel is phaseLabel: present progressive while live, past tense
 // in history.
 func msgPhaseLabel(m *api.Message, ph *msgPhase, live bool, secs int) (string, string) {
+	return msgPhaseLabelHeld(m, ph, live, secs, nil)
+}
+
+// msgPhaseLabelHeld is msgPhaseLabel with held reporting calls a pending
+// approval waits on (see msgRowHeld).
+func msgPhaseLabelHeld(m *api.Message, ph *msgPhase, live bool, secs int, held func(*api.Part) bool) (string, string) {
 	n := len(ph.items)
 	t := func(k, fb string) string { return i18n.T("activity.phase."+k, fb) }
 	// A call held for the user's OK outranks the phase: the header says
 	// what it waits on, as Electron's toolGroupSummary did.
 	for _, i := range ph.items {
-		if r := msgRowFor(&m.Message.Parts[i]); r.waiting && live {
+		pt := &m.Message.Parts[i]
+		if r := msgRowHeld(pt, held != nil && held(pt)); r.waiting && live {
 			return t("waiting", "Waiting for approval"), r.object
 		}
 	}
@@ -720,7 +735,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			})
 			if live {
 				if openIdx >= 0 {
-					verb, rest := msgPhaseLabel(m, &phases[openIdx], true, 0)
+					verb, rest := msgPhaseLabelHeld(m, &phases[openIdx], true, 0, a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground, liveActive)
 				}
 				return
@@ -785,7 +800,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					for i := range phases {
 						ph := &phases[i]
 						if ph.kind == "thinking" && !allThinking && !(live && i == last) {
-							verb, rest := msgPhaseLabel(m, ph, false, secsFor(ph))
+							verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 							ui.Column(c.Key(i)).Gap(3.25).Children(func() {
 								a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
 								a.msgPhaseBody(c, p, m, key, st, ph, i)
@@ -803,7 +818,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			ph := &phases[openIdx]
 			rail.Padding(4.875, 0, 3.25, 13).Gap(4.875).Children(func() {
 				if !live && !allThinking && ph.kind == "thinking" {
-					verb, rest := msgPhaseLabel(m, ph, false, secsFor(ph))
+					verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
 				}
 				a.msgPhaseBody(c, p, m, key, st, ph, openIdx)
@@ -859,7 +874,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 			st.hoverPhase = phaseIdx
 		}
 		wrap.Children(func() {
-			if a.msgToolRow(c, p, msgRowFor(pt), open).Clicked() && !forced {
+			if a.msgToolRow(c, p, msgRowHeld(pt, a.msgHeld(pt)), open).Clicked() && !forced {
 				s.rows[rowKey] = !open
 			}
 			a.msgCollapse(c, rowKey+"/detail", open, func() {
@@ -1002,4 +1017,9 @@ func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
 		}
 		in.Children(body)
 	})
+}
+
+// msgHeld reports whether a pending approval waits on the call.
+func (a *App) msgHeld(pt *api.Part) bool {
+	return pt.ToolCallID != "" && a.msgApprovalFor(pt.ToolCallID) != nil
 }

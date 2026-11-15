@@ -35,3 +35,22 @@ func TestUx29Waiting(t *testing.T) {
 		t.Fatalf("header %q %q", v, rest)
 	}
 }
+
+// The server keeps a call it holds for approval at input-available; the
+// pending approval itself marks the row as waiting.
+func TestUx29WaitingHeld(t *testing.T) {
+	in := []byte(`{"command":"rm -rf x","description":"Remove the build cache"}`)
+	pt := api.Part{Type: "tool-Bash", State: "input-available", ToolCallID: "c1", Input: in}
+	if r := msgRowHeld(&pt, true); !r.waiting || r.running || r.verb != "Run" {
+		t.Fatalf("row %+v", r)
+	}
+	m := &api.Message{Message: api.UIMessage{Parts: []api.Part{pt}}}
+	ph := &msgPhase{kind: "running", items: []int{0}}
+	held := func(p *api.Part) bool { return p.ToolCallID == "c1" }
+	if v, _ := msgPhaseLabelHeld(m, ph, true, 0, held); v != "Waiting for approval" {
+		t.Fatalf("header %q", v)
+	}
+	if v, _ := msgPhaseLabel(m, ph, true, 0); v == "Waiting for approval" {
+		t.Fatalf("unheld header %q", v)
+	}
+}

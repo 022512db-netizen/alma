@@ -92,7 +92,7 @@ func (a *App) bpFocusPulse() (current string, recent []string) {
 			}
 		}
 		line := func(ph *msgPhase, live bool) string {
-			verb, rest := msgPhaseLabel(m, ph, live, msgThinkSeconds(m, ph))
+			verb, rest := msgPhaseLabelHeld(m, ph, live, msgThinkSeconds(m, ph), a.msgHeld)
 			if rest != "" {
 				return verb + " " + rest
 			}
