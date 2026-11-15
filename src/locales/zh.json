@@ -216,6 +216,8 @@
         "workspaceNotHere": "这个工作区不在这台电脑上",
         "openInEditorName": "用 {{name}} 打开",
         "threadReferenceCopied": "已复制对话引用",
+        "prNumberCopied": "已复制 PR 编号",
+        "noPullRequest": "这个对话没有拉取请求",
         "windowTitleWorking": "进行中",
         "windowTitleNeedsInput": "等待你回复",
         "settled": "已标记为完成",
@@ -1905,6 +1907,10 @@
             "workspacePicker": {
                 "label": "选择项目",
                 "description": "打开输入框的项目选择器"
+            },
+            "copyPRNumber": {
+                "label": "复制 PR 编号",
+                "description": "复制当前对话的拉取请求编号，形如 #123"
             },
             "copyThreadReference": {
                 "label": "复制对话引用",

@@ -58,6 +58,7 @@ var kbSConfigs = []kbSConfig{
 	{"workspacePicker", "workspacePicker", "Select Project", "Open the composer's project picker", "Cmd+Shift+X", "Ctrl+Shift+X"},
 	{"openUsage", "openUsage", "Open Usage", "Open Settings at Usage: tokens and cost", "Cmd+U", "Ctrl+U"},
 	{"copyThreadReference", "copyThreadReference", "Copy Thread Reference", "Copy the open thread as a reference to paste into another chat", "Cmd+Alt+C", "Alt+Shift+C"},
+	{"copyPRNumber", "copyPRNumber", "Copy PR Number", "Copy the number of the open chat's pull request, as #123", "Cmd+Shift+K", "Ctrl+Shift+K"},
 	{"regenerateTitle", "regenerateTitle", "Regenerate Title", "Name the open thread again from its conversation as it stands now", "Cmd+Alt+R", "Ctrl+Alt+R"},
 	{"previousTurn", "previousTurn", "Previous Turn", "Scroll the open thread to the prompt before the one being read", "Cmd+Alt+ArrowUp", "Ctrl+Alt+ArrowUp"},
 	{"nextTurn", "nextTurn", "Next Turn", "Scroll the open thread to the next prompt, or past the last to the end", "Cmd+Alt+ArrowDown", "Ctrl+Alt+ArrowDown"},

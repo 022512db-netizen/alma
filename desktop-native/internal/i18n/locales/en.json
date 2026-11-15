@@ -216,6 +216,8 @@
         "workspaceNotHere": "This workspace isn't on this computer",
         "openInEditorName": "Open in {{name}}",
         "threadReferenceCopied": "Thread reference copied",
+        "prNumberCopied": "PR number copied",
+        "noPullRequest": "This chat has no pull request",
         "windowTitleWorking": "Working",
         "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
@@ -1907,6 +1909,10 @@
             "workspacePicker": {
                 "label": "Select Project",
                 "description": "Open the composer's project picker"
+            },
+            "copyPRNumber": {
+                "label": "Copy PR Number",
+                "description": "Copy the number of the open chat's pull request, as #123"
             },
             "copyThreadReference": {
                 "label": "Copy Thread Reference",

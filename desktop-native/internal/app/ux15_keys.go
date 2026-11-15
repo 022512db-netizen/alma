@@ -36,6 +36,8 @@ import (
 //     (thread.settle);
 //   - ⌘⌥C copies the open thread's reference (thread.copyReference;
 //     ⌘⇧C is the inspector's pick key);
+//   - ⌘⇧K copies the open chat's PR number as #123
+//     (pullRequest.copyNumber);
 //   - ⌘Z, with no text field focused, takes back the last delete while
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
@@ -117,6 +119,10 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
 		a.ux17CopyThreadRef(c) // ux17_threadref.go
 	}
+	if !a.pal.open && a.current != "" && a.palKey(c, "copyPRNumber") {
+		a.ux51CopyPR(c) // ux51_copy_pr.go
+	}
+	a.ux51Flush(c)
 	if !a.pal.open && a.current != "" && a.palKey(c, "previousTurn") {
 		a.ux28StepTurn(-1) // ux28_turnnav.go
 	}
