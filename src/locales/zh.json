@@ -5533,6 +5533,7 @@
                 "waiting": "在等它自己的后台任务",
                 "stopped": "已停止"
             },
+            "find": "在对话中查找",
             "toBottom": "滚动到底部"
         },
         "composer": {

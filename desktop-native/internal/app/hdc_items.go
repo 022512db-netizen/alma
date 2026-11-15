@@ -238,7 +238,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindUser:
 		a.hdcUserBubble(c, p, ps, it)
 	case herdr.KindAssistant:
-		a.hdcAssistant(c, p, ps, it.Text)
+		a.hdcAssistant(c, p, ps, it.ID, it.Text)
 	case herdr.KindThinking:
 		hdcThinking(c, p, ps, it)
 	case herdr.KindTool:
@@ -276,6 +276,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 		if it.Text != "" {
 			md := a.hdcMarkdown(p)
 			ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable().Children(func() {
+				defer a.findMD(&md.user, it.ID, "u")() // hdc_find.go
 				markdown.View(c, hdcLinkedMarkdown(hdcDisplayQueued(it.Text)), &md.user)
 			})
 		}
@@ -291,10 +292,17 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 	})
 }
 
-func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
+// hdcAssistant is a reply; id is its item's, for find to mark ("" for none).
+func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string) {
 	md := a.hdcMarkdown(p)
 	ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5).Children(func() {
-		markdown.View(c, text, &md.reply)
+		if id != "" {
+			end := a.findMD(&md.reply, id, "a") // hdc_find.go
+			markdown.View(c, text, &md.reply)
+			end()
+		} else {
+			markdown.View(c, text, &md.reply)
+		}
 		for _, src := range herdr.ImagePathsIn(text) {
 			a.hdcImage(c, p, ps, src, 260)
 		}

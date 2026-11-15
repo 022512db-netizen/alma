@@ -5570,6 +5570,7 @@
                 "waiting": "waiting on its background work",
                 "stopped": "stopped"
             },
+            "find": "Find in chat",
             "toBottom": "Scroll to bottom"
         },
         "composer": {

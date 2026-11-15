@@ -56,6 +56,9 @@ type findState struct {
 	// fromTop starts the next query at the thread's first match, not the
 	// first one in view (ux48: a palette pick of a message match).
 	fromTop bool
+	// hdcNow is the agent chat built this frame, hdcLast the one built
+	// last frame, which ⌘F finds in (hdc_find.go).
+	hdcNow, hdcLast *hdcPaneSt
 }
 
 // findRanges is where q is in text, ignoring case, as rune ranges.
@@ -211,10 +214,11 @@ func (a *App) findClose() {
 // the bar's field focused it goes on to search every chat. It reports
 // whether it took the key.
 func (a *App) findKey(focused bool) bool {
-	if a.current == "" || a.pal.open {
+	hdc := a.find.hdcLast != nil // hdc_find.go: an agent's chat is showing
+	if (a.current == "" && !hdc) || a.pal.open {
 		return false
 	}
-	if a.find.open && focused {
+	if a.find.open && focused && !hdc {
 		q := strings.TrimSpace(a.find.query)
 		a.findClose()
 		a.openPalette()
@@ -305,16 +309,23 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 	}
 	f.dark = p.Dark
 	a.findUpdate(ts, msgs)
-	bar := ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(52). /* clear of the artifacts rail */ Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
+	a.findBarView(c, p, 52 /* clear of the artifacts rail */, i18n.T("chat.find.placeholder", "Find in thread"), func(d int) { a.findStep(ts, d) })
+}
+
+// findBarView is the bar itself, right inset from its box's edge; step
+// moves to the next (1) or previous (-1) match.
+func (a *App) findBarView(c *ui.Context, p *theme.Palette, right float32, placeholder string, step func(int)) {
+	f := &a.find
+	bar := ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(right).Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
 		AlignItems(ui.Center).Radius(radiusXl).Background(p.Popover).Border(1, p.Border).
 		Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.12))
 	// Cmd+F is pressed many times a day: the bar shows at once.
 	bar.Children(func() {
 		ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 		in := ui.TextInputBase(c.Key("find-input"), &f.query).PlainSelection().
-			Placeholder(i18n.T("chat.find.placeholder", "Find in thread")).PlaceholderColor(p.MutedForeground).
+			Placeholder(placeholder).PlaceholderColor(p.MutedForeground).
 			TextColor(p.PopoverForeground).FontSize(textSm).LineHeight(1.5).Grow(1).MinWidth(0).Height(26).
-			Padding(0, 3.25).Background(ui.Transparent).BorderWidth(0).Label(i18n.T("chat.find.placeholder", "Find in thread"))
+			Padding(0, 3.25).Background(ui.Transparent).BorderWidth(0).Label(placeholder)
 		if f.focusReq {
 			in.Focus()
 			f.focusReq = false
@@ -325,9 +336,9 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 			case k.Key == ui.KeyEscape && k.Mods == 0:
 				a.findClose()
 			case k.Key == ui.KeyEnter && k.Mods == 0, k.Key == ui.KeyDown && k.Mods == 0:
-				a.findStep(ts, 1)
+				step(1)
 			case k.Key == ui.KeyEnter && k.Mods == ui.Shift, k.Key == ui.KeyUp && k.Mods == 0:
-				a.findStep(ts, -1)
+				step(-1)
 			default:
 				return false
 			}
@@ -345,10 +356,10 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 		}
 		btn := ghostIcon{w: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.6), disabled: len(f.hits) == 0}
 		if btn.build(c, p, luChevronUp, i18n.T("chat.find.previous", "Previous match")).Clicked() {
-			a.findStep(ts, -1)
+			step(-1)
 		}
 		if btn.build(c, p, luChevronDown, i18n.T("chat.find.next", "Next match")).Clicked() {
-			a.findStep(ts, 1)
+			step(1)
 		}
 		btn.disabled = false
 		if btn.build(c, p, luX, i18n.T("chat.find.close", "Close")).Clicked() {

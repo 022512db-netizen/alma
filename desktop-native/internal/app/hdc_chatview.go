@@ -270,7 +270,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			hdcOlderMeasure(c, ps, held, renderGroup, st.HasOlder)
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				// p1: the page's leading (1.4, body's) for every item text without its own
-				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5, 39, 19.5, 19.5).LineHeight(1.4).Children(func() {
+				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), 39, 19.5, 19.5).LineHeight(1.4).Children(func() {
 					if st.HasOlder || hold > 0 || cut > 0 {
 						b := ui.ButtonBase(c.Key("hdc-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
 							Label(i18n.T("herdr.chat.loadEarlier", "Load earlier messages"))
@@ -322,6 +322,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 			})
 			a.hdcToBottom(c, p, ps)
+			a.hdcFindBar(c, p, ps, items) // hdc_find.go
 		})
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).PaddingEnd(8.125).Children(func() {
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)

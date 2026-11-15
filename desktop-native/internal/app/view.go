@@ -123,6 +123,7 @@ func (a *App) View(c *ui.Context) {
 	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
 	a.rcOverlays(c, p)   // this computer's dialogs over the Alma side (rc_host.go)
 	a.hdSeenFrame()      // a herdr pane left is marked read (hdc_seen.go)
+	a.hdcFindFrame()     // ⌘F finds in the agent chat built (hdc_find.go)
 	a.ux22SyncTitle()    // the window title: the open thread's state and name (ux22_title.go)
 	a.w8DragLayer(c)     // a dragged reference chip's copy (w8_dnd.go)
 }
