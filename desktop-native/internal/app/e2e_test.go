@@ -292,7 +292,19 @@ func TestE2E(t *testing.T) {
 		tt.Advance(500 * time.Millisecond)
 		tt.RightClickAt(rcx, rcy)
 		tt.Advance(400 * time.Millisecond)
-		if err := tt.Click("Copy thread ID"); err != nil {
+		// The menu's Copy, not a message's: the one by the pointer.
+		for _, r := range tt.FindAll("Copy") {
+			if r.X >= rcx-20 && r.X <= rcx+240 && r.Y >= rcy-20 && r.Y <= rcy+120 {
+				tt.Move(r.X+r.W/2, r.Y+r.H/2) // the submenu opens on hover
+				tt.Advance(100 * time.Millisecond)
+				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+				break
+			}
+		}
+		for i := 0; i < 10; i++ {
+			tt.Advance(50 * time.Millisecond)
+		}
+		if err := tt.Click("Thread ID"); err != nil {
 			t.Errorf("copy thread id: %v", err)
 		}
 		tt.Advance(100 * time.Millisecond)

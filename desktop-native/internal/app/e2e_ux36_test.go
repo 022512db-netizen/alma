@@ -74,6 +74,24 @@ func TestE2EUx36MarkUnread(t *testing.T) {
 		t.Fatal("still unread")
 	}
 
+	// ux37: Copy → Conversation puts the thread on the clipboard as Markdown.
+	var clip string
+	ux37Clip = func(s string) { clip = s }
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	if err := tt.Click("Copy"); err != nil {
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	shot(t, tt, "ux37-copy-menu")
+	if err := tt.Click("Conversation"); err != nil {
+		t.Fatal(err)
+	}
+	p.until(t, "copied", 10*time.Second, tt, func() bool { return clip != "" })
+	if clip != "# Later reading\n" {
+		t.Fatalf("clip %q", clip)
+	}
+
 	palHooks["action:mark-unread"](a)
 	pjSettle(p, t, tt, 300*time.Millisecond)
 	if !a.unread[open.ID] || ux36Held != open.ID {

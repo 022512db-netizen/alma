@@ -43,7 +43,7 @@ func TestUx20MenuKeys(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	frames()
-	if !tt.Focused("Copy thread ID") {
+	if !tt.Focused("Copy") {
 		t.Fatal("↓ didn't move to the second item")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -56,7 +56,9 @@ func TestUx20MenuKeys(t *testing.T) {
 	frames()
 	tt.Key(0, ui.KeyDown)
 	frames()
-	tt.Key(0, ui.KeyEnter) // Copy thread ID
+	tt.Key(0, ui.KeyDown)
+	frames()
+	tt.Key(0, ui.KeyEnter) // Mark as Unread
 	frames()
 	if a.sb.menu != nil || !tt.Focused(title) {
 		t.Fatalf("Enter: menu %v, row focused %v", a.sb.menu != nil, tt.Focused(title))

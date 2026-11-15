@@ -157,11 +157,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
-			if item("copy", luCopy, p.Foreground, i18n.T("sidebar.contextMenu.copyId", "Copy thread ID"), p.Foreground) {
-				c.WriteClipboard(t.ID)
-				a.showSuccess(i18n.T("common.copied", "Copied"), "")
-				close()
-			}
+			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go
 			if !a.qwQuickChat() {
 				on := a.unread[t.ID]
 				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go
@@ -304,6 +300,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 		switch s.subOpen {
 		case "snooze":
 			a.ux28SubMenu(c, p, t, fs, close)
+		case "copy":
+			a.ux37SubMenu(c, p, t, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {

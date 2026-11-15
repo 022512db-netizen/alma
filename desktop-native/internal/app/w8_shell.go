@@ -28,6 +28,7 @@ func (a *App) w8Tick(c *ui.Context, p *theme.Palette) {
 	st.pal = p
 	st.chipLive = false // w8ChipDrag sets it while a chip drags
 	a.w8ProjDragTick(c)
+	ux37Flush(c)         // ux37_copy_thread.go
 	if a.qwQuickChat() { // Quick Chat keeps no unread marks and opens no Chat page
 		return
 	}
