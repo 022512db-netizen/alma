@@ -55,7 +55,7 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 		st.unreadSaved = w8UnreadSig(a.unread)
 	}
 	focused := c.WindowFocused()
-	if focused && st.focusSeen && !st.focused && a.current != "" {
+	if focused && st.focusSeen && !st.focused && a.current != "" && a.current != ux36Held {
 		delete(a.unread, a.current) // window focus → markRead(active)
 	}
 	st.focused, st.focusSeen = focused, true

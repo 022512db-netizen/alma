@@ -479,6 +479,7 @@ func (a *App) openThread(id string) {
 	a.cv.page = ""
 	a.current = id
 	delete(a.unread, id)
+	ux36Held = "" // ux36_mark_unread.go: opening a thread reads it
 	if id == "" {
 		return
 	}

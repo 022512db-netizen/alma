@@ -162,6 +162,13 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.showSuccess(i18n.T("common.copied", "Copied"), "")
 				close()
 			}
+			if !a.qwQuickChat() {
+				on := a.unread[t.ID]
+				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go
+					a.ux36SetUnread([]string{t.ID}, !on)
+					close()
+				}
+			}
 			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
