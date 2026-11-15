@@ -154,7 +154,8 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// ux38Row is one archived thread in the pill's list.
+// ux38Row is one archived thread in the pill's list: a click opens it;
+// on hover, Unarchive brings it back and Delete deletes it (ux56).
 func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	title := sbTitle(t)
@@ -163,7 +164,7 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	if hov || r.FocusVisible() {
 		r.Background(p.Muted)
 	}
-	back := false
+	back, del := false, false
 	r.Children(func() {
 		ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
 		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
@@ -176,10 +177,16 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 		})
 		back = w.Clicked()
+		// ux56: Delete beside Unarchive, as T3Code's archive deletes its
+		// threads: the sidebar's two-click delete, with Undo.
+		if hov || a.armedDelete == id {
+			del = a.deleteButton(c, p, id)
+		}
 	})
 	switch {
 	case back:
 		a.ux38Unarchive(id)
+	case del:
 	case r.Clicked():
 		ux38Shelf.open = false
 		a.navigate(id)
