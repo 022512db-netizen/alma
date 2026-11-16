@@ -503,21 +503,35 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 			f.build(i)
 		}
 		// The row holding the focus stays out of view as well, with the
-		// text being edited in it; and the header of the section at the
-		// top is built where the others are.
-		focus, ok := s.focusedRow(e, n)
-		if ok && (focus < first || focus >= last) {
-			f.build(focus)
+		// text being edited in it; so does the row a drag choosing rows
+		// began on, which holds the press as the list scrolls it away; and
+		// the rows holding the ends of a text selection in the list, which
+		// a Shift-click or Copy needs after they scrolled away. The header
+		// of the section at the top is built where the others are.
+		var kept [5]int
+		nk := 0
+		keep := func(i int) {
+			if i < 0 || i >= n || i >= first && i < last || slices.Contains(kept[:nk], i) {
+				return
+			}
+			kept[nk], nk = i, nk+1
+			f.build(i)
 		}
-		// So does the row a drag choosing rows began on, which holds the
-		// press as the list scrolls it away.
-		if d := &s.dragSel; d.on && d.from < n && (d.from < first || d.from >= last) && (!ok || d.from != focus) {
-			f.build(d.from)
+		if focus, ok := s.focusedRow(e, n); ok {
+			keep(focus)
+		}
+		if d := &s.dragSel; d.on {
+			keep(d.from)
+		}
+		if sel := &e.c.rt.selection; sel.scope != 0 {
+			for _, id := range [2]uint64{sel.anchor.id, sel.caret.id} {
+				if i, ok := s.rowHolding(e, n, id); ok {
+					keep(i)
+				}
+			}
 		}
 		if s.Header != nil && n > 0 {
-			if h := s.headerAbove(a, n); h >= 0 && (h < first || h >= last) && (!ok || h != focus) {
-				f.build(h)
-			}
+			keep(s.headerAbove(a, n))
 		}
 	})
 	owner.onValueInput(listInput)
@@ -1275,11 +1289,17 @@ func (f *listFrame) typed(text string) int {
 // focusedRow returns the row holding the keyboard focus in the last
 // frame, where it is now.
 func (s *ListState) focusedRow(e *node, n int) (int, bool) {
+	return s.rowHolding(e, n, e.c.rt.focused)
+}
+
+// rowHolding returns the row holding element id in the last frame, where
+// it is now.
+func (s *ListState) rowHolding(e *node, n int, id uint64) (int, bool) {
 	rt := e.c.rt
-	if rt.focused == 0 || len(s.rows) == 0 {
+	if id == 0 || len(s.rows) == 0 {
 		return 0, false
 	}
-	for st := rt.states[rt.focused]; st != nil && st.id != e.id && st.parent != 0; st = rt.states[st.parent] {
+	for st := rt.states[id]; st != nil && st.id != e.id && st.parent != 0; st = rt.states[st.parent] {
 		if st.parent != e.id {
 			continue
 		}

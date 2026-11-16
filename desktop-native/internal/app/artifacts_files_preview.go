@@ -375,7 +375,7 @@ func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 
 func (a *App) artMarkdownView(c *ui.Context, p *theme.Palette, s *artState) {
 	o := a.artMdOptions(p, s)
-	sc := ui.Scroll(c.Key("art-pv-md")).Grow(1).FillWidth().MinHeight(0)
+	sc := ui.Scroll(c.Key("art-pv-md")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&s.files.mdScroll)
 	a.tkQuoteArea("md", sc.Bounds(), 0) // the quote popup (tk_quote.go)
 	sc.Children(func() {
 		ui.Column(c).FillWidth().Padding(13).Children(func() {

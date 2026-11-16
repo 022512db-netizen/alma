@@ -355,6 +355,10 @@ type SelectedText struct {
 	// selection holds.
 	Text       string
 	Start, End int
+	// All is set when the selection is the container's Select All, not
+	// moved since: one that builds only some of its content, as a List
+	// does its rows in view, copies all of it.
+	All bool
 }
 
 // SelectedTexts returns the parts of the paragraphs that the selection of

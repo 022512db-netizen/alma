@@ -365,15 +365,27 @@ func TestE2EC1ArtFiles(t *testing.T) {
 		}
 		tt.ClickAt(r.X, r.Y+r.H/2)
 		e.idle(100 * time.Millisecond)
-		for i := 0; i < 40 && !tt.HasText("export const v300 = 900;"); i++ {
+		// Until line 300 shows, not only built below the fold.
+		shown := func() (ui.Rect, bool) {
+			r2, ok := tt.Find("export const v300 = 900;")
+			return r2, ok && r2.H > 0 && r2.Y+r2.H < 700
+		}
+		for i := 0; i < 120; i++ {
+			if _, ok := shown(); ok {
+				break
+			}
 			tt.Scroll(r.X+40, r.Y+40, 0, 200)
 			e.idle(30 * time.Millisecond)
 		}
-		r2, ok := tt.Find("export const v300 = 900;")
+		r2, ok := shown()
 		if !ok {
 			t.Fatalf("wrap %v: did not reach line 300", wrap)
 		}
-		tt.ClickAtWith(ui.Shift, r2.X+r2.W, r2.Y+r2.H/2)
+		ex, ey := r2.X+r2.W, r2.Y+r2.H/2
+		if wrap { // the paragraph spans the row; its last line's end
+			ex, ey = r2.X+r2.W-20, r2.Y+r2.H-4
+		}
+		tt.ClickAtWith(ui.Shift, ex, ey)
 		e.idle(100 * time.Millisecond)
 		tt.Key(ui.Cmd, ui.KeyC)
 		e.idle(50 * time.Millisecond)

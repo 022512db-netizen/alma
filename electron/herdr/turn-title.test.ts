@@ -38,6 +38,12 @@ describe('cleanTitle', () => {
         expect(cleanTitle('行乐<br>')).toBe('行乐');
         expect(cleanTitle('<br>')).toBeNull();
     });
+    it('unwraps only a quote pair around the whole title', () => {
+        expect(cleanTitle('“修复通知标题”')).toBe('修复通知标题');
+        expect(cleanTitle('"Open in" menu ignores Finder')).toBe('"Open in" menu ignores Finder');
+        expect(cleanTitle('Rename "foo" to "bar"')).toBe('Rename "foo" to "bar"');
+        expect(cleanTitle("Explain `vp check`")).toBe('Explain `vp check`');
+    });
 });
 
 describe('grounded', () => {

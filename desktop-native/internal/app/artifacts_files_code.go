@@ -340,6 +340,7 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	if st.wrap {
 		if goTo {
+			st.wrapRow = 0 // the search's line, not where the file was left
 			st.wrapList.ScrollTo(st.flashLine-1, ui.Center)
 		}
 		a.artCodeWrapped(c, p, s, lines, bg, numFg, gutter)
@@ -382,6 +383,10 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 func (a *App) artCodeWrapped(c *ui.Context, p *theme.Palette, s *artState, lines [][]ui.Span, bg, numFg ui.Color, gutter float32) {
 	st := &s.files
 	n := len(lines)
+	if st.wrapRow > 0 && n > 0 {
+		st.wrapList.ScrollTo(min(st.wrapRow-1, n-1), ui.Start)
+		st.wrapRow = 0
+	}
 	wrap := ui.List(c.Key("art-code-wrap"), &st.wrapList, n, func(i int) {
 		lc := c.Key(i)
 		ui.Row(lc).FillWidth().AlignItems(ui.Start).Children(func() {
@@ -392,4 +397,5 @@ func (a *App) artCodeWrapped(c *ui.Context, p *theme.Palette, s *artState, lines
 		})
 	}).Grow(1).FillWidth().MinHeight(0).Background(bg).Selectable() // one selection across lines (tk_quote.go)
 	a.tkQuoteArea("code", wrap.Bounds(), wrap.ID())
+	a.c1ArtCodeBody(wrap, &st.view) // Copy takes whole lines, those scrolled away too
 }

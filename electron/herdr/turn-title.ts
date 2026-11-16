@@ -11,6 +11,7 @@
  */
 
 import type { HerdrChatItem } from './transcript';
+import { unquoteTitle } from '../title-quotes';
 
 /** Turns the text of one turn into a short title, or null when it can't. */
 export type TurnSummarizer = (turn: string) => Promise<string | null>;
@@ -64,10 +65,12 @@ export function cleanTitle(raw: string | null | undefined): string | null {
     const t = line
         .replace(/<\/?[a-z][^>]*>/gi, ' ')
         .replace(/^(title|标题)\s*[:：]\s*/i, '')
-        .replace(/^["'“”‘’「」`*#\s]+|["'“”‘’「」`*\s.。]+$/g, '')
+        .replace(/^[*#\s]+|[*\s.。]+$/g, '')
         .trim();
-    if (!t || t.length > 80) return null;
-    return t;
+    // Quotes go only as a pair around the whole title: `"Open in" menu` keeps its term.
+    const u = unquoteTitle(t).replace(/[.。]+$/, '').trim();
+    if (!u || u.length > 80) return null;
+    return u;
 }
 
 /**

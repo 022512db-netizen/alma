@@ -225,6 +225,9 @@ func (a *App) c1ArtCopyText(v *artFileView, parts []ui.SelectedText) string {
 	if len(parts) == 0 || v.content == nil {
 		return join()
 	}
+	if parts[0].All { // Select All: the rows the wrapped list did not build too
+		return v.content.Content
+	}
 	f, l := parts[0], parts[len(parts)-1]
 	lf, ok1 := a.tk.qLines[f.ID]
 	ll, ok2 := a.tk.qLines[l.ID]

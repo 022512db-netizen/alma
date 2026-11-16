@@ -66,6 +66,12 @@ type artFilesState struct {
 
 	codeScroll ui.ScrollState
 	wrapList   ui.ListState
+	mdScroll   ui.ScrollState
+	// places is where each file was scrolled when another one opened, so
+	// coming back finds it there (after T3Code's file tabs); wrapRow is a
+	// wrapped view's row still to scroll to once its lines are in (+1).
+	places  map[string]artPlace
+	wrapRow int
 
 	// gotoPath and gotoLine are where project search (ux18_search.go)
 	// opens the file: the view scrolls there once it has loaded, and the
@@ -215,6 +221,7 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	v.seq++
 	seq := v.seq
 	if v.path != path {
+		artSwapPlace(st, v.path, path)
 		*v = artFileView{seq: seq}
 	}
 	v.path = path
@@ -420,4 +427,32 @@ func (a *App) artExplorerHandle(c *ui.Context, p *theme.Palette, s *artState) {
 func (a *App) artSetExplorerCollapsed(s *artState, v bool) {
 	s.explorerCollapsed = v
 	artPrefSet("alma:explorer-collapsed", v)
+}
+
+// artPlace is a file's scroll position in the preview.
+type artPlace struct {
+	codeX, codeY, mdY float32
+	wrapRow           int
+}
+
+// artSwapPlace keeps from's scroll position and puts to's back: where it
+// was left, or the top for a file not seen yet.
+func artSwapPlace(st *artFilesState, from, to string) {
+	if st.places == nil {
+		st.places = map[string]artPlace{}
+	}
+	if from != "" {
+		pl := artPlace{codeX: st.codeScroll.X, codeY: st.codeScroll.Y, mdY: st.mdScroll.Y}
+		if st.wrap {
+			pl.wrapRow, _ = st.wrapList.Visible()
+		}
+		st.places[from] = pl
+	}
+	pl := st.places[to]
+	st.codeScroll.X, st.codeScroll.Y, st.mdScroll.Y = pl.codeX, pl.codeY, pl.mdY
+	st.wrapRow = 0
+	if st.wrap {
+		st.wrapList.ScrollTo(0, ui.Start)
+		st.wrapRow = pl.wrapRow + 1
+	}
 }

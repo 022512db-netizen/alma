@@ -2,6 +2,7 @@ package ui
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ type textSelection struct {
 	dragging      bool
 	desiredX      float32
 	hasDesired    bool
+	// all is set by Select All until the selection moves: the container's
+	// whole content, as SelectedText.All tells its CopyData.
+	all bool
 }
 
 // prepareSelectable waits until inline children have finished their text,
@@ -101,6 +105,25 @@ func (rt *engine) collectSelectable(e *node, hidden bool) {
 	hidden = hidden || e.flags&(flagInvisible|flagInert) != 0 || e.hidden || e.ignoreInput
 	if !hidden && e.kind == kindText && !e.isInline() && e.st.flags&flagDisabled == 0 && e.flags&flagSelectable != 0 {
 		rt.texts = append(rt.texts, e.st)
+	}
+	if e.list != nil {
+		// A list's rows in their order, not the order they were built in:
+		// a row kept for the focus or a selection comes after those in view.
+		var rows []*node
+		for ch := e.first; ch != nil; ch = ch.next {
+			if ch.listRow {
+				rows = append(rows, ch)
+			}
+		}
+		slices.SortStableFunc(rows, func(a, b *node) int { return a.rowIndex - b.rowIndex })
+		next := 0
+		for ch := e.first; ch != nil; ch = ch.next {
+			if ch.listRow { // each row's place takes the next row in order
+				ch, next = rows[next], next+1
+			}
+			rt.collectSelectable(ch, hidden)
+		}
+		return
 	}
 	for ch := e.first; ch != nil; ch = ch.next {
 		rt.collectSelectable(ch, hidden)
@@ -301,7 +324,7 @@ func (rt *engine) pressTextSelection(s *state, x, y float32, mods Modifiers, cli
 	if t.scope != scope || mods&Shift == 0 || rt.textPointIndex(t.anchor) < 0 {
 		*t = textSelection{scope: scope, anchor: p, caret: p}
 	}
-	t.caret, t.unit, t.dragging, t.hasDesired = p, min(clicks, 3), true, false
+	t.caret, t.unit, t.dragging, t.hasDesired, t.all = p, min(clicks, 3), true, false, false
 	if t.unit > 1 {
 		a, b := textUnit(rt.states[p.id], p.at, t.unit)
 		t.anchor, t.caret = textPoint{p.id, a}, textPoint{p.id, b}
@@ -324,6 +347,7 @@ func (rt *engine) moveTextSelection(x, y float32) {
 	if p.id == 0 {
 		return
 	}
+	t.all = false
 	if t.unit > 1 {
 		a, b := textUnit(rt.states[p.id], p.at, t.unit)
 		if rt.compareTextPoints(p, t.start[0]) < 0 {
@@ -358,7 +382,7 @@ func (rt *engine) textSelectionCommand(s *state, name string) bool {
 			}
 		}
 		if first != nil {
-			rt.selection = textSelection{scope: s.textScope, anchor: textPoint{first.id, 0}, caret: textPoint{last.id, last.editor.buf.n}}
+			rt.selection = textSelection{scope: s.textScope, anchor: textPoint{first.id, 0}, caret: textPoint{last.id, last.editor.buf.n}, all: true}
 		}
 	case "copy":
 		a, b, selected := rt.textSelectionBounds()
@@ -416,7 +440,7 @@ func (rt *engine) selectedTexts(scope uint64) []SelectedText {
 		if i == last {
 			to = min(b.at, to)
 		}
-		parts = append(parts, SelectedText{ID: p.id, Text: p.editor.source, Start: from, End: to})
+		parts = append(parts, SelectedText{ID: p.id, Text: p.editor.source, Start: from, End: to, All: rt.selection.all})
 	}
 	return parts
 }
@@ -449,6 +473,7 @@ func (rt *engine) textSelectionKey(s *state, k keyEvent) bool {
 		p := textPoint{s.id, s.editor.caret}
 		*t = textSelection{scope: s.textScope, anchor: p, caret: p}
 	}
+	defer func(was textPoint) { t.all = t.all && t.caret == was }(t.caret) // moved: no longer all
 	s = rt.states[t.caret.id]
 	ed, at := s.editor, t.caret.at
 	mods := k.mods &^ Shift
