@@ -270,9 +270,11 @@ struct PendingPrompt: Equatable, Sendable {
     /// such as trusting a new folder): theirs are made up, so they go by
     /// the cursor and Enter, and the numbers aren't shown.
     var bare = false
+    /// The keys under the dialog say Esc dismisses it.
+    var cancel = false
 
     static func == (a: Self, b: Self) -> Bool {
-        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare
+        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare && a.cancel == b.cancel
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -530,6 +532,7 @@ struct PendingPrompt: Equatable, Sendable {
         }
         if !para.isEmpty { detail.append(para) }
         if let title = detail.first { prompt.context = Context(title: title, detail: Array(detail.dropFirst())) }
+        prompt.cancel = raw[h].trimmingCharacters(in: frame).range(of: #"\besc(ape)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         return prompt
     }
 

@@ -1233,6 +1233,20 @@ private struct AgentPromptBanner: View {
                         .contentTransition(.interpolate)
                 }
                 Spacer(minLength: 0)
+                if let prompt, prompt.cancel {
+                    Button { dismiss(prompt) } label: {
+                        Image(systemName: "xmark")
+                            .font(.footnote.weight(.semibold))
+                            .frame(width: 30, height: 30)
+                            .background(Theme.Text.primary.opacity(0.08), in: Circle())
+                    }
+                    .buttonStyle(.pressable)
+                    .foregroundStyle(Theme.Text.secondary)
+                    // Esc on a hardware keyboard, unless a choice is being typed.
+                    .keyboardShortcut(editing == nil ? KeyboardShortcut.cancelAction : nil)
+                    .accessibilityLabel("Cancel")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                }
                 Button { showScreen = true } label: {
                     Image(systemName: "rectangle.and.text.magnifyingglass")
                         .font(.footnote.weight(.semibold))
@@ -1451,6 +1465,22 @@ private struct AgentPromptBanner: View {
                     Haptics.notify(.error)
                     onNotSent(error.localizedDescription)
                 }
+            }
+        }
+    }
+
+    /// Esc, as the dialog's key hints offer: it goes at once, and comes back
+    /// saying why if the key doesn't reach the Mac.
+    private func dismiss(_ seen: PendingPrompt) {
+        Haptics.selection()
+        onAnswer(seen)
+        Task {
+            guard await confirm(seen) != nil else { return onNotSent(nil) }
+            do {
+                try await agents.sendKeys(pane, ["esc"])
+            } catch {
+                Haptics.notify(.error)
+                onNotSent(error.localizedDescription)
             }
         }
     }

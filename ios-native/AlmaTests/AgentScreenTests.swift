@@ -56,6 +56,7 @@ final class PendingPromptTests: XCTestCase {
         """
         let p = try XCTUnwrap(PendingPrompt.parse(screen))
         XCTAssertTrue(p.bare)
+        XCTAssertTrue(p.cancel)
         XCTAssertEqual(p.question, "Accessing workspace:")
         XCTAssertEqual(p.options.map(\.label), ["No, exit", "Yes, I trust this folder"])
         XCTAssertEqual(p.cursor, 0)
