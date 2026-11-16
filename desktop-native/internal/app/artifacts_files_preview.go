@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -443,7 +444,7 @@ func (a *App) artMdCodeBlock(c *ui.Context, b *markdown.CodeBlockView, s *artSta
 				icon = artFICheck
 			}
 			if o.build(c.Key("cp"), p, icon, i18n.T("common.copy", "Copy")).Clicked() && !b.Open {
-				c.WriteClipboard(code)
+				c.WriteClipboard(strings.TrimSuffix(code, "\n"))
 				a.copiedAt[key] = c.Now()
 				c.After(2 * time.Second)
 			}

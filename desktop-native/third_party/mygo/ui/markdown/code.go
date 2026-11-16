@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -133,7 +134,7 @@ func (b *CodeBlockView) CopyButton(c *ui.Context) ui.Element {
 		ui.Text(c, label).FontSize(th.em(0.8)).TextColor(th.Muted)
 	})
 	if btn.Clicked() {
-		c.WriteClipboard(b.Code())
+		c.WriteClipboard(strings.TrimSuffix(b.Code(), "\n"))
 		cs.copiedAt = c.Now()
 		c.After(2 * time.Second)
 	}

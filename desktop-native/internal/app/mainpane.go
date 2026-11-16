@@ -596,7 +596,7 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 			}
 			btn := ghostIcon{w: 19.5, radius: radiusXs, icon: 11.4, fg: p.MutedForeground}.build(c, p, icon, "Copy code")
 			if btn.Clicked() && !b.Open {
-				c.WriteClipboard(b.Code())
+				c.WriteClipboard(strings.TrimSuffix(b.Code(), "\n"))
 				a.copiedAt[key] = c.Now()
 				c.After(2 * time.Second)
 			}

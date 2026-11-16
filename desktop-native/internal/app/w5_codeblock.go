@@ -14,6 +14,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -110,7 +111,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		wrap.Children(func() {
 			btn := g.build(c, p, icon, label)
 			if btn.Clicked() && !b.Open {
-				c.WriteClipboard(b.Code())
+				c.WriteClipboard(strings.TrimSuffix(b.Code(), "\n"))
 				a.copiedAt[key] = c.Now()
 				c.After(2 * time.Second)
 			}

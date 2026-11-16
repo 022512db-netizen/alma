@@ -78,7 +78,8 @@ func mdCopied(c *ui.Context, st *msgMdBlock) bool {
 }
 
 func mdCopy(c *ui.Context, st *msgMdBlock, code string) {
-	c.WriteClipboard(code)
+	// the fence's last newline stays behind: a pasted command waits for Return
+	c.WriteClipboard(strings.TrimSuffix(code, "\n"))
 	st.copiedAt = c.Now()
 	c.After(2 * time.Second)
 }
