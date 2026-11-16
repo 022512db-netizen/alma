@@ -2,6 +2,7 @@
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { cronNextRunAt } from './services/cronNextRun';
 import './ws-proxy-patch';
+import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { resolveReasoningEffort } from './effective-reasoning-effort';
@@ -21170,7 +21171,7 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             });
             console.log(`[TitleGen] generateText returned:`, JSON.stringify({ text: result.text, finishReason: result.finishReason }));
 
-            const title = result.text.trim().replace(/^["']|["']$/g, ''); // Remove any surrounding quotes
+            const title = unquoteTitle(result.text); // quotes around the whole title only
             const duration = ((performance.now() - startTime) / 1000).toFixed(2);
             console.log(`[TitleGen] Title generation completed in ${duration}s`);
             console.log(`[TitleGen] Generated title: "${title}"`);
