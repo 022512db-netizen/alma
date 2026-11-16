@@ -74,6 +74,9 @@ type hdcPaneSt struct {
 	d2PinMaxY float32
 	d2Pinned  bool
 	m2Sig     m2HdcSig // m2: the items' sig when last pinned (m2_hdc_pin.go)
+	// hdc_turnjump.go: where each message you sent was on screen.
+	turnY     map[string]float32
+	turnIDs   []string
 	toBottom  presence
 	firstID   string
 	gen       int

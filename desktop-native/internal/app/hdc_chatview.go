@@ -232,9 +232,14 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 
 	ps.imgNow = ps.imgNow[:0]
 	ends := ux58Ends(items, showsWorking)
-	renderGroupEl := func(g []herdr.ChatItem) ui.Element {
+	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
+	inScroll := false    // the held older page is measured out of sight
+	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
 		id := g[0].ID
 		_, arrived := ps.arrivedAt[id]
+		if inScroll && g[0].Kind == herdr.KindUser {
+			defer func() { hdcTurnSeen(ps, id, el) }()
+		}
 		return hdcRise(c, "g-"+id, 10, 320*time.Millisecond, arrived, func() {
 			col := ui.Column(c).FillWidth().Gap(13)
 			hov := col.Hovered()
@@ -270,6 +275,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			}
 			hdcOlderMeasure(c, ps, held, renderGroup, st.HasOlder)
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
+				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
 				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), 39, 19.5, 19.5).LineHeight(1.4).Children(func() {
 					if st.HasOlder || hold > 0 || cut > 0 {

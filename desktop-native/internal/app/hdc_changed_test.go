@@ -30,3 +30,23 @@ func TestHdcChanges(t *testing.T) {
 		t.Errorf("rel outside %q", got)
 	}
 }
+
+func TestHdcTurnTarget(t *testing.T) {
+	// The view's top at 100 on screen, scrolled to 500; turns at 50, 300, 700 on screen.
+	ys := []float32{50, 300, 700}
+	if to, end, ok := hdcTurnTarget(ys, 100, 500, 10, -1); !ok || end || to != 440 {
+		t.Errorf("up = %v %v %v; want 440", to, end, ok)
+	}
+	if to, end, ok := hdcTurnTarget(ys, 100, 500, 10, 1); !ok || end || to != 690 {
+		t.Errorf("down = %v %v %v; want 690", to, end, ok)
+	}
+	if _, end, ok := hdcTurnTarget(ys[:1], 100, 500, 10, 1); !ok || !end {
+		t.Errorf("down past the last should go to the end")
+	}
+	if to, _, ok := hdcTurnTarget(nil, 100, 500, 10, -1); !ok || to != 0 {
+		t.Errorf("up with no turn above should go to the top")
+	}
+	if _, _, ok := hdcTurnTarget(nil, 100, 0, 10, -1); ok {
+		t.Errorf("up at the top should do nothing")
+	}
+}
