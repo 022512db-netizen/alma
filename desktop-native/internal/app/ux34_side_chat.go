@@ -122,7 +122,7 @@ func (a *App) ux34Open(parentID, prompt string) {
 		a.update(func() {
 			delete(ux34Busy, parentID)
 			if err != nil {
-				a.showError(err.Error())
+				a.pushToast(toastError, i18n.T("chat.sideChat.failed", "Couldn't open the side chat"), err.Error())
 				return
 			}
 			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages)}

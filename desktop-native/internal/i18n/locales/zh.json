@@ -243,7 +243,9 @@
             "command": "命令（如 pnpm dev）",
             "saveRun": "保存并运行"
         },
+        "branchFailed": "无法创建分支",
         "sideChat": {
+            "failed": "无法打开侧边对话",
             "label": "旁聊",
             "title": "旁聊 · {{title}}",
             "bringBack": "带回",

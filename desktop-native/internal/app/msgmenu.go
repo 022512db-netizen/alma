@@ -318,7 +318,7 @@ func (a *App) branchFrom(threadID, messageID string) {
 		a.update(func() {
 			a.msgBranching = false
 			if err != nil {
-				a.showError(err.Error())
+				a.pushToast(toastError, i18n.T("chat.branchFailed", "Couldn't create the branch"), err.Error())
 				return
 			}
 			a.msgFlash, a.msgFlashUntil = "branch", time.Now().Add(msgFlash)

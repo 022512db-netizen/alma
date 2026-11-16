@@ -53,7 +53,7 @@ type ux25ThumbKey struct{}
 // files its thumbnails don't already show, or nothing when they show all.
 func ux25QueueLabel(m *cmpQueued) string {
 	if m.content != "" {
-		return m.content
+		return n3aReMention.ReplaceAllString(m.content, "@$1") // a reference shows by name
 	}
 	n := 0
 	for _, at := range m.atts {

@@ -243,7 +243,9 @@
             "command": "Command (e.g. pnpm dev)",
             "saveRun": "Save and Run"
         },
+        "branchFailed": "Couldn't create the branch",
         "sideChat": {
+            "failed": "Couldn't open the side chat",
             "label": "Side chat",
             "title": "Side chat · {{title}}",
             "bringBack": "Bring back",

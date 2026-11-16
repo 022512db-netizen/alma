@@ -99,6 +99,11 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 					switch {
 					case k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0:
 						a.cmpCommitEdit(key, m.id, k.Text())
+						// ⌘↩ steers the edited message into the running
+						// response, as the row's Steer does (after T3Code).
+						if k.Mods&ui.Cmd != 0 && generating {
+							a.cmpSteer(key, m.id)
+						}
 						return true
 					case k.Key == ui.KeyEscape:
 						a.cmp.editID, a.cmp.editText = "", ""

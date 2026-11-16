@@ -173,6 +173,7 @@ func (a *App) stashListKey(k ui.TextKey, key string) bool {
 }
 
 func stashSnippetOf(s string) string {
+	s = n3aReMention.ReplaceAllString(s, "@$1") // a reference shows by name (after T3Code)
 	s = strings.Join(strings.Fields(s), " ")
 	if cut, ok := clipChars(s, stashSnippet); ok { // ux21_clip.go
 		return cut + "…"

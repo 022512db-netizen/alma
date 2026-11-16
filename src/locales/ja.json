@@ -243,7 +243,9 @@
             "command": "コマンド（例：pnpm dev）",
             "saveRun": "保存して実行"
         },
+        "branchFailed": "ブランチを作成できませんでした",
         "sideChat": {
+            "failed": "サイドチャットを開けませんでした",
             "label": "サイドチャット",
             "title": "サイドチャット · {{title}}",
             "bringBack": "持ち帰る",

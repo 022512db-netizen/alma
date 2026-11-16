@@ -73,3 +73,14 @@ func TestStashSnippet(t *testing.T) {
 		t.Fatalf("%d runes", len([]rune(got)))
 	}
 }
+
+// A stashed or queued message shows a reference by its name, not its link.
+func TestStashQueueMentionByName(t *testing.T) {
+	s := "see @[Fix the login](alma://thread/t9) and @[note](alma://thread/t1/message/m2) please"
+	if got := stashSnippetOf(s); got != "see @Fix the login and @note please" {
+		t.Fatalf("stash %q", got)
+	}
+	if got := ux25QueueLabel(&cmpQueued{content: s}); got != "see @Fix the login and @note please" {
+		t.Fatalf("queue %q", got)
+	}
+}
