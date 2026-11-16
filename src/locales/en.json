@@ -5551,6 +5551,9 @@
                 "stopped": "stopped"
             },
             "fileGone": "That file isn't there anymore",
+            "changedFiles": "Changed files",
+            "openInEditor": "Open in editor",
+            "moreFiles": "{{count}} more",
             "find": "Find in chat",
             "toBottom": "Scroll to bottom"
         },

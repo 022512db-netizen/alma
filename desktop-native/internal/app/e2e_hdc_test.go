@@ -25,6 +25,9 @@ import (
 // hdcFakeSubagent, when set, is what /api/herdr/subagent answers.
 var hdcFakeSubagent any
 
+// hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
+var hdcE2EFixture func(*hdcFixture)
+
 type hdcFixture struct {
 	Snapshot struct {
 		Panes []struct {
@@ -216,6 +219,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	fx := hdcLoadFixture(t)
+	if hdcE2EFixture != nil {
+		hdcE2EFixture(fx)
+	}
 	srv := hdcFakeHerdr(t, fx, hdcFakeSidebar(t))
 	b := herdr.NewChatBackend("local", srv.URL)
 	e := &hdcE2E{cur: "p1"}

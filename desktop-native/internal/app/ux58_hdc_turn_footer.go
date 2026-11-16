@@ -23,9 +23,10 @@ import (
 
 // ux58End is a finished turn, at its last reply.
 type ux58End struct {
-	text   string        // the turn's replies, in order
-	worked time.Duration // from the message that started it to its last item
-	at     time.Time     // the last reply's time
+	text   string           // the turn's replies, in order
+	worked time.Duration    // from the message that started it to its last item
+	at     time.Time        // the last reply's time
+	files  []hdcChangedFile // what the turn changed (hdc_changed.go)
 }
 
 // ux58Ends maps the last reply of each finished turn to the turn. The turn
@@ -36,15 +37,16 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 	var texts []string
 	lastID := ""
 	var lastAt time.Time
+	var chg hdcChanges
 	flush := func() {
 		if lastID != "" {
-			e := ux58End{text: strings.Join(texts, "\n\n"), at: lastAt}
+			e := ux58End{text: strings.Join(texts, "\n\n"), at: lastAt, files: chg.files}
 			if !start.IsZero() && last.After(start) {
 				e.worked = last.Sub(start)
 			}
 			ends[lastID] = e
 		}
-		texts, lastID = nil, ""
+		texts, lastID, chg = nil, "", hdcChanges{}
 	}
 	for i := range items {
 		it := &items[i]
@@ -55,6 +57,9 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 		}
 		if !it.Time.IsZero() {
 			last = it.Time
+		}
+		if it.Kind == herdr.KindTool {
+			chg.add(it.Tool)
 		}
 		if it.Kind == herdr.KindAssistant && strings.TrimSpace(it.Text) != "" {
 			texts = append(texts, it.Text)

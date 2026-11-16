@@ -245,7 +245,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
 				}
 				if e, ok := ends[id]; ok {
-					a.ux58Footer(c, p, id, e, hov) // ux58_hdc_turn_footer.go
+					a.hdcChangedCard(c, p, ps, id, e.files) // hdc_changed.go
+					a.ux58Footer(c, p, id, e, hov)          // ux58_hdc_turn_footer.go
 				}
 				if anchored != nil {
 					for _, it := range g {

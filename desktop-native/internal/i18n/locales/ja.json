@@ -5437,6 +5437,9 @@
                 "stopped": "停止"
             },
             "fileGone": "このファイルはもうありません",
+            "changedFiles": "変更されたファイル",
+            "openInEditor": "エディタで開く",
+            "moreFiles": "他 {{count}} 件",
             "find": "チャット内を検索",
             "toBottom": "一番下へ"
         },
