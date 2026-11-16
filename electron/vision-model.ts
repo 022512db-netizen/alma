@@ -140,7 +140,7 @@ export interface VisionPreprocessOpts {
 }
 
 /**
- * If the main model lacks vision and a vision model is configured, replace image
+ * If the main model is known not to see images and a vision model is configured, replace image
  * file parts in user messages with text descriptions produced by the vision
  * model. Returns the (possibly) transformed message array.
  *
@@ -159,15 +159,15 @@ export async function preprocessImagesWithVisionModel(messages: ModelMessage[], 
         autoCapabilities: opts.mainAutoCapabilities && Object.keys(opts.mainAutoCapabilities).length > 0 ? opts.mainAutoCapabilities : undefined,
         forApiResponse: false,
     });
-    if (mainCaps.vision === true) return messages;
+    // Fail open: only a model KNOWN not to see (vision === false) has its images
+    // described by the vision model. One merely not confirmed to see gets the
+    // images themselves (most such models do — visionImagePolicy.ts); if it
+    // refuses them, the IMAGE_INPUT_REJECTED retry comes back here with
+    // vision: false and the vision model takes over.
+    if (mainCaps.vision !== false) return messages;
 
     const visionModelString = getConfiguredVisionModel();
-    // Nothing to describe them with: a model merely not confirmed to see gets
-    // the images themselves (most such models do see — visionImagePolicy.ts);
-    // one that refuses them takes the IMAGE_INPUT_REJECTED retry, which comes
-    // back here with vision: false.
     if (!visionModelString || (opts.mainModelString && visionModelString === opts.mainModelString)) {
-        if (mainCaps.vision === undefined) return messages;
         return replaceImagesWithUnsupportedNotice(messages, opts.mainModelId, mainCaps.vision);
     }
 

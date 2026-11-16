@@ -1190,7 +1190,7 @@
         },
         "visionModel": {
             "title": "Vision Model",
-            "description": "Off by default — images are sent straight to your main model, which is assumed to support vision. When on, if the main model can't read images they are first described by the selected vision model and the resulting text is passed to the main model.",
+            "description": "Off by default — images go to your main model. When set, it describes images for models known not to see them, or that just rejected one.",
             "selectModel": "Select a vision model",
             "disable": "Disable (don't use a vision model)"
         },

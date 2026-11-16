@@ -512,13 +512,14 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = {
  * Gemini alike, because DEFAULT_CAPABILITIES leaves `vision` undefined and the
  * gate reads undefined as "cannot see".
  *
- * Deliberately conservative: match only families that are vision-capable across
- * the board, and leave everything else undefined so the gate stays closed. A
- * user whose model is missing here can still turn it on with a per-model
- * capability override, which the refusal message points them to.
+ * Match only families that are vision-capable across the board and leave the
+ * rest undefined. Undefined keeps tool-result images (Read / screenshots) off,
+ * but the user's own attached images still go to the model (visionImagePolicy.ts);
+ * only an explicit `vision: false` withholds those. A user whose model is
+ * missing here can turn it on with a per-model capability override.
  */
 const VISION_MODEL_NAME_PATTERN =
-    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|\/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|\/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-(?:1\.5|2|3)|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|glm-\d(?:\.\d)?v|kimi-k2\.5|(?:^|[-_\/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3)/i;
+    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|\/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|\/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_\/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|\/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_\/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3)/i;
 
 function inferVisionFromModelId(modelId: string): boolean | undefined {
     return VISION_MODEL_NAME_PATTERN.test(modelId) ? true : undefined;
@@ -867,6 +868,21 @@ export interface GetCapabilitiesOptions {
 }
 
 /**
+ * Saved capabilities (a provider /models fetch) often carry no `vision` at all —
+ * e.g. just {streaming, functionCallingViaXml} when models.dev was unreachable
+ * at fetch time. That says nothing about images, so it must not hide what
+ * models.dev or the model name knows: fill `vision` from the lookup. A saved
+ * `vision` (true or false) is authoritative and stays.
+ */
+function savedCapsLackVision(saved: unknown): saved is ModelCapabilities {
+    return !!saved && typeof saved === 'object' && !Array.isArray(saved) && (saved as ModelCapabilities).vision === undefined;
+}
+
+function withLookedUpVision(saved: ModelCapabilities, vision: boolean | undefined): ModelCapabilities {
+    return vision === undefined ? saved : { ...saved, vision };
+}
+
+/**
  * Get capabilities for a model with optional user customizations merged in.
  * This is the unified function that should be used throughout the backend
  * to ensure user customizations are always respected.
@@ -881,7 +897,13 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
 
     // Use injected capabilities if the caller already has authoritative values; otherwise look them up.
     const resolvedAutoCapabilities =
-        injectedAuto ?? (forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType));
+        injectedAuto == null
+            ? forApiResponse
+                ? await getModelCapabilitiesForApi(modelId, providerType)
+                : await getModelCapabilities(modelId, providerType)
+            : savedCapsLackVision(injectedAuto)
+              ? withLookedUpVision(injectedAuto, (await getModelCapabilities(modelId, providerType)).vision)
+              : injectedAuto;
     const autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
 
     // If no user customizations, return auto capabilities
@@ -930,7 +952,13 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
     let autoCapabilities = applyCachedProviderCatalogCapabilities(
         providerType,
         modelId,
-        injectedAuto ?? (forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType))
+        injectedAuto == null
+            ? forApiResponse
+                ? getModelCapabilitiesForApiSync(modelId, providerType)
+                : getModelCapabilitiesSync(modelId, providerType)
+            : savedCapsLackVision(injectedAuto)
+              ? withLookedUpVision(injectedAuto, getModelCapabilitiesSync(modelId, providerType).vision)
+              : injectedAuto
     );
 
     // Apply authoritative hardcoded overrides (e.g. force imageOutput on image-gen models) on top

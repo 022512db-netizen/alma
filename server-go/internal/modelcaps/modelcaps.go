@@ -885,6 +885,22 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 		if err != nil {
 			return nil, err
 		}
+	} else if saved, ok := jsonx.AsObject(auto); ok {
+		// Saved caps with no vision (a /models fetch while models.dev was
+		// unreachable) say nothing about images: models.dev / the name answers.
+		if _, has := get(saved, "vision"); !has {
+			looked, err := c.lookup(ctx, sync, id, pt)
+			if err != nil {
+				return nil, err
+			}
+			if lo, ok := jsonx.AsObject(looked); ok {
+				if v, has := get(lo, "vision"); has {
+					out := saved.Clone()
+					out.Set("vision", v)
+					auto = out
+				}
+			}
+		}
 	}
 	auto, err := c.providerCatalog(ctx, sync, pt, id, auto)
 	if err != nil {

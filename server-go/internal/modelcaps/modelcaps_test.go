@@ -225,14 +225,44 @@ func TestStaleServedWhileRefreshing(t *testing.T) {
 }
 
 func TestVisionNameFamilies(t *testing.T) {
-	for _, id := range []string{"gpt-4o", "o3", "openai/o3-pro", "o4-mini", "grok-4", "llama-4-maverick", "glm-4.5v", "glm-5v-turbo", "kimi-k2.5", "qwen3.5-plus", "qwen3-omni-flash", "mimo-vl-7b", "ernie-4.5-vl-28b", "doubao-1.5-vision-pro", "minicpm-v-4", "mistral-medium-3.1"} {
+	for _, id := range []string{"gpt-4o", "o3", "openai/o3-pro", "o4-mini", "grok-4", "llama-4-maverick", "glm-4.5v", "glm-5v-turbo", "kimi-k2.5", "qwen3.5-plus", "qwen3-omni-flash", "mimo-vl-7b", "ernie-4.5-vl-28b", "doubao-1.5-vision-pro", "doubao-seed-1-6-250615", "glm-4.6v", "gemini-flash-latest", "minimax-vl-01", "step-1v-8k", "step-1.5v-mini", "step-r1-v-mini", "minicpm-v-4", "mistral-medium-3.1"} {
 		if !visionName.MatchString(asciiLower(id)) {
 			t.Errorf("%s: a vision family", id)
 		}
 	}
-	for _, id := range []string{"o3-mini", "o1-mini", "deepseek-chat", "glm-4.6", "kimi-k2", "qwen3-coder-plus", "minimax-m2", "evolve-7b"} {
+	for _, id := range []string{"o3-mini", "o1-mini", "deepseek-chat", "glm-4.6", "kimi-k2", "qwen3-coder-plus", "minimax-m2", "evolve-7b", "step-2-16k", "doubao-1.5-pro-32k"} {
 		if visionName.MatchString(asciiLower(id)) {
 			t.Errorf("%s: not a vision family", id)
+		}
+	}
+}
+
+// Saved caps with no vision key (a /models fetch while models.dev was down)
+// take vision from the name; a saved answer stays.
+func TestSavedCapsWithoutVisionInferFromName(t *testing.T) {
+	c := &Catalog{Fetch: func(context.Context, string, [][2]string) (any, error) { return nil, errors.New("down") }}
+	ctx := context.Background()
+	c.Ensure(ctx)
+	for _, tc := range []struct{ id, saved, want string }{
+		{"qwen3.5-plus", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCallingViaXml":true,"vision":true}`},
+		{"my-relay-model", `{"streaming":true}`, `{"streaming":true}`},
+		{"qwen3.5-plus", `{"streaming":true,"vision":false}`, `{"streaming":true,"vision":false}`},
+	} {
+		for _, sync := range []bool{false, true} {
+			saved, err := jsonx.Parse([]byte(tc.saved))
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := jsonx.NewObject()
+			opts.Set("autoCapabilities", saved)
+			opts.Set("forApiResponse", false)
+			v, err := c.withOverrides(ctx, sync, tc.id, "openai", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := jsonx.MarshalString(strip(v)); got != tc.want {
+				t.Errorf("%s sync=%v: %s, want %s", tc.id, sync, got, tc.want)
+			}
 		}
 	}
 }
