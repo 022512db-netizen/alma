@@ -61,3 +61,15 @@ func TestHerdrTypeToFocus(t *testing.T) {
 		t.Fatalf("pasted: text = %q", d.text)
 	}
 }
+
+func TestHdcQuoteInto(t *testing.T) {
+	for _, c := range []struct{ draft, sel, want string }{
+		{"", "one line", "> one line\n\n"},
+		{"", "  a\n\nb  ", "> a\n>\n> b\n\n"},
+		{"look at\n", "x y", "look at\n\n> x y\n\n"},
+	} {
+		if got := hdcQuoteInto(c.draft, c.sel); got != c.want {
+			t.Errorf("hdcQuoteInto(%q, %q) = %q, want %q", c.draft, c.sel, got, c.want)
+		}
+	}
+}

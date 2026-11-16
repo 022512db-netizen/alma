@@ -5402,6 +5402,7 @@
             "unsupportedAgent": "{{name}} のチャットをここで読むには、コンピュータの Alma をアップデートしてください。それまでは画面表示を使ってください。",
             "queued_other": "{{count}} 件待機中",
             "sentWhileWorking": "作業中に送信",
+            "quote": "引用",
             "recap": "振り返り",
             "teammateMessage": "@{{name}} からのメッセージ",
             "thinking": "思考",

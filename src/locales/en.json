@@ -5537,6 +5537,7 @@
             "queued_one": "Queued",
             "queued_other": "{{count}} queued",
             "sentWhileWorking": "Sent while working",
+            "quote": "Quote",
             "recap": "Recap",
             "teammateMessage": "Message from @{{name}}",
             "thinking": "Thinking",

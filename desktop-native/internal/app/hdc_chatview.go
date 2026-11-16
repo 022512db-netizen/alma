@@ -268,7 +268,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 
 	// pl-3 pb-3: the conversation and the composer fill the pane.
 	ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75).Children(func() {
-		ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			held, rest := groups[:hold], groups[hold:]
 			if cut > 0 {
 				held = groups[:hold+1]
@@ -335,6 +335,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			a.hdcToBottom(c, p, ps)
 			a.hdcFindBar(c, p, ps, items) // hdc_find.go
 		})
+		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).PaddingEnd(8.125).Children(func() {
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st, showScreen)

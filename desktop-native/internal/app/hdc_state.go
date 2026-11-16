@@ -19,6 +19,7 @@ import (
 
 type hdcState struct {
 	key   string
+	quote hdcQuoteSel // hdc_quote.go: the selection's Quote pill
 	store *herdr.ChatStore
 	// ux57: the stores of the panes last left, stopped, newest last. Going
 	// back to one shows its chat at once, where it was read, and catches up
