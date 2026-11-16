@@ -85,7 +85,8 @@ func TestStripImagesForNonVisionModel(t *testing.T) {
 	if out[0].Parts[1].Text != toolImageNoticeUnsupported || out[1].Parts[0].Output.Content[1].Text != toolImageNoticeUnsupported || out[1].Parts[0].Output.Content[0].Text != "shot" {
 		t.Fatalf("out = %s", marshalMsgs(t, out))
 	}
-	if out := stripImagesForNonVisionModel(msgs, nil); out[0].Parts[1].Text != toolImageNoticeUnconfirmed {
-		t.Fatal("unconfirmed notice")
+	out = stripImagesForNonVisionModel(msgs, nil)
+	if out[0].Parts[1].Type != "file" || out[1].Parts[0].Output.Content[1].Text != toolImageNoticeUnconfirmed {
+		t.Fatalf("unconfirmed: the user's image goes, the tool's gets the notice: %s", marshalMsgs(t, out))
 	}
 }

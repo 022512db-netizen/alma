@@ -173,8 +173,10 @@ func isImageType(typ, mediaType string) bool {
 }
 
 // stripImagesForNonVisionModel is visionImagePolicy.ts: only an explicit
-// vision === true lets an image block (user part or tool-result content)
-// through. Returns msgs itself when nothing was stripped.
+// vision === true lets a tool-result image through; a user's own image part
+// is withheld only from a model known not to see (vision === false), since
+// an unconfirmed model mostly does and a refusal takes the image-rejection
+// retry. Returns msgs itself when nothing was stripped.
 func stripImagesForNonVisionModel(msgs []ai.ModelMessage, vision *bool) []ai.ModelMessage {
 	if vision != nil && *vision {
 		return msgs
@@ -197,6 +199,9 @@ func stripImagesForNonVisionModel(msgs []ai.ModelMessage, vision *bool) []ai.Mod
 		}
 		switch m.Role {
 		case "user":
+			if vision == nil {
+				continue
+			}
 			var parts []ai.ModelPart
 			for j, p := range m.Parts {
 				if !isImageType(p.Type, p.MediaType) {

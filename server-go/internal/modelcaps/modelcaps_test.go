@@ -223,3 +223,16 @@ func TestStaleServedWhileRefreshing(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestVisionNameFamilies(t *testing.T) {
+	for _, id := range []string{"gpt-4o", "o3", "openai/o3-pro", "o4-mini", "grok-4", "llama-4-maverick", "glm-4.5v", "glm-5v-turbo", "kimi-k2.5", "qwen3.5-plus", "qwen3-omni-flash", "mimo-vl-7b", "ernie-4.5-vl-28b", "doubao-1.5-vision-pro", "minicpm-v-4", "mistral-medium-3.1"} {
+		if !visionName.MatchString(asciiLower(id)) {
+			t.Errorf("%s: a vision family", id)
+		}
+	}
+	for _, id := range []string{"o3-mini", "o1-mini", "deepseek-chat", "glm-4.6", "kimi-k2", "qwen3-coder-plus", "minimax-m2", "evolve-7b"} {
+		if visionName.MatchString(asciiLower(id)) {
+			t.Errorf("%s: not a vision family", id)
+		}
+	}
+}

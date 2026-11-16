@@ -49,6 +49,20 @@ describe('stripImagesForNonVisionModel', () => {
         }
     });
 
+    it('lets user images through to a model merely not confirmed to see them', () => {
+        const user: ModelMessage = {
+            role: 'user',
+            content: [
+                { type: 'text', text: 'what is this' },
+                { type: 'file', data: 'data:image/png;base64,iVBORw0KGgo=', mediaType: 'image/png' },
+            ],
+        };
+        const messages = [user, toolImageMessage(imageBlock)];
+        const out = stripImagesForNonVisionModel(messages, undefined);
+        expect(out[0]).toBe(user);
+        expect(toolOutput(out[1])[1].text).toContain('image not loaded');
+    });
+
     it('strips user image parts the vision relay left untouched', () => {
         const user: ModelMessage = {
             role: 'user',
@@ -58,7 +72,7 @@ describe('stripImagesForNonVisionModel', () => {
                 { type: 'image', image: 'data:image/png;base64,iVBORw0KGgo=' },
             ],
         };
-        const out = stripImagesForNonVisionModel([user], undefined);
+        const out = stripImagesForNonVisionModel([user], false);
         expect(userParts(out[0]).map(p => p.type)).toEqual(['text', 'text', 'text']);
     });
 

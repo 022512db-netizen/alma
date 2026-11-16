@@ -152,6 +152,8 @@ export interface TurnContext {
  */
 export interface TurnAttempt {
     sentImages: boolean;
+    /** The turn's model is not confirmed to see images (vision undefined), so any it was sent went on trust. */
+    imagesUnconfirmed?: boolean;
     messageStorageId: string | undefined;
     retryReplacementStorageId: string | null;
     activeProviderId: string | undefined;

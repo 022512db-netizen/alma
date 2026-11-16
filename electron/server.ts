@@ -1252,6 +1252,19 @@ function providerErrorText(error: unknown): string {
     return parts.join('\n');
 }
 
+/** The HTTP status a provider error carries (AI SDK APICallError, or the retry wrapper's lastError). */
+function providerStatusCode(error: unknown): number | undefined {
+    if (!error || typeof error !== 'object') return undefined;
+    const enriched = error as { statusCode?: unknown; lastError?: unknown };
+    if (typeof enriched.statusCode === 'number') return enriched.statusCode;
+    return enriched.lastError !== undefined && enriched.lastError !== error ? providerStatusCode(enriched.lastError) : undefined;
+}
+
+/** 400 / 413 / 415 / 422: the endpoint refused the request's content, not the caller or the load. */
+function isMalformedRequestStatus(status: number | undefined): boolean {
+    return status === 400 || status === 413 || status === 415 || status === 422;
+}
+
 /**
  * Check if an error is retryable (network errors, rate limits, server errors).
  */
@@ -24959,7 +24972,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 mainModelString: model,
                 // A rejected endpoint routes its user images through the relay too.
                 mainCapabilityOverrides:
-                    turnVisionInput === false && mergedModelCapabilities?.vision === true
+                    turnVisionInput === false && mergedModelCapabilities?.vision !== false
                         ? { ...(enabledModel?.capabilityOverrides ?? {}), vision: false }
                         : enabledModel?.capabilityOverrides,
                 // Plugin models have no DB row; their effective caps (plugin catalog +
@@ -24972,6 +24985,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
         // that is not confirmed to see it — see visionImagePolicy.ts.
         modelMessages = stripImagesForNonVisionModel(modelMessages, turnVisionInput);
         attempt.sentImages = messagesContainImages(modelMessages);
+        attempt.imagesUnconfirmed = turnVisionInput === undefined;
 
         console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
@@ -25862,7 +25876,11 @@ Never:
     /** IMAGE_INPUT_REJECTED when this attempt sent inline images and the provider refused them (remembered per model). */
     private imageRejectionError(model: string, attempt: TurnAttempt, error: unknown): Error | null {
         if (!attempt.sentImages || imageRejectingModels.has(model)) return null;
-        if (!isImageInputRejection(providerErrorText(error))) return null;
+        // Images sent on trust to a model no catalog vouches for: any request
+        // the endpoint calls malformed may be them, whatever its wording, and
+        // costs at most one image-free retry (visionImagePolicy.ts).
+        const malformed = attempt.imagesUnconfirmed && isMalformedRequestStatus(providerStatusCode(error));
+        if (!malformed && !isImageInputRejection(providerErrorText(error))) return null;
         imageRejectingModels.add(model);
         console.warn(`[Vision] ${model} rejected image input; retrying with images withheld for the rest of this session`);
         return new Error(IMAGE_INPUT_REJECTED);

@@ -162,12 +162,12 @@ export async function preprocessImagesWithVisionModel(messages: ModelMessage[], 
     if (mainCaps.vision === true) return messages;
 
     const visionModelString = getConfiguredVisionModel();
-    if (!visionModelString) {
-        return replaceImagesWithUnsupportedNotice(messages, opts.mainModelId, mainCaps.vision);
-    }
-
-    // No point routing through the vision model if it IS the main model.
-    if (opts.mainModelString && visionModelString === opts.mainModelString) {
+    // Nothing to describe them with: a model merely not confirmed to see gets
+    // the images themselves (most such models do see — visionImagePolicy.ts);
+    // one that refuses them takes the IMAGE_INPUT_REJECTED retry, which comes
+    // back here with vision: false.
+    if (!visionModelString || (opts.mainModelString && visionModelString === opts.mainModelString)) {
+        if (mainCaps.vision === undefined) return messages;
         return replaceImagesWithUnsupportedNotice(messages, opts.mainModelId, mainCaps.vision);
     }
 

@@ -518,7 +518,7 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = {
  * capability override, which the refusal message points them to.
  */
 const VISION_MODEL_NAME_PATTERN =
-    /(?:gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-4-vision|gpt-5|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-(?:1\.5|2|3)|llama-?3\.2-vision|pixtral|qwen[\w.-]*-?vl|internvl|llava)/i;
+    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|\/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|\/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-(?:1\.5|2|3)|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|glm-\d(?:\.\d)?v|kimi-k2\.5|(?:^|[-_\/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3)/i;
 
 function inferVisionFromModelId(modelId: string): boolean | undefined {
     return VISION_MODEL_NAME_PATTERN.test(modelId) ? true : undefined;

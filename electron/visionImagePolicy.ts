@@ -68,13 +68,23 @@ function isImageBlock(block: unknown): boolean {
  * images unconditionally, and the vision-model relay leaves user images
  * untouched when its model is unavailable. One image a text-only endpoint
  * rejects (Z.AI answers 400 code 1210) is replayed on every later turn, so the
- * thread never answers again. Fail closed, same as modelCanSeeImages: only an
- * explicit `vision === true` lets images through.
+ * thread never answers again. Tool-result images fail closed, same as
+ * modelCanSeeImages: only an explicit `vision === true` lets them through
+ * (a provider that cannot carry them inlines the base64 as text — PM-219).
+ *
+ * Images the user attached are different: they go out as standard image
+ * parts, and a model is only "unconfirmed" because no catalog knows it — most
+ * such models (custom / relay providers, new releases) do see images. Stripping
+ * them made Alma blind on exactly those models (X: @fish2lab). So they reach a
+ * model unless it is known not to see (`vision === false`); an endpoint that
+ * refuses them takes the IMAGE_INPUT_REJECTED retry, which withholds them and
+ * remembers the model.
  *
  * Returns the same array instance when nothing was stripped.
  */
 export function stripImagesForNonVisionModel(messages: ModelMessage[], visionInput: boolean | undefined): ModelMessage[] {
     if (visionInput === true) return messages;
+    const keepUserImages = visionInput === undefined;
     const notice = visionInput === false ? TOOL_IMAGE_NOTICE_UNSUPPORTED : TOOL_IMAGE_NOTICE_UNCONFIRMED;
     let stripped = 0;
 
@@ -82,6 +92,7 @@ export function stripImagesForNonVisionModel(messages: ModelMessage[], visionInp
         if (!message || !Array.isArray(message.content)) return message;
 
         if (message.role === 'user') {
+            if (keepUserImages) return message;
             let changed = false;
             const content = message.content.map(part => {
                 if (!isImageBlock(part)) return part;
