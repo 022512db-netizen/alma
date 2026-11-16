@@ -545,7 +545,10 @@ var bpgSVGCSS = func() string {
 
 // bpgHead is the documents' html tag and head.
 func bpgHead(t bpgThemeSnap) string {
-	css := t.vars
+	// The page paints the chat background itself: on Windows the web views'
+	// layer sits over whatever the window showed before its first web view
+	// (the streaming text), and a transparent page shows that through its gaps.
+	css := t.vars + "\nhtml { background: var(--background); }\n"
 	switch t.retro {
 	case "win98":
 		css += bpgWin98CSS
