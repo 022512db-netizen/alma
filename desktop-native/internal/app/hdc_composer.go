@@ -218,10 +218,13 @@ func (a *App) hdcAttachPaths(ps *hdcPaneSt, d *hdcDraft, paths []string) {
 	a.hdcAttach(ps, d, files)
 }
 
+// hdcClipFiles is the clipboard's files; tests replace it, as c3ClipRead.
+var hdcClipFiles = func() ([]string, error) { return mygo.Clipboard.ReadFiles() }
+
 // hdcPaste takes files, or an image, off the clipboard: Composer's onPaste
 // attaches clipboardData.files whenever there are any, text or not.
 func (a *App) hdcPaste(ps *hdcPaneSt, d *hdcDraft, text string) bool {
-	if files, err := mygo.Clipboard.ReadFiles(); err == nil && len(files) > 0 {
+	if files, err := hdcClipFiles(); err == nil && len(files) > 0 {
 		a.hdcAttachPaths(ps, d, files)
 		return true
 	}
@@ -370,6 +373,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if ps.focusComposer {
 		ps.focusComposer, d.focus = false, true
 	}
+	a.hdcRedirect(c, ps, d) // hdc_typefocus.go: typing in the messages goes here
 
 	col := ui.Column(c.Key("hdc-composer")).FillWidth().Gap(6.5)
 	dragging := col.FileDragOver()
