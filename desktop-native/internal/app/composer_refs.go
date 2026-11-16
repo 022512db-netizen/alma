@@ -106,6 +106,7 @@ type cmpRefState struct {
 	bannerH float32 // the unknown-type banner's height last frame
 	scroll  bool
 	p       cmpHover
+	ptr     cmpPtrGate
 }
 
 type cmpRefSig struct {
@@ -898,6 +899,7 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 		}
 	}
 	a.cmpCard(c, p, anchor, &s.p, 400, 8, func(panel ui.Element) {
+		moved := s.ptr.moved(panel)
 		panel.KeepFocus()
 		// max-h-80: the list is last frame's content, capped at 320, and
 		// the card is the sum of its parts (a popover is laid out from its
@@ -995,12 +997,10 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 						ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
 							Padding(13, 0).TextAlign(ui.Center).FillWidth()
 					}
-					if hov != s.hov {
-						if hov >= 0 {
-							s.sel = hov
-						}
-						s.hov = hov
+					if hov >= 0 && moved {
+						s.sel = hov // a pointermove only (cmpPtrGate)
 					}
+					s.hov = hov
 				})
 			})
 			if s.kind == "" && s.invalid == "" {

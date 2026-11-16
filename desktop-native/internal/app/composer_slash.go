@@ -59,6 +59,7 @@ type cmpSlashState struct {
 	sel, hov  int
 	scroll    bool
 	p         cmpHover
+	ptr       cmpPtrGate
 }
 
 func (a *App) cmpSlashS() *cmpSlashState {
@@ -361,6 +362,7 @@ func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, text *
 	}
 	a.cmpCard(c, p, anchor, &s.p, 320, 8, func(panel ui.Element) {
 		panel.KeepFocus()
+		moved := s.ptr.moved(panel)
 		ui.Column(c).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Children(func() {
 			ui.Text(c, s.header).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
 			ui.Scroll(c).MaxHeight(240).Padding(3.25).Children(func() {
@@ -375,12 +377,10 @@ func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, text *
 						hov = i
 					}
 				}
-				if hov != s.hov {
-					if hov >= 0 {
-						s.sel = hov
-					}
-					s.hov = hov
+				if hov >= 0 && moved {
+					s.sel = hov // a pointermove, not a row scrolled under a still pointer
 				}
+				s.hov = hov
 			})
 		})
 	})
@@ -430,4 +430,28 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(t), key
 	}
 	return hovered
+}
+
+// cmpPtrGate tells a pointer that moved over a picker from rows that
+// scrolled under a still one: ↓ held with the mouse resting over the list
+// scrolled a new row under it each step, and that row took the selection
+// back (cmdk selects on pointermove only).
+type cmpPtrGate struct {
+	x, y  float32
+	known bool
+}
+
+// moved reports whether the pointer is over el and has moved, in window
+// space, since the last frame it was.
+func (g *cmpPtrGate) moved(el ui.Element) bool {
+	x, y, over := el.PointerPosition()
+	if !over {
+		g.known = false
+		return false
+	}
+	b := el.Bounds()
+	x, y = x+b.X, y+b.Y
+	m := g.known && (x != g.x || y != g.y)
+	g.x, g.y, g.known = x, y, true
+	return m
 }
