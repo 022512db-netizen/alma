@@ -739,7 +739,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 
 func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
 	id := "tool:" + t.ID
-	open := ps.open[id]
+	open := hdcOpenAs(ps, id, func() bool { return !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
 	edge := p.Border.Alpha(.7)
 	if t.IsError {
 		edge = p.Destructive.Alpha(.35)
@@ -890,7 +890,8 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		return
 	}
 	id := "steps:" + items[0].ID
-	open := ps.open[id]
+	// Always opens the run as well, so each tool in it shows.
+	open := hdcOpenAs(ps, id, func() bool { return a.ux25ToolExpandMode() == "always" })
 	var running *herdr.ToolCall
 	failed := false
 	var images []herdr.ChatImage

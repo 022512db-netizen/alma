@@ -36,3 +36,27 @@ func ux25ToolDefaultOpen(mode, name string) bool {
 	}
 	return name == "Edit" || name == "Write" || name == "Bash"
 }
+
+// hdcOpenAs is ps.open[id], first set to def: a herdr agent's chat takes
+// the same setting as Alma's own (hdcToolCard, hdcSteps).
+func hdcOpenAs(ps *hdcPaneSt, id string, def func() bool) bool {
+	if v, ok := ps.open[id]; ok {
+		return v
+	}
+	v := def()
+	ps.open[id] = v
+	return v
+}
+
+// hdcToolDefaultOpen is the setting for an agent's tool: Auto opens its
+// commands and edits, as Alma's Bash, Edit and Write.
+func hdcToolDefaultOpen(mode, name string) bool {
+	switch mode {
+	case "always":
+		return true
+	case "never":
+		return false
+	}
+	k := hdcStepKind(name)
+	return k == "command" || k == "edit"
+}
