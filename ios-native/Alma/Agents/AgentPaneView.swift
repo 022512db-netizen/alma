@@ -75,7 +75,12 @@ struct AgentPaneView: View {
             .background(RailProbe(rail: $rail))
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(PaneTitle(agents: agents, pane: pane))
             .toolbar {
+                // iOS 26 draws the title and its status line itself
+                // (PaneTitle): a view of our own in the middle of the bar
+                // went blank for a quarter second as each pane was pushed.
+                if !PaneTitle.native {
                 ToolbarItem(placement: .principal) {
                     if pane.canRestart {
                         // Restarting is here too, for an agent that is idle
@@ -89,6 +94,7 @@ struct AgentPaneView: View {
                     } else {
                         title(agents, pane, menu: false)
                     }
+                }
                 }
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
@@ -312,6 +318,38 @@ extension AgentPaneView {
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
         .frame(maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 240 : 320) : 150)
+    }
+}
+
+/// The pane's name in the bar, its status and folder under it, and
+/// Restart in the menu off the name. Drawn by the bar itself on iOS 26: a
+/// title view of our own faded out and back as the page was pushed, the
+/// bar empty in between, while the bar's own title rides the push.
+private struct PaneTitle: ViewModifier {
+    let agents: AgentsModel
+    let pane: HerdrPane
+
+    static let native: Bool = {
+        if #available(iOS 26.0, *) { true } else { false }
+    }()
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), pane.canRestart {
+            content
+                .navigationSubtitle(subtitle)
+                .toolbarTitleMenu { RestartMenuItems(agents: agents, pane: pane) }
+        } else if #available(iOS 26.0, *) {
+            content.navigationSubtitle(subtitle)
+        } else {
+            content
+        }
+    }
+
+    /// The bar draws its subtitle in one colour, so the status goes as words.
+    private var subtitle: Text {
+        if !agents.connected { return Text("Reconnecting…") }
+        return Text([pane.agent == nil ? nil : pane.agentStatus.label, agents.snapshot.workspace(pane.workspaceID)?.label]
+            .compactMap { $0 }.joined(separator: " · "))
     }
 }
 
