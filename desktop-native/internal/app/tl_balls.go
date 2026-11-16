@@ -33,21 +33,43 @@ var (
 	tlDimFg = ui.Hex("#364153")
 )
 
-// tlPlaced is the window whose buttons were moved onto the balls.
-var tlPlaced *mygo.Window
+// tlPlaced is the window whose buttons were moved onto the balls, and
+// tlPlacedZoom the ui zoom they were placed at: the balls are laid out in
+// zoomed points (ui.fontSize over 13px, times the View menu's zoom), the
+// buttons' frames are window points, so a zoom change moves them again.
+var (
+	tlPlaced     *mygo.Window
+	tlPlacedZoom float32
+)
 
-// tlBalls draws the balls and, once, moves the native buttons onto them.
+// tlFrames are the buttons' frames over the balls at zoom z, in window
+// points from the content's top-left.
+func tlFrames(z float32) []mygo.TrafficLightFrame {
+	s := float64(z)
+	if s <= 0 {
+		s = 1
+	}
+	fr := make([]mygo.TrafficLightFrame, 3)
+	for i := range fr {
+		fr[i] = mygo.TrafficLightFrame{
+			X:      (tlLeft + float64(i)*(tlBall+tlGap)) * s,
+			Y:      tlTop * s,
+			Width:  tlBall * s,
+			Height: tlBall * s,
+		}
+	}
+	return fr
+}
+
+// tlBalls draws the balls and moves the native buttons onto them, again
+// whenever the window or the zoom changes.
 func (a *App) tlBalls(c *ui.Context, p *theme.Palette) {
 	if a.win == nil || a.win.IsFullScreen() {
 		return // AppKit hides its own in full screen
 	}
-	if tlPlaced != a.win {
-		tlPlaced = a.win
-		fr := make([]mygo.TrafficLightFrame, 3)
-		for i := range fr {
-			fr[i] = mygo.TrafficLightFrame{X: tlLeft + float64(i)*(tlBall+tlGap), Y: tlTop, Width: tlBall, Height: tlBall}
-		}
-		a.win.SetTrafficLightFrames(fr)
+	if z := c.Zoom(); tlPlaced != a.win || tlPlacedZoom != z {
+		tlPlaced, tlPlacedZoom = a.win, z
+		a.win.SetTrafficLightFrames(tlFrames(z))
 	}
 	focused := c.WindowFocused()
 	strip := ui.Row(c.Key("tlBalls")).Absolute().Left(tlLeft).Top(tlTop).Size(tlW, tlBall).Gap(tlGap)
