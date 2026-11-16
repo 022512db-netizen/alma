@@ -1233,9 +1233,17 @@ struct AgentKeyStrip: View {
         ("↑", ["up"]), ("↓", ["down"]), ("←", ["left"]), ("→", ["right"]), ("⏎", ["enter"]), ("⌫", ["backspace"]),
     ]
 
+    /// A key is drawn about 32pt tall, under the 44pt a finger needs, and
+    /// a tap a little off it went nowhere (X: "很多按钮有点小了，手指大按不到").
+    /// Each key takes touches this far past its capsule: down to 44pt tall,
+    /// and across half the 6pt gap to the next key, so no tap between two
+    /// keys is lost. Nothing drawn moves.
+    static let slopDown: CGFloat = 7
+    static let slopAcross: CGFloat = 3
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 Button {
                     Haptics.selection()
                     ctrlArmed.toggle()
@@ -1247,8 +1255,8 @@ struct AgentKeyStrip: View {
                         .frame(minWidth: 22)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .contentShape(Capsule())
                         .floatingChrome(Capsule(), tint: ctrlArmed ? Theme.accent : nil)
+                        .keyHitSlop()
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Control")
@@ -1268,18 +1276,30 @@ struct AgentKeyStrip: View {
                             .frame(minWidth: 22)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .contentShape(Capsule())
                             .floatingChrome(Capsule())
+                            .keyHitSlop()
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel(key.label == "`" ? String(localized: "Backtick") : key.label)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Theme.Spacing.gutter - Self.slopAcross)
         }
+        // The keys' slop reaches past the strip's old edge; the scroll view
+        // keeps it (a touch outside a UIScrollView never reaches its keys),
+        // and the layout takes back what the strip took before.
+        .padding(.vertical, 2 - Self.slopDown)
         .scrollClipDisabled()
         // Hidden with the strip: nothing left to show it is held.
         .onDisappear { ctrlArmed = false }
+    }
+}
+
+private extension View {
+    /// The touch area of a key in `AgentKeyStrip`, past what is drawn.
+    func keyHitSlop() -> some View {
+        padding(.vertical, AgentKeyStrip.slopDown)
+            .padding(.horizontal, AgentKeyStrip.slopAcross)
+            .contentShape(Rectangle())
     }
 }
