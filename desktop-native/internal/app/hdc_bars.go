@@ -156,6 +156,10 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 		})
 		if b.Clicked() {
 			sel := ps.sel
+			// A run the user stopped comes back read, not as news.
+			if a.hds.reg != nil {
+				a.hds.reg.Activity(sel.HostID).Stopped(sel.Pane.ID)
+			}
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()

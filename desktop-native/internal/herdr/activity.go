@@ -46,6 +46,10 @@ type Activity struct {
 	queue    []string
 	running  int
 	lastSeq  uint64
+	// stopped: panes the user stopped, until when; the status change
+	// that follows is theirs, read already (T3Code: a stopped run is
+	// not news).
+	stopped map[string]int64
 }
 
 func activityKey(host string) string { return "alma.herdr.activity." + host }
@@ -137,6 +141,7 @@ func (a *Activity) sync() {
 	now := nowMs()
 	ids := make(map[string]bool, len(s.Snapshot.Panes))
 	times := a.st.Times
+	seen := a.st.Seen
 	changed := false
 	for _, p := range s.Snapshot.Panes {
 		ids[p.ID] = true
@@ -148,6 +153,15 @@ func (a *Activity) sync() {
 			}
 			times[p.ID] = now
 			changed = true
+			// Until it works again (a new turn) or the minute is out.
+			if until, ok := a.stopped[p.ID]; ok {
+				if now > until || p.AgentStatus == StatusWorking {
+					delete(a.stopped, p.ID)
+				} else {
+					seen = copyTimes(seen)
+					seen[p.ID] = now
+				}
+			}
 		}
 		if f, ok := a.fetched[p.ID]; p.Agent != "" && PaneHasChat(p) && (!ok || f != p.SessionID) {
 			a.fetched[p.ID] = p.SessionID
@@ -175,7 +189,7 @@ func (a *Activity) sync() {
 		return out, true
 	}
 	times, g1 := keep(times)
-	seen, g2 := keep(a.st.Seen)
+	seen, g2 := keep(seen)
 	var fns []func()
 	if changed || g1 || g2 {
 		st := ActivityState{Times: times, Seen: seen, Baseline: a.st.Baseline}
@@ -272,6 +286,17 @@ func (a *Activity) MarkSeen(paneID string) {
 	a.save(st)
 	a.mu.Unlock()
 	notify(fns)
+}
+
+// Stopped: the user stopped paneID's agent; the status changes that
+// follow, until it works again or for a minute, are read already.
+func (a *Activity) Stopped(paneID string) {
+	a.mu.Lock()
+	if a.stopped == nil {
+		a.stopped = map[string]int64{}
+	}
+	a.stopped[paneID] = nowMs() + 60_000
+	a.mu.Unlock()
 }
 
 // MarkUnread: the user wants paneID back as news, as if not read since

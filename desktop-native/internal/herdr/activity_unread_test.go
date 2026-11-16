@@ -1,6 +1,9 @@
 package herdr
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestMarkUnread(t *testing.T) {
 	a := &Activity{st: ActivityState{Times: map[string]int64{"p": 500, "q": 50}, Seen: map[string]int64{"p": 900, "q": 900}, Baseline: 100}}
@@ -21,5 +24,36 @@ func TestMarkUnread(t *testing.T) {
 	}
 	if st.Times["q"] != 101 {
 		t.Fatalf("q before the baseline: time %d, want 101", st.Times["q"])
+	}
+}
+
+// A run the user stopped settles read; the next one, finished while the
+// user is away, is news again.
+func TestStoppedSettlesRead(t *testing.T) {
+	s := NewStore(&Backend{HostID: "h"})
+	a := NewActivity(s, nil)
+	set := func(st AgentStatus) {
+		time.Sleep(3 * time.Millisecond)
+		s.update(func(x *State) {
+			x.Live = true
+			x.Seq++
+			x.Snapshot = Snapshot{Panes: []Pane{{ID: "p", Agent: "claude", AgentStatus: st}}}
+		})
+	}
+	unread := func() bool {
+		st := a.State()
+		return IsUnread(&st, Pane{ID: "p", Agent: "claude", AgentStatus: StatusDone})
+	}
+	set(StatusWorking)
+	a.Stopped("p")
+	set(StatusIdle)
+	set(StatusDone)
+	if unread() {
+		t.Fatal("a run the user stopped came back unread")
+	}
+	set(StatusWorking)
+	set(StatusDone)
+	if !unread() {
+		t.Fatal("the next run, finished unseen, is not unread")
 	}
 }
