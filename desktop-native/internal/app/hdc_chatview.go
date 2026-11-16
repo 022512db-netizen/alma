@@ -322,7 +322,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						ps.oldStandH = renderGroupEl(groups[hold][cut:]).LayoutBounds().H
 						rest = groups[hold+1:]
 					}
+					hdcNewPlace(ps, items)
 					for _, g := range rest {
+						if hdcNewIn(ps, g) {
+							hdcNewLine(c, p)
+						}
 						renderGroup(g)
 					}
 					a.hdcQueuedStack(c, p, ps, st.Queued)

@@ -5573,6 +5573,7 @@
             },
             "fileGone": "That file isn't there anymore",
             "changedFiles": "Changed files",
+            "newLine": "New",
             "openInEditor": "Open in editor",
             "moreFiles": "{{count}} more",
             "find": "Find in chat",

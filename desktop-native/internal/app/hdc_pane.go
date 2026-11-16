@@ -33,6 +33,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	}
 	s, ps := a.hdcSync(sel)
 	pane := sel.Pane
+	a.hdcNewArrive(sel, ps) // hdc_newline.go: before it is marked read
 	// Read while it is open: on arrival and whenever it moves.
 	a.hdcSeen(sel)
 	if seen := pane.ID + "\x00" + pane.AgentStatus; ps.seen != seen {

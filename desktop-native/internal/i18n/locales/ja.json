@@ -5438,6 +5438,7 @@
             },
             "fileGone": "このファイルはもうありません",
             "changedFiles": "変更されたファイル",
+            "newLine": "新着",
             "openInEditor": "エディタで開く",
             "moreFiles": "他 {{count}} 件",
             "find": "チャット内を検索",

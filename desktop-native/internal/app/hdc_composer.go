@@ -236,6 +236,7 @@ func (a *App) hdcPaste(ps *hdcPaneSt, d *hdcDraft, text string) bool {
 // hdcSend is send: the message goes to the agent; on success the box
 // empties and the chat hears of it.
 func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(string)) {
+	ps.newID = "" // read: you answer it (hdc_newline.go)
 	if message == "" || d.sending {
 		return
 	}

@@ -5535,6 +5535,7 @@
             },
             "fileGone": "这个文件已经不在了",
             "changedFiles": "改动的文件",
+            "newLine": "新消息",
             "openInEditor": "在编辑器中打开",
             "moreFiles": "还有 {{count}} 个",
             "find": "在对话中查找",
