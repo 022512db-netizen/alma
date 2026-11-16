@@ -35,6 +35,10 @@ type hdsCtxMenu struct {
 	muted  bool // tab/workspace muted now
 	canMu  bool // the host's Alma can mute it
 	pinned bool // tab pinned now
+	// Mark as Unread / Read (ux36): pane is the tab's agent, finished and
+	// not the one open; unread whether it is news now.
+	pane   string
+	unread bool
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).

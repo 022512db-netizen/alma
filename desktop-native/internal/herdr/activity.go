@@ -274,6 +274,30 @@ func (a *Activity) MarkSeen(paneID string) {
 	notify(fns)
 }
 
+// MarkUnread: the user wants paneID back as news, as if not read since
+// it finished. A pane finished before the baseline is moved just past it,
+// keeping its place among the older ones.
+func (a *Activity) MarkUnread(paneID string) {
+	a.mu.Lock()
+	t, ok := a.st.Times[paneID]
+	if !ok || t <= 0 {
+		t = a.st.Baseline + 1
+	}
+	t = max(t, a.st.Baseline+1)
+	seen := copyTimes(a.st.Seen)
+	delete(seen, paneID)
+	times := a.st.Times
+	if times[paneID] != t {
+		times = copyTimes(times)
+		times[paneID] = t
+	}
+	st := ActivityState{Times: times, Seen: seen, Baseline: a.st.Baseline}
+	fns := a.publish(st)
+	a.save(st)
+	a.mu.Unlock()
+	notify(fns)
+}
+
 // IsUnread is finished since the user last looked. a may be nil.
 func IsUnread(a *ActivityState, p Pane) bool {
 	if a == nil || p.Agent == "" || p.AgentStatus != StatusDone {

@@ -126,6 +126,9 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 	return srv
 }
 
+// hdcE2ESnapshot, when set, edits the snapshot the sidebar is served.
+var hdcE2ESnapshot func(string) string
+
 // hdcFakeSidebar serves what the herdr sidebar reads: the fixture's
 // snapshot, live.
 func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
@@ -139,6 +142,9 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatal(err)
+	}
+	if hdcE2ESnapshot != nil {
+		raw.Snapshot = json.RawMessage(hdcE2ESnapshot(string(raw.Snapshot)))
 	}
 	return func(mux *http.ServeMux) {
 		mux.HandleFunc("/api/herdr/", func(w http.ResponseWriter, r *http.Request) {

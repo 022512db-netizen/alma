@@ -1316,6 +1316,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		m := &hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
 		if sel.Host != nil {
 			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
+			if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
+				m.pane, m.unread = cv.Pane.ID, cv.Unread
+			}
 		}
 		a.hdsOpenCtx(m)
 	}
@@ -1372,6 +1375,16 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if sbMenuItem(c, p, "pin", icon, iconFg, label, p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
 					a.hdsSetPinned(sel.Host.ID, m.tab.ID, !m.pinned)
+				}
+			}
+			if m.pane != "" && sel.Host != nil {
+				if sbMenuItem(c, p, "unread", luMailDot, p.Foreground, ux36Label(m.unread, 1), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					if m.unread {
+						a.hdsMarkSeen(sel.Host.ID, m.pane)
+					} else if a.hds.reg != nil {
+						a.hds.reg.Activity(sel.Host.ID).MarkUnread(m.pane)
+					}
 				}
 			}
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {

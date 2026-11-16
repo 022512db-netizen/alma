@@ -23,3 +23,10 @@ func (a *App) hdSeenFrame() {
 	}
 	g.seenBuilt = false
 }
+
+// hdsIsOpenPane reports whether the pane is the one shown, which is read
+// as long as it is open.
+func (a *App) hdsIsOpenPane(hostID, paneID string) bool {
+	g := a.hdg()
+	return g.seenHost == hostID && g.seenPane == paneID
+}
