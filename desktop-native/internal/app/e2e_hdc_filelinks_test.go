@@ -25,6 +25,9 @@ func TestE2EHdcFileLinks(t *testing.T) {
 				return nil
 			}
 			t.Cleanup(func() { hdcIsFile, edOpenAt = old, oldOpen })
+			hdcLinkedMu.Lock()
+			hdcLinked = map[string]hdcLinkedText{} // earlier tests saw this reply with no file there
+			hdcLinkedMu.Unlock()
 			e := hdcE2ESetup(t, dark)
 			tt := e.tt
 			e.cur = "p2"

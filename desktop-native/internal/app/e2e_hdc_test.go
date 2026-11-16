@@ -123,6 +123,50 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 	return srv
 }
 
+// hdcFakeSidebar serves what the herdr sidebar reads: the fixture's
+// snapshot, live.
+func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "hdc_fixtures.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Snapshot json.RawMessage `json:"snapshot"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	return func(mux *http.ServeMux) {
+		mux.HandleFunc("/api/herdr/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/info"):
+				w.Write([]byte(`{"online":true}`))
+			case strings.HasSuffix(r.URL.Path, "/mutes"):
+				w.Write([]byte(`{"workspaces":[],"tabs":[]}`))
+			default:
+				w.Write([]byte(`{}`))
+			}
+		})
+		mux.HandleFunc("/ws/herdr", func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			ctx := r.Context()
+			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"herdr","online":true}`))
+			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"snapshot","snapshot":`+string(raw.Snapshot)+`}`))
+			for {
+				if _, _, err := c.Read(ctx); err != nil {
+					return
+				}
+			}
+		})
+	}
+}
+
 func (fx *hdcFixture) pane(id string) herdr.ChatPane {
 	for _, p := range fx.Snapshot.Panes {
 		if p.PaneID != id {
@@ -172,7 +216,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	fx := hdcLoadFixture(t)
-	srv := hdcFakeHerdr(t, fx)
+	srv := hdcFakeHerdr(t, fx, hdcFakeSidebar(t))
 	b := herdr.NewChatBackend("local", srv.URL)
 	e := &hdcE2E{cur: "p1"}
 	sels := map[string]*hdcSel{}
@@ -194,8 +238,16 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 			ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
 				a.hdcPane(c, pl)
 			})
+			// The herdr sidebar, on the chat shown: the whole window.
+			if sel := a.hdsSelected(); sel.Host != nil && hdsActivePane(sel, a.cvRoute()) != e.cur {
+				route := herdr.PaneRoute(sel.Host.ID, e.cur)
+				a.post(func() { a.hdsReplace(route) })
+			}
+			a.hdsSidebar(c, pl, 1)
 		})
 	}
+	a.sbInit() // the sidebar's width, as the window's first frame sets it
+	a.hdsConnect(srv.URL)
 	hdcSeedFavicon(t) // before the first frame asks for it
 	tt := ui.NewTester(view, 1280, 820)
 	tt.SetScale(2)
