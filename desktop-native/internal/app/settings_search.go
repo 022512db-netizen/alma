@@ -1,0 +1,312 @@
+package app
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The Settings sidebar's grouping and its search of single settings
+// (after T3Code's SettingsSidebarNav and settingsSearch): the sections sit
+// under a few headings, and while the search box has text, the settings
+// that match replace the section list. Each result is the setting's title
+// over its section's name; choosing one opens the section and scrolls to
+// the setting's card, which pulses (a2_anchor.go).
+
+// settingsNavGroup is one run of sections in the sidebar, under a heading
+// unless key is empty.
+type settingsNavGroup struct {
+	key, fallback string
+	ids           []string
+}
+
+// settingsNavGroups orders every settingsTabs entry once (a test holds it
+// to that); settingsTabs keeps its own order for the retro tab strip.
+var settingsNavGroups = []settingsNavGroup{
+	{"", "", []string{"general", "ui", "themeConfig", "keybindings", "chat", "whisper", "tts"}},
+	{"settings.navGroups.ai", "AI", []string{"providers", "agents", "prompts", "memory", "skills", "mcp", "plugins", "hooks", "imageGen", "websearch", "rtkSavings", "cron"}},
+	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}},
+	{"settings.navGroups.connect", "Connect", []string{"channels", "mobileRelay", "people", "team", "personal"}},
+	{"settings.navGroups.code", "Code", []string{"workspace", "git"}},
+	{"", "", []string{"network", "secrets", "permissions", "data", "usage", "about"}},
+}
+
+// settingsTabByID finds a section by id.
+func settingsTabByID(id string) (settingsTab, bool) {
+	for _, t := range settingsTabs {
+		if t.id == id {
+			return t, true
+		}
+	}
+	return settingsTab{}, false
+}
+
+// settingsNavList draws the grouped section list.
+func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
+	listed := map[string]bool{}
+	for gi, g := range settingsNavGroups {
+		if g.key != "" {
+			settingsNavHeading(c.Key(gi), p, i18n.T(g.key, g.fallback))
+		} else if gi > 0 {
+			ui.Box(c.Key(gi)).Height(9.75)
+		}
+		for _, id := range g.ids {
+			if t, ok := settingsTabByID(id); ok {
+				listed[id] = true
+				a.settingsNavRow(c, p, t)
+			}
+		}
+	}
+	for _, t := range settingsTabs { // a section added later still shows
+		if !listed[t.id] {
+			a.settingsNavRow(c, p, t)
+		}
+	}
+}
+
+// settingsNavHeading is a group's muted text-xs heading.
+func settingsNavHeading(c *ui.Context, p *theme.Palette, label string) {
+	ui.Text(c, label).Padding(13, 19.5, 3.25, 19.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
+		TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+}
+
+// ---- search ----
+
+// settingsHit is one searchable setting: its title, the section it is in,
+// the card anchor it scrolls to (a2Card / a2Mark ids, or none), and for a
+// provider the one to select.
+type settingsHit struct {
+	id, title, tab, anchor, provider string
+	page                             bool // the section itself
+	hay                              string
+}
+
+// settingsExtra are settings with their own anchor or line that the
+// command palette's deep links (paletteDeep) do not name.
+var settingsExtra = []struct {
+	tab, anchor, key, fallback, keywords string
+}{
+	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model"},
+	{"general", "settings-general-language", "settings.translateTo.title", "Translate To", "translate translation"},
+	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login"},
+	{"general", "settings-general-startup", "settings.startup.startMinimized", "Start minimized", "startup minimized hidden"},
+	{"general", "settings-general-window", "settings.window.minimizeToTray", "Minimize to tray", "window tray minimize"},
+	{"general", "settings-general-window", "settings.window.closeToTray", "Close to tray", "window tray close"},
+	{"general", "settings-general-window", "settings.window.hideDockIcon", "Hide Dock icon", "dock icon hide"},
+	{"general", "settings-general-window", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide"},
+	{"general", "settings-general-herdr-notifications", "herdr.notify.settingTitle", "Notifications", "herdr notification sound agent"},
+	{"general", "settings-general-analytics", "settings.general.analytics.title", "Privacy", "analytics telemetry privacy"},
+	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text"},
+	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox"},
+	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm"},
+	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback"},
+}
+
+// settingsIndex is every searchable setting, in the language in use:
+// the sections, the cards and lines with anchors, the shortcuts and the
+// providers the window has loaded.
+func (a *App) settingsIndex() []settingsHit {
+	var out []settingsHit
+	add := func(h settingsHit, kw ...string) {
+		pageName := ""
+		if t, ok := settingsTabByID(h.tab); ok {
+			pageName = t.name()
+		}
+		h.hay = strings.ToLower(h.title + " " + pageName + " " + strings.Join(kw, " "))
+		out = append(out, h)
+	}
+	for _, t := range settingsTabs {
+		add(settingsHit{id: "page:" + t.id, title: t.name(), tab: t.id, page: true}, t.id, settingsSearchKeywords[t.id])
+	}
+	for _, it := range paletteDeep {
+		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: it.anchor}, it.keywords...)
+	}
+	for _, it := range settingsExtra {
+		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)
+	}
+	for _, k := range kbSConfigs {
+		name, _ := k.name()
+		add(settingsHit{id: "kb:" + k.id, title: name, tab: "keybindings"}, "shortcut keybinding", k.label)
+	}
+	for _, pr := range a.sw.providers {
+		if pr.Name != "" {
+			add(settingsHit{id: "provider:" + pr.ID, title: pr.Name, tab: "providers", provider: pr.ID}, pr.ID, pr.Type)
+		}
+	}
+	return out
+}
+
+// settingsSearch is the index's hits for query: every term in the title,
+// the section's name or the keywords; titles that start with the query
+// come first, then titles that hold it, then the rest, in index order.
+func (a *App) settingsSearch(query string) []settingsHit {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+	terms := strings.Fields(q)
+	var hits []settingsHit
+	var rank []int
+	seen := map[string]bool{}
+next:
+	for _, h := range a.settingsIndex() {
+		for _, term := range terms {
+			if !strings.Contains(h.hay, term) {
+				continue next
+			}
+		}
+		key := h.tab + "\x00" + h.title
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		title := strings.ToLower(h.title)
+		r := 2
+		switch {
+		case strings.HasPrefix(title, q):
+			r = 0
+		case strings.Contains(title, q):
+			r = 1
+		}
+		hits = append(hits, h)
+		rank = append(rank, r)
+	}
+	idx := make([]int, len(hits))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(i, j int) bool { return rank[idx[i]] < rank[idx[j]] })
+	out := make([]settingsHit, len(hits))
+	for i, k := range idx {
+		out[i] = hits[k]
+	}
+	return out
+}
+
+// settingsSearchState is the search box's: the keyboard's row, the query
+// it was for, and requests to focus the box or bring the row into view.
+type settingsSearchState struct {
+	sel    int
+	query  string
+	focus  bool
+	scroll bool
+	hits   []settingsHit // this frame's results
+}
+
+// settingsSearchKeys is / and ⌘F: the search box takes the focus when no
+// text field has it.
+func (a *App) settingsSearchKeys(c *ui.Context) {
+	if w3On() || c.TextFocused() {
+		return
+	}
+	if c.Shortcut(0, ui.KeySlash) || c.Shortcut(ui.Cmd, ui.KeyF) {
+		a.sw.srch.focus = true
+	}
+}
+
+// settingsJump opens a hit: its section, its card (scrolled to and
+// pulsed), and for a provider that provider; the search is done.
+func (a *App) settingsJump(h settingsHit) {
+	s := &a.sw
+	s.tab, a.settingsTab = h.tab, h.tab
+	a.settingsAnchor = h.anchor
+	if h.provider != "" {
+		st := pageState[provState](s, "providers")
+		st.active, st.activeInit = h.provider, true
+	}
+	s.search = ""
+	s.srch = settingsSearchState{}
+	if s.win != nil {
+		s.win.Invalidate()
+	}
+}
+
+// settingsSearchInputKeys is the search box's Up, Down, Enter and Esc.
+func (a *App) settingsSearchInputKeys(in ui.Element) {
+	s := &a.sw
+	in.OnTextKey(func(k ui.TextKey) bool {
+		if k.Mods != 0 {
+			return false
+		}
+		n := len(s.srch.hits)
+		switch k.Key {
+		case ui.KeyDown:
+			if n > 0 {
+				s.srch.sel = (s.srch.sel + 1) % n
+				s.srch.scroll = true
+			}
+		case ui.KeyUp:
+			if n > 0 {
+				s.srch.sel = (s.srch.sel - 1 + n) % n
+				s.srch.scroll = true
+			}
+		case ui.KeyEnter:
+			if s.srch.sel < n {
+				a.settingsJump(s.srch.hits[s.srch.sel])
+			}
+		case ui.KeyEscape:
+			if s.search == "" {
+				return false // the window's Esc closes it
+			}
+			s.search = ""
+		default:
+			return false
+		}
+		return true
+	})
+}
+
+// settingsResults draws the hits in place of the section list.
+func (a *App) settingsResults(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	s.loadProviders(a) // providers are searchable too
+	if s.search != s.srch.query {
+		s.srch.query, s.srch.sel = s.search, 0
+	}
+	s.srch.hits = a.settingsSearch(s.search)
+	if s.srch.sel >= len(s.srch.hits) {
+		s.srch.sel = 0
+	}
+	if len(s.srch.hits) == 0 {
+		ui.Text(c, i18n.T("settings.noSettingsFound", "No settings found")).Padding(13, 19.5).
+			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		return
+	}
+	ui.Column(c).Padding(0, 0, 6.5, 0).Children(func() {
+		for i, h := range s.srch.hits {
+			a.settingsResultRow(c.Key("hit-"+h.id), p, h, i == s.srch.sel)
+		}
+	})
+	s.srch.scroll = false
+}
+
+func (a *App) settingsResultRow(c *ui.Context, p *theme.Palette, h settingsHit, sel bool) {
+	s := &a.sw
+	b := ui.ButtonBase(c).Padding(6.5, 19.5).Gap(1.625).Column().AlignItems(ui.Stretch).Label(h.title)
+	fg := p.SidebarForeground
+	if sel || b.Hovered() {
+		b.Background(p.SidebarAccent)
+		fg = p.SidebarAccFg
+	}
+	b.Transition(colorFade(hoverDuration))
+	if sel && s.srch.scroll {
+		b.ScrollIntoView()
+	}
+	b.Children(func() {
+		ui.Text(c, h.title).FontSize(textSm).FontWeight(500).LineHeight(1.25).LetterSpacing(-0.025 * textSm).
+			TextColor(fg).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		if !h.page {
+			if t, ok := settingsTabByID(h.tab); ok {
+				ui.Text(c, t.name()).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+					TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			}
+		}
+	})
+	if b.Clicked() {
+		a.settingsJump(h)
+	}
+}

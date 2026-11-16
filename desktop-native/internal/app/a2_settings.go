@@ -312,6 +312,14 @@ func (a *App) a2PutTheme(value string) {
 	}
 	g["theme"] = value
 	a.settingsTree["general"] = g
+	if s := &a.sw; s.saved != nil { // written here, so autosave leaves it
+		sg, _ := s.saved["general"].(map[string]any)
+		if sg == nil {
+			sg = map[string]any{}
+			s.saved["general"] = sg
+		}
+		sg["theme"] = value
+	}
 	client, body := a.client, map[string]any{"general": deepCopy(g)}
 	go func() {
 		if err := client.UpdateSettings(a.ctx, body); err != nil {

@@ -831,6 +831,13 @@
         },
         "title": "設定",
         "searchSettings": "検索",
+        "noSettingsFound": "設定が見つかりません",
+        "navGroups": {
+            "ai": "AI",
+            "computer": "コンピューター",
+            "connect": "接続",
+            "code": "コード"
+        },
         "language": "言語",
         "theme": "テーマ",
         "save": "保存",

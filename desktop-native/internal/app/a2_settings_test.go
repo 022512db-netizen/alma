@@ -16,7 +16,7 @@ func TestA2Pulse(t *testing.T) {
 		at             time.Duration
 		spread, alphaA float32
 	}{
-		{0, 0, 0.4}, {500 * time.Millisecond, 4, 0.2}, {1000 * time.Millisecond, 0, 0.4},
+		{0, 0, 0.4}, {125 * time.Millisecond, 3.864, 0.0136}, {250 * time.Millisecond, 0, 0}, {time.Second, 0, 0},
 	} {
 		s, al := a2Pulse(tc.at)
 		if abs32(s-tc.spread) > 0.01 || abs32(al-tc.alphaA) > 0.01 {

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -11,9 +10,9 @@ import (
 
 // SettingsWindow.tsx's "tab#anchor": the window opens on the tab, then
 // scrolls the element with the anchor's id into view and gives it the
-// settings-anchor-highlight class for 2s (a primary border and two 1s
-// box-shadow pulses, index.css). The Channels tab takes the anchor as its
-// sub-tab instead (settingsChannelTab.ts routeChannelAnchor).
+// settings-anchor-highlight class for 2s (a primary border, and one 250ms
+// ring that grows and fades as it eases out). The Channels tab takes the
+// anchor as its sub-tab instead (settingsChannelTab.ts routeChannelAnchor).
 
 // a2Anc is the anchor being shown. One Settings window, so one anchor.
 var a2Anc struct {
@@ -72,17 +71,19 @@ func a2Mark(c *ui.Context, p *theme.Palette, id string, el ui.Element) ui.Elemen
 	return el
 }
 
-// a2Pulse is settings-highlight-pulse at t (keyframes 0: 0 α.4, 50%: 4px
-// α.2, 100%: 0 α0; ease-in-out, 1s, twice).
+// a2PulseFor is the highlight pulse's length: one ring, eased out.
+const a2PulseFor = 250 * time.Millisecond
+
+var a2PulseEase = ui.CubicBezier(.23, 1, .32, 1)
+
+// a2Pulse is the highlight pulse at t: a primary ring grows from 0 to 4px
+// while it fades from α.4 to nothing, once, over a2PulseFor.
 func a2Pulse(t time.Duration) (spread, alpha float32) {
-	f := math.Mod(t.Seconds(), 1)
-	ease := func(x float64) float64 { return (1 - math.Cos(x*math.Pi)) / 2 }
-	if f < 0.5 {
-		k := ease(f * 2)
-		return float32(4 * k), float32(0.4 - 0.2*k)
+	if t < 0 || t >= a2PulseFor {
+		return 0, 0
 	}
-	k := ease((f - 0.5) * 2)
-	return float32(4 * (1 - k)), float32(0.2 * (1 - k))
+	k := a2PulseEase(float32(t) / float32(a2PulseFor))
+	return 4 * k, 0.4 * (1 - k)
 }
 
 // a2ChatRadioID names ChatSettings' two radio cards.

@@ -861,6 +861,13 @@
         },
         "title": "Settings",
         "searchSettings": "Search",
+        "noSettingsFound": "No settings found",
+        "navGroups": {
+            "ai": "AI",
+            "computer": "Computer",
+            "connect": "Connect",
+            "code": "Code"
+        },
         "language": "Language",
         "theme": "Theme",
         "save": "Save",

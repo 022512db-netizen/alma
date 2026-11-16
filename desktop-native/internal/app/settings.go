@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -18,18 +19,17 @@ import (
 )
 
 // The Settings window (src/pages/SettingsWindow.tsx): a second 980×740
-// window with a floating section list on the left and the active section,
-// over a Save / Close bar, on the right. Edits go to a local copy of the
-// settings; Save writes the changed sections back.
+// window with a floating, grouped section list on the left and the active
+// section on the right. Edits go to a local copy of the settings, and
+// every change is written back on its own (settingsAutosave): at once for
+// a click, 300ms after the last keystroke in a text field.
 
 // settingsWindow is the Settings window's state.
 type settingsWindow struct {
 	m2SelRadius float32 // m2: sSelect trigger radius when not swCardRadius
 	win         *mygo.Window
 	opening     bool
-	asking      bool // the unsaved-close confirm is up
 	titleOpen   bool // ux25_titleprompt.go: the Title instructions fold is open
-	closeOK     bool // it was answered OK: the next close goes through
 
 	base   uintptr        // the settingsTree local was copied from
 	local  map[string]any // the edited copy of the settings
@@ -37,6 +37,14 @@ type settingsWindow struct {
 	saving bool
 	search string
 	tab    string
+
+	// settingsAutosave: local as last seen changed, and when; the copy
+	// whose save failed (not retried until it changes again).
+	seen   map[string]any
+	editAt time.Time
+	failed map[string]any
+
+	srch settingsSearchState // settings_search.go
 
 	sel      map[string]*selectState // open Select dropdowns, by id
 	navHover string
@@ -225,35 +233,9 @@ func (a *App) openSettingsWindow() {
 		}
 		w := mygo.NewWindow(opts)
 		a.sw.win = w
-		// handleCloseWindow: unsaved edits ask first; closing then drops the
-		// other clients' theme preview (w8SettingsRestoreTheme).
-		w.OnClose(func(e *mygo.CloseEvent) {
-			if a.sw.closeOK || !a.sw.dirty() {
-				return
-			}
-			e.PreventDefault()
-			if a.sw.asking {
-				return
-			}
-			a.sw.asking = true
-			go func() {
-				r, err := mygo.Dialog.Message(mygo.MessageOptions{
-					Parent:       w,
-					Type:         mygo.MessageWarning,
-					Message:      i18n.T("settings.closeConfirm", "There are unsaved changes. Are you sure you want to close? Unsaved changes will be lost."),
-					Buttons:      []string{i18n.T("common.ok", "OK"), i18n.T("common.cancel", "Cancel")},
-					CancelButton: 1,
-				})
-				a.update(func() {
-					a.sw.asking = false
-					if err == nil && r.Button == 0 && a.sw.win == w {
-						a.w8SettingsRestoreTheme() // w8_shell.go
-						a.sw.closeOK = true
-						w.Close()
-					}
-				})
-			}()
-		})
+		// An edit still waiting out its debounce is written before the
+		// window goes.
+		w.OnClose(func(*mygo.CloseEvent) { a.saveSettings() })
 		w.OnClosed(func() {
 			a.update(func() {
 				a.sw = settingsWindow{}
@@ -263,13 +245,14 @@ func (a *App) openSettingsWindow() {
 	})
 }
 
-// closeSettings is handleCloseWindow; the window's OnClose asks about
-// unsaved edits.
+// closeSettings is handleCloseWindow; an edit not written yet is written
+// first (the window's OnClose does it there).
 func (a *App) closeSettings() {
 	if a.sw.win != nil {
 		a.sw.win.Close()
 		return
 	}
+	a.saveSettings()
 	a.settingsOpen = false
 	a.sw = settingsWindow{}
 }
@@ -364,20 +347,23 @@ var settingsDefaults = map[string]any{
 	"general.notificationSound":  true, // d1_herdr_notify.go: default on
 }
 
-// save is handleSave: the changed top-level sections go back to the
-// backend, and the main window picks them up.
+// saveSettings writes the changed top-level sections back, and the main
+// window picks them up. An edit made while it is in flight stays dirty
+// and goes in the next save.
 func (a *App) saveSettings() {
 	s := &a.sw
 	if !s.dirty() || s.saving {
 		return
 	}
+	sent, _ := deepCopy(s.local).(map[string]any)
 	patch := map[string]any{}
-	for k, v := range s.local {
+	for k, v := range sent {
 		if !reflect.DeepEqual(v, s.saved[k]) {
 			patch[k] = deepCopy(v)
 		}
 	}
 	s.saving = true
+	s.failed = nil
 	client := a.client
 	go func() {
 		var err error
@@ -386,15 +372,50 @@ func (a *App) saveSettings() {
 		}
 		a.update(func() {
 			s.saving = false
+			if s.win != nil {
+				s.win.Invalidate() // an edit made meanwhile saves next
+			}
 			if err != nil {
 				log.Printf("settings: save: %v", err)
+				s.failed = sent
 				a.a2SaveFailed(err) // a2_settings.go: alert() over the Settings window
 				return
 			}
-			s.saved, _ = deepCopy(s.local).(map[string]any)
-			a.applySettings(s.local)
+			s.saved = sent
+			a.applySettings(sent)
 		})
 	}()
+}
+
+// swAutosaveDelay is how long an edit in a text field waits for the next
+// keystroke before it is written.
+const swAutosaveDelay = 300 * time.Millisecond
+
+// settingsAutosave ends each Settings frame: a change to the local copy is
+// written at once, or swAutosaveDelay after the last one while a text
+// field has the focus. A copy whose save failed is not sent again until it
+// changes. Controls that write the backend themselves (the theme, launch
+// at login, the project folder) keep saved in step, so nothing goes twice.
+func (a *App) settingsAutosave(c *ui.Context) {
+	s := &a.sw
+	if !s.dirty() {
+		s.seen = nil
+		return
+	}
+	if !reflect.DeepEqual(s.local, s.seen) {
+		s.seen, _ = deepCopy(s.local).(map[string]any)
+		s.editAt = c.Now()
+	}
+	if s.saving || (s.failed != nil && reflect.DeepEqual(s.local, s.failed)) {
+		return
+	}
+	if c.TextFocused() {
+		if left := swAutosaveDelay - c.Now().Sub(s.editAt); left > 0 {
+			c.After(left)
+			return
+		}
+	}
+	a.saveSettings()
 }
 
 // applySettings takes a saved settings tree into the main window's state.
@@ -456,11 +477,16 @@ func (a *App) SettingsView(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
-		a.closeSettings()
+		if s.search != "" && !w3On() {
+			s.search = "" // Esc ends a search before it closes the window
+		} else {
+			a.closeSettings()
+		}
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyS) {
-		a.saveSettings()
+		a.saveSettings() // edits save themselves; this only flushes a pending one
 	}
+	a.settingsSearchKeys(c) // settings_search.go: / and ⌘F
 
 	mac := runtime.GOOS == "darwin"
 	ui.Box(c).Fill().Background(p.Background).Children(func() {
@@ -476,6 +502,7 @@ func (a *App) SettingsView(c *ui.Context) {
 	})
 	a.settingsSelectMenus(c, p)
 	a.w7SettingsPluginUI(c, p) // w7_plugin_ui.go: plugin modals + toaster
+	a.settingsAutosave(c)
 }
 
 func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
@@ -504,6 +531,11 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 					Height(22.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
 					Padding(0, 22.75, 0, 26)
+				if s.srch.focus {
+					s.srch.focus = false
+					in.Focus()
+				}
+				a.settingsSearchInputKeys(in) // settings_search.go
 				if in.Focused() {
 					in.InsetShadow(0, 0, 0, 2, p.Ring.Alpha(0.4))
 				}
@@ -521,19 +553,13 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 				}
 			})
 		})
-		ui.Scroll(c.Key("settings-nav")).Grow(1).Children(func() {
-			found := false
-			for _, t := range settingsTabs {
-				if !settingsMatch(t, s.search) {
-					continue
-				}
-				found = true
-				a.settingsNavRow(c, p, t)
-			}
-			if !found {
-				ui.Text(c, "—").Padding(13, 19.5).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			}
-		})
+		// The grouped sections; while there is a query, the settings that
+		// match it (settings_search.go).
+		if strings.TrimSpace(s.search) != "" {
+			ui.Scroll(c.Key("settings-results")).Grow(1).Children(func() { a.settingsResults(c, p) })
+		} else {
+			ui.Scroll(c.Key("settings-nav")).Grow(1).Children(func() { a.settingsNavList(c, p) })
+		}
 	})
 }
 
@@ -593,9 +619,8 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			cur = t
 		}
 	}
-	dirty := s.dirty()
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		// Header: the section's icon and name, and the unsaved marker.
+		// Header: the section's icon and name.
 		ui.Row(c).Shrink(0).Padding(13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
@@ -606,42 +631,11 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 				}
 				ui.Text(c, cur.name()).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 			})
-			if dirty {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T("settings.unsavedChanges", "Unsaved changes")).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#ea580c"))
-					ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#f97316"))
-				})
-			}
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
 		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {
 			ui.Column(c).Padding(19.5).Children(func() {
 				a.settingsTabContent(c, p, s.tab)
-			})
-		})
-		// Bottom action bar.
-		ui.Row(c).Shrink(0).Padding(13, 19.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			status := i18n.T("settings.allSaved", "All changes saved")
-			if dirty {
-				status = i18n.T("settings.unsavedChanges", "Unsaved changes")
-			}
-			ui.Text(c, status).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			ui.Row(c).Gap(9.75).Children(func() {
-				label := i18n.T("common.close", "Close")
-				if dirty {
-					label = i18n.T("common.cancel", "Cancel")
-				}
-				if sButton(c.Key("close"), p, btnOutline, label, s.saving).Clicked() {
-					a.closeSettings()
-				}
-				save := i18n.T("common.save", "Save")
-				if s.saving {
-					save = i18n.T("settings.saving", "Saving...")
-				}
-				if sButton(c.Key("save"), p, btnPrimary, save, !dirty || s.saving).Clicked() {
-					a.saveSettings()
-				}
 			})
 		})
 	})

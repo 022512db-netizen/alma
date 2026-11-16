@@ -859,6 +859,13 @@
         },
         "title": "设置",
         "searchSettings": "搜索",
+        "noSettingsFound": "未找到设置",
+        "navGroups": {
+            "ai": "AI",
+            "computer": "电脑",
+            "connect": "连接",
+            "code": "代码"
+        },
         "language": "语言",
         "theme": "主题",
         "save": "保存",

@@ -1,9 +1,8 @@
 package app
 
 // The shell gaps (w8): thread activation (Chat.tsx), the persisted unread
-// marks (UnreadThreadsContext.tsx), the prompt app runner's "not found",
-// the Settings window's preview restore on close and Quick Chat's
-// Cmd/Ctrl+Shift+Space.
+// marks (UnreadThreadsContext.tsx), the prompt app runner's "not found"
+// and Quick Chat's Cmd/Ctrl+Shift+Space.
 
 import (
 	"context"
@@ -166,21 +165,6 @@ func (a *App) w8PaErrText() string {
 		return s
 	}
 	return "Failed to load prompt app"
-}
-
-// ---- the Settings window ----
-
-// w8SettingsRestoreTheme is SettingsWindow's close with unsaved changes:
-// the other windows drop the theme preview for the saved theme of the
-// mode in effect.
-func (a *App) w8SettingsRestoreTheme() {
-	tc, _ := a.settingsTree["themeConfig"].(map[string]any)
-	k := "lightTheme"
-	if a.tcStore().dark {
-		k = "darkTheme"
-	}
-	name, _ := tc[k].(string)
-	a.syncSendThemePreview(name)
 }
 
 // ---- Quick Chat ----
