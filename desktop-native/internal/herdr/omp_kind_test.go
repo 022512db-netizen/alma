@@ -1,0 +1,35 @@
+package herdr
+
+import "testing"
+
+// omp (oh-my-pi) can be started from the new-tab menu; it keeps pi's
+// session files, so the server labels its session as pi's and it opens as
+// a chat, without a restart Alma can't run (X: @fafayy99).
+func TestOmpOpensAsAChat(t *testing.T) {
+	found := false
+	for _, k := range AgentKinds {
+		if k.Kind == "omp" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("omp is missing from AgentKinds")
+	}
+	if !PaneOpensAsChat(Pane{Agent: "omp"}) {
+		t.Error("a new omp pane doesn't open as a chat")
+	}
+	named := Pane{Agent: "omp", SessionAgent: "pi", SessionKind: "path", SessionID: "/Users/u/.omp/agent/sessions/x.jsonl"}
+	if !PaneHasChat(named) {
+		t.Error("an omp pane with its session has no chat")
+	}
+	if PaneCanRestart(named) {
+		t.Error("an omp pane offers a restart Alma can't do")
+	}
+	cp := ChatPane{Agent: "omp", SessionAgent: "pi", SessionKind: "path", SessionID: named.SessionID}
+	if !cp.HasChat() || cp.CanRestart() {
+		t.Errorf("ChatPane: HasChat=%v CanRestart=%v", cp.HasChat(), cp.CanRestart())
+	}
+	if got := PaneAgentName(Pane{Agent: "omp"}); got != "omp" {
+		t.Errorf("PaneAgentName = %q", got)
+	}
+}

@@ -5259,6 +5259,7 @@
         },
         "newTab": {
             "button": "新規タブ",
+            "terminal": "ターミナル",
             "failed": "新しいタブを開けませんでした：{{error}}",
             "elsewhere": "ほかのワークスペース"
         },

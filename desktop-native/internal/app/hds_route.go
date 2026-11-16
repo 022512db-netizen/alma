@@ -145,7 +145,7 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 					ui.Image(c, hdsCodexBM).Size(box, box).Fit(ui.Contain)
 				}
 			}
-		case "pi":
+		case "pi", "omp":
 			ic := hdsPiSVG
 			if muted {
 				ic = hdsPiMutedSVG

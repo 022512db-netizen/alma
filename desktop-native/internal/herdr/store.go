@@ -714,8 +714,9 @@ func (s *Store) failRestart(id, msg string) {
 
 // ---- tabs and workspaces ----
 
-// NewAgentTab opens a tab in ws and starts agent in it; returns its pane
-// once the snapshot shows it ("" when herdr named none).
+// NewAgentTab opens a tab in ws and starts agent in it (a bare shell when
+// agent is ""); returns its pane once the snapshot shows it ("" when herdr
+// named none).
 func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
@@ -729,7 +730,9 @@ func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent
 	if paneID == "" {
 		return "", nil
 	}
-	go s.startAgent(agent, paneID)
+	if agent != "" {
+		go s.startAgent(agent, paneID)
+	}
 	s.waitForPane(ctx, paneID)
 	return paneID, nil
 }

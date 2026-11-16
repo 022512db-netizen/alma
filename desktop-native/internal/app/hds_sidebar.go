@@ -603,13 +603,19 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		}
 		ws := *cur
 		hdsSection(c, p, ws.Label, 4.875)
-		for _, k := range herdr.AgentKinds {
+		// A plain shell first: a tab needn't start an agent.
+		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.AgentKinds...)
+		for _, k := range kinds {
 			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
 			if b.Hovered() {
 				b.Background(p.Muted)
 			}
 			b.Children(func() {
-				hdsAgentMark(c, p, string(k.Kind), false, false)
+				if k.Kind == "" {
+					ui.Icon(c, hdciSquareTerminal).Size(14, 14).Shrink(0).TextColor(p.Foreground.Alpha(0.7))
+				} else {
+					hdsAgentMark(c, p, string(k.Kind), false, false)
+				}
 				ui.Text(c, k.Title).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			})
 			if b.Clicked() && s.newTabMenu {

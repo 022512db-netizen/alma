@@ -208,12 +208,14 @@ func PaneOpensAsChat(p Pane) bool {
 // agy's is the one it writes under ~/.gemini/antigravity-cli/brain, the
 // conversation named by the lock its process holds (electron/herdr/agy-session.ts).
 func AgentHasChat(agent string) bool {
-	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "agy"
+	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen it
 // (agy has no resume Alma can run).
-func PaneCanRestart(p Pane) bool { return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" }
+func PaneCanRestart(p Pane) bool {
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "omp"
+}
 
 func capitalize(s string) string {
 	if s == "" {
@@ -237,6 +239,8 @@ func PaneAgentName(p Pane) string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "omp":
+		return "omp"
 	case "agy":
 		return "Antigravity"
 	case "":
@@ -532,8 +536,9 @@ type AgentKindInfo struct {
 	Title string
 }
 
-// AgentKinds is the agents a new tab can start, in menu order.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"agy", "Antigravity"}}
+// AgentKinds is the agents a new tab can start, in menu order. omp
+// (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"agy", "Antigravity"}}
 
 // RestartErrorMessage words a restart-agent error.
 func RestartErrorMessage(code, detail, name string) string {

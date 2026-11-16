@@ -41,7 +41,9 @@ func (p ChatPane) OpensAsChat() bool {
 }
 
 // CanRestart is paneCanRestart. agy has no resume Alma can run.
-func (p ChatPane) CanRestart() bool { return p.HasChat() && p.Agent != "" && p.Agent != "agy" }
+func (p ChatPane) CanRestart() bool {
+	return p.HasChat() && p.Agent != "" && p.Agent != "agy" && p.Agent != "omp"
+}
 
 func chatCapitalize(s string) string {
 	if s == "" {
@@ -65,6 +67,8 @@ func (p ChatPane) AgentName() string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "omp":
+		return "omp"
 	case "agy":
 		return "Antigravity"
 	case "":

@@ -5377,6 +5377,7 @@
         },
         "newTab": {
             "button": "新标签页",
+            "terminal": "终端",
             "failed": "无法打开新标签页：{{error}}",
             "elsewhere": "在其他工作区"
         },
