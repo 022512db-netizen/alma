@@ -167,6 +167,26 @@ enum DevHerdrFixture {
     ╰────────────────────────────────────────────────────────────────────────╯
     """
 
+    /// Claude Code started in a folder it hasn't been trusted with.
+    static let trustScreen = """
+    ────────────────────────────────────────────────────────────────────────
+     Accessing workspace:
+
+     /Users/me/new-project
+
+     Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your
+     team). If not, take a moment to review what's in this folder first.
+
+     Claude Code'll be able to read, edit, and execute files here.
+
+     Security guide
+
+     ❯ No, exit
+       Yes, I trust this folder
+
+     Enter to confirm · Esc to cancel
+    """
+
     /// The terminal while Claude Code asks to run it.
     static let screen = """
     ╭────────────────────────────────────────────────────────────────────────╮
@@ -196,11 +216,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let keep = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_KEEP_CHAT"] == "1" && (path.hasPrefix("/api/herdr/chat") || path.hasPrefix("/api/herdr/rpc"))
         guard reachable || keep else { throw URLError(.timedOut) }
         let edit = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "edit"
+        // ALMA_DEV_HERDR_APPROVAL=trust: Claude in a new folder asks to trust
+        // it before it has a session, so there is no chat yet.
+        let trust = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "trust"
         let json: JSONValue
         if path.hasPrefix("/api/herdr/info") {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/chat"), trust {
+            json = ["error": ["code": "no_agent_session"]]
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
             let page = pane == "p4" ? DevHerdrFixture.workingChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
@@ -218,7 +243,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
             let params = body.flatMap { JSONValue.parse($0) }?["params"]
-            let screen = params?["pane_id"]?.string == "p1" ? (edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            let screen = params?["pane_id"]?.string == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
             json = method == "pane.read" ? ["result": ["read": ["text": .string(screen)]]] : ["result": .null]
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())
