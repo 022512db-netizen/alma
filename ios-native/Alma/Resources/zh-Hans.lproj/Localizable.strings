@@ -1018,3 +1018,15 @@
 "Review the current changes" = "审查当前改动";
 "Show how much context is used" = "查看上下文用量";
 "Resume an earlier conversation" = "继续之前的对话";
+
+/* Batch 3: New Replies, ⌘K, the menu bar */
+"New Replies" = "新回复";
+"Earlier" = "更早";
+"Mark as Read" = "标为已读";
+"Unread" = "未读";
+"Go to a chat" = "前往对话";
+"No chats match" = "没有匹配的对话";
+"Go" = "前往";
+"Go to Chat…" = "前往对话…";
+"Search Chats" = "搜索对话";
+"New Chat" = "新对话";

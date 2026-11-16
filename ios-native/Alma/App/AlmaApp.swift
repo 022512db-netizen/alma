@@ -60,6 +60,7 @@ struct AlmaApp: App {
                     }
                 }
         }
+        .commands { AlmaCommands(app: app) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.resume() }
             switch phase {

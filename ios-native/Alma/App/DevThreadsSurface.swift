@@ -26,6 +26,9 @@ struct DevThreadsSurface: View {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: Self.workspaces.compactMap(Workspace.init))
+            // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
+            let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
+            app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
             ready = true
         }
     }

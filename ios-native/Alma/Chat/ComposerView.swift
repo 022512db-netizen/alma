@@ -128,6 +128,20 @@ struct ComposerView: View {
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
     private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
 
+    /// Wide enough to measure against: the bar's width as last laid out.
+    @State private var barWidth: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The words no longer fit one line of the pill (or hold a line
+    /// break): a card. Measured at the pill's field width either way, so
+    /// the wider card can't flip it back and forth.
+    private var card: Bool {
+        guard hold == nil, !tapDictating else { return false }
+        return ComposerBarLayout.wraps(text, barWidth: barWidth)
+    }
+
+    private var barRadius: CGFloat { card ? 22 : 26 }
+
     var body: some View {
         VStack(spacing: 8) {
             if let editing = model.editing {
@@ -184,7 +198,9 @@ struct ComposerView: View {
                     .transition(.opacity)
             }
             // One glass capsule: the field, then + and send inside it.
-            HStack(alignment: .bottom, spacing: 2) {
+            // Text that wraps turns it into a card: the field across the
+            // whole width, + and send on a row under it.
+            ComposerBarLayout(card: card) {
                 // A ZStack, not a Group: a Group hands its modifiers to each
                 // branch, and the press zone would be rebuilt (losing the
                 // touch) the moment the field turns into the strip.
@@ -328,6 +344,7 @@ struct ComposerView: View {
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel("Attach")
+                    .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                 }
 
                 if hold == nil && (canSend || (model.isGenerating && !personalChat)) {
@@ -369,6 +386,7 @@ struct ComposerView: View {
             }
             .padding(8)
             .frame(minHeight: 52)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
             .background {
                 // One glass for the field and, while held, the card above:
                 // it grows up from the field's top edge without moving the
@@ -376,7 +394,7 @@ struct ComposerView: View {
                 // (nor the whole, slid up to cancel): card and field read as
                 // one continuous pane, the hairline the only seam.
                 Color.clear
-                    .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .personalGlass(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
                     .padding(.top, -holdLift)
                     .allowsHitTesting(false)
             }
@@ -399,16 +417,17 @@ struct ComposerView: View {
                 .clipped()
                 .frame(height: 0, alignment: .bottom)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
             .onTapGesture { focused = true }
             .overlay {
                 // A dragged photo or file is about to land here.
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: barRadius, style: .continuous)
                     .strokeBorder(Theme.accent, lineWidth: 1.5)
                     .opacity(dropTargeted ? 1 : 0)
                     .allowsHitTesting(false)
             }
             .animation(Motion.snappy, value: dropTargeted)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.77, 0, 0.175, 1, duration: 0.28), value: card)
             .animation(Motion.snappy, value: hold)
             .animation(Motion.snappy, value: holdAim)
             .animation(Motion.snappy, value: tapDictating)

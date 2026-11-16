@@ -1,0 +1,77 @@
+import SwiftUI
+import UIKit
+
+/// The composer's bar. As a pill: the field, then its buttons on the
+/// right, bottoms aligned. As a card: the field across the whole width,
+/// and under it the leading button (+) on the left, the rest on the
+/// right. The same views either way, so the field keeps its focus and
+/// the change animates as a move.
+struct ComposerBarLayout: Layout {
+    var card: Bool
+    var spacing: CGFloat = 2
+    /// Between the field and the buttons' row, as a card.
+    var rowGap: CGFloat = 2
+
+    /// Marks the button that sits on the left of the card's lower row.
+    struct Leading: LayoutValueKey {
+        static let defaultValue = false
+    }
+
+    /// Whether `text` needs more than one line of the pill whose bar is
+    /// `barWidth` wide (or holds a line break): then the bar is a card.
+    static func wraps(_ text: String, barWidth: CGFloat,
+                      font: UIFont = .preferredFont(forTextStyle: .body)) -> Bool {
+        guard !text.isEmpty, barWidth > 0 else { return false }
+        if text.contains("\n") { return true }
+        // The pill's field: the bar less its padding, + and send, and the field's own inset.
+        let width = barWidth - 16 - 36 - 36 - 4 - 12
+        guard width > 40 else { return false }
+        let h = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                attributes: [.font: font], context: nil).height
+        return h > font.lineHeight * 1.5
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let field = subviews.first else { return .zero }
+        let buttons = subviews.dropFirst().map { $0.sizeThatFits(.unspecified) }
+        let buttonsHeight = buttons.map(\.height).max() ?? 0
+        let width = proposal.width ?? 320
+        if card {
+            let fh = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            return CGSize(width: width, height: fh + (buttons.isEmpty ? 0 : rowGap + buttonsHeight))
+        }
+        let taken = buttons.reduce(0) { $0 + $1.width + spacing }
+        let fh = field.sizeThatFits(ProposedViewSize(width: max(0, width - taken), height: nil)).height
+        return CGSize(width: width, height: max(fh, buttonsHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let field = subviews.first else { return }
+        let buttons = Array(subviews.dropFirst())
+        if card {
+            let fieldProposal = ProposedViewSize(width: bounds.width, height: nil)
+            field.place(at: bounds.origin, anchor: .topLeading, proposal: fieldProposal)
+            var x = bounds.maxX
+            for b in buttons.reversed() where !b[Leading.self] {
+                let size = b.sizeThatFits(.unspecified)
+                b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
+                x -= size.width + spacing
+            }
+            for b in buttons where b[Leading.self] {
+                b.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
+            }
+            return
+        }
+        var x = bounds.maxX
+        for b in buttons.reversed() {
+            let size = b.sizeThatFits(.unspecified)
+            b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
+            x -= size.width + spacing
+        }
+        let fieldWidth = max(0, x - bounds.minX)
+        let fh = field.sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height
+        field.place(at: CGPoint(x: bounds.minX, y: bounds.maxY - fh), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: fieldWidth, height: fh))
+    }
+}

@@ -111,7 +111,15 @@ final class AppModel {
     /// The conversation on screen right now; its own notifications stay
     /// silent while the reader is looking at it. Compared by `threadId`,
     /// which follows a draft into its adopted server id.
-    weak var visibleThread: ThreadModel?
+    weak var visibleThread: ThreadModel? {
+        didSet { if let id = visibleThread?.threadId { markReplySeen(id) } }
+    }
+    /// Replies that ended while their chat was off screen, and when: the
+    /// list's New Replies, until the chat is opened. Kept on this phone.
+    private(set) var unseenReplies: [String: Date] = [:]
+    /// A hardware-keyboard command from the menu bar (AlmaCommands); the
+    /// list carries it out.
+    var keyRequest: KeyRequest?
     /// The agent pane on screen right now (chat or screen), likewise:
     /// its "finished" and "needs you" pushes stay silent while it is shown.
     @ObservationIgnored var visibleAgentPane: String?
@@ -269,6 +277,7 @@ final class AppModel {
     private func resetMacState() {
         pushCapable = nil
         threads = []
+        unseenReplies = [:]
         workspaces = []
         threadsLoaded = false
         models = []
@@ -422,6 +431,7 @@ final class AppModel {
             // Projects are decoration on the list; the list must not wait on them.
             self.workspaces = (try? await w) ?? self.workspaces
             threadsLoaded = true
+            loadUnseenReplies()
             threadCache?.save(threads: self.threads, workspaces: self.workspaces)
             if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
                 selectedModel = settings.defaultModel ?? models.first?.id
@@ -728,6 +738,7 @@ final class AppModel {
     func seedThreadsForTesting(_ list: [ChatThread]) {
         threads = list.sorted { $0.updatedAt > $1.updatedAt }
         threadsLoaded = true
+        loadUnseenReplies()
     }
     #endif
 
@@ -831,6 +842,7 @@ final class AppModel {
     func replyFinished(threadId: String, mac: String?, at: Date) {
         guard mac == nil || pairing?.pushKey == mac else { return }
         if (generatingSeenAt[threadId] ?? .distantPast) < at {
+            if generatingIds.contains(threadId) || threads.first(where: { $0.id == threadId })?.isGenerating == true { noteReplyEnded(threadId) }
             generatingIds.remove(threadId)
             if let i = threads.firstIndex(where: { $0.id == threadId }) { threads[i].isGenerating = false }
         }
@@ -924,7 +936,9 @@ final class AppModel {
                 }
             }
         case "generating_snapshot":
-            generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
+            let next = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
+            if generatingIdsCurrent { for id in generatingIds.subtracting(next) { noteReplyEnded(id) } }
+            generatingIds = next
             generatingIdsCurrent = true
             for id in generatingIds { generatingSeenAt[id] = Date() }
             for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
@@ -932,7 +946,10 @@ final class AppModel {
         case "thread_generating":
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
-            if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else { generatingIds.remove(id) }
+            if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else {
+                if generatingIds.contains(id) { noteReplyEnded(id) }
+                generatingIds.remove(id)
+            }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
         case "thread_created", "thread_updated":
             if let t = ChatThread(e.data) {
@@ -966,8 +983,38 @@ final class AppModel {
     }
 }
 
+// MARK: New Replies
+
+extension AppModel {
+    private var unseenKey: String { MacScope.active("threads.unseen") }
+
+    func loadUnseenReplies() {
+        let known = Set(threads.map(\.id))
+        unseenReplies = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
+            .filter { known.isEmpty || known.contains($0.key) }
+    }
+
+    /// A reply ended; unless its chat is on screen, it waits under New Replies.
+    func noteReplyEnded(_ id: String) {
+        guard visibleThread?.threadId != id else { return }
+        if unseenReplies.isEmpty { loadUnseenReplies() }
+        unseenReplies[id] = .now
+        UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+    }
+
+    func markReplySeen(_ id: String) {
+        guard unseenReplies[id] != nil else { return }
+        unseenReplies[id] = nil
+        UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+    }
+}
+
 #if DEBUG
 extension AppModel {
+    func devSeedUnseen(_ unseen: [String: Date]) {
+        unseenReplies = unseen
+    }
+
     /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
     func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace]) {

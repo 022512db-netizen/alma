@@ -23,6 +23,10 @@ struct ThreadsView: View {
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
     @State private var snoozing: ChatThread?
     @State private var toast: UndoNote?
+    /// ⌘K's panel is up.
+    @State private var palette = false
+    /// Bumped by ⌘F: the search field takes the keyboard.
+    @State private var searchFocus = 0
     @State private var showSettings = false
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
@@ -165,7 +169,11 @@ struct ThreadsView: View {
         let all = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
         let later = later
         // A chat put off is under Later, but a search still finds it.
-        let base = all.filter { !removed.contains($0.id) && (!q.isEmpty || later[$0.id] == nil) }
+        let unseen = app.unseenReplies
+        // So is a chat under New Replies, until it's read or runs again.
+        let base = all.filter { t in
+            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (unseen[t.id] == nil || t.isGenerating)))
+        }
         // Chats Alma started in the background sit one row away (see
         // `sessionsEntry`), unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { !Self.tucked($0, favorited: app.isFavorited($0)) } }
@@ -426,6 +434,8 @@ struct ThreadsView: View {
             }
         }
         .tint(Theme.accent)
+        .overlay { paletteLayer }
+        .onChange(of: app.keyRequest) { _, r in if let r { keyCommand(r.command) } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
         // On a Duo the list can be off screen (an opened-out Duo held
@@ -667,7 +677,7 @@ struct ThreadsView: View {
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
         .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
-        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar))
+        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar, focusRequest: searchFocus))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -855,11 +865,15 @@ struct ThreadsView: View {
         // the whole list for every row, and with hundreds of background
         // sessions every tap on the list stalled (1.69 202611042231).
         let shown = filtered
-        let firstId = shown.first?.id
+        let replies = newReplies
+        let firstId = replies.isEmpty ? shown.first?.id : nil
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) : []
         let backgroundCount = searching ? 0 : backgroundSessions.count
         if personalOnTop {
             personalEntry
+        }
+        if !replies.isEmpty {
+            newRepliesSection(replies, inCards: grouped.contains(where: \.isProject))
         }
         if !app.threadsLoaded && app.threads.isEmpty {
             ForEach(0..<6, id: \.self) { _ in
@@ -883,7 +897,7 @@ struct ThreadsView: View {
             if !pinned.isEmpty {
                 Section {
                     GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
-                        .pullProbe(!personalOnTop) { pulled(to: $0) }
+                        .pullProbe(!personalOnTop && replies.isEmpty) { pulled(to: $0) }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
                     ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
@@ -914,7 +928,7 @@ struct ThreadsView: View {
                             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                         }
                     }
-                    .pullProbe(!personalOnTop && pinned.isEmpty && i == 0) { pulled(to: $0) }
+                    .pullProbe(!personalOnTop && replies.isEmpty && pinned.isEmpty && i == 0) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                     if !isCollapsed {
@@ -997,6 +1011,94 @@ struct ThreadsView: View {
         all[id] = date
         let known = Set(app.threads.map(\.id))
         laterRaw = ThreadLater.encode(all.filter { known.contains($0.key) })
+    }
+
+    // MARK: New Replies
+
+    /// Replies that ended while their chat was closed, newest on top.
+    private var newReplies: [ChatThread] {
+        guard !searching else { return [] }
+        let unseen = app.unseenReplies
+        guard !unseen.isEmpty else { return [] }
+        return app.threads.filter { unseen[$0.id] != nil && !$0.isGenerating && !removed.contains($0.id) }
+            .sorted { unseen[$0.id]! > unseen[$1.id]! }
+    }
+
+    @ViewBuilder
+    private func newRepliesSection(_ shown: [ChatThread], inCards: Bool) -> some View {
+        if inCards {
+            Section {
+                GroupHeader(title: String(localized: "New Replies"), symbol: "bubble.left.and.text.bubble.right.fill", tint: Theme.accent, count: shown.count, collapsed: nil)
+                    .pullProbe(!personalOnTop) { pulled(to: $0) }
+                    .listRowInsets(Self.rowInsets)
+                    .listRowBackground(Theme.Surface.card)
+                ForEach(shown) { t in row(t, showProject: true, inCard: true, unread: true) }
+            }
+        } else {
+            Text("New Replies")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.secondary)
+                .padding(.top, 4)
+                .pullProbe(!personalOnTop) { pulled(to: $0) }
+                .listRowInsets(pageChatInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            ForEach(shown) { t in row(t, showProject: true, unread: true) }
+            Text("Earlier")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.secondary)
+                .padding(.top, 14)
+                .listRowInsets(pageChatInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        }
+    }
+
+    // MARK: Keyboard
+
+    private func keyCommand(_ command: KeyRequest.Command) {
+        app.keyRequest = nil
+        switch command {
+        case .newChat:
+            closePalette()
+            newChat(in: nil)
+        case .palette:
+            if palette { closePalette() } else {
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)) { palette = true }
+            }
+        case .search:
+            closePalette()
+            if inAgents { path = [] }
+            searchFocus &+= 1
+        case .open(let i):
+            closePalette()
+            let chats = app.recentChats
+            if chats.indices.contains(i) { app.requestedThreadId = chats[i].id }
+        }
+    }
+
+    private func closePalette() {
+        guard palette else { return }
+        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)) { palette = false }
+    }
+
+    @ViewBuilder
+    private var paletteLayer: some View {
+        if palette {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.14)
+                    .ignoresSafeArea()
+                    .onTapGesture { closePalette() }
+                    .transition(.opacity)
+                ChatPalette(chats: app.recentChats, project: { app.workspace(for: $0)?.displayName },
+                            onOpen: { id in closePalette(); app.requestedThreadId = id },
+                            onNewChat: { closePalette(); newChat(in: nil) },
+                            onClose: closePalette)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 72)
+                    .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+            }
+        }
     }
 
     @ViewBuilder
@@ -1130,9 +1232,9 @@ extension ThreadsView {
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false) -> some View {
         rowLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil)
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread)
                 .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
@@ -1142,6 +1244,9 @@ extension ThreadsView {
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline)
+            if unread {
+                Button { withAnimation(Motion.snappy) { app.markReplySeen(t.id) } } label: { Label("Mark as Read", systemImage: "checkmark.message") }
+            }
             Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
             Button { Task { await app.toggleFavorite(t) } } label: {
                 Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
@@ -1164,6 +1269,13 @@ extension ThreadsView {
             }
         }
         .swipeActions(edge: .leading) {
+            if unread {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { app.markReplySeen(t.id) }
+                } label: { Label("Mark as Read", systemImage: "checkmark.message") }
+                .tint(Theme.accent)
+            }
             Button {
                 Haptics.selection()
                 Task { await app.toggleFavorite(t) }
@@ -1290,6 +1402,8 @@ struct ThreadRow: View {
     var favoritePending: Bool? = nil
     /// Put off until then: dimmed, the time on the right.
     var laterUntil: Date? = nil
+    /// Under New Replies: the title set bold, a dot on the right.
+    var unread = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1302,7 +1416,7 @@ struct ThreadRow: View {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
                     }
                     Text(thread.displayTitle)
-                        .font(.body.weight(.medium))
+                        .font(.body.weight(unread ? .semibold : .medium))
                         .lineLimit(1)
                 }
                 HStack(spacing: 6) {
@@ -1322,6 +1436,12 @@ struct ThreadRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if unread {
+                Circle()
+                    .fill(Theme.accent)
+                    .frame(width: 9, height: 9)
+                    .accessibilityLabel("Unread")
+            }
             if let laterUntil {
                 HStack(spacing: 4) {
                     Image(systemName: "clock").font(.caption.weight(.semibold))
@@ -1416,6 +1536,8 @@ private struct ListSearch: ViewModifier {
     /// The page on top of the stack: a new one means a chat was picked.
     var openPage: String?
     var on = true
+    /// Bumped from outside (⌘F) to put the keyboard in the field.
+    var focusRequest = 0
     @FocusState private var focused: Bool
     /// The window's bottom safe-area inset: the home indicator's band.
     @State private var bottomSafe: CGFloat = 0
@@ -1441,6 +1563,7 @@ private struct ListSearch: ViewModifier {
             // the touch the list's own row selection waits for, and tapping a
             // chat opened nothing.
             .onChange(of: openPage) { _, _ in if focused { focused = false } }
+            .onChange(of: focusRequest) { _, _ in focused = true }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: 10) {
                     field

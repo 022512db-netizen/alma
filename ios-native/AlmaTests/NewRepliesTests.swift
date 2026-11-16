@@ -1,0 +1,116 @@
+import XCTest
+@testable import Alma
+
+/// Batch 3: a reply that ends while its chat is closed waits under New
+/// Replies until read; ⌘1–9 count the list as it reads; the composer turns
+/// into a card once the words wrap.
+@MainActor
+final class NewRepliesTests: XCTestCase {
+    private var key: String { MacScope.active("threads.unseen") }
+    private var laterKey: String { MacScope.active("threads.later") }
+
+    /// ThreadModel holds its app unowned: the test keeps every app alive.
+    private var apps: [AppModel] = []
+
+    private func makeApp(_ ids: [String]) -> AppModel {
+        let app = AppModel()
+        apps.append(app)
+        app.devSeedThreads(ids.map { thread($0) }, workspaces: [])
+        return app
+    }
+
+    override func setUp() {
+        UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: laterKey)
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: laterKey)
+    }
+
+    private func thread(_ id: String, metadata: [String: JSONValue] = [:]) -> ChatThread {
+        let at = Date(timeIntervalSince1970: 1_800_000_000).ISO8601Format()
+        return ChatThread(.object([
+            "id": .string(id), "title": .string("Chat \(id)"),
+            "createdAt": .string(at), "updatedAt": .string(at), "metadata": .object(metadata),
+        ]))!
+    }
+
+    func testAReplyEndedWhileClosedWaitsUntilRead() {
+        let app = makeApp(["a", "b"])
+        app.noteReplyEnded("a")
+        XCTAssertNotNil(app.unseenReplies["a"])
+        XCTAssertNil(app.unseenReplies["b"])
+
+        // Another launch still has it: it's kept per Mac.
+        let again = makeApp(["a", "b"])
+        again.loadUnseenReplies()
+        XCTAssertNotNil(again.unseenReplies["a"])
+
+        app.markReplySeen("a")
+        XCTAssertTrue(app.unseenReplies.isEmpty)
+        let third = makeApp(["a"])
+        third.loadUnseenReplies()
+        XCTAssertTrue(third.unseenReplies.isEmpty, "reading it clears what's kept too")
+    }
+
+    func testAReplyOnScreenIsNotNew() {
+        let app = makeApp(["a"])
+        let model = app.threadModel(for: "a")
+        app.visibleThread = model
+        app.noteReplyEnded("a")
+        XCTAssertTrue(app.unseenReplies.isEmpty)
+    }
+
+    func testOpeningAChatReadsIt() {
+        let app = makeApp(["a"])
+        app.noteReplyEnded("a")
+        let model = app.threadModel(for: "a")
+        app.visibleThread = model
+        XCTAssertTrue(app.unseenReplies.isEmpty)
+    }
+
+    func testADeletedChatIsDroppedOnLoad() {
+        let app = makeApp(["a", "gone"])
+        app.noteReplyEnded("gone")
+        let again = makeApp(["a"])
+        again.loadUnseenReplies()
+        XCTAssertTrue(again.unseenReplies.isEmpty)
+    }
+
+    func testRecentChatsLeaveOutLater() {
+        let app = makeApp(["a", "b", "c"])
+        UserDefaults.standard.set(ThreadLater.encode(["b": .now.addingTimeInterval(3600)]), forKey: laterKey)
+        XCTAssertEqual(app.recentChats.map(\.id), ["a", "c"])
+        // Once its time has come it's back.
+        UserDefaults.standard.set(ThreadLater.encode(["b": .now.addingTimeInterval(-60)]), forKey: laterKey)
+        XCTAssertEqual(app.recentChats.map(\.id), ["a", "b", "c"])
+    }
+
+    func testTheSameKeyTwiceIsHeardTwice() {
+        XCTAssertNotEqual(KeyRequest(command: .palette), KeyRequest(command: .palette))
+    }
+
+    // MARK: The composer as a card
+
+    func testShortWordsStayAPill() {
+        XCTAssertFalse(ComposerBarLayout.wraps("", barWidth: 370))
+        XCTAssertFalse(ComposerBarLayout.wraps("Also check the widget", barWidth: 370))
+    }
+
+    func testWordsThatWrapMakeACard() {
+        let long = "Also check the widget extension too. It fails to archive on CI since Friday; bump the build number"
+        XCTAssertTrue(ComposerBarLayout.wraps(long, barWidth: 370))
+        XCTAssertTrue(ComposerBarLayout.wraps("one\ntwo", barWidth: 370), "a line break is a second line")
+    }
+
+    func testMeasuredAtThePillsWidthOnly() {
+        // The same words in a wider bar fit one line: the card's own
+        // width never feeds back into the choice.
+        let words = "Also check the widget extension too"
+        XCTAssertTrue(ComposerBarLayout.wraps(words, barWidth: 300))
+        XCTAssertFalse(ComposerBarLayout.wraps(words, barWidth: 900))
+        XCTAssertFalse(ComposerBarLayout.wraps(words, barWidth: 0), "before the bar is laid out")
+    }
+}
