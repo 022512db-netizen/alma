@@ -487,8 +487,10 @@ private struct AgentChatView: View {
                     default: Text("This pane's agent doesn't share a transcript. Use the screen view instead.")
                     }
                 }
+                .dismissesKeyboard()
             case .failed(let message) where model.items.isEmpty:
                 ContentUnavailableView("Couldn't load the chat", systemImage: "wifi.exclamationmark", description: Text(message))
+                    .dismissesKeyboard()
             default:
                 transcript
             }
@@ -1163,6 +1165,17 @@ private struct PromptContextView: View {
     }
 }
 
+extension View {
+    /// A page with nothing to scroll still lets the keyboard go: a tap on it,
+    /// or a swipe down, as a transcript's `scrollDismissesKeyboard` does.
+    func dismissesKeyboard() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { hideKeyboard() }
+            .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 20 { hideKeyboard() } })
+    }
+}
+
 extension AnyTransition {
     /// Floating chrome arriving from, and leaving toward, the bottom edge.
     static var floatUp: AnyTransition {
@@ -1253,7 +1266,9 @@ private struct AgentPromptBanner: View {
                         choose(index, in: prompt)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                            if !prompt.bare {
+                                Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                            }
                             if let checked = option.checked {
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
                                     .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)

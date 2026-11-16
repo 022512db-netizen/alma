@@ -266,9 +266,13 @@ struct PendingPrompt: Equatable, Sendable {
     var submit: (label: String, row: Int)?
     /// The row the cursor is on. Rows run the options, with `submit` among them.
     var cursor: Int?
+    /// The choices carry no numbers on screen (Claude Code's own dialogs,
+    /// such as trusting a new folder): theirs are made up, so they go by
+    /// the cursor and Enter, and the numbers aren't shown.
+    var bare = false
 
     static func == (a: Self, b: Self) -> Bool {
-        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header
+        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -404,7 +408,7 @@ struct PendingPrompt: Equatable, Sendable {
             current.append(Option(number: n, label: label, selected: m.output.1 != nil, checked: checked))
             if current.count >= 2 { best = (start, current, submit) }
         }
-        guard let best else { return nil }
+        guard let best else { return parseBare(raw) }
         let question = lines[..<best.start].reversed().first { line in
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
@@ -418,6 +422,114 @@ struct PendingPrompt: Equatable, Sendable {
         } else if let i = best.options.firstIndex(where: \.selected) {
             prompt.cursor = prompt.row(ofOption: i)
         }
+        return prompt
+    }
+
+    /// The key hints under a dialog, in Claude Code's words and pi's.
+    private static let hint = try! NSRegularExpression(
+        pattern: #"(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b"#,
+        options: [.caseInsensitive])
+
+    /// The last line, among the screen's last few, that gives a dialog's keys.
+    static func hintRow(_ lines: [String]) -> Int? {
+        var seen = 0
+        for i in lines.indices.reversed() where seen < 6 {
+            let t = lines[i].trimmingCharacters(in: frame)
+            if t.isEmpty { continue }
+            seen += 1
+            if hint.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { return i }
+        }
+        return nil
+    }
+
+    /// A box's left edge dropped, the indent inside it kept.
+    private static func stripFrameLeft(_ s: String) -> String {
+        let t = s.drop { $0 == " " }
+        if let f = t.first, "│┃║".contains(f) { return String(t.dropFirst()) }
+        return s
+    }
+
+    /// A choice drawn without numbers (desktop's parseBarePrompt): Claude
+    /// Code's own dialogs ("Accessing workspace" for a new folder) and pi's
+    /// select lists mark the row under the cursor (`❯ No, exit`) and say
+    /// under the list which keys answer (`Enter to confirm · Esc to cancel`).
+    static func parseBare(_ raw: [String]) -> PendingPrompt? {
+        guard let h = hintRow(raw) else { return nil }
+        let bareCursor = /^(\s*)([❯›→▶]|>)\s+(\S.*)$/
+        var cur = -1, col = 0
+        var i = h - 1
+        while i >= 0, h - i <= 24 {
+            let line = stripFrameLeft(raw[i])
+            if let m = line.wholeMatch(of: bareCursor) {
+                cur = i
+                col = line.count - m.output.3.count
+                break
+            }
+            i -= 1
+        }
+        guard cur >= 0 else { return nil }
+        func row(_ i: Int) -> String? {
+            var line = stripFrameLeft(raw[i])
+            while let l = line.last, " │┃║".contains(l) { line.removeLast() }
+            if i == cur {
+                return line.wholeMatch(of: bareCursor).map { String($0.output.3).trimmingCharacters(in: .whitespaces) }
+            }
+            let lead = line.prefix { $0 == " " || $0 == "\t" }.count
+            let text = line.trimmingCharacters(in: .whitespaces)
+            return lead == col && !text.isEmpty ? text : nil
+        }
+        func blank(_ i: Int) -> Bool { raw[i].trimmingCharacters(in: frame).isEmpty }
+        var first = cur, last = cur
+        i = cur - 1
+        while i >= 0 {
+            if !blank(i) {
+                guard row(i) != nil else { break }
+                first = i
+            }
+            i -= 1
+        }
+        i = cur + 1
+        while i < h {
+            if !blank(i) {
+                guard row(i) != nil else { break }
+                last = i
+            }
+            i += 1
+        }
+        var options: [Option] = []
+        var cursor: Int?
+        for i in first...last {
+            guard let label = row(i), !label.isEmpty else { continue }
+            if i == cur { cursor = options.count }
+            options.append(Option(number: String(options.count + 1), label: label, selected: i == cur))
+        }
+        guard options.count >= 2 else { return nil }
+        // The question: the dialog's first line under its rule, else the line
+        // just above the list; the lines between say what it is about.
+        var above: [String] = []
+        i = first - 1
+        while i >= 0, first - i <= 14 {
+            let t = raw[i].trimmingCharacters(in: frame)
+            if !t.isEmpty, t.allSatisfy({ "─━═╭╮╰╯▔▁".contains($0) }) { break }
+            above.insert(t, at: 0)
+            i -= 1
+        }
+        while above.first == "" { above.removeFirst() }
+        while above.last == "" { above.removeLast() }
+        var prompt = PendingPrompt(question: above.first, options: options)
+        prompt.bare = true
+        prompt.cursor = cursor
+        var detail: [String] = [], para = ""
+        for l in above.dropFirst() {
+            if l.isEmpty {
+                if !para.isEmpty { detail.append(para) }
+                para = ""
+            } else {
+                para += para.isEmpty ? l : " " + l
+            }
+        }
+        if !para.isEmpty { detail.append(para) }
+        if let title = detail.first { prompt.context = Context(title: title, detail: Array(detail.dropFirst())) }
         return prompt
     }
 

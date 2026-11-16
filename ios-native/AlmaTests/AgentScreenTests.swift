@@ -29,6 +29,47 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.context, .init(title: "Bash command", detail: ["Remove the build folder"], command: "rm -rf build"))
     }
 
+    /// Claude Code in a new folder asks to trust it with a list that has no
+    /// numbers (desktop's parseBarePrompt): the choices still show, and go
+    /// by the cursor and Enter.
+    func testTrustFolderBarePrompt() throws {
+        let screen = """
+        ╭─ 🥵 │  ~/workspace/projects/avante.nvim │ on   main      ✔ │ at 22:13:45
+        ╰─ claude
+
+        ────────────────────────────────────────────────────────────────
+         Accessing workspace:
+
+         /Users/me/workspace/projects/avante.nvim
+
+         Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your
+         team). If not, take a moment to review what's in this folder first.
+
+         Claude Code'll be able to read, edit, and execute files here.
+
+         Security guide
+
+         ❯ No, exit
+           Yes, I trust this folder
+
+         Enter to confirm · Esc to cancel
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertTrue(p.bare)
+        XCTAssertEqual(p.question, "Accessing workspace:")
+        XCTAssertEqual(p.options.map(\.label), ["No, exit", "Yes, I trust this folder"])
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertEqual(p.steps(to: p.row(ofOption: 1)), 1)
+        XCTAssertEqual(p.context?.title, "/Users/me/workspace/projects/avante.nvim")
+        XCTAssertEqual(p.context?.detail.first?.hasPrefix("Quick safety check:"), true)
+        XCTAssertTrue(p.context?.detail.first?.hasSuffix("in this folder first.") ?? false)
+    }
+
+    /// A cursor marker with no key hints under it is not a dialog.
+    func testBareListNeedsKeyHints() {
+        XCTAssertNil(PendingPrompt.parse("> hello there\n  and more\n"))
+    }
+
     func testCommandAboveTheQuestion() throws {
         let screen = """
         ✻ Waiting for 5 background agents to finish
