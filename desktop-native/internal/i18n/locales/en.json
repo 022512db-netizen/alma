@@ -5571,6 +5571,7 @@
                 "waiting": "waiting on its background work",
                 "stopped": "stopped"
             },
+            "fileGone": "That file isn't there anymore",
             "find": "Find in chat",
             "toBottom": "Scroll to bottom"
         },

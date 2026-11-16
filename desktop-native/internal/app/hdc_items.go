@@ -59,6 +59,9 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// A link opens in the system browser, as WebLink does; in a
 	// conversation on another computer, in that computer's browser.
 	click := func(url string, mods ui.Modifiers) bool {
+		if a.hdcOpenFileLink(url) { // hdc_filelinks.go: a file here opens in the editor
+			return true
+		}
 		if !a.hdtOpenLinkThere(url, mods) {
 			openExternal(url)
 		}
@@ -296,12 +299,16 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string) {
 	md := a.hdcMarkdown(p)
 	ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5).Children(func() {
+		shown := text
+		if ps.sel != nil && !ps.sel.Remote {
+			shown = hdcReplyLinked(text, ps.sel.Pane.Cwd, hdcHome()) // hdc_filelinks.go
+		}
 		if id != "" {
 			end := a.findMD(&md.reply, id, "a") // hdc_find.go
-			markdown.View(c, text, &md.reply)
+			markdown.View(c, shown, &md.reply)
 			end()
 		} else {
-			markdown.View(c, text, &md.reply)
+			markdown.View(c, shown, &md.reply)
 		}
 		for _, src := range herdr.ImagePathsIn(text) {
 			a.hdcImage(c, p, ps, src, 260)

@@ -124,7 +124,7 @@ func (a *App) hdcFindBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items [
 	}
 	f.dark = p.Dark
 	a.hdcFindUpdate(ps, items)
-	a.findBarView(c, p, 39, /* the messages' right edge */ i18n.T("herdr.chat.find", "Find in chat"), func(d int) { a.hdcFindStep(ps, d) })
+	a.findBarView(c, p, 39 /* the messages' right edge */, i18n.T("herdr.chat.find", "Find in chat"), func(d int) { a.hdcFindStep(ps, d) })
 }
 
 // hdcFindFrame, at the end of a frame, remembers whether an agent's chat
