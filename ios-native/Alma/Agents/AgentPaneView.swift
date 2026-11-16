@@ -1665,6 +1665,8 @@ private struct AgentComposer: View {
     @State private var sending = false
     @State private var error: String?
     @State private var showKeys = false
+    /// The field's width while it shares the row with the buttons.
+    @State private var compactFieldWidth: CGFloat = 0
     /// ⌃ armed on the key strip: the next character typed goes to the
     /// pane as a Ctrl chord and not into the draft.
     @State private var ctrlArmed = false
@@ -1699,6 +1701,18 @@ private struct AgentComposer: View {
     private var canSend: Bool {
         !offline && !sending && attachments.allSatisfy { $0.path != nil }
             && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+    }
+
+    /// A draft past one line takes the composer's whole width, the buttons
+    /// on a row under it (T3Code's composer does the same): two words a
+    /// line in the slot between them is no way to read a paragraph back.
+    private var expanded: Bool {
+        guard dictation.state == .idle, !text.isEmpty else { return false }
+        if text.contains("\n") { return true }
+        guard compactFieldWidth > 0 else { return false }
+        let room = compactFieldWidth - 28 // the field's padding
+        let width = (text as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width
+        return width > room - 2
     }
 
     var body: some View {
@@ -1748,7 +1762,7 @@ private struct AgentComposer: View {
                     .padding(.vertical, 6)
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            ComposerRowLayout(expanded: expanded) {
                 Menu {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Files", systemImage: "folder") { choosingFiles = true }
@@ -1796,6 +1810,10 @@ private struct AgentComposer: View {
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
                         .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                            if !expanded { compactFieldWidth = width }
+                        }
+                        .layoutValue(key: ComposerFieldKey.self, value: true)
                 }
                 if showsMic {
                     Button {
@@ -1828,6 +1846,7 @@ private struct AgentComposer: View {
             .padding(.horizontal, Theme.Spacing.gutter)
             .animation(Motion.snappy, value: dictation.state == .idle)
             .animation(Motion.snappy, value: showsMic)
+            .animation(Motion.settle, value: expanded)
         }
         .padding(.bottom, 8)
         .animation(Motion.snappy, value: suggestion)
@@ -2384,6 +2403,75 @@ private extension View {
             keyboardShortcut(KeyEquivalent(c), modifiers: .command)
         } else {
             self
+        }
+    }
+}
+
+/// Marks the composer's text field among the row's views.
+private struct ComposerFieldKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// The composer's row: the buttons, the field between them, the send
+/// button last. Expanded, the field spans the row and the buttons sit on
+/// a row under it. One layout for both keeps the field the same view, so
+/// it keeps its cursor and the keyboard while it moves.
+private struct ComposerRowLayout: Layout {
+    var expanded: Bool
+    var spacing: CGFloat = 8
+
+    private func split(_ subviews: Subviews) -> (lead: [LayoutSubview], field: LayoutSubview?, trail: [LayoutSubview]) {
+        let all = Array(subviews)
+        guard let i = all.firstIndex(where: { $0[ComposerFieldKey.self] }) else { return (all, nil, []) }
+        return (Array(all[..<i]), all[i], Array(all[(i + 1)...]))
+    }
+
+    private func sizes(_ views: [LayoutSubview]) -> [CGSize] { views.map { $0.sizeThatFits(.unspecified) } }
+
+    private func rowWidth(_ sizes: [CGSize]) -> CGFloat {
+        sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(sizes.count - 1, 0))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let (lead, field, trail) = split(subviews)
+        let buttons = sizes(lead) + sizes(trail)
+        let buttonsHeight = buttons.map(\.height).max() ?? 0
+        guard let field else { return CGSize(width: width, height: buttonsHeight) }
+        if expanded {
+            let h = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            return CGSize(width: width, height: h + spacing + buttonsHeight)
+        }
+        let fieldWidth = max(width - rowWidth(buttons) - spacing, 0)
+        let h = field.sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height
+        return CGSize(width: width, height: max(h, buttonsHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (lead, field, trail) = split(subviews)
+        let leadSizes = sizes(lead), trailSizes = sizes(trail)
+        let buttonsHeight = (leadSizes + trailSizes).map(\.height).max() ?? 0
+        // Buttons sit on the bottom edge, as the row's did.
+        var x = bounds.minX
+        for (view, size) in zip(lead, leadSizes) {
+            view.place(at: CGPoint(x: x, y: bounds.maxY - size.height), anchor: .topLeading, proposal: ProposedViewSize(size))
+            x += size.width + spacing
+        }
+        var right = bounds.maxX
+        for (view, size) in zip(trail, trailSizes).reversed() {
+            right -= size.width
+            view.place(at: CGPoint(x: right, y: bounds.maxY - size.height), anchor: .topLeading, proposal: ProposedViewSize(size))
+            right -= spacing
+        }
+        guard let field else { return }
+        if expanded {
+            let h = bounds.height - spacing - buttonsHeight
+            field.place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                        proposal: ProposedViewSize(width: bounds.width, height: h))
+        } else {
+            let w = max(right - x, 0)
+            let h = field.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            field.place(at: CGPoint(x: x, y: bounds.maxY - h), anchor: .topLeading, proposal: ProposedViewSize(width: w, height: h))
         }
     }
 }
