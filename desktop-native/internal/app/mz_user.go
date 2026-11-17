@@ -340,12 +340,14 @@ func mzTrimBlank(text string) string {
 
 // mzUserExtensions is the reply's markdown syntax, which keeps the
 // spaces and tabs typed at the start of a line: a sent message shows its
-// indentation as it was typed and the agent received it.
+// indentation as it was typed and the agent received it. A rule of
+// dashes typed under a line stays a rule rather than making the line a
+// heading.
 func mzUserExtensions(ext parser.Extensions) parser.Extensions {
 	if ext == 0 {
 		ext = parser.Default
 	}
-	return ext | parser.ExtLeadingWhitespace
+	return ext | parser.ExtLeadingWhitespace | parser.ExtDashRules
 }
 
 // mzURef parses a chip destination: its hover key, URI and label key.

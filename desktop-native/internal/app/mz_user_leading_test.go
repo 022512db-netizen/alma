@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,5 +49,27 @@ func TestUserBubbleKeepsLeadingSpaces(t *testing.T) {
 	}
 	if ext := mzUserExtensions(0); ext&parser.Default != parser.Default || ext&parser.ExtLeadingWhitespace == 0 {
 		t.Fatalf("mzUserExtensions(0) = %b", ext)
+	}
+}
+
+// A rule typed under a line of a sent message stays a rule (after
+// T3Code f39ecd3df); a reply keeps CommonMark's setext heading.
+func TestUserBubbleDashRuleUnderLine(t *testing.T) {
+	read := func(ext parser.Extensions, text string) []parser.Kind {
+		d := parser.New(ext)
+		d.Set(mzBreaks(mzTrimBlank(text)))
+		var kinds []parser.Kind
+		for j := 1; j < d.Len(); j++ {
+			kinds = append(kinds, d.Block(j).Kind)
+		}
+		return kinds
+	}
+	user := mzUserExtensions(parser.Default | parser.ExtDollarMath)
+	got := read(user, "text\n---\nmore")
+	if want := []parser.Kind{parser.Paragraph, parser.ThematicBreak, parser.Paragraph}; !slices.Equal(got, want) {
+		t.Fatalf("user bubble reads %v, want %v", got, want)
+	}
+	if got := read(parser.Default, "text\n---\nmore"); got[0] != parser.Heading {
+		t.Fatalf("a reply reads %v, want a heading first", got)
 	}
 }

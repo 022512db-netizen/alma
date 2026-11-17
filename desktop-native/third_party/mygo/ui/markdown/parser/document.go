@@ -38,6 +38,11 @@ const (
 	// quotes take, as text, tabs as spaces to the next stop of four:
 	// lines show as they were typed. Lazy continuation lines keep none.
 	ExtLeadingWhitespace
+	// ExtDashRules reads a line of three or more dashes under a
+	// paragraph's line as a rule, not as the underline of a setext
+	// heading: a rule typed under a line stays a rule. A line of = still
+	// makes the line above a heading.
+	ExtDashRules
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks

@@ -1022,7 +1022,8 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 			*container = p.addChild(cont, HTMLBlock, p.lineStart+p.firstNonspace)
 			d.blocks[*container].parse.htmlType = int8(n)
 
-		case !indented && contKind == Paragraph && (c == '=' || c == '-') && func() bool { n = scanSetextLine(p.ln, p.firstNonspace); return n > 0 }():
+		case !indented && contKind == Paragraph && (c == '=' || c == '-') && func() bool { n = scanSetextLine(p.ln, p.firstNonspace); return n > 0 }() &&
+			!(c == '-' && p.ext&ExtDashRules != 0 && p.scanThematicBreak(p.firstNonspace) > 0):
 			if p.resolveDefinitionsOpen(cont) {
 				b := &d.blocks[cont]
 				b.Kind = Heading
