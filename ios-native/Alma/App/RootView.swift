@@ -248,6 +248,23 @@ private struct DevMessageSurfaces: View {
     Once it links, run the unit tests on a device as well: the simulator slice hides a missing arm64 symbol that only shows up on hardware.
     """
 
+    private static var replyMessages: [ChatMessage] {
+        func m(_ id: String, _ role: String, _ text: String, _ minutesAgo: Double) -> ChatMessage? {
+            ChatMessage(.object([
+                "id": .string(id), "threadId": .string("t"),
+                "createdAt": .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-minutesAgo * 60))),
+                "message": .object(["id": .string(id), "role": .string(role),
+                                    "parts": .array([.object(["type": .string("text"), "text": .string(text)])])]),
+            ]))
+        }
+        return [
+            m("u1", "user", "Can you check why the iOS archive fails?", 60 * 26),
+            m("a1", "assistant", "The vendored framework still ships an iOS 15 slice. Rebuild it with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`.", 60 * 26 - 1),
+            m("u2", "user", "Done, it links now.", 3),
+            m("a2", "assistant", answer, 2),
+        ].compactMap { $0 }
+    }
+
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
@@ -257,6 +274,17 @@ private struct DevMessageSurfaces: View {
                     SourceView(text: text, language: "ini")
                         .navigationTitle((path as NSString).lastPathComponent)
                         .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+            if screen == "msgreply" {
+                // A reply with its time under it (ALMA_DEV_SCREEN=msgreply).
+                ScrollView {
+                    VStack(spacing: Theme.Spacing.messageGap) {
+                        ForEach(Self.replyMessages, id: \.id) { m in
+                            MessageRow(message: m, isLast: false, generating: false)
+                        }
+                    }
+                    .padding(.vertical, 60)
                 }
             }
             if screen == "msgpreview" {

@@ -259,3 +259,20 @@ object PersonalMurmurs {
         }
     }
 }
+
+/** The small time under a reply: the clock alone today, the day too before
+ *  that (the desktop shows the clock beside the message's actions, under
+ *  its day divider). */
+object ReplyTime {
+    fun label(date: Instant, now: Instant = Instant.now()): String {
+        val zone = ZoneId.systemDefault()
+        val at = date.atZone(zone)
+        if (at.toLocalDate() == LocalDate.now(zone)) return at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        return PersonalStamp.label(date, now)
+    }
+}
+
+@Composable
+fun ReplyTimeLabel(date: Instant, modifier: Modifier = Modifier) {
+    T(ReplyTime.label(date), IosFont.caption2.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1, modifier = modifier)
+}

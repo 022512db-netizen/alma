@@ -644,6 +644,14 @@ private struct AssistantRow: View {
                 workLogBody(groups)
             }
             ReactionChips(message: message, alignment: .leading)
+            // When she replied, under the reply, as the desktop shows it at
+            // the end of the message's toolbar. A routine's reply carries
+            // its own time.
+            if !streaming, !message.isOptimistic, !(notice?.isRoutineReply ?? false) {
+                ReplyTime(date: message.createdAt)
+                    .padding(.leading, personal ? 4 : 0)
+                    .padding(.top, -4)
+            }
         }
         .animation(VoiceCapsule.arrival, value: message.metadata.voice?.url)
         .frame(maxWidth: .infinity, alignment: .leading)

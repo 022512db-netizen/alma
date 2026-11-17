@@ -182,3 +182,21 @@ enum PersonalMurmurs {
         }
     }
 }
+
+/// The small time under a reply: the clock alone today, the day too
+/// before that (the desktop shows the clock beside the message's
+/// actions, under its day divider).
+struct ReplyTime: View {
+    let date: Date
+
+    static func label(_ date: Date, now: Date = Date()) -> String {
+        Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) : PersonalStamp.label(date, now: now)
+    }
+
+    var body: some View {
+        Text(Self.label(date))
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Theme.Text.tertiary)
+            .accessibilityLabel(date.formatted(date: .abbreviated, time: .shortened))
+    }
+}
