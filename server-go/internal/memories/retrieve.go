@@ -1,0 +1,343 @@
+package memories
+
+// go-bridge(memory-retrieval): the turn's memory retrieval
+// (retrieveMemoriesForContext in electron/server.ts) runs here. Node posts
+// the user's message, the thread, the channel user and the pre-resolved
+// memory tool model; Go checks the thread and the settings, rewrites the
+// query, embeds it, searches and formats the context.
+//
+// Wire: POST RetrievalPath answers NDJSON events, in order:
+//
+//	{"type":"progress","stage":"retrieving"|"ready","message":…,"retrievedMemories"?:[…]}
+//	{"type":"result","result":{"context":…,"usedMemories":[{id,content}]}}
+//	{"type":"fallback","reason":…}   (Go cannot run it: Node does)
+//
+// A fallback can follow the retrieving progress (a provider or a vector Go
+// leaves to Node); Node then reports its own stages again.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
+)
+
+// RetrievalPath is the route Node posts a retrieval to.
+const RetrievalPath = "/__alma_go/memory-retrieval"
+
+// RetrievalEnv tells the Node child Go runs the turns' memory retrieval;
+// ALMA_NODE_MEMORY_RETRIEVAL=1 keeps it in Node.
+const RetrievalEnv = "ALMA_GO_MEMORY_RETRIEVAL_URL"
+
+// RetrievalChildEnv sets RetrievalEnv to url (Go's own address).
+func RetrievalChildEnv(env []string, url string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, RetrievalEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	if os.Getenv("ALMA_NODE_MEMORY_RETRIEVAL") != "1" {
+		out = append(out, RetrievalEnv+"="+url)
+	}
+	return out
+}
+
+// peopleDir is ~/.config/alma/people (resolveLinkedUserIds); tests swap it.
+var peopleDir = func() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "alma", "people")
+}
+
+var (
+	frontmatterRe = regexp.MustCompile(`^---\n((?s).*?)\n---`)
+	telegramIDRe  = regexp.MustCompile(`telegram_id:\s*"?(\d+)"?`)
+	discordIDRe   = regexp.MustCompile(`discord_id:\s*"?(\d+)"?`)
+)
+
+// linkedUserIDs is resolveLinkedUserIds: the ids a person file links to
+// primary (Telegram and Discord), or just primary.
+func linkedUserIDs(primary string) []string {
+	dir := peopleDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return []string{primary}
+	}
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return []string{primary} // readFileSync throws: the catch
+		}
+		fm := frontmatterRe.FindStringSubmatch(string(raw))
+		if fm == nil {
+			continue
+		}
+		var ids []string
+		if m := telegramIDRe.FindStringSubmatch(fm[1]); m != nil {
+			ids = append(ids, "telegram:"+m[1])
+		}
+		if m := discordIDRe.FindStringSubmatch(fm[1]); m != nil {
+			ids = append(ids, "discord:"+m[1])
+		}
+		if len(ids) > 1 && (ids[0] == primary || ids[1] == primary) {
+			return ids
+		}
+	}
+	return []string{primary}
+}
+
+type retrieveRequest struct {
+	Message   string `json:"message"`
+	ThreadID  string `json:"threadId"`
+	UserID    string `json:"userId"`
+	ToolModel string `json:"toolModel"`
+}
+
+// Memory is one used memory: {id, content}.
+type Memory struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+}
+
+// retrieval is retrieveMemoriesForContext's result.
+type retrieval struct {
+	context string
+	used    []Memory
+}
+
+// memSetting is getMemorySettings()[key]: the stored value, or def.
+func memSetting(db *sql.DB, key string, def any) any {
+	v, err := toolmodel.Setting(db, "memory", key)
+	if err != nil || v == nil {
+		return def
+	}
+	return v
+}
+
+// retrieve runs retrieveMemoriesForContext; errDefer leaves it to Node.
+func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress func(stage, message string, used []Memory)) (retrieval, error) {
+	none := retrieval{used: []Memory{}}
+	if s.Rewrite == nil {
+		return none, errDefer
+	}
+	db, err := s.writeDB(ctx)
+	if err != nil {
+		return none, errDefer
+	}
+	var inc any
+	err = db.QueryRowContext(ctx, `SELECT is_incognito FROM chat_threads WHERE id=?`, req.ThreadID).Scan(&inc)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return none, errDefer
+	}
+	if n, ok := inc.(int64); ok && n != 0 {
+		log.Printf("[Memory] Skipping memory retrieval - thread %s is in incognito mode", req.ThreadID)
+		return none, nil
+	} else if inc != nil && !ok {
+		return none, errDefer
+	}
+	if !jsonx.Truthy(memSetting(db, "enabled", true)) || !jsonx.Truthy(memSetting(db, "autoRetrieve", true)) {
+		return none, nil
+	}
+	probe, err := s.Embed(ctx, nil)
+	if err != nil {
+		return none, errDefer
+	}
+	if probe.NoProvider {
+		log.Printf("No embedding provider available for memory retrieval")
+		return none, nil
+	}
+	opts, ok := parseSearchOpts(obj(
+		"limit", memSetting(db, "maxRetrievedMemories", 5.0),
+		"threshold", memSetting(db, "similarityThreshold", 0.1),
+	))
+	if !ok {
+		return none, errDefer
+	}
+	if req.UserID != "" {
+		opts.userIDs = linkedUserIDs(req.UserID)
+	}
+	failed := func() (retrieval, error) {
+		progress("ready", "Memory retrieval failed", []Memory{})
+		return none, nil
+	}
+
+	progress("retrieving", "Retrieving memories...", nil)
+	query := req.Message
+	if jsonx.Truthy(memSetting(db, "queryRewriting", true)) {
+		q, err := s.Rewrite(WithRewriteModel(ctx, req.ToolModel), query)
+		if err != nil {
+			return none, errDefer
+		}
+		query = q
+	}
+	emb, err := s.embed(ctx, query)
+	if err != nil || emb.NoProvider {
+		return none, errDefer
+	}
+	if emb.Failed {
+		log.Printf("Error retrieving memories: %s", emb.Details)
+		return failed()
+	}
+	vec, ok := queryVector(emb.JSON)
+	if !ok || len(vec) != emb.Dims {
+		return none, errDefer
+	}
+	var results []any
+	var mismatch *errDimMismatch
+	err = writeTx(ctx, db, func(tx *sql.Tx) error {
+		err := store.WithScanCache(tx, func() (err error) {
+			results, err = searchTx(tx, vec, opts)
+			return err
+		})
+		if errors.As(err, &mismatch) {
+			return errDefer
+		}
+		return err
+	})
+	if mismatch != nil {
+		log.Printf("Error retrieving memories: %v", mismatch)
+		return failed()
+	}
+	if err != nil {
+		return none, errDefer
+	}
+	if len(results) == 0 {
+		progress("ready", "No memories found", []Memory{})
+		return none, nil
+	}
+	text, ok := formatMemoriesForContext(results)
+	if !ok {
+		return none, errDefer
+	}
+	log.Printf("Retrieved %d relevant memories for context", len(results))
+	used := make([]Memory, len(results))
+	for i, r := range results {
+		m := r.(*jsonx.Object)
+		id, _ := m.Val("id").(string)
+		content, _ := m.Val("content").(string)
+		used[i] = Memory{ID: id, Content: content}
+	}
+	progress("ready", "Memories retrieved", used)
+	return retrieval{context: text, used: used}, nil
+}
+
+// formatMemoriesForContext is memory-service.ts formatMemoriesForContext;
+// ok=false for metadata it would throw on or stringify unusually.
+func formatMemoriesForContext(results []any) (string, bool) {
+	lines := make([]string, len(results))
+	for i, r := range results {
+		m := r.(*jsonx.Object)
+		meta, isObj := jsonx.AsObject(m.Val("metadata"))
+		if !isObj {
+			return "", false
+		}
+		content, isStr := m.Val("content").(string)
+		if !isStr {
+			return "", false
+		}
+		tags := ""
+		switch t := meta.Val("tags").(type) {
+		case nil:
+		case []any:
+			if len(t) > 0 {
+				ss := make([]string, len(t))
+				for j, e := range t {
+					s, ok := e.(string)
+					if !ok {
+						return "", false
+					}
+					ss[j] = s
+				}
+				tags = " [" + strings.Join(ss, ", ") + "]"
+			}
+		default:
+			if jsonx.Truthy(t) {
+				return "", false
+			}
+		}
+		dur := ""
+		if meta.Val("durability") == "temporary" {
+			dur = " (temporary)"
+		}
+		tc := memoryTemporalContext(&sleepMemory{metadata: meta, createdAt: m.Val("createdAt")})
+		lines[i] = strconv.Itoa(i+1) + ". " + content + tags + dur + " " + tc
+	}
+	return "## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n" + memoryTimeRules + "\n\n" +
+		strings.Join(lines, "\n") +
+		"\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as \"(temporary)\" may be outdated - use them with appropriate caution and consider their creation time.\n\n" +
+		"NOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run `alma memory search \"<query>\"` / `alma memory grep \"<keyword>\"` to recall more, and see the \"Your Retrievable Context\" section in your instructions for the other context stores you can search.", true
+}
+
+// ServeRetrieval answers one of Node's retrievals.
+func (s *Service) ServeRetrieval(w http.ResponseWriter, r *http.Request) {
+	var req retrieveRequest
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, &req)
+	}
+	if err != nil {
+		http.Error(w, `{"error":"bad memory retrieval request"}`, http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	fl, _ := w.(http.Flusher)
+	emit := func(o *jsonx.Object) {
+		if r.Context().Err() != nil {
+			return
+		}
+		_, _ = w.Write(append(jsonx.Marshal(o), '\n'))
+		if fl != nil {
+			fl.Flush()
+		}
+	}
+	progress := func(stage, message string, used []Memory) {
+		o := obj("type", "progress", "stage", stage, "message", message)
+		if used != nil {
+			o.Set("retrievedMemories", memoriesJSON(used))
+		}
+		emit(o)
+	}
+	// The access-count writes finish even when Node stops waiting.
+	res, err := s.retrieve(context.WithoutCancel(r.Context()), req, progress)
+	if err != nil {
+		emit(obj("type", "fallback", "reason", err.Error()))
+		return
+	}
+	emit(obj("type", "result", "result", obj("context", res.context, "usedMemories", memoriesJSON(res.used))))
+}
+
+func memoriesJSON(ms []Memory) []any {
+	out := make([]any, len(ms))
+	for i, m := range ms {
+		out[i] = obj("id", m.ID, "content", m.Content)
+	}
+	return out
+}
+
+// obj is an object of key/value pairs, in order.
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}

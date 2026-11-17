@@ -10352,6 +10352,16 @@ handed back to /turn/tool.
   progress, and answers the result. A plugin provider stays in Node; a
   request toolgen does not send comes back as `fallback`, and a transport
   failure analyzes in Node. Contract: ct_tool_analysis_go_test.go.
-- Next in turn/prepare: memory retrieval and skill analysis, then the
-  rest of prepare; then finish and compact, the Node tool paths and tool
+- turn/prepare, second piece: a turn's memory retrieval
+  (retrieveMemoriesForContext) runs in Go (internal/memories/retrieve.go,
+  electron/go-memory-retrieval.ts). With ALMA_GO_MEMORY_RETRIEVAL_URL set
+  (memories group on, unless ALMA_NODE_MEMORY_RETRIEVAL=1) Node POSTs the
+  message, thread, channel user and pre-resolved memory tool model to
+  /__alma_go/memory-retrieval; Go checks incognito and the memory
+  settings, links the user's ids from ~/.config/alma/people, rewrites the
+  query, embeds, searches (the access counts move as in Node), formats
+  the context and streams retrieving/ready progress. The local embedding
+  model, unusual vectors and inputs Node would answer oddly come back as
+  `fallback`. Contract: ct_memory_retrieval_go_test.go.
+- Next in turn/prepare: skill analysis, then the rest of prepare; then finish and compact, the Node tool paths and tool
   approvals.

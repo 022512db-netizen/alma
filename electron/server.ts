@@ -363,6 +363,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
+import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -3134,6 +3135,9 @@ if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma
 const GO_TOOL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_ANALYSIS_URL) || '';
 delete process.env.ALMA_GO_TOOL_ANALYSIS_URL;
 if (GO_TOOL_ANALYSIS_URL) useGoToolAnalysis(GO_TOOL_ANALYSIS_URL, GO_BRIDGE_SECRET);
+const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
+delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
+if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));
@@ -21329,6 +21333,16 @@ English only. Match the storage format. No quotes around output.`,
         userId?: string,
         toolModelOverride?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        // go-bridge(memory-retrieval): Go runs the whole retrieval; a
+        // fallback or a transport failure leaves it to the code below.
+        if (goMemoryRetrievalOn()) {
+            try {
+                const fromGo = await retrieveMemoriesInGo({ message: userMessage, threadId, userId, toolModel: toolModelOverride }, onProgress);
+                if (fromGo) return fromGo;
+            } catch (error) {
+                console.warn('[Memory] Go retrieval failed, retrieving in Node:', error);
+            }
+        }
         // Check if thread is in incognito mode - skip memory retrieval
         const thread = databaseService.getThreadById(threadId);
         if (thread?.isIncognito) {

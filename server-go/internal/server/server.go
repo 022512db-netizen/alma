@@ -187,6 +187,7 @@ type Server struct {
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
+	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -230,6 +231,9 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
 	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	if s.Registry.Enabled(memories.Group) {
+		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	}
 	s.taskMirror = &tasks.Mirror{}
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
@@ -716,7 +720,7 @@ func New(cfg Config) *Server {
 	}
 	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.Bridge.MemorySleepEvent} // B76
-	(&memories.Service{
+	s.memories = &memories.Service{
 		DB: s.DB, Ready: s.Bridge.MemoryReady,
 		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed),
 		Rewrite: memories.QueryRewriter(s.DB, memGen),
@@ -727,7 +731,8 @@ func New(cfg Config) *Server {
 			Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
 			Progress: s.Bridge.MemoryRebuildProgress,
 		},
-	}).Register(r)
+	}
+	s.memories.Register(r)
 	(&dataexport.Service{DB: s.DB, MemoryReady: s.Bridge.MemoryReady}).Register(r)
 	dataimport.Register(r, s.DB)
 	return s
@@ -904,6 +909,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {
 		s.openDB()
 		s.analysis.ServeHTTP(w, r)
+		return
+	}
+	if s.memories != nil && r.Method == http.MethodPost && r.URL.Path == memories.RetrievalPath && s.fromNode(r) {
+		s.openDB()
+		s.memories.ServeRetrieval(w, r)
 		return
 	}
 	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {

@@ -68,17 +68,25 @@ English only. Match the storage format. No quotes around output.`
 
 // QueryRewriter builds the Rewriter on the memory tool model
 // (getMemoryToolModel) and toolgen (getAIModelByProviderId + generateText).
+//
+// A model set on ctx by WithRewriteModel (retrieveMemoriesForContext's
+// pre-resolved toolModelOverride) is used instead of getMemoryToolModel.
 func QueryRewriter(db func() *sql.DB, gen *toolgen.Service) Rewriter {
 	return func(ctx context.Context, query string) (string, error) {
 		d := db()
 		if d == nil || gen == nil {
 			return "", httpx.ErrDefer
 		}
-		res, err := toolmodel.Resolve(d, true)
-		if err != nil {
-			return "", httpx.ErrDefer
+		var model any
+		if m, _ := ctx.Value(rewriteModelKey{}).(string); m != "" {
+			model = m
+		} else {
+			res, err := toolmodel.Resolve(d, true)
+			if err != nil {
+				return "", httpx.ErrDefer
+			}
+			model = res.Val("model")
 		}
-		model := res.Val("model")
 		if !jsonx.Truthy(model) {
 			return query, nil
 		}
@@ -108,12 +116,21 @@ func QueryRewriter(db func() *sql.DB, gen *toolgen.Service) Rewriter {
 	}
 }
 
+type rewriteModelKey struct{}
+
+// WithRewriteModel makes the Rewriter on ctx use model (a "provider:model"
+// string; "" keeps getMemoryToolModel).
+func WithRewriteModel(ctx context.Context, model string) context.Context {
+	return context.WithValue(ctx, rewriteModelKey{}, model)
+}
+
 // searchOpts is MemorySearchOptions after Node's `|| default`s.
 type searchOpts struct {
 	limit     int64
 	threshold float64
 	threadID  string // "" = no filter
 	tags      []string
+	userIDs   []string // options.userIds: these users' memories and the global ones
 }
 
 // parseSearchOpts reads limit, threshold, threadId and tags the way
@@ -276,6 +293,11 @@ func searchTx(tx *sql.Tx, vec []float32, o searchOpts) ([]any, error) {
 		m := r.(*jsonx.Object)
 		if o.threadID != "" {
 			if t, _ := m.Val("threadId").(string); t != o.threadID {
+				continue
+			}
+		}
+		if len(o.userIDs) > 0 {
+			if u, _ := m.Val("userId").(string); u != "" && !slices.Contains(o.userIDs, u) {
 				continue
 			}
 		}
