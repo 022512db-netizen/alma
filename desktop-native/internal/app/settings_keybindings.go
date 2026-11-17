@@ -196,11 +196,11 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 	recording := st.recording == k.id
 	spec := sRowSpec{title: label, desc: desc}
 	if custom {
-		badge := T("settings.reset.custom", "Custom")
-		if value == "" {
-			badge = T("settings.keybindings.unassigned", "Unassigned")
+		// An unassigned row says so in its field; a second badge would repeat it.
+		if value != "" {
+			badge := T("settings.reset.custom", "Custom")
+			spec.badge = func() { sBadge(c, p, badge, p.MutedForeground, p.Muted) }
 		}
-		spec.badge = func() { sBadge(c, p, badge, p.MutedForeground, p.Muted) }
 		spec.reset = func() { a.kbSSet(k.id, k.def()) }
 	}
 	for _, o := range kbSConfigs {
