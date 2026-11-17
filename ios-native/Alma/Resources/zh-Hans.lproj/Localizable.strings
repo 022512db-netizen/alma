@@ -264,6 +264,7 @@
 "Keep Safe Mode" = "保持安全模式";
 "Keep on Main List" = "保留在主列表";
 "Keyboard" = "键盘";
+"Laptop layout" = "笔记本布局";
 "Layout" = "布局";
 "Let routed messages start work" = "允许转发的消息开始工作";
 "Light" = "浅色";
@@ -447,6 +448,7 @@
 "Resume" = "继续";
 "Resuming…" = "正在继续…";
 "Retries now" = "立即重试";
+"Return" = "回车";
 "Retry" = "重试";
 "Right-click" = "右键点击";
 "Rotate" = "旋转";
@@ -578,6 +580,7 @@
 "Today %@ of %@" = "今日 %1$@ / %2$@";
 "Tomorrow %@" = "明天 %@";
 "Too large to preview" = "文件太大，无法预览";
+"Trackpad" = "触控板";
 "Truncated — the file is longer than this preview." = "已截断——文件比预览更长。";
 "Try Again" = "重试";
 "Try another search." = "换个关键词试试。";

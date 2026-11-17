@@ -73,6 +73,9 @@ enum DevFlags {
     nonisolated(unsafe) static let screenFull = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FULL"] == "1"
     /// Turn the full-screen Mac screen on its side ("landscape") once it is up.
     nonisolated(unsafe) static let screenLandscape = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"] == "landscape"
+    /// Force the full-screen Mac screen into the laptop layout (screen above,
+    /// keyboard and trackpad below), as a half-folded iPhone Duo shows it.
+    nonisolated(unsafe) static let screenLaptop = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LAPTOP"] == "1"
     /// Open the thread's first image in the lightbox, already annotating.
     nonisolated(unsafe) static let annotate = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE"] == "1"
     /// Seed the annotator with a few labelled marks and a note.
@@ -121,6 +124,7 @@ enum DevFlags {
     static let browserPIP = false
     static let screenFull = false
     static let screenLandscape = false
+    static let screenLaptop = false
     static let annotate = false
     static let annotateSample = false
     static let dictationSample = false

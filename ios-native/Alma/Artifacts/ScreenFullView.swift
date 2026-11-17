@@ -22,20 +22,43 @@ struct ScreenFullView: View {
     @State private var linkDetail = false
     /// The desktop-or-window picker is up.
     @State private var pickingTarget = false
+    /// The device is half folded with its hinge across (iPhone Duo on the
+    /// table like a laptop).
+    @State private var laptopPosture = false
+    /// The laptop layout forced on or off by hand; nil follows the posture.
+    /// A change of posture hands the choice back.
+    @State private var laptopChoice: Bool? = DevFlags.screenLaptop ? true : nil
+    /// Mouse mode as it was before the laptop layout turned it on.
+    @State private var mouseBeforeLaptop: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var landscape: Bool { vertical == .compact }
+    /// The laptop layout: the screen above the hinge, keys and trackpad below.
+    private var laptop: Bool { laptopChoice ?? laptopPosture }
     private var showsKeys: Bool { keysShown ?? !landscape }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            content
+            if laptop {
+                ScreenLaptopLayout(live: live) { content }
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 16)),
+                                                                      removal: .opacity))
+            } else {
+                content
+            }
         }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: laptop)
+        .onScreenLaptopPosture { now in
+            laptopPosture = now
+            laptopChoice = DevFlags.screenLaptop ? true : nil
+        }
+        .onChange(of: laptop, initial: true) { old, on in enterLaptop(on, changed: old != on) }
         .overlay(alignment: .bottom) {
             if live.locked, live.connected {
                 ScreenUnlockCard(live: live)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else if live.mouseHintShown, live.hasPicture {
+            } else if live.mouseHintShown, live.hasPicture, !laptop {
                 ScreenMouseHint(live: live)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -44,7 +67,9 @@ struct ScreenFullView: View {
         .animation(Motion.snappy, value: live.mouseHintShown)
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if live.bound, showsKeys {
+            if laptop {
+                EmptyView()
+            } else if live.bound, showsKeys {
                 ScreenKeyboardBar(live: live)
             } else if live.bound, live.dictation.state != .idle {
                 // Keys hidden (landscape): the words float over the picture.
@@ -59,7 +84,7 @@ struct ScreenFullView: View {
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
         }
-        .statusBarHidden(landscape)
+        .statusBarHidden(landscape || laptop)
         .preferredColorScheme(.dark)
         .onAppear {
             live.retain()
@@ -104,6 +129,22 @@ struct ScreenFullView: View {
         } else {
             OrientationLock.allow(.landscape)
             OrientationLock.request(.landscapeRight)
+        }
+    }
+
+    /// The laptop's trackpad drives the pointer, so mouse mode comes on with
+    /// it, and goes back to what it was after. A zoom measured in the other
+    /// layout's room no longer lines up.
+    private func enterLaptop(_ on: Bool, changed: Bool) {
+        if changed { zoom = PageZoom() }
+        if on {
+            guard mouseBeforeLaptop == nil else { return }
+            mouseBeforeLaptop = live.mouseMode
+            live.mouseMode = true
+            live.dismissMouseHint()
+        } else if let before = mouseBeforeLaptop {
+            mouseBeforeLaptop = nil
+            live.mouseMode = before
         }
     }
 
@@ -183,7 +224,7 @@ struct ScreenFullView: View {
                     .floatingChrome(Circle())
             }
 
-            if horizontal != .regular {
+            if horizontal != .regular, !laptop {
                 Button(action: turn) {
                     Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
                         .font(.footnote.weight(.semibold))
@@ -205,9 +246,13 @@ struct ScreenFullView: View {
 
             Button {
                 Haptics.selection()
-                withAnimation(Motion.snappy) { keysShown = !showsKeys }
+                if laptop {
+                    laptopChoice = false
+                } else {
+                    withAnimation(Motion.snappy) { keysShown = !showsKeys }
+                }
             } label: {
-                Image(systemName: showsKeys ? "keyboard.chevron.compact.down" : "keyboard")
+                Image(systemName: showsKeys || laptop ? "keyboard.chevron.compact.down" : "keyboard")
                     .font(.footnote.weight(.semibold))
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
@@ -215,8 +260,14 @@ struct ScreenFullView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Text.primary)
             .floatingChrome(Circle())
-            .disabled(!live.bound)
-            .accessibilityLabel(showsKeys ? "Hide keys" : "Show keys")
+            .disabled(!live.bound && !laptop)
+            .accessibilityLabel(showsKeys || laptop ? "Hide keys" : "Show keys")
+            // Long press: the laptop layout by hand (an iPad, a Duo held flat).
+            .contextMenu {
+                Toggle(isOn: Binding(get: { laptop }, set: { laptopChoice = $0 })) {
+                    Label("Laptop layout", systemImage: "laptopcomputer")
+                }
+            }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.vertical, 6)
