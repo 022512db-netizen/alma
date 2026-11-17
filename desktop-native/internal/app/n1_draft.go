@@ -38,3 +38,17 @@ func (a *App) n1NewChatDraftSave(key, text string) {
 	a.n1.draftSaved = text
 	artPrefSet(n1NewChatDraftKey, text)
 }
+
+// n1NewChatDraftSent writes what the home composer holds once its text
+// became a thread. The save above skips the submit, and the window then
+// moves to the new thread, so without this the sent text stayed in the
+// prefs and the next New Chat (or launch) came back pre-filled with it.
+func (a *App) n1NewChatDraftSent() {
+	text := a.draft[""]
+	a.n1.draftLoaded = true
+	if text == a.n1.draftSaved {
+		return
+	}
+	a.n1.draftSaved = text
+	artPrefSet(n1NewChatDraftKey, text)
+}

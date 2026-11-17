@@ -980,6 +980,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			}
 			a.mergeThreadMeta(*t)
 			a.cmpWsHomeReset()
+			a.n1NewChatDraftSent()
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}
 			if bg {
