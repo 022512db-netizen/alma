@@ -49,6 +49,10 @@ type gd1State struct {
 	relaunchFn func(args []string)
 	quitFn     func()
 
+	// startMin is how the first launch shows this computer's window when
+	// Start minimized is on (startMinimizedMode), until it has shown.
+	startMin string
+
 	// afterLaunch runs once the first launch target has opened (client-only:
 	// initializeAutoUpdater after openLaunchTarget).
 	afterLaunch func()
@@ -211,8 +215,13 @@ func (a *App) Gd1Launch() {
 }
 
 // Gd1ShowLocal opens this computer's window (the backend failed: its
-// error shows there).
-func (a *App) Gd1ShowLocal() { a.gd1ShowLocal() }
+// error shows there, Start minimized or not).
+func (a *App) Gd1ShowLocal() {
+	a.gd1.mu.Lock()
+	a.gd1.startMin = ""
+	a.gd1.mu.Unlock()
+	a.gd1ShowLocal()
+}
 
 func (a *App) gd1SetLocalShown() {
 	a.gd1.mu.Lock()
@@ -227,6 +236,7 @@ func (a *App) gd1SetLocalShown() {
 func (a *App) gd1OnActivate() bool {
 	s := &a.gd1
 	s.mu.Lock()
+	s.startMin = "" // asked for the window: Start minimized is over
 	on, local, ready := s.on, s.localShown, s.ready
 	s.mu.Unlock()
 	if !on || (local && a.win != nil && !a.win.IsDestroyed()) {
@@ -388,8 +398,18 @@ func (a *App) gd1OpenLaunchTarget() {
 	}
 }
 
-// gd1ShowLocal is showLocalWindow.
+// gd1ShowLocal is showLocalWindow. With Start minimized the first launch
+// leaves the window in the tray (or the Dock), or minimizes it where there
+// is no tray icon to bring it back from; it shows from there as ever.
 func (a *App) gd1ShowLocal() {
+	a.gd1.mu.Lock()
+	mode := a.gd1.startMin
+	a.gd1.startMin = ""
+	a.gd1.mu.Unlock()
+	if mode == startMinHide {
+		log.Printf("[Startup] Start minimized: the window stays hidden")
+		return
+	}
 	a.gd1SetLocalShown()
 	a.update(func() {
 		if fn := a.gd1.showFn; fn != nil {
@@ -397,6 +417,9 @@ func (a *App) gd1ShowLocal() {
 			return
 		}
 		a.menusShowWindow()
+		if mode == startMinMinimize && a.win != nil && !a.win.IsDestroyed() {
+			a.win.Minimize()
+		}
 	})
 }
 

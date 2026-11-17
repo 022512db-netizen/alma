@@ -1,10 +1,6 @@
 package app
 
-import (
-	"runtime"
-
-	"github.com/egoist/mygo"
-)
+import "github.com/egoist/mygo"
 
 // main.ts tray "Show Alma" / double-click / activate: a destroyed main
 // window is created again (createWindow()) instead of nothing happening.
@@ -27,15 +23,7 @@ func (a *App) c3RecreateMain() bool {
 	}
 	w := c3MainWindowNew()
 	a.Attach(w)
-	if runtime.GOOS == "darwin" {
-		w.OnClose(func(e *mygo.CloseEvent) {
-			if !a.menus.sys.quitting {
-				e.PreventDefault()
-				w.Hide()
-			}
-		})
-	}
-	a.menusA3CloseHook()
+	a.menusA3CloseHook() // menus_a3.go
 	w.Show()
 	w.Focus()
 	return true

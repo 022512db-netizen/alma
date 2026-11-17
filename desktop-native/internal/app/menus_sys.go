@@ -62,15 +62,8 @@ func (a *App) SetupSystem() {
 	mygo.App.OnQuit(func() { mygo.GlobalShortcut.UnregisterAll() })
 	// macOS keeps the app running when its window closes (window-all-closed
 	// quits elsewhere); the Dock icon brings the window back (activate).
-	if runtime.GOOS == "darwin" {
-		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if !a.menus.sys.quitting {
-				e.PreventDefault()
-				a.win.Hide()
-			}
-		})
-	}
-	a.menusA3CloseHook() // menus_a3.go: tiling compositors' close keybind hides to the tray
+	// Elsewhere Close to tray and tiling compositors hide it to the tray.
+	a.menusA3CloseHook() // menus_a3.go
 	mygo.App.OnActivate(func(bool) {
 		if !a.gd1OnActivate() { // gd1_launch.go: no local window open: a host window, or the launch target
 			a.menusShowWindow()
@@ -83,6 +76,9 @@ func (a *App) SetupSystem() {
 // menusShowWindow is the tray's Show Alma and activate: restore, show,
 // focus.
 func (a *App) menusShowWindow() {
+	a.gd1.mu.Lock()
+	a.gd1.startMin = "" // shown before the launch got to it: Start minimized is over
+	a.gd1.mu.Unlock()
 	if a.menusLive() && a.c3RecreateMain() { // c3_window.go: createWindow() when destroyed
 		return
 	}

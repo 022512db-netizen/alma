@@ -60,6 +60,9 @@ func main() {
 		a.Gd1LaunchTheme(launchSettings()) // gd1_launch_theme.go: open in Alma's theme, not the system's
 		opts.BackgroundColor = a.WindowBackground()
 		opensLocal := a.Gd1OpensLocal()
+		if opensLocal && a.StartMinimized(launchSettings()) { // menus_a3.go: Start minimized
+			opensLocal = false // shown (or minimized) by the launch, not at once
+		}
 		first := opts
 		first.Hidden = !opensLocal // a remembered host opens instead (or asks first)
 		win := mygo.NewWindow(first)
