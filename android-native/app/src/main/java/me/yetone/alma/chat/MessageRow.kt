@@ -128,6 +128,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -424,11 +428,22 @@ private fun T(text: AnnotatedString, style: androidx.compose.ui.text.TextStyle, 
     androidx.compose.material3.Text(text, modifier, color = color, style = style)
 }
 
-/** The typed text with `@[label](alma://…)` mentions set as `@label`. */
+/** The typed text with `@[label](alma://…)` mentions set as `@label`, and
+ *  its web links tappable (after T3Code #36966), as WebLinks finds them. */
 private fun mentionText(segments: List<MessageText.Segment>): AnnotatedString = buildAnnotatedString {
     for (seg in segments) {
         when (seg) {
-            is MessageText.Segment.Text -> append(seg.text)
+            is MessageText.Segment.Text -> {
+                var at = 0
+                if (seg.text.contains("://")) {
+                    for (m in me.yetone.alma.markdown.WebLinks.matches(seg.text)) {
+                        append(seg.text.substring(at, m.range.first))
+                        withLink(LinkAnnotation.Url(m.url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(m.url) }
+                        at = m.range.last + 1
+                    }
+                }
+                append(seg.text.substring(at))
+            }
             is MessageText.Segment.Ref -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("@" + seg.label) }
         }
     }

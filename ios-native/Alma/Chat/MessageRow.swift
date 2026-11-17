@@ -302,7 +302,7 @@ private struct MentionText: View {
         // segment, and SwiftUI resolves that nesting recursively.
         let attributed = segments.reduce(into: AttributedString()) { acc, seg in
             switch seg {
-            case .text(let s): acc += AttributedString(s)
+            case .text(let s): acc += MentionTextLinks.linked(s)
             case .ref(let label, _):
                 var mention = AttributedString("@" + label)
                 mention.inlinePresentationIntent = .stronglyEmphasized
@@ -311,6 +311,22 @@ private struct MentionText: View {
         }
         Text(attributed)
             .citeMarkable { String(attributed.characters) }
+    }
+}
+
+enum MentionTextLinks {
+    /// The text with its web links set as links (after T3Code #36966): a
+    /// URL pasted into a message is tinted and opens on a tap, as in the
+    /// reply. The links are WebLinks' (Markdown/WebLinks.swift).
+    static func linked(_ s: String) -> AttributedString {
+        var out = AttributedString(s)
+        guard s.contains("://") else { return out }
+        for m in WebLinks.matches(in: s) {
+            guard let lo = AttributedString.Index(m.range.lowerBound, within: out),
+                  let hi = AttributedString.Index(m.range.upperBound, within: out) else { continue }
+            out[lo..<hi].link = m.url
+        }
+        return out
     }
 }
 

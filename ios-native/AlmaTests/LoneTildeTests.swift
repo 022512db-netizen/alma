@@ -17,3 +17,17 @@ final class LoneTildeTests: XCTestCase {
         XCTAssertEqual(SelectableText.styled("run `cd ~/a` now").string, "run cd ~/a now")
     }
 }
+
+/// A URL typed into a message is a link in its bubble (after T3Code #36966).
+@MainActor
+final class UserLinkTests: XCTestCase {
+    func testWebLinksAreLinked() {
+        let s = "see https://alma.now/docs, or alma.now, not ~/a.txt"
+        let a = MentionTextLinks.linked(s)
+        let links = a.runs.compactMap { run in run.link.map { ($0.absoluteString, String(a[run.range].characters)) } }
+        XCTAssertEqual(links.first?.0, "https://alma.now/docs")
+        XCTAssertEqual(links.first?.1, "https://alma.now/docs")
+        XCTAssertEqual(String(a.characters), s)
+        XCTAssertNil(MentionTextLinks.linked("no links here").runs.first?.link)
+    }
+}
