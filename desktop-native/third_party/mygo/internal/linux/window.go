@@ -278,7 +278,12 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	if w.web != 0 {
 		b.byWebView[w.web] = w
 	}
-	if o.Frameless && !w.csd && o.Flyout == nil && !w.layer && b.announceCSD != nil {
+	if w.csd && b.compositorDecorates && b.announceCSD != nil {
+		// A compositor that decorates windows by default draws its title
+		// bar over GTK's decorations unless told the window has its own.
+		gtkWidgetRealize(w.win)
+		b.announceCSD(gtkWidgetGetWindow(w.win))
+	} else if o.Frameless && !w.csd && o.Flyout == nil && !w.layer && b.announceCSD != nil {
 		// GTK asks a Wayland compositor that speaks
 		// org_kde_kwin_server_decoration (KWin, COSMIC, Sway…) to decorate
 		// every window it does not decorate itself, an undecorated one
@@ -1074,7 +1079,11 @@ func (w *window) undecorated() bool { return w.opts.Frameless || w.hiddenTitleBa
 //     is a layer surface, which the compositor sizes and puts without
 //     them, and both have a look of their own (Flyout.Shadow).
 //   - A hidden title bar where the compositor decorates windows itself
-//     (KWin): it keeps the compositor's title bar, with the buttons.
+//     (KWin): it keeps the compositor's title bar, with the buttons. Not
+//     when the window hides its buttons (HideWindowButtons): its page
+//     draws a title bar of its own, with its own buttons, and a second
+//     one above it from the compositor would only double it (KDE Plasma).
+//     It is decorated as on GNOME, and says so (announceCSD).
 //   - X11, where Mutter puts its shadow around opaque undecorated windows
 //     as it composites, and where a window that decorates itself has its
 //     shadow inside its X window, which Bounds, SetBounds and the frame
@@ -1082,7 +1091,7 @@ func (w *window) undecorated() bool { return w.opts.Frameless || w.hiddenTitleBa
 func (w *window) useCSD() bool {
 	o := w.opts
 	return !w.b.onX11 && o.HasShadow && !o.Transparent && o.Flyout == nil && !o.Panel &&
-		!(w.hiddenTitleBar() && w.b.compositorDecorates)
+		!(w.hiddenTitleBar() && !o.HideWindowButtons && w.b.compositorDecorates)
 }
 
 // decorate has GTK decorate the window itself, before it is realized, with
