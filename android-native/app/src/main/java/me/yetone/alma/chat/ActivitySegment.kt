@@ -163,7 +163,9 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
     val thread = LocalThread.current
     val workspace = thread?.workspace
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
-    val railOpen = live || waitsOnApproval || (userOpen ?: (holdOpen || DevFlags.expandAll))
+    // A tap folds it even live: a long run's thinking must not fill the
+    // screen with no way to close it (X feedback).
+    val railOpen = waitsOnApproval || (userOpen ?: (live || holdOpen || DevFlags.expandAll))
     val allThinking = phases.all { it.kind == ActivityPhase.Kind.Thinking }
     fun seconds(phase: ActivityPhase): Double? =
         phase.thinkingSeconds ?: if (phases.count { it.kind == ActivityPhase.Kind.Thinking } == 1) messageDuration else null
@@ -185,7 +187,7 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
         // Header: the avatar stack and what the run did (or is doing).
         val chevron by animateFloatAsState(if (railOpen) 180f else 0f, Motion.spring(0.22, 1.0), label = "activity-chevron")
         Row(
-            Modifier.fillMaxWidth().height(32.dp).pressable(scale = 1f, dim = 0.6f, enabled = !live) {
+            Modifier.fillMaxWidth().height(32.dp).pressable(scale = 1f, dim = 0.6f) {
                 Haptics.selection()
                 userOpen = !railOpen
             },
@@ -208,7 +210,7 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
                     ActivityLabel(if (n == 1) "1 tool used" else "$n tools used", "")
                 }
             }
-            if (!live) Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(chevron))
+            Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(chevron))
         }
         AnimatedVisibility(
             railOpen,

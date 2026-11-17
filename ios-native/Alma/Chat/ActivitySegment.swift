@@ -134,8 +134,10 @@ struct ActivitySegment: View {
     private var waitsOnApproval: Bool { parts.contains { $0.state == "approval-requested" } }
 
     private var railOpen: Bool {
-        if live || waitsOnApproval { return true }
-        return userOpen ?? (holdOpen || DevFlags.expandAll)
+        if waitsOnApproval { return true }
+        // A tap folds it even live: a long run's thinking must not fill
+        // the screen with no way to close it (X feedback).
+        return userOpen ?? (live || holdOpen || DevFlags.expandAll)
     }
 
     private func seconds(_ phase: ActivityPhase, in phases: [ActivityPhase]) -> Double? {
@@ -169,8 +171,6 @@ struct ActivitySegment: View {
     private func header(_ phases: [ActivityPhase]) -> some View {
         let allThinking = phases.allSatisfy { $0.kind == .thinking }
         Button {
-            // Live, the rail is the point: it stays open on the run.
-            guard !live else { return }
             Haptics.selection()
             withAnimation(.snappy(duration: 0.22)) { userOpen = !railOpen }
         } label: {
@@ -190,12 +190,10 @@ struct ActivitySegment: View {
                     let n = ActivityPhase.units(phases)
                     labelText(n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used"), "")
                 }
-                if !live {
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(railOpen ? 180 : 0))
-                }
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(railOpen ? 180 : 0))
                 Spacer(minLength: 0)
             }
             .frame(height: 32)

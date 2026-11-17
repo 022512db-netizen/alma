@@ -602,7 +602,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	held := a.w5ActHeld(key, st, live, turnStreaming) // w5_activity.go: holdOpen
 	liveActive := live && !msgPhaseSettled(m, &phases[last])
 	openIdx := st.selected
-	if live {
+	if live && held {
 		openIdx = last
 	}
 	// A phase holding a tool that waits for approval stays open.
@@ -734,9 +734,39 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 				}
 			})
 			if live {
-				if openIdx >= 0 {
-					verb, rest := msgPhaseLabelHeld(m, &phases[openIdx], true, 0, a.msgHeld)
+				// The live header folds the run and opens it again; the
+				// label names the step running now.
+				liveToggle := func() {
+					a.w5ActAnchorStart(c, key) // w5_activity.go
+					if held {
+						a.w5ActLeave(key, held, live)
+					} else {
+						a.w5ActResume(key)
+					}
+					st.timeline, st.selected = false, -1
+				}
+				lb := ui.ButtonBase(c).Gap(4.875).AlignItems(ui.Center).Shrink(1)
+				if railOpen {
+					lb.Label(i18n.T("activity.collapse", "Collapse activity"))
+				} else {
+					lb.Label(i18n.T("activity.expand", "Expand activity"))
+				}
+				if lb.Clicked() {
+					liveToggle()
+				}
+				lb.Children(func() {
+					idx := openIdx
+					if idx < 0 {
+						idx = last
+					}
+					verb, rest := msgPhaseLabelHeld(m, &phases[idx], true, 0, a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground, liveActive)
+					ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
+					ic.Opacity(fadeValue(ic, "op", boolf(lb.Hovered() || !railOpen), hoverDuration))
+					ic.Rotate(180 * fadeValue(ic, "rot", boolf(railOpen), hoverDuration))
+				})
+				if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
+					liveToggle()
 				}
 				return
 			}

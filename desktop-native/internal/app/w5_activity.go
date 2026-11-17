@@ -71,7 +71,9 @@ func (a *App) w5ActSeg(key string) *w5ActSeg {
 // waiting for its turn to end. A hold ending folds it back.
 func (a *App) w5ActHeld(key string, st *msgSegState, live, turnStreaming bool) bool {
 	s := a.w5ActSeg(key)
-	held := live || (turnStreaming && !s.dismissed)
+	// A click on the header ends the hold, live or not: a long run's
+	// thinking must not fill the view with no way to fold it (X feedback).
+	held := (live || turnStreaming) && !s.dismissed
 	if s.wasHeld && !held && !s.dismissed {
 		st.selected = -1
 	}
@@ -85,9 +87,14 @@ func (a *App) w5ActHeld(key string, st *msgSegState, live, turnStreaming bool) b
 // w5ActLeave is leaveHold: a view change by hand on a finished segment of
 // a running turn.
 func (a *App) w5ActLeave(key string, held, live bool) {
-	if held && !live {
+	if held {
 		a.w5ActSeg(key).dismissed = true
 	}
+}
+
+// w5ActResume opens a live segment folded by hand again, held as before.
+func (a *App) w5ActResume(key string) {
+	a.w5ActSeg(key).dismissed = false
 }
 
 // w5ActToggle is toggleRail's anchorBeforeToggle and leaveHold.

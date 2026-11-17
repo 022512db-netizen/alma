@@ -419,3 +419,47 @@ func TestE2EW5Select(t *testing.T) {
 		shot(t, tt, "w5-select-dialog-"+artScheme(dark))
 	}
 }
+
+// TestE2EW5ActivityLiveFold: a click on the live header folds a running
+// turn's activity, thinking and all, and a second opens it again; the turn
+// keeps running (X: reasoning stayed open with no way to close it).
+func TestE2EW5ActivityLiveFold(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		e := artE2ESetup(t, dark)
+		a := e.a
+		a.generating[e.id] = true
+		think := "Weighing which of the three modules to read first"
+		running := []api.Part{
+			{Type: "reasoning", Text: think, State: "done"},
+			w5Tool("Read", "r1", "output-available", map[string]any{"file_path": "/src/main.go"}),
+			{Type: "reasoning", Text: "Now the tests", State: "streaming"},
+		}
+		w5Set(e, w5User("u1", "Look around"), w5Asst("a1", nil, running...))
+		e.idle(1200 * time.Millisecond)
+		if _, ok := findContaining(e.tt, think); !ok {
+			t.Fatalf("live run not open: %v", e.tt.Texts())
+		}
+		if err := e.tt.Click("Collapse activity"); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(800 * time.Millisecond)
+		if _, ok := findContaining(e.tt, think); ok {
+			t.Fatalf("still open after the click: %v", e.tt.Texts())
+		}
+		w5Shot(t, e, dark, "activity-live-folded")
+		// More streams in: it stays folded.
+		w5Set(e, w5User("u1", "Look around"), w5Asst("a1", nil, append(running,
+			w5Tool("Grep", "g1", "output-available", map[string]any{"pattern": "TODO"}))...))
+		e.idle(600 * time.Millisecond)
+		if _, ok := findContaining(e.tt, think); ok {
+			t.Fatalf("reopened by the stream: %v", e.tt.Texts())
+		}
+		if err := e.tt.Click("Expand activity"); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(800 * time.Millisecond)
+		if _, ok := findContaining(e.tt, think); !ok {
+			t.Fatalf("not open again: %v", e.tt.Texts())
+		}
+	}
+}
