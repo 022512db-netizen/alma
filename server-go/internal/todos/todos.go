@@ -3,18 +3,17 @@
 //
 // Without a thread, Node's getTodos() reads the thread from the tool-call
 // AsyncLocalStorage context, which an HTTP request never has, so a plain
-// GET /api/todos is always an empty list, answered here.
+// GET /api/todos is always an empty list.
 //
-// B79: Go checks the POST body and builds the stored list (the fields kept,
-// one timestamp) and the answer. The per-thread lists stay in Node's memory,
-// where the agent's TodoWrite tool writes them during a turn, so the list
-// Go built is handed to Node (op "set": store it, broadcast todo_update) and
-// ?threadId= reads one back (op "get").
+// The per-thread lists live here (Store). A POST stores Go's list and
+// broadcasts todo_update through Node's broadcastThreadSync, which also
+// keeps Node's mirror for the turns Node runs; ?threadId= reads the store.
 //
 // Left to Node: a body express reads differently (no body or not JSON, an
 // array, lone surrogates, compressed, over the limit), an item Node would
 // throw on (null), a threadId that is neither a string nor null, and a
-// query Go's parser and querystring could disagree on.
+// query Go's parser and querystring could disagree on. A list Node stores
+// there comes back to the store through its todo_update (Store.Observe).
 package todos
 
 import (
@@ -33,21 +32,24 @@ import (
 // Group is the route group's kill-switch name.
 const Group = "todos"
 
-// Bridge runs one op on Node's todo map: "get" returns threadID's list;
-// "set" stores todos for threadID (nil: no thread) and broadcasts it.
-type Bridge func(ctx context.Context, op string, threadID any, todos []any) ([]any, error)
+// Broadcast sends todo_update {todos, threadId} through Node's
+// broadcastThreadSync and returns once Node has handled it.
+type Broadcast func(ctx context.Context, todos []any, threadID any) error
 
-// Register adds the group's routes. With a nil bridge only the plain GET is
+// Register adds the group's routes. With a nil broadcast only the GETs are
 // Go's.
-func Register(r *router.Registry, b Bridge) {
-	s := &service{bridge: b}
+func Register(r *router.Registry, store *Store, b Broadcast) {
+	s := &service{store: store, broadcast: b}
 	r.Handle(http.MethodGet, "/api/todos", Group, false, s.get)
 	if b != nil {
 		r.Handle(http.MethodPost, "/api/todos", Group, true, s.post)
 	}
 }
 
-type service struct{ bridge Bridge }
+type service struct {
+	store     *Store
+	broadcast Broadcast
+}
 
 // now is the clock writeTodos stamps with (tests pin it).
 var now = time.Now
@@ -59,9 +61,6 @@ func send(w http.ResponseWriter, r *http.Request, o *jsonx.Object) {
 func (s *service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	tid := ""
 	if r.URL.RawQuery != "" {
-		if s.bridge == nil {
-			return httpx.ErrDefer
-		}
 		q, ok := query(r.URL.RawQuery)
 		if !ok {
 			return httpx.ErrDefer
@@ -73,13 +72,7 @@ func (s *service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	}
 	list := []any{}
 	if tid != "" {
-		var err error
-		if list, err = s.bridge(r.Context(), "get", tid, nil); err != nil {
-			if r.Context().Err() != nil {
-				return nil
-			}
-			return httpx.ErrDefer
-		}
+		list = s.store.Get(tid)
 	}
 	o := jsonx.NewObject()
 	o.Set("todos", list)
@@ -127,11 +120,14 @@ func (s *service) post(w http.ResponseWriter, r *http.Request, raw []byte, over 
 		t.Set("updatedAt", stamp)
 		todos[i] = t
 	}
-	if _, err := s.bridge(r.Context(), "set", tid, todos); err != nil {
+	if err := s.broadcast(r.Context(), todos, tid); err != nil {
 		if r.Context().Err() != nil {
 			return nil
 		}
 		return httpx.ErrDefer
+	}
+	if id, _ := tid.(string); id != "" {
+		s.store.Set(id, todos)
 	}
 	o := jsonx.NewObject()
 	o.Set("count", float64(len(todos)))

@@ -78,6 +78,9 @@ type Service struct {
 
 	// Turns runs the turns Node hands to Go (B3); nil = none are.
 	Turns TurnRunner
+	// OnBroadcast sees each of Node's thread-sync broadcasts before it goes
+	// to the clients (the todo store reads todo_update); it must be quick.
+	OnBroadcast func(frame []byte)
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -284,6 +287,9 @@ var envelopePrefix = []byte(`{"type":"__alma_go"`)
 // read goroutine, so frames reach each client's queue in Node's order.
 func (s *Service) onUpstream(msg []byte) bool {
 	if !bytes.HasPrefix(msg, envelopePrefix) {
+		if s.OnBroadcast != nil {
+			s.OnBroadcast(msg)
+		}
 		return false
 	}
 	var env envelope

@@ -100,6 +100,9 @@ type Runner struct {
 	// is false for Node's null model, and ErrToolTextNode means nothing was
 	// sent and the call is Node's. nil: ToolSearch stays in Node.
 	ToolText func(ctx context.Context, providerID, modelID, instructions, prompt string) (text string, ok bool, err error)
+	// Todos is the Go server's todo store (getTodosForThread) for
+	// SlashCommand /todo. nil: /todo stays in Node.
+	Todos func(threadID string) []any
 
 	mu    sync.Mutex
 	turns map[string]*turn

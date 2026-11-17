@@ -1,9 +1,10 @@
 package turns
 
-// SlashCommand in a Go turn: slashCommand.ts's /pwd, /ls and /cat in a local
-// workspace. /todo reads Node's todo state, so it stays in Node, as does
-// anything whose Node error text is not reproduced here (a readdir or
-// readFile failure, a name that is not UTF-8).
+// SlashCommand in a Go turn: slashCommand.ts's /pwd, /ls, /cat and /todo in
+// a local workspace. /todo lists the thread's todos from the Go server's
+// store (internal/todos). Anything whose Node error text is not reproduced
+// here (a readdir or readFile failure, a name that is not UTF-8) stays in
+// Node.
 
 import (
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -40,7 +42,9 @@ func slashTokenize(s string) []string {
 	return tokens
 }
 
-func slashRun(nw *nativeWorkspace, sc *nodebridge.TurnNativeSlash, in *jsjson.Object) (any, error) {
+// slashRun runs one command; todos is the turn's thread list
+// (getTodosForThread), nil when the Go server holds none.
+func slashRun(nw *nativeWorkspace, sc *nodebridge.TurnNativeSlash, todos func() []any, in *jsjson.Object) (any, error) {
 	command := in.GetString("command")
 	trimmed := jsTrim(command)
 	if !strings.HasPrefix(trimmed, "/") {
@@ -121,10 +125,42 @@ func slashRun(nw *nativeWorkspace, sc *nodebridge.TurnNativeSlash, in *jsjson.Ob
 		}
 		return result(true, out)
 	case "todo":
-		return nil, errNativeFallback
+		if todos == nil {
+			return nil, errNativeFallback
+		}
+		out, ok := slashTodoList(todos())
+		if !ok {
+			return nil, errNativeFallback
+		}
+		return result(true, out)
 	}
 	if jsObjectProtoKeys[name] {
 		return nil, errNativeFallback // handlers[name] finds Object.prototype
 	}
 	return result(false, "Unknown slash command: /"+name)
+}
+
+// slashTodoList is handleTodo: `- [${todo.status}] ${todo.content}` per
+// item, or "Todo list is empty.". An item that is not an object stays in
+// Node.
+func slashTodoList(list []any) (string, bool) {
+	if len(list) == 0 {
+		return "Todo list is empty.", true
+	}
+	str := func(o *jsonx.Object, k string) string {
+		v, has := o.Get(k)
+		if !has {
+			return "undefined"
+		}
+		return jsonx.ToString(v)
+	}
+	lines := make([]string, len(list))
+	for i, it := range list {
+		o, ok := jsonx.AsObject(it)
+		if !ok {
+			return "", false
+		}
+		lines[i] = "- [" + str(o, "status") + "] " + str(o, "content")
+	}
+	return strings.Join(lines, "\n"), true
 }

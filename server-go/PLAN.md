@@ -10296,9 +10296,16 @@ handed back to /turn/tool.
   and the plugin tools at prepare. The tool model answers through
   toolgen.Text (Runner.ToolText); a plugin provider (ErrNode) or an
   unresolvable tool model goes to Node. Go keeps its own 30-minute cache.
-- SlashCommand (native_slash.go): /pwd, /ls and /cat in a local
-  workspace (Node sends DEFAULT_WORKSPACE_ROOT for /pwd); /todo reads
-  Node's todo state and stays there, as do readdir/readFile failures.
+- SlashCommand (native_slash.go): /pwd, /ls, /cat and /todo in a local
+  workspace (Node sends DEFAULT_WORKSPACE_ROOT for /pwd); readdir/readFile
+  failures stay in Node.
+- The todo lists moved to Go (internal/todos Store): POST /api/todos
+  stores there and broadcasts todo_update through Node, GET ?threadId=
+  and /todo read it. Node mirrors every todo_update it broadcasts
+  (applyThreadSyncSideEffects → mirrorTodoUpdate) for the turns it runs,
+  and a list Node stores (a POST Go defers) reaches Go's store through the
+  same broadcast (threads.Service.OnBroadcast → Store.Observe). The
+  /__alma_go/todos bridge is gone.
 - Not worth porting alone: AskUserQuestion asks through
   user-question.ts's dispatcher (windows, mobile relay, channels), which
   Go's ACP path also reaches by a Node hook; port the dispatcher, then

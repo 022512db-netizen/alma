@@ -133,7 +133,7 @@ import { createHostedProviderToolMiddleware, withHostedProviderTools } from './t
 import { ptcSessionManager } from './tools/ptcSession';
 import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
-import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread } from './tools/todoState';
+import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread, mirrorTodoUpdate } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { invalidateResolveCache as invalidateReferenceResolveCache } from './references/registry'; // go-bridge(refs)
@@ -384,7 +384,6 @@ import { registerB35GoBridge } from './go-b35-bridge';
 import { registerB37GoBridge } from './go-b37-bridge';
 import { registerB76GoBridge } from './go-b76-bridge';
 import { registerB78GoBridge } from './go-b78-bridge';
-import { registerB79GoBridge } from './go-b79-bridge';
 import { registerB81GoBridge } from './go-b81-bridge';
 import { registerB98GoBridge } from './go-b98-bridge';
 import { clearGoPluginFetch, registerPluginFetchGoBridge, setGoPluginFetch } from './go-plugin-fetch-bridge';
@@ -17203,7 +17202,6 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         registerB37GoBridge(this.app, authorized);
         // go-bridge(b78): the handoff answers Go checked (go-b78-bridge.ts).
         registerB78GoBridge(this.app, authorized);
-        registerB79GoBridge(this.app, authorized);
         // go-bridge(b81): the local embedding models Go deletes or starts (go-b81-bridge.ts).
         registerB81GoBridge(this.app, authorized, progress => this.broadcastToClients('local-embedding-progress', progress));
         // go-bridge(b98): the window-capture host Go registers or drops (go-b98-bridge.ts).
@@ -18329,6 +18327,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * (POST /__alma_go/turn/broadcast-side-effects, go-turn-bridge.ts).
      */
     private applyThreadSyncSideEffects(type: string, data: any): boolean {
+        // go-bridge(b79): a list the Go server stored reaches Node's mirror here.
+        if (type === 'todo_update') mirrorTodoUpdate(data);
         if (type === 'context_compaction_started' && data?.threadId) {
             this.compactingThreads.set(data.threadId, Date.now());
         } else if (type === 'context_compacted' && data?.threadId) {

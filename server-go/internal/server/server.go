@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"github.com/yetone/alma/server-go/internal/archiver"
 	"github.com/yetone/alma/server-go/internal/computeruse"
@@ -251,12 +252,17 @@ func New(cfg Config) *Server {
 
 	s.Threads = threads.New(func() string { return "ws://" + s.Child.Addr() + "/ws/threads" }, s.Secret, s.waitReady, s.admitWS,
 		func(r *http.Request) bool { return isPhoneRequest(r.Header) })
+	// The per-thread todo lists: /api/todos, a Go turn's /todo, and the
+	// lists Node broadcasts.
+	todoStore := &todos.Store{}
+	s.Threads.OnBroadcast = todoStore.Observe
 	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch
 	// a Go turn runs itself (headerFor).
 	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
 		tr.ToolCookies = cookieJar.HeaderFor
+		tr.Todos = todoStore.Get
 		// The native ToolSearch asks the tool model through toolgen.
 		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
@@ -396,8 +402,17 @@ func New(cfg Config) *Server {
 		return &system.Fetched{Body: b, Type: strings.ToLower(resp.Header.Get("Content-Type")), FinalURL: final.String()}, true
 	})
 	usage.Register(r, s.DB)
-	usage.RegisterStats(r, s.DB, s.Bridge.UsagePricing)                                         // B53
-	todos.Register(r, s.Bridge.Todos)                                                           // B79: POST and ?threadId=
+	usage.RegisterStats(r, s.DB, s.Bridge.UsagePricing) // B53
+	todos.Register(r, todoStore, func(ctx context.Context, list []any, threadID any) error {
+		data := jsonx.NewObject()
+		data.Set("todos", list)
+		data.Set("threadId", threadID)
+		// The envelope is a struct encoding/json writes: the list goes in pre-encoded.
+		if err := s.Threads.Broadcast(ctx, "todo_update", json.RawMessage(jsonx.Marshal(data)), nil); err != nil {
+			return err
+		}
+		return s.Threads.Fence(ctx)
+	})
 	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings}).Register(r) // B81
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
 		return providers.NetFetchJSON(ctx, s.DB, s.Bridge.ResolveProxy, url, headers)

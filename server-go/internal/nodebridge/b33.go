@@ -151,32 +151,3 @@ func (c *Client) Handoff(ctx context.Context, op, requestID string, response *js
 	}
 	return a, err
 }
-
-// Todos runs one op on Node's per-thread todo map (/__alma_go/todos, B79):
-// "get" answers threadID's list; "set" stores todos and broadcasts
-// todo_update (electron/go-b79-bridge.ts).
-func (c *Client) Todos(ctx context.Context, op string, threadID any, todos []any) ([]any, error) {
-	b := jsonx.NewObject()
-	b.Set("op", op)
-	b.Set("threadId", threadID)
-	switch op {
-	case "get":
-	case "set":
-		b.Set("todos", todos)
-	default:
-		return nil, fmt.Errorf("nodebridge: unknown todos op %q", op)
-	}
-	v, err := c.call(ctx, "/__alma_go/todos", b)
-	if err != nil {
-		return nil, err
-	}
-	o, _ := jsonx.AsObject(v)
-	if o == nil {
-		return nil, fmt.Errorf("nodebridge: todos: bad answer")
-	}
-	list, ok := o.Val("todos").([]any)
-	if !ok {
-		return nil, fmt.Errorf("nodebridge: todos: bad answer")
-	}
-	return list, nil
-}

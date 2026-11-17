@@ -13,32 +13,24 @@ import (
 )
 
 type call struct {
-	op, todos string
-	tid       any
+	todos string
+	tid   any
 }
 
-func reg(t *testing.T, fail bool) (*router.Registry, *[]call) {
+// reg registers the routes on a fresh store; calls are the broadcasts.
+func reg(t *testing.T, fail bool) (*router.Registry, *[]call, *Store) {
 	t.Helper()
 	var calls []call
-	store := map[string][]any{}
+	store := &Store{}
 	r := router.New("")
-	Register(r, func(_ context.Context, op string, tid any, todos []any) ([]any, error) {
-		calls = append(calls, call{op, jsonx.MarshalString(todos), tid})
+	Register(r, store, func(_ context.Context, todos []any, tid any) error {
+		calls = append(calls, call{jsonx.MarshalString(todos), tid})
 		if fail {
-			return nil, errors.New("node down")
+			return errors.New("node down")
 		}
-		if op == "get" {
-			if l, ok := store[tid.(string)]; ok {
-				return l, nil
-			}
-			return []any{}, nil
-		}
-		if s, _ := tid.(string); s != "" {
-			store[s] = todos
-		}
-		return []any{}, nil
+		return nil
 	})
-	return r, &calls
+	return r, &calls, store
 }
 
 // fixedNow pins the clock.
@@ -50,7 +42,7 @@ func fixedNow(t *testing.T) {
 }
 
 func TestPostBuildsTheList(t *testing.T) {
-	r, calls := reg(t, false)
+	r, calls, store := reg(t, false)
 	fixedNow(t)
 	got := jsonx.MarshalString(routetest.Obj(t, r, "POST", "/api/todos",
 		`{"threadId":"t1","todos":[{"status":"pending","extra":1,"content":"a","activeForm":null},5,"s",[],{"content":{"x":1}}]}`, 200))
@@ -59,8 +51,11 @@ func TestPostBuildsTheList(t *testing.T) {
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	if len(*calls) != 1 || (*calls)[0].op != "set" || (*calls)[0].tid != "t1" {
+	if len(*calls) != 1 || (*calls)[0].tid != "t1" {
 		t.Fatalf("calls %+v", *calls)
+	}
+	if got := jsonx.MarshalString(store.Get("t1")); got != (*calls)[0].todos {
+		t.Fatalf("stored %s", got)
 	}
 	// An empty list: savedAt is still now; no thread is null.
 	got = jsonx.MarshalString(routetest.Obj(t, r, "POST", "/api/todos", `{"todos":[]}`, 200))
@@ -77,7 +72,7 @@ func TestPostBuildsTheList(t *testing.T) {
 }
 
 func TestPostRefusals(t *testing.T) {
-	r, calls := reg(t, false)
+	r, calls, _ := reg(t, false)
 	for _, b := range []string{`{}`, `{"todos":"nope"}`, `{"todos":{}}`, `{"todos":null}`} {
 		if got := jsonx.MarshalString(routetest.Obj(t, r, "POST", "/api/todos", b, 400)); got != `{"error":"Missing \"todos\" array"}` {
 			t.Fatalf("%s: %s", b, got)
@@ -91,33 +86,49 @@ func TestPostRefusals(t *testing.T) {
 	if len(*calls) != 0 {
 		t.Fatalf("calls %+v", *calls)
 	}
-	r, _ = reg(t, true)
-	if _, err := routetest.Do(t, r, "POST", "/api/todos", `{"todos":[]}`); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("bridge down: %v", err)
+	r, _, store := reg(t, true)
+	if _, err := routetest.Do(t, r, "POST", "/api/todos", `{"threadId":"t","todos":[{}]}`); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("broadcast down: %v", err)
+	}
+	if l := store.Get("t"); len(l) != 0 {
+		t.Fatal("a list Node never broadcast was stored")
 	}
 }
 
 func TestGet(t *testing.T) {
-	r, calls := reg(t, false)
+	r, _, _ := reg(t, false)
 	routetest.Obj(t, r, "POST", "/api/todos", `{"threadId":"t 1","todos":[{"content":"x"}]}`, 200)
-	*calls = nil
 	for q, n := range map[string]int{"": 0, "?threadId=t+1": 1, "?threadId=t%201": 1, "?threadId=": 0, "?threadId=t+1&threadId=t+1": 0, "?other=1": 0, "?threadId=nope": 0} {
 		o := routetest.Obj(t, r, "GET", "/api/todos"+q, "", 200)
 		if l := o.Val("todos").([]any); len(l) != n {
 			t.Fatalf("%s: %d todos", q, len(l))
 		}
 	}
-	if len(*calls) != 3 {
-		t.Fatalf("%d bridge calls, want 3 (one per non-empty single threadId)", len(*calls))
-	}
 	for _, q := range []string{"?threadId=%zz", "?a;b", "?threadId=%ff"} {
 		if _, err := routetest.Do(t, r, "GET", "/api/todos"+q, ""); !errors.Is(err, httpx.ErrDefer) {
 			t.Fatalf("%s: %v, want defer", q, err)
 		}
 	}
-	r, _ = reg(t, true)
-	if _, err := routetest.Do(t, r, "GET", "/api/todos?threadId=x", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("bridge down: %v", err)
+}
+
+// A list Node broadcast (a POST Go left to it) reaches the store; other
+// frames and a todo_update without a thread leave it alone.
+func TestObserve(t *testing.T) {
+	s := &Store{}
+	s.Observe([]byte(`{"type":"todo_update","data":{"todos":[{"content":"a"}],"threadId":"t"},"timestamp":"x"}`))
+	if got := jsonx.MarshalString(s.Get("t")); got != `[{"content":"a"}]` {
+		t.Fatal(got)
 	}
-	routetest.Obj(t, r, "GET", "/api/todos", "", 200)
+	for _, f := range []string{
+		`{"type":"todo_update","data":{"todos":[],"threadId":null}}`,
+		`{"type":"todo_update","data":{"todos":[],"threadId":""}}`,
+		`{"type":"todo_update","data":{"todos":{},"threadId":"t"}}`,
+		`{"type":"thread_updated","data":{"todos":[],"threadId":"t"}}`,
+		`{"type":"todo_update",`,
+	} {
+		s.Observe([]byte(f))
+	}
+	if got := jsonx.MarshalString(s.Get("t")); got != `[{"content":"a"}]` {
+		t.Fatal(got)
+	}
 }

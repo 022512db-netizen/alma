@@ -129,7 +129,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(c context.Context) (any, error) { return t.nativeToolSearch(c, in) }
 	case "SlashCommand":
 		sc := nt.Slash
-		run = func(context.Context) (any, error) { return slashRun(nw, sc, in) }
+		var todos func() []any
+		if get, tid := t.r.Todos, t.p.ThreadID; get != nil && tid != "" {
+			todos = func() []any { return get(tid) }
+		}
+		run = func(context.Context) (any, error) { return slashRun(nw, sc, todos, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

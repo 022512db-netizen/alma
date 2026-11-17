@@ -70,13 +70,14 @@ export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: strin
 }
 
 /**
- * go-bridge(b79): POST /api/todos once the Go server built the list (fields
- * kept, one timestamp): store it and notify, as writeTodos does. An HTTP
- * request has no tool-call context, so the thread is the body's or none.
+ * go-bridge(b79): the Go server holds the per-thread lists (server-go
+ * internal/todos) and broadcasts a list it stored through broadcastThreadSync;
+ * every todo_update broadcast lands here too, so the turns Node runs read the
+ * same list (SlashCommand /todo).
  */
-export function storeTodosFromGo(todos: TodoItem[], threadId: string | null): void {
-    if (threadId) todosByThread.set(threadId, todos);
-    onTodoChangeCallback?.({ todos, threadId });
+export function mirrorTodoUpdate(state: { todos?: unknown; threadId?: unknown } | null | undefined): void {
+    if (!state || typeof state.threadId !== 'string' || !state.threadId || !Array.isArray(state.todos)) return;
+    todosByThread.set(state.threadId, state.todos as TodoItem[]);
 }
 
 export function getTodos(): TodoItem[] {
