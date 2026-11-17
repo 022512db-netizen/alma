@@ -15,6 +15,7 @@ import (
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
 	shift  ux21Shift  // ux21_shift.go: clicks on rows that just slid in
+	pers   sbPersonal // sidebar_personal.go: Alma's own conversation, pinned on top
 	sz     ux28Snooze // ux28_snooze.go: snoozed threads
 	inited bool
 
@@ -188,9 +189,14 @@ func (a *App) sbVisible() []int {
 	now := time.Now()
 	a.ux28Scan(now)
 	arc, scope := a.ux38Hides(), k.sc
+	a.sb.pers.ti = -1
 	for i := range a.threads {
 		t := &a.threads[i]
 		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || a.ux39Out(t, scope) {
+			continue
+		}
+		if t.ID == a.sb.pers.id && t.ID != "" {
+			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
 			continue
 		}
 		out = append(out, i)
@@ -222,6 +228,7 @@ func (a *App) sbFrame() {
 		a.sbFetchTeam()
 		a.sbFetchPluginUpdates()
 	}
+	a.sbPersonalFetch() // sidebar_personal.go
 }
 
 // sbFetchTeam reads whether this app hosts a running team (the Share

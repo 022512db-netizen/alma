@@ -87,6 +87,7 @@ func (a *App) d6OnEvent(ev api.Event) {
 	if ev.Type != "personal_state_changed" {
 		return
 	}
+	a.sb.pers.stale = true // the sidebar's card: a new main thread (sidebar_personal.go)
 	if st, ok := a.sw.pages["personal"].(*d6State); ok {
 		st.ovStale, st.runsStal = true, true
 	}

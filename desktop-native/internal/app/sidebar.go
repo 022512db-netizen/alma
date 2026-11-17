@@ -91,6 +91,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 
 func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	vis := a.sbVisible()
+	pers := !collapsed && a.sb.pers.ti >= 0
 	switch {
 	case !a.threadsReady:
 		ui.Column(c).Grow(1).Padding(26, 0, 0, 0).AlignItems(ui.Center).Children(func() {
@@ -98,6 +99,9 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
 			}
 		})
+		return
+	case len(vis) == 0 && pers:
+		ui.Column(c).Grow(1).Padding(6.5).Children(func() { a.sbPersonalCard(c, p) })
 		return
 	case len(vis) == 0:
 		ui.Column(c).Grow(1).Padding(26+6.5, 6.5, 0, 6.5).AlignItems(ui.Center).Gap(3.25).Children(func() { // z6: p-2 sides; m3: the list box's p-2 above py-8 (ref y 112.3)
@@ -118,6 +122,9 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	ui.Column(c).Grow(1).Padding(6.5).Children(func() {
 		if a.selectMode && !collapsed {
 			a.selectBar(c, p, vis)
+		}
+		if pers {
+			a.sbPersonalCard(c, p) // sidebar_personal.go
 		}
 		ui.List(c, &a.threadList, len(rows), func(i int) {
 			if i >= len(rows) {

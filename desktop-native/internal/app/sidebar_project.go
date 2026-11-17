@@ -557,6 +557,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
 				} else {
+					a.sbPersonalCard(c, p) // sidebar_personal.go
 					a.sbPinnedSection(c, p)
 					a.sbProjHeader(c, p)
 				}
