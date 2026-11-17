@@ -42,6 +42,7 @@ type nvField struct {
 	minLen   int // z.string().min(n)
 	enum     []string
 	positive bool // .positive(); otherwise .nonnegative() for ints
+	nonneg   bool // nvNumber's .min(0)
 	max      float64
 	item     []nvField // nvObjArray's element schema
 	maxItems int       // nvObjArray's .max(n) (0: none)
@@ -103,6 +104,11 @@ var nativeSchemas = map[string][]nvField{
 		{name: "description", kind: nvString, minLen: 1},
 		nvOpt(nvField{name: "timeout", kind: nvInt, positive: true, max: 600000}),
 		nvDef(nvField{name: "run_in_background", kind: nvBool}, false),
+	},
+	"TaskOutput": {
+		nvStr("task_id"),
+		nvDef(nvField{name: "block", kind: nvBool}, true),
+		nvDef(nvField{name: "timeout", kind: nvNumber, nonneg: true, max: 600000}, float64(30000)),
 	},
 	"BashOutput": {
 		nvStr("bash_id"),
@@ -258,7 +264,7 @@ func (f nvField) check(x any) (any, bool) {
 		return s, true
 	case nvNumber:
 		n, ok := x.(float64)
-		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || f.nonneg && n < 0 || f.max != 0 && n > f.max {
 			return nil, false
 		}
 		if n == 0 {

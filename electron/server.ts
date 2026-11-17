@@ -380,6 +380,7 @@ import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
 import { useGoSubagents } from './go-subagent-bridge';
+import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
 import { registerB35GoBridge } from './go-b35-bridge';
@@ -3123,6 +3124,11 @@ if (GO_SUBAGENT_URL) {
         return config ? { provider: config, providerType: provider.type } : { blocker: 'provider-config' };
     });
 }
+// go-bridge(tasks): the Go server keeps a copy of taskManager's records
+// (go-tasks-mirror.ts); its agents routes and TaskOutput read it.
+const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';
+delete process.env.ALMA_GO_TASKS_URL;
+if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body));
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));
@@ -16755,6 +16761,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const root = turn.workspacePath;
                 // AskUserQuestion: the Go server's dispatcher shows the card (askUserQuestion.ts's metadata.source).
                 const ask = userQuestionsUseGo() ? { askUserQuestion: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} } : {};
+                // TaskOutput: Go reads its copy of the task records (go-tasks-mirror.ts).
+                if (goTasksMirrorOn()) Object.assign(ask, { taskOutput: {} });
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
@@ -16788,6 +16796,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.root !== undefined && cfg.slashCommand !== undefined
                       : kind === 'AskUserQuestion'
                         ? cfg.askUserQuestion !== undefined
+                      : kind === 'TaskOutput'
+                        ? cfg.taskOutput !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'

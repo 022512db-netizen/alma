@@ -1,0 +1,187 @@
+// Package tasks holds Go's copy of taskManager's subagent task records
+// (electron/tools/taskManager.ts).
+//
+// Node still runs the subagents (executeAgent) and keeps the records in its
+// memory, persisted to ~/.config/alma/tasks/tasks.json. When Go spawns the
+// Node child it sets ALMA_GO_TASKS_URL, and Node pushes every change here in
+// order (electron/go-tasks-mirror.ts): a snapshot first, then each record it
+// creates or changes, with whether its background agent is still running.
+// Go reads the records from this copy (the /api/agents routes, the refs and
+// threads routes, the TaskOutput tool) instead of asking Node for them.
+//
+// Records are kept as the text JSON.stringify made, in Map insertion order,
+// so the routes answer byte for byte what Node's listTasks/getTask gave.
+package tasks
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// MirrorPath is the route Node pushes to.
+const MirrorPath = "/__alma_go/tasks/mirror"
+
+// Env is the variable that tells the Node child to push.
+const Env = "ALMA_GO_TASKS_URL"
+
+type rec struct {
+	text     string // JSON.stringify(task)
+	listText string // JSON.stringify(task without messages)
+	running  bool   // isAgentRunning(id)
+}
+
+// Mirror is the copy. The zero value is ready to receive.
+type Mirror struct {
+	mu      sync.Mutex
+	ready   bool
+	order   []string
+	recs    map[string]*rec
+	changed chan struct{} // closed on every change
+}
+
+type pushRecord struct {
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	ListText string `json:"listText"`
+	Running  *bool  `json:"running"`
+}
+
+type push struct {
+	Snapshot bool         `json:"snapshot"`
+	Records  []pushRecord `json:"records"`
+	// Running changes only the running flag of records already known.
+	Running map[string]bool `json:"running"`
+}
+
+// ServeHTTP takes one push from Node.
+func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var p push
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, &p)
+	}
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"bad tasks push"}`))
+		return
+	}
+	m.apply(&p)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{}`))
+}
+
+func (m *Mirror) apply(p *push) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p.Snapshot {
+		m.order, m.recs = nil, map[string]*rec{}
+	} else if m.recs == nil {
+		m.recs = map[string]*rec{}
+	}
+	for _, pr := range p.Records {
+		if pr.ID == "" {
+			continue
+		}
+		cur := m.recs[pr.ID]
+		if cur == nil {
+			cur = &rec{}
+			m.recs[pr.ID] = cur
+			m.order = append(m.order, pr.ID)
+		}
+		cur.text, cur.listText = pr.Text, pr.ListText
+		if pr.Running != nil {
+			cur.running = *pr.Running
+		}
+	}
+	for id, on := range p.Running {
+		if cur := m.recs[id]; cur != nil {
+			cur.running = on
+		}
+	}
+	if p.Snapshot {
+		m.ready = true
+	}
+	if m.changed != nil {
+		close(m.changed)
+		m.changed = nil
+	}
+}
+
+// Ready reports whether Node's snapshot arrived: before it the copy is not
+// to be read.
+func (m *Mirror) Ready() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ready
+}
+
+// List is listTasks() without messages, as JSON.stringify's text.
+func (m *Mirror) List() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, id := range m.order {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(m.recs[id].listText)
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+// Get is getTask(id) as JSON.stringify's text.
+func (m *Mirror) Get(id string) (text string, found bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.recs[id]; r != nil {
+		return r.text, true
+	}
+	return "", false
+}
+
+// Running is isAgentRunning(id).
+func (m *Mirror) Running(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.recs[id]
+	return r != nil && r.running
+}
+
+// WaitAgent is waitForAgent(id, timeout): it returns when the background
+// agent is no longer running, the timeout passes or ctx ends; at once when
+// none is running.
+func (m *Mirror) WaitAgent(ctx context.Context, id string, timeout time.Duration) {
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	for {
+		m.mu.Lock()
+		r := m.recs[id]
+		if r == nil || !r.running {
+			m.mu.Unlock()
+			return
+		}
+		if m.changed == nil {
+			m.changed = make(chan struct{})
+		}
+		ch := m.changed
+		m.mu.Unlock()
+		select {
+		case <-ch:
+		case <-t.C:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}

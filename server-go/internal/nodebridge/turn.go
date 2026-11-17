@@ -120,6 +120,9 @@ type TurnNativeTools struct {
 	// AskUser is set when the Go server holds the AskUserQuestion
 	// dispatcher (user-question.ts in Go mode).
 	AskUser *TurnNativeAskUser `json:"askUserQuestion,omitempty"`
+	// TaskOutput is set when the Go server holds a copy of taskManager's
+	// records (go-tasks-mirror.ts).
+	TaskOutput *struct{} `json:"taskOutput,omitempty"`
 }
 
 // TurnNativeAskUser is the turn's tool context for askUserQuestion.ts:

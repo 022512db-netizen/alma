@@ -102,6 +102,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/support"
 	"github.com/yetone/alma/server-go/internal/system"
+	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
 	"github.com/yetone/alma/server-go/internal/telegram"
@@ -184,6 +185,7 @@ type Server struct {
 	termWS     *terminal.WS
 	goTurns    bool          // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
+	taskMirror *tasks.Mirror // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -225,6 +227,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
+	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
+	s.taskMirror = &tasks.Mirror{}
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
 		s.openDB()
@@ -281,6 +285,7 @@ func New(cfg Config) *Server {
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		tr.Questions = s.Questions
+		tr.Tasks = s.taskMirror
 		// The native ToolSearch asks the tool model through toolgen.
 		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
@@ -361,9 +366,9 @@ func New(cfg Config) *Server {
 	secrets.RegisterWrites(r, s.DB, s.Bridge.SecretsWritten) // B52
 	prompts.Register(r, s.DB)
 	customthemes.Register(r, s.DB)
-	(&agents.Service{DB: s.DB, Tasks: s.Bridge.AgentTasks, Task: s.Bridge.AgentTask}).Register(r) // B35
+	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35
 	threadlabels.Register(r, s.DB, s.settingsChannel())
-	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.Bridge.AgentTasks,
+	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
 	if gen := s.Threads.Gen(); gen != nil {
 		ths.Busy = s.Threads.Busy
@@ -458,7 +463,7 @@ func New(cfg Config) *Server {
 		}
 		return s.Cron.Dir()
 	}, SearchRuntime: s.Bridge.RefsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84
-		Tasks: s.Bridge.AgentTasks, HasPlan: plan.HasPlanRoot}
+		Tasks: s.agentTasks, HasPlan: plan.HasPlanRoot}
 	s.Refs.Register(r)
 	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54
 	s.Archive.Register(r)
@@ -888,6 +893,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.subagents.ServeSubagentReply(w, r)
 		}
+		return
+	}
+	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
+		s.taskMirror.ServeHTTP(w, r)
 		return
 	}
 	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {

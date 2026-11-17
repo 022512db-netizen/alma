@@ -99,6 +99,11 @@
     ],
     "AskUserQuestion": [
       "questions"
+    ],
+    "TaskOutput": [
+      "task_id",
+      "block",
+      "timeout"
     ]
   },
   "cases": [
@@ -1265,6 +1270,67 @@
             ]
           }
         ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "task_id": "t1"
+      },
+      "output": {
+        "task_id": "t1",
+        "block": true,
+        "timeout": 30000
+      }
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "timeout": 0,
+        "block": "false",
+        "task_id": "t1",
+        "x": 1
+      },
+      "output": {
+        "task_id": "t1",
+        "block": false,
+        "timeout": 0
+      }
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "task_id": "t1",
+        "timeout": 1500.5,
+        "block": false
+      },
+      "output": {
+        "task_id": "t1",
+        "block": false,
+        "timeout": 1500.5
+      }
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "task_id": "t1",
+        "timeout": 600001
+      },
+      "output": null
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "task_id": "t1",
+        "timeout": -1
+      },
+      "output": null
+    },
+    {
+      "tool": "TaskOutput",
+      "input": {
+        "task_id": 1
       },
       "output": null
     }

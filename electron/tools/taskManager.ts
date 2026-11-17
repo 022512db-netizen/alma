@@ -149,6 +149,37 @@ const TASKS_FILE = join(TASKS_DIR, 'tasks.json');
 
 const tasks = new Map<string, TaskRecord>();
 
+// go-bridge(tasks): the Go server keeps a copy of these records
+// (go-tasks-mirror.ts, server-go/internal/tasks). Every change below tells
+// the listener which record changed; `messagesOnly` marks the in-memory log
+// entries, which change on every streamed delta and may be sent coalesced.
+type TaskChangeListener = (taskId: string, messagesOnly: boolean) => void;
+let changeListener: TaskChangeListener | null = null;
+const runningAgentIds = new Set<string>();
+
+export function onTaskRecordChange(listener: TaskChangeListener | null): void {
+    changeListener = listener;
+}
+
+function changed(taskId: string, messagesOnly = false): void {
+    try {
+        changeListener?.(taskId, messagesOnly);
+    } catch (err) {
+        console.error('[TaskManager] change listener error:', err);
+    }
+}
+
+/** agentExecutor's runningAgents, as the Go copy needs it (isAgentRunning). */
+export function noteTaskAgentRunning(taskId: string, running: boolean): void {
+    if (running) runningAgentIds.add(taskId);
+    else runningAgentIds.delete(taskId);
+    changed(taskId);
+}
+
+export function isTaskAgentRunning(taskId: string): boolean {
+    return runningAgentIds.has(taskId);
+}
+
 // ─── Persistence ────────────────────────────────────────────
 
 function persistTasks(): void {
@@ -250,6 +281,7 @@ export function createTask(
     };
     tasks.set(task.id, task);
     persistTasks();
+    changed(task.id);
     return task;
 }
 
@@ -262,6 +294,7 @@ export function resumeTask(taskId: string, prompt: string, runInBackground?: boo
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    changed(taskId);
     return existing;
 }
 
@@ -293,6 +326,7 @@ export function updateTaskMetadata(
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    changed(taskId);
     return existing;
 }
 
@@ -307,6 +341,7 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    changed(taskId);
     syncTaskStatusToCrew(taskId, status);
     return existing;
 }
@@ -321,6 +356,7 @@ export function appendTaskMessage(taskId: string, role: string, content: string)
     const entry = { role, content, timestamp: new Date().toISOString() };
     existing.messages.push(entry);
     existing.updatedAt = new Date().toISOString();
+    changed(taskId, true);
 
     // Append to per-task JSONL file on disk (survives restarts)
     try {
@@ -346,6 +382,7 @@ export function updateLastTaskMessage(taskId: string, role: string, content: str
         existing.messages.push({ role, content, timestamp: new Date().toISOString() });
     }
     existing.updatedAt = new Date().toISOString();
+    changed(taskId, true);
 }
 
 /** Persist the last in-memory message to JSONL on disk (call when streaming text is finalized). */
@@ -394,6 +431,7 @@ export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    changed(taskId);
     syncTaskResultToCrew(taskId, result);
 
     // Notify listeners (event-driven mission execution)

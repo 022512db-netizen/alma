@@ -19,7 +19,15 @@ const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 import type { SubagentType, TaskRecord } from './taskManager';
 import { coalesceLatest } from './coalesceStream';
-import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage, describeFailure } from './taskManager';
+import {
+    updateTaskResult,
+    updateTaskStatus,
+    appendTaskMessage,
+    updateLastTaskMessage,
+    flushLastTaskMessage,
+    describeFailure,
+    noteTaskAgentRunning,
+} from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel, getCurrentModelContext } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
@@ -2304,10 +2312,12 @@ const runningAgents = new Map<string, Promise<{ success: boolean; result: string
 export function executeAgentInBackground(task: TaskRecord, model: LanguageModel, options?: SubagentExecutionOptions): void {
     const promise = executeAgent(task, model, options);
     runningAgents.set(task.id, promise);
+    noteTaskAgentRunning(task.id, true);
 
     // Clean up after completion
     promise.finally(() => {
         runningAgents.delete(task.id);
+        noteTaskAgentRunning(task.id, false);
     });
 }
 

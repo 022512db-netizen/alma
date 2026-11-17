@@ -4,6 +4,7 @@ import { getTask } from './taskManager';
 import { waitForAgent, isAgentRunning } from './agentExecutor';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { coercedBoolean } from './utils';
+import { tagNativeTool } from './nativeTool';
 
 const taskOutputInputSchema = z.object({
     task_id: z.string().describe('The task ID to get output from'),
@@ -82,3 +83,5 @@ export const taskOutputTool = tool({
         };
     },
 });
+
+tagNativeTool(taskOutputTool, 'TaskOutput'); // go-bridge(turns): native_taskoutput.go (Go's copy of the records)

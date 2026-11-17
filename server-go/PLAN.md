@@ -10331,5 +10331,16 @@ handed back to /turn/tool.
   anthropic), functionCalling on, no provider-defined tools; anything
   else, or a `fallback` event, runs the Node streamText loop as before.
   Contract: ct_subagent_task_go_test.go (pinned and inherited model).
-- Next: TaskOutput and background tasks (Node's task manager); then
-  turn/prepare, finish and compact.
+- Go keeps a copy of taskManager's records (internal/tasks,
+  electron/go-tasks-mirror.ts): with ALMA_GO_TASKS_URL set (unless
+  ALMA_NODE_TASKS=1) Node POSTs /__alma_go/tasks/mirror a snapshot, then
+  every changed record in order as JSON.stringify's text with and without
+  messages, plus whether its background agent runs (log-only changes
+  coalesced 250ms; a failed push resends a snapshot). The b35 agents,
+  refs and threads routes read the copy once the snapshot is in. A Go turn
+  runs TaskOutput itself (turns/native_taskoutput.go): block waits on the
+  copy's running flag, a finished task sends bashOp consumed; a task not
+  in the copy, or a lone surrogate, goes to Node. Contract:
+  ct_taskoutput_go_test.go (background Task, GET /api/agents, TaskOutput).
+- Next: turn/prepare, finish and compact; then the Node tool paths and
+  tool approvals.

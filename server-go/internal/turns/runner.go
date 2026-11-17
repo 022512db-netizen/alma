@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
@@ -107,6 +108,9 @@ type Runner struct {
 	// Questions is the Go server's AskUserQuestion dispatcher. nil:
 	// AskUserQuestion stays in Node.
 	Questions *userquestion.Dispatcher
+	// Tasks is the Go server's copy of taskManager's records for the native
+	// TaskOutput. nil, or not Ready: TaskOutput stays in Node.
+	Tasks *tasks.Mirror
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 
