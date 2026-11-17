@@ -712,10 +712,23 @@ func (e *node) Children(fn func()) *node {
 	c := e.c
 	saved := c.parent
 	c.parent = e
+	// A panic in fn that a caller recovers (an app's error boundary around
+	// a row or a list) must not leave what follows built inside e.
+	done := false
+	defer func() {
+		if !done {
+			c.parent = saved
+		}
+	}()
 	if t := e.themed; t != nil {
 		// As Toolbar flips c.buttons for its controls.
 		outer, window := c.theme, c.window
 		c.theme = t
+		defer func() {
+			if !done {
+				c.theme = outer
+			}
+		}()
 		fn()
 		if outer == window {
 			// SetTheme called inside themes what follows the scope.
@@ -725,6 +738,7 @@ func (e *node) Children(fn func()) *node {
 	} else {
 		fn()
 	}
+	done = true
 	c.parent = saved
 	if e.kind == kindText && e.first != nil {
 		e.inlineText()

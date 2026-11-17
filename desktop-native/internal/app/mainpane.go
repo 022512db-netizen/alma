@@ -1,8 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -112,7 +115,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {
-		a.chatList(c, p, ts, msgs, generating)
+		a.chatListSafe(c, p, ts, msgs, generating)
 		if a.qwQcOverlays(c, p, ts) { // Quick Chat: its own floater only (qw_qc_compact.go)
 			return
 		}
@@ -124,6 +127,42 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		}
 		a.cvDebugPanel(c, p, ts) // chatview_debug.go
 	})
+}
+
+// chatListFailed is the last panic the chat list recovered from, by
+// thread, so that a panic every frame logs once.
+var chatListFailed = map[string]string{}
+
+// chatListSafe is the list's error boundary: a panic building it (outside
+// the rows' own boundary in msgRow) is logged with its stack to native.log
+// and the pane says so, instead of the panic taking the app down. The next
+// frame tries again: a list that builds clears the error.
+func (a *App) chatListSafe(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool) {
+	failed := false
+	func() {
+		defer func() {
+			r := recover()
+			if r == nil {
+				return
+			}
+			failed = true
+			msg := fmt.Sprint(r)
+			if chatListFailed[ts.id] != msg {
+				chatListFailed[ts.id] = msg
+				log.Printf("chat list %s (%d messages): panic: %s\n%s", ts.id, len(msgs), msg, debug.Stack())
+			}
+		}()
+		a.chatList(c, p, ts, msgs, generating)
+	}()
+	if !failed {
+		delete(chatListFailed, ts.id)
+		return
+	}
+	ui.Column(c.Key("cv-list-failed")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Padding(26).Children(func() {
+		ui.Text(c, i18n.T("chat.renderFailed.title", "This message could not be displayed.")).
+			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center)
+	})
+	c.After(time.Second) // try again: streaming or a refetch may have fixed the data
 }
 
 // chatList is the virtualized message list.
@@ -384,9 +423,13 @@ type toolACPDiff struct {
 // toolACPDiffs is tool.tsx's diffContents: an ACP tool output's
 // {type:"diff", path, oldText, newText} entries: an array of them, or one.
 func toolACPDiffs(out json.RawMessage) []toolACPDiff {
-	if len(out) == 0 {
+	if len(out) == 0 || !bytes.Contains(out, []byte(`"diff"`)) {
 		return nil
 	}
+	return ltDecodeOnce(out, "acp", func() []toolACPDiff { return toolACPDiffsOf(out) })
+}
+
+func toolACPDiffsOf(out json.RawMessage) []toolACPDiff {
 	type item struct {
 		Type string `json:"type"`
 		toolACPDiff

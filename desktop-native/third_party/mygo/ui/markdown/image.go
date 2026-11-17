@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,7 @@ func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
 	if !loaded {
 		load, services := o.LoadImage, c.Services()
 		go func() {
-			src, err := load(url)
+			src, err := loadSafe(load, url)
 			e.mu.Lock()
 			e.src, e.err, e.done = src, err, true
 			e.mu.Unlock()
@@ -127,7 +128,8 @@ func (st *viewState) inlineSVG(c *ui.Context, html string) (ui.Element, bool) {
 	if !loaded {
 		services := c.Services()
 		go func() {
-			svg, err := ui.ParseSVG([]byte(src))
+			var svg ui.ImageSource
+			err := safely(func() (err error) { svg, err = ui.ParseSVG([]byte(src)); return })
 			e.mu.Lock()
 			if err == nil {
 				e.src = svg
@@ -155,4 +157,20 @@ func (st *viewState) inlineSVG(c *ui.Context, html string) (ui.Element, bool) {
 		img.AspectRatio(w / h)
 	}
 	return img, true
+}
+
+// safely runs fn, a load off the UI thread, with a panic turned into its
+// error: on its own goroutine a panic would quit the app.
+func safely(fn func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("markdown: image: %v", r)
+		}
+	}()
+	return fn()
+}
+
+func loadSafe(load func(string) (ui.ImageSource, error), url string) (src ui.ImageSource, err error) {
+	err = safely(func() (err error) { src, err = load(url); return })
+	return
 }

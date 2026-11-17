@@ -9,10 +9,13 @@ package app
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -124,7 +127,7 @@ func (a *App) msgPic(u string) *cvTeamPic {
 		b, err := msgFetchImage(ctx, client, u, ws)
 		var src ui.ImageSource
 		if err == nil {
-			src, err = ui.DecodeImage(b)
+			src, err = msgDecodeSafe(b) // a panic here, off the UI thread, would quit the app
 		}
 		a.update(func() {
 			defer a.z5PicDone(u, pic) // z5_picwait.go
@@ -449,4 +452,17 @@ func (a *App) msgAnnotateButton(c *ui.Context, ts *threadState, u, name string, 
 		ui.Icon(c, msgIcWand2).Size(11.375, 11.375).TextColor(white)
 		ui.Text(c, i18n.T("chat.imageAnnotate.button", "Annotate & Edit")).FontSize(textXs).LineHeight(lhXs).TextColor(white).NoWrap()
 	})
+}
+
+// msgDecodeSafe is ui.DecodeImage with a decoder's panic (a corrupt or
+// hostile image) turned into an error: it runs on its own goroutine,
+// where a panic takes the whole app down.
+func msgDecodeSafe(b []byte) (src ui.ImageSource, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("decode image (%d bytes): panic: %v\n%s", len(b), r, debug.Stack())
+			src, err = nil, fmt.Errorf("decode image: %v", r)
+		}
+	}()
+	return ui.DecodeImage(b)
 }

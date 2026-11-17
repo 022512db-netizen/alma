@@ -4436,6 +4436,7 @@
     },
     "toolBlock": {
         "output": "Output",
+        "earlierOutput": "… {{size}} earlier output not shown",
         "command": "Command",
         "arguments": "Arguments",
         "noArguments": "No arguments",

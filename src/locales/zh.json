@@ -4426,6 +4426,7 @@
     },
     "toolBlock": {
         "output": "输出",
+        "earlierOutput": "… 前面 {{size}} 输出未显示",
         "command": "命令",
         "arguments": "参数",
         "noArguments": "无参数",

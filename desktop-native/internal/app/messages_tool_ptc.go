@@ -313,6 +313,10 @@ func msgToolImages(out json.RawMessage) *msgToolImagePayload {
 	if len(out) == 0 || out[0] != '{' {
 		return nil
 	}
+	return ltDecodeOnce(out, "images", func() *msgToolImagePayload { return msgToolImagesOf(out) })
+}
+
+func msgToolImagesOf(out json.RawMessage) *msgToolImagePayload {
 	var o map[string]any
 	if json.Unmarshal(out, &o) != nil {
 		return nil

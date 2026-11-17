@@ -63,7 +63,7 @@ func n3aHerdrChats(m *api.Message) []n3aHerdrChat {
 	var out []n3aHerdrChat
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
-		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") || len(pt.Output) == 0 {
+		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") || len(pt.Output) == 0 || !ltHasHerdrLine(pt.Output) {
 			continue
 		}
 		var v any

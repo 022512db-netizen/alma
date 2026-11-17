@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -66,13 +67,16 @@ func (a *App) msgBashBare(c *ui.Context, p *theme.Palette, pt *api.Part) {
 	if pt.State == "input-available" && pt.Stream != nil && (pt.Stream.Stdout != "" || pt.Stream.Stderr != "") {
 		out = msgJoin(pt.Stream.Stdout, pt.Stream.Stderr)
 	} else if len(pt.Output) > 0 {
-		var o struct{ Stdout, Stderr string }
-		var str string
-		if json.Unmarshal(pt.Output, &o) == nil {
-			out = msgJoin(o.Stdout, o.Stderr)
-		} else if json.Unmarshal(pt.Output, &str) == nil {
-			out = str
-		}
+		out = ltDecodeOnce(pt.Output, "bash", func() string {
+			var o struct{ Stdout, Stderr string }
+			var str string
+			if json.Unmarshal(pt.Output, &o) == nil {
+				return msgJoin(o.Stdout, o.Stderr)
+			} else if json.Unmarshal(pt.Output, &str) == nil {
+				return str
+			}
+			return ""
+		})
 	}
 	mono := func(s string, fg ui.Color) ui.Element {
 		return ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Selectable()
@@ -82,8 +86,14 @@ func (a *App) msgBashBare(c *ui.Context, p *theme.Palette, pt *api.Part) {
 			ui.Column(c).Padding(6.5, 9.75).Children(func() { mono("$ "+cmd, p.Foreground.Alpha(.9)) })
 		}
 		if out != "" {
+			shown, cut := msgBashTail(out)
 			ui.Scroll(c).MaxHeight(234).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.5)).Children(func() {
-				ui.Column(c).Padding(6.5, 9.75).Children(func() { mono(out, p.MutedForeground) })
+				ui.Column(c).Padding(6.5, 9.75).Children(func() {
+					if cut > 0 {
+						mono(i18n.T("toolBlock.earlierOutput", "… {{size}} earlier output not shown", "size", w6FormatBytes(cut)), p.MutedForeground.Alpha(.7))
+					}
+					mono(shown, p.MutedForeground)
+				})
 			})
 		}
 		if pt.ErrorText != "" {
@@ -354,15 +364,16 @@ func (a *App) msgResult(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		return
 	}
 	s := a.msgMarkdown(p)
-	out := ""
-	if len(pt.Output) > 0 {
+	out := ltDecodeOnce(pt.Output, "result", func() string {
+		if len(pt.Output) == 0 {
+			return ""
+		}
 		var str string
 		if json.Unmarshal(pt.Output, &str) == nil {
-			out = str
-		} else {
-			out = prettyJSON(pt.Output)
+			return str
 		}
-	}
+		return prettyJSON(pt.Output)
+	})
 	if a.w6Result(c, p, pt, out) { // w6_tooloutput.go: Skill Markdown, large outputs
 		return
 	}
@@ -386,4 +397,26 @@ func (a *App) msgResult(c *ui.Context, p *theme.Palette, pt *api.Part) {
 			markdown.View(c, msgFence(out, "json"), &s.code)
 		})
 	})
+}
+
+// msgBashMax is how much of a command's output its card lays out: the
+// end, where a build or test run says how it went. Laying out megabytes
+// of log as one text took seconds a frame and hundreds of MB.
+const msgBashMax = 64 << 10
+
+// msgBashTail is out's last msgBashMax bytes from a line start, and how
+// many bytes came before them.
+func msgBashTail(out string) (string, int) {
+	if len(out) <= msgBashMax {
+		return out, 0
+	}
+	i := len(out) - msgBashMax
+	if j := strings.IndexByte(out[i:], '\n'); j >= 0 && j < 4096 {
+		i += j + 1
+	} else {
+		for i < len(out) && !utf8.RuneStart(out[i]) {
+			i++
+		}
+	}
+	return out[i:], i
 }

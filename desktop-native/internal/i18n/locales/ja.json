@@ -4282,6 +4282,7 @@
     },
     "toolBlock": {
         "output": "出力",
+        "earlierOutput": "… 前の出力 {{size}} は表示されていません",
         "command": "コマンド",
         "arguments": "引数",
         "noArguments": "引数なし",

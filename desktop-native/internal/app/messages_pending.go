@@ -7,6 +7,7 @@ package app
 // server's /api/handoff routes and /ws/handoff sockets.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
@@ -203,15 +204,9 @@ func (a *App) msgApprovalFor(toolCallID string) *api.ApprovalRequest {
 
 // msgDecision is the part's persisted approvalDecision, else the local one.
 func (a *App) msgDecision(pt *api.Part) *api.ApprovalResponse {
-	var raw struct {
-		D *api.ApprovalResponse `json:"approvalDecision"`
-	}
-	if len(pt.Raw) > 0 && json.Unmarshal(pt.Raw, &raw) == nil && raw.D != nil {
-		switch raw.D.Action {
-		case "allow_once", "allow_always", "deny", "deny_with_reason":
-			raw.D.Reason = strings.TrimSpace(raw.D.Reason)
-			return raw.D
-		}
+	if d := msgDecisionOf(pt.Raw); d != nil {
+		c := *d
+		return &c
 	}
 	if a.msgPend != nil {
 		if d, ok := a.msgPend.optimistic[pt.ToolCallID]; ok {
@@ -1062,5 +1057,28 @@ func (a *App) msgQSummaryCard(c *ui.Context, p *theme.Palette, key string, rows 
 				}
 			})
 		}
+	})
+}
+
+// msgDecisionOf is the approvalDecision persisted in a part's raw JSON,
+// decoded once per part (lt_decodememo.go): the raw part holds its whole
+// output, and this is asked every frame.
+func msgDecisionOf(raw json.RawMessage) *api.ApprovalResponse {
+	if len(raw) == 0 || !bytes.Contains(raw, []byte(`"approvalDecision"`)) {
+		return nil
+	}
+	return ltDecodeOnce(raw, "decision", func() *api.ApprovalResponse {
+		var v struct {
+			D *api.ApprovalResponse `json:"approvalDecision"`
+		}
+		if json.Unmarshal(raw, &v) != nil || v.D == nil {
+			return nil
+		}
+		switch v.D.Action {
+		case "allow_once", "allow_always", "deny", "deny_with_reason":
+			v.D.Reason = strings.TrimSpace(v.D.Reason)
+			return v.D
+		}
+		return nil
 	})
 }
