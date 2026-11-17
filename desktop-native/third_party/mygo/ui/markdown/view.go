@@ -3,6 +3,7 @@ package markdown
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -738,15 +739,36 @@ func linkAllowed(dest string, router bool) bool {
 }
 
 // headingNamed returns the heading whose slug, as GitHub makes it, is
-// name, or -1.
+// name, or -1. A repeated heading's slug is numbered as GitHub numbers
+// it, setup, setup-1, setup-2, so #setup-1 reaches the second Setup,
+// as soon as it has streamed in.
 func (st *viewState) headingNamed(name string) int {
 	d := st.doc
+	name = strings.ToLower(name)
+	seen := map[string]int{}
 	for i := 1; i < d.Len(); i++ {
-		if d.Block(i).Kind == parser.Heading && Slug(parser.PlainText(d.Inlines(i))) == strings.ToLower(name) {
+		if d.Block(i).Kind != parser.Heading {
+			continue
+		}
+		if uniqueSlug(seen, Slug(parser.PlainText(d.Inlines(i)))) == name {
 			return i
 		}
 	}
 	return -1
+}
+
+// uniqueSlug returns slug, or, when seen has it, slug-1, slug-2 and on,
+// the first seen has not, noting it in seen, as github-slugger does.
+func uniqueSlug(seen map[string]int, slug string) string {
+	out := slug
+	_, taken := seen[out]
+	for taken {
+		seen[slug]++
+		out = slug + "-" + strconv.Itoa(seen[slug])
+		_, taken = seen[out]
+	}
+	seen[out] = 0
+	return out
 }
 
 // Slug returns the anchor of a heading of text, as GitHub makes it: in
