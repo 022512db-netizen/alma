@@ -10287,5 +10287,9 @@ handed back to /turn/tool.
   in builtInTools (nothing registers it). Check a tool is registered
   before porting it; readThread, searchThread and readSettings are not
   either.
-- Next: Skill, ToolSearch, the thread/settings/memory tools, then
+- Skill (native_skill.go): Node sends the skills it loaded at prepare
+  (id, name, path, enabled; the offered names; the project's skill
+  allow-list) and Go reads SKILL.md when the tool runs. Not for a remote
+  workspace (its project skills are on the host).
+- Next: ToolSearch, SlashCommand, AskUserQuestion, TaskOutput, then
   turn/prepare, finish and compact.

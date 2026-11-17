@@ -219,3 +219,15 @@ func maximalSubpart(b []byte) int {
 	}
 	return n
 }
+
+// SkillBody is a skill's content as the scan reads it: the trimmed markdown
+// after the frontmatter of dir/SKILL.md. ok is false where the scan would
+// skip the folder.
+func SkillBody(dir string) (body string, ok bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		return "", false
+	}
+	_, body, ok = parseSkillMd(decodeUTF8(raw))
+	return body, ok
+}

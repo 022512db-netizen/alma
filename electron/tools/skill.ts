@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { skillsManager } from '../skills/skillsManager';
 import { checkSkillAgainstBoundary } from '../projectCard';
+import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
 
 const skillInputSchema = z.object({
@@ -78,3 +79,4 @@ ${skillData.content}
 Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.`;
     },
 });
+tagNativeTool(skillTool, 'Skill'); // go-bridge(turns): native_skill.go

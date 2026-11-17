@@ -13,6 +13,7 @@ import { globTool } from './glob';
 import { grepTool } from './grep';
 import { killShellTool } from './killShell';
 import { readTool } from './read';
+import { skillTool } from './skill';
 import { webFetchTool } from './webFetch';
 import { webSearchTool } from './webSearch';
 import { writeTool } from './write';
@@ -41,6 +42,7 @@ const tools = {
     widgetRenderer: widgetRendererTool,
     pieChart: pieChartTool,
     barChart: barChartTool,
+    Skill: skillTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

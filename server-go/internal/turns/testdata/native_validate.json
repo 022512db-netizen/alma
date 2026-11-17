@@ -85,6 +85,9 @@
       "title",
       "description",
       "data"
+    ],
+    "Skill": [
+      "skill"
     ]
   },
   "cases": [
@@ -1023,6 +1026,35 @@
         "title": "t",
         "description": "d",
         "data": {}
+      },
+      "output": null
+    },
+    {
+      "tool": "Skill",
+      "input": {
+        "skill": "pdf",
+        "extra": 1
+      },
+      "output": {
+        "skill": "pdf"
+      }
+    },
+    {
+      "tool": "Skill",
+      "input": {
+        "skill": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "Skill",
+      "input": {},
+      "output": null
+    },
+    {
+      "tool": "Skill",
+      "input": {
+        "skill": 3
       },
       "output": null
     }

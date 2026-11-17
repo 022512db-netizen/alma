@@ -108,6 +108,33 @@ type TurnNativeTools struct {
 	// Web is set where WebFetch and WebSearch fetch over HTTP (headless):
 	// Go runs them with Node's user agent. They need no workspace root.
 	Web *TurnNativeWeb `json:"web,omitempty"`
+	// Skills is set when Go may run the Skill tool: the skills Node loaded
+	// for this turn's (local, or absent) workspace, without their content,
+	// which Go reads from each SKILL.md.
+	Skills *TurnNativeSkills `json:"skills,omitempty"`
+}
+
+// TurnNativeSkills is skillsManager's cache at prepare: every loaded skill,
+// the names getEnabledSkills offers (the not-found message lists them), and
+// the project boundary's skill allow-list (checkSkillAgainstBoundary).
+type TurnNativeSkills struct {
+	List      []TurnNativeSkill  `json:"list"`
+	Available []string           `json:"available"`
+	Boundary  *TurnSkillBoundary `json:"boundary,omitempty"`
+}
+
+// TurnNativeSkill is one loaded skill.
+type TurnNativeSkill struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Enabled bool   `json:"enabled"`
+}
+
+// TurnSkillBoundary is a restricted project's skill allow-list.
+type TurnSkillBoundary struct {
+	WorkspaceName string   `json:"workspaceName"`
+	Skills        []string `json:"skills"`
 }
 
 // TurnNativeWeb is what the web tools need from Node.

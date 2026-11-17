@@ -145,6 +145,7 @@ import {
     filterToolsByProjectBoundary,
     checkModelAgainstBoundary,
     getSkillAllowList,
+    getProjectBoundary,
     getProjectRunDefaults,
     parseProjectCard,
     parseProjectConfig,
@@ -3171,6 +3172,24 @@ function azureTestFetch(fetchImpl: typeof fetch): typeof fetch {
         url.host = `127.0.0.1:${m[1]}`;
         return fetchImpl(url.href, typeof input === 'object' && !(input instanceof URL) ? { method: input.method, headers: input.headers, body: input.body, ...init } : init);
     }) as typeof fetch;
+}
+
+/**
+ * go-bridge(turns): native_skill.go — the skills this turn loaded (prepare ran
+ * loadSkills for its workspace), without their content: Go reads each
+ * SKILL.md when the Skill tool runs. Skill stays in Node for a remote
+ * workspace, whose project skills live on the host.
+ */
+function goNativeSkillsConfig(threadId: string): { skills?: Record<string, unknown> } {
+    const boundary = getProjectBoundary(threadId);
+    const allow = boundary?.restricted.skills;
+    return {
+        skills: {
+            list: skillsManager.getAllSkills().map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
+            available: skillsManager.getEnabledSkills().map(s => s.name),
+            ...(allow?.length ? { boundary: { workspaceName: boundary!.workspaceName, skills: allow } } : {}),
+        },
+    };
 }
 
 /**
@@ -16690,14 +16709,24 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     path.isAbsolute(root) &&
                     // The host lookup can find a remote host for a path with no explicit workspaceHostId.
                     !runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId);
-                if (!local) return 'web' in web ? { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web } : null;
-                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId), ...web };
+                // Skill needs no root either, but a remote workspace's project skills are on its host.
+                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...(root ? {} : goNativeSkillsConfig(turn.threadId)) };
+                return {
+                    root,
+                    ...toolTimeoutSettings(),
+                    overflow: OVERFLOW_ENABLED,
+                    ...goNativeBashConfig(turn.threadId),
+                    ...web,
+                    ...goNativeSkillsConfig(turn.threadId),
+                };
             },
             nativeToolAllowed: (kind, cfg) =>
                 kind === 'AttemptCompletion' || kind === 'widgetReadme' || kind === 'widgetRenderer' || kind === 'pieChart' || kind === 'barChart'
                     ? true
                     : kind === 'WebFetch' || kind === 'WebSearch'
                       ? cfg.web !== undefined
+                      : kind === 'Skill'
+                        ? cfg.skills !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
