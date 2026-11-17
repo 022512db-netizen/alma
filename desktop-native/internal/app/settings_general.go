@@ -76,6 +76,8 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),
 				T("settings.generalShort.autoApprove", "Tools run without asking"), false)
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
+			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
+				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
 			if mac {

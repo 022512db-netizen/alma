@@ -282,7 +282,6 @@ func (a *App) sbmoStickyNow() string {
 // sbmoProjList notes the project list's box, the pinned header's frame.
 func (a *App) sbmoProjList(e ui.Element) ui.Element {
 	a.sb.mo.x.listB = e.LayoutBounds()
-	a.w8ProjFolderDrop(e) // w8_dnd.go: a folder dropped adds a project
 	return e
 }
 

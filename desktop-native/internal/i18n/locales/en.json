@@ -1163,6 +1163,7 @@
         },
         "general": {
             "title": "General",
+            "keepAwake": "Keep the computer awake while agents work",
             "permissionRequest": {
                 "title": "Permission Request",
                 "autoApprove": "Auto-approve all tool requests",
@@ -3338,6 +3339,8 @@
         "regenerateTitleFailed": "Couldn't regenerate the title",
         "regenerateTitleEmpty": "Nothing to name yet: the thread has no messages",
         "projectDropped": "Added {{name}} to Projects",
+        "dropFolders": "Drop folders to add projects",
+        "dropFoldersOnly": "Only folders can be added as projects",
         "draft": "Unsent draft",
         "settingsWindowOpen": "Settings is open — bring it to the front",
         "expand": "Expand Sidebar",

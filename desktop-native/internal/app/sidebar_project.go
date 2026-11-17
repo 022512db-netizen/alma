@@ -545,6 +545,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	if op < 1 {
 		card.Opacity(op)
 	}
+	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
 	card.Children(func() {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
 		if !collapsed {
@@ -580,6 +581,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			ui.Box(c).Grow(1)
 		}
 		a.sbResizeHandle(c, p)
+		a.w8ProjDropOverlay(c, p, dropOver)
 	})
 }
 

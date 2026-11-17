@@ -1128,6 +1128,7 @@
         },
         "general": {
             "title": "一般",
+            "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "permissionRequest": {
                 "title": "権限リクエスト",
                 "autoApprove": "すべてのツールリクエストを自動承認",
@@ -3225,6 +3226,8 @@
         "regenerateTitleFailed": "タイトルを再生成できませんでした",
         "regenerateTitleEmpty": "まだ名前を付けられません：スレッドにメッセージがありません",
         "projectDropped": "{{name}} をプロジェクトに追加しました",
+        "dropFolders": "フォルダをドロップしてプロジェクトに追加",
+        "dropFoldersOnly": "プロジェクトに追加できるのはフォルダだけです",
         "draft": "未送信の下書き",
         "settingsWindowOpen": "設定ウィンドウが開いています — 前面に表示",
         "expand": "サイドバーを展開",

@@ -1161,6 +1161,7 @@
         },
         "general": {
             "title": "通用",
+            "keepAwake": "智能体工作时保持电脑唤醒",
             "permissionRequest": {
                 "title": "权限请求",
                 "autoApprove": "自动批准所有工具请求",
@@ -3336,6 +3337,8 @@
         "regenerateTitleFailed": "无法重新生成标题",
         "regenerateTitleEmpty": "还没有可命名的内容：这个会话还没有消息",
         "projectDropped": "已将 {{name}} 加入项目",
+        "dropFolders": "拖入文件夹以添加项目",
+        "dropFoldersOnly": "只有文件夹可以添加为项目",
         "draft": "未发送的草稿",
         "settingsWindowOpen": "设置窗口仍开着，点击切回",
         "expand": "展开侧边栏",

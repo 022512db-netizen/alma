@@ -41,3 +41,46 @@ func TestUx22Awake(t *testing.T) {
 		t.Fatalf("after Close: held %d, taken %d times; want 0, 2", held, takes)
 	}
 }
+
+// TestUx22AwakeSetting: with Keep the computer awake turned off, a reply
+// takes no hold, and turning it off mid-reply lets go at once; on again,
+// the running reply takes it back.
+func TestUx22AwakeSetting(t *testing.T) {
+	held := 0
+	defer func(f func() func()) { ux22KeepAwake = f }(ux22KeepAwake)
+	ux22KeepAwake = func() func() {
+		held++
+		return func() { held-- }
+	}
+	a, _ := liveApp()
+	set := func(on bool) {
+		a.update(func() {
+			a.settingsTree = map[string]any{"general": map[string]any{"keepAwakeWhileAgentsWork": on}}
+		})
+	}
+	gen := func(id string, on bool) {
+		b, _ := json.Marshal(map[string]any{"id": id, "isGenerating": on})
+		a.update(func() { a.handleEvent(api.Event{Type: "thread_generating", Data: b}) })
+	}
+	if !a.ux22KeepAwakeOn() {
+		t.Fatal("keep awake is off by default")
+	}
+	set(false)
+	gen("t1", true)
+	if held != 0 {
+		t.Fatalf("setting off, a reply running: held %d, want 0", held)
+	}
+	set(true)
+	if held != 1 {
+		t.Fatalf("setting back on mid-reply: held %d, want 1", held)
+	}
+	set(false)
+	if held != 0 {
+		t.Fatalf("setting off mid-reply: held %d, want 0", held)
+	}
+	set(true)
+	gen("t1", false)
+	if held != 0 {
+		t.Fatalf("reply ended: held %d, want 0", held)
+	}
+}

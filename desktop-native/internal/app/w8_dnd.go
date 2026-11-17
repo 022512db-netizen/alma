@@ -19,8 +19,8 @@ package app
 //   - a project header drags to reorder the projects, the dragged one at
 //     opacity-40, the order persisted to ui.projectSidebarOrder on drop
 //     when it changed (finalizeProjectDrag);
-//   - a folder dropped on the project list adds it as a project, the list
-//     outlined dashed primary/40 on primary/[0.04] meanwhile.
+//   - folders dropped anywhere on the Project sidebar are added as
+//     projects (T3Code #35202), an overlay saying so while files are over.
 
 import (
 	"os"
@@ -71,6 +71,9 @@ type w8State struct {
 	actCur string
 	actVer int
 	actIDs []string
+
+	// the Project sidebar's folder-drop overlay (w8ProjDropOverlay)
+	projDrop presence
 }
 
 var w8States = map[*App]*w8State{}
@@ -383,27 +386,49 @@ func w8Index(l []string, s string) int {
 	return -1
 }
 
-// ---- a folder dropped on the project list ----
+// ---- folders dropped on the sidebar ----
 
-// w8ProjFolderDrop makes the project list take a dropped folder as a new
-// project (handleProjectListDrop): only the first path, named after its
-// last segment; "already exists" is no error.
-func (a *App) w8ProjFolderDrop(e ui.Element) {
-	st := a.w8()
+// w8EaseOut is the strong ease-out the drop overlay fades along.
+var w8EaseOut = ui.CubicBezier(.23, 1, .32, 1)
+
+// w8ProjFolderDrop makes the Project sidebar's whole card take dropped
+// folders as new projects (T3Code #35202, SidebarFolderDrop), and reports
+// whether files are dragged over it.
+func (a *App) w8ProjFolderDrop(e ui.Element) bool {
 	if files := e.DroppedFiles(); len(files) > 0 {
 		a.w8AddProjectDirs(files)
 	}
-	over := e.FileDragOver()
-	e.Transition(colorFade(200 * time.Millisecond)) // transition-colors duration-200, both ways (fa1)
-	if p := st.pal; p != nil && over {
-		e.Border(2, p.Primary.Alpha(0.4)).BorderStyle(ui.BorderDashed).Background(p.Primary.Alpha(0.04)).Radius(8.125)
+	return e.FileDragOver()
+}
+
+// w8ProjDropOverlay is the card's drop highlight: inset 6, a primary ring
+// over the card at 90%, the folder-plus glyph over "Drop folders to add
+// projects". It fades in 150ms and out 120ms along the strong ease-out,
+// and the pointer passes through it to the card that takes the drop.
+func (a *App) w8ProjDropOverlay(c *ui.Context, p *theme.Palette, over bool) {
+	st := a.w8()
+	if !st.projDrop.shown(over) {
+		return
 	}
+	box := ui.Column(c.Key("w8-proj-drop")).Absolute().Left(6).Top(6).Right(6).Bottom(6).
+		Radius(9.75).Background(p.Card.Alpha(.9)).Border(1, p.Primary.Alpha(.7)).
+		AlignItems(ui.Center).Justify(ui.Center).Gap(6.5).Padding(0, 13).PassThrough()
+	d := 150 * time.Millisecond
+	if !over {
+		d = 120 * time.Millisecond // exits are faster
+	}
+	box.Opacity(st.projDrop.progress(box, over, d, w8EaseOut))
+	box.Children(func() {
+		ui.Icon(c, sbIFolderPlus).Size(16.25, 16.25).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T("sidebar.dropFolders", "Drop folders to add projects")).
+			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Center)
+	})
 }
 
 // w8AddProjectDirs adds each dropped folder as a project, as T3Code's
 // sidebar takes several at once; a plain file is no project and is passed
 // over. The toast names what was added, as the list may not show it
-// where the pointer is.
+// where the pointer is; files alone are told only folders count.
 func (a *App) w8AddProjectDirs(paths []string) {
 	var names []string
 	for _, p := range paths {
@@ -415,6 +440,8 @@ func (a *App) w8AddProjectDirs(paths []string) {
 	}
 	if len(names) > 0 {
 		a.showToast(i18n.T("sidebar.projectDropped", "Added {{name}} to Projects", "name", strings.Join(names, ", ")))
+	} else if len(paths) > 0 {
+		a.showToast(i18n.T("sidebar.dropFoldersOnly", "Only folders can be added as projects"))
 	}
 }
 

@@ -358,6 +358,8 @@ var settingsDefaults = map[string]any{
 
 	"general.herdrNotifications": true, // d1_herdr_notify.go: default on
 	"general.notificationSound":  true, // d1_herdr_notify.go: default on
+
+	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main
