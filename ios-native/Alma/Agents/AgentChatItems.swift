@@ -1166,3 +1166,26 @@ struct AgentPlanCard: View {
         .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
     }
 }
+
+/// What the agent printed instead of a reply, drawn as Alma's own chats
+/// draw a failed reply.
+struct AgentFailureRow: View {
+    let failure: ScreenFailure
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(failure.message).font(.subheadline).foregroundStyle(.secondary)
+                if let id = failure.errorID {
+                    Text("Error ID: \(id)").font(.caption.monospaced()).foregroundStyle(Theme.Text.tertiary)
+                }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("agentScreenFailure")
+    }
+}

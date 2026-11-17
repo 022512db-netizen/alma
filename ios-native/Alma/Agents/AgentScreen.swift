@@ -651,6 +651,46 @@ struct PendingPrompt: Equatable, Sendable {
     }
 }
 
+/// An error the agent printed in its terminal and nowhere else.
+/// Antigravity (agy) keeps a refused turn out of its transcript: the chat
+/// would end at the message sent, while the screen says why —
+/// `⚠ This service has been disabled… / Error ID: …`.
+struct ScreenFailure: Equatable, Sendable {
+    var message: String
+    var errorID: String?
+
+    private static func isRule(_ s: String) -> Bool {
+        s.count >= 3 && s.allSatisfy { "─━═-".contains($0) }
+    }
+
+    /// The last warning printed below the last line echoing a message sent
+    /// (`> 测试一下`), above the live prompt; nil when the agent said
+    /// anything else after it, or no message was sent.
+    static func parse(_ screen: String) -> ScreenFailure? {
+        let lines = screen.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        // The live prompt: the last `>` line between rules.
+        guard let live = lines.lastIndex(where: { $0 == ">" || $0.hasPrefix("> ") }) else { return nil }
+        guard let sent = lines[..<live].lastIndex(where: { $0.hasPrefix("> ") && $0.count > 2 }) else { return nil }
+        var i = sent + 1
+        // The sent message may wrap over several rows.
+        while i < live, !lines[i].isEmpty, !lines[i].hasPrefix("⚠"), !isRule(lines[i]) { i += 1 }
+        while i < live, lines[i].isEmpty { i += 1 }
+        guard i < live, lines[i].hasPrefix("⚠") else { return nil }
+        var text: [String] = [String(lines[i].dropFirst()).trimmingCharacters(in: .whitespaces)]
+        var errorID: String?
+        i += 1
+        while i < live, !lines[i].isEmpty, !isRule(lines[i]) {
+            if let m = lines[i].firstMatch(of: /^Error ID:\s*(\S+)/) { errorID = String(m.1) } else { text.append(lines[i]) }
+            i += 1
+        }
+        // Past the block only blank rows and the prompt's rule.
+        guard lines[i..<live].allSatisfy({ $0.isEmpty || isRule($0) }) else { return nil }
+        let message = text.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard !message.isEmpty else { return nil }
+        return ScreenFailure(message: message, errorID: errorID)
+    }
+}
+
 extension Font {
     /// The terminal face chosen in Settings, so prompt icons and powerline
     /// glyphs from the Mac draw instead of boxing out.

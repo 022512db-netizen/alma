@@ -499,3 +499,42 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(named?.agentName, "Antigravity")
     }
 }
+
+/// agy prints a refused turn only on its screen; the chat reads it there.
+final class ScreenFailureTests: XCTestCase {
+    private let rule = String(repeating: "─", count: 60)
+
+    private func screen(_ body: [String]) -> String {
+        (["      ▄▀▀▄        Antigravity CLI 1.5.10", "     ▀▀▀▀▀▀       Gemini 3.8 Flash (High)", rule] + body
+            + [rule, ">", rule, "? for shortcuts                       auto · Gemini 3.8 Flash · high"]).joined(separator: "\n")
+    }
+
+    func testTheWarningAfterTheMessageSent() {
+        let s = screen([
+            "> 测试一下",
+            "⚠ This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.",
+            "Error ID: 19fb867c-c336-456b-b6cd-69ba8552f134-1",
+        ])
+        let f = ScreenFailure.parse(s)
+        XCTAssertEqual(f?.message, "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.")
+        XCTAssertEqual(f?.errorID, "19fb867c-c336-456b-b6cd-69ba8552f134-1")
+    }
+
+    func testAWrappedWarningAndMessage() {
+        let s = screen([
+            "> a long message that wraps",
+            "  onto a second row",
+            "",
+            "⚠ This service has been disabled in this",
+            "account for violation of Terms of Service.",
+            "Error ID: abc-1",
+        ])
+        XCTAssertEqual(ScreenFailure.parse(s)?.message, "This service has been disabled in this account for violation of Terms of Service.")
+    }
+
+    func testAReplyIsNoFailure() {
+        XCTAssertNil(ScreenFailure.parse(screen(["> 测试一下", "", "Hello! How can I help?"])))
+        XCTAssertNil(ScreenFailure.parse(screen(["> hi", "⚠ quota low", "", "Here you go."])), "the agent went on after it")
+        XCTAssertNil(ScreenFailure.parse(screen([])), "nothing sent yet")
+    }
+}

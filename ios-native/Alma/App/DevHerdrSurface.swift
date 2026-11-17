@@ -54,6 +54,35 @@ enum DevHerdrFixture {
             if let kind { p["blocked_kind"] = .string(kind) }
             return .object(p)
         }
+        // ALMA_DEV_HERDR_AGY=1: Antigravity refused the turn (p9); only
+        // its screen says why.
+        let agy = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_AGY"] == "1"
+        var tabs: [JSONValue] = [
+            tab("t1", "w1", 1, "Fix the iOS archive", "blocked"),
+            tab("t3", "w1", 2, "Settings redesign", "done"),
+            tab("t4", "w1", 3, "Flaky UI tests", "working"),
+            tab("t6", "w1", 4, "Release notes", "idle"),
+            tab("t7", "w1", 5, "Migrate the KV store", "idle"),
+            tab("t2", "w2", 1, "Ship relay 1.4", "blocked"),
+            tab("t5", "w2", 2, "Docs search", "working"),
+            tab("t8", "w3", 1, "Landing page copy", "idle"),
+        ]
+        var panes: [JSONValue] = [
+            pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
+            pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
+            pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
+            pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670"),
+            // Codex quit mid-turn: the pane is a shell again.
+            ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
+             "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
+            pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
+            pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
+            pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero"),
+        ]
+        if agy {
+            tabs.append(tab("t9", "w2", 3, "Try Antigravity", "done"))
+            panes.append(pane("p9", "t9", "w2", "agy", "done", "/Users/me/magpie", "测试一下"))
+        }
         return [
             "version": "0.9.0",
             "workspaces": [
@@ -61,34 +90,34 @@ enum DevHerdrFixture {
                 ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
                 ["workspace_id": "w3", "label": "website", "tab_count": 1],
             ],
-            "tabs": [
-                tab("t1", "w1", 1, "Fix the iOS archive", "blocked"),
-                tab("t3", "w1", 2, "Settings redesign", "done"),
-                tab("t4", "w1", 3, "Flaky UI tests", "working"),
-                tab("t6", "w1", 4, "Release notes", "idle"),
-                tab("t7", "w1", 5, "Migrate the KV store", "idle"),
-                tab("t2", "w2", 1, "Ship relay 1.4", "blocked"),
-                tab("t5", "w2", 2, "Docs search", "working"),
-                tab("t8", "w3", 1, "Landing page copy", "idle"),
-            ],
-            "panes": [
-                pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
-                pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
-                pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
-                pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670"),
-                // Codex quit mid-turn: the pane is a shell again.
-                ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
-                 "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
-                pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
-                pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
-                pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero"),
-            ],
+            "tabs": .array(tabs),
+            "panes": .array(panes),
         ]
     }()
 
     static func iso(_ secondsAgo: Double) -> JSONValue {
         .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo)))
     }
+
+    /// Antigravity's chat when it refused the turn: the message sent, no reply.
+    static var agyChat: JSONValue {
+        ["start": 0, "end": 4000, "items": [["id": "g1", "kind": "user", "time": iso(60), "text": "测试一下"]]]
+    }
+
+    /// Antigravity's terminal then: the reason is only here.
+    static let agyScreen = """
+          ▄▀▀▄        Antigravity CLI 1.5.10
+         ▀▀▀▀▀▀       me@example.com (Antigravity Starter Quota)
+        ▀▀▀▀▀▀▀▀      Gemini 3.8 Flash (High)
+    ────────────────────────────────────────────────────────────
+    > 测试一下
+    ⚠ This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.
+    Error ID: 19fb867c-c336-456b-b6cd-69ba8552f134-1
+    ────────────────────────────────────────────────────────────
+    >
+    ────────────────────────────────────────────────────────────
+    ? for shortcuts                       auto · Gemini 3.8 Flash · high
+    """
 
     /// The chat of the agent asking to run a command.
     static var chat: JSONValue {
@@ -228,7 +257,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["error": ["code": "no_agent_session"]]
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
-            let page = pane == "p4" ? DevHerdrFixture.workingChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
@@ -243,7 +272,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
             let params = body.flatMap { JSONValue.parse($0) }?["params"]
-            let screen = params?["pane_id"]?.string == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            let screen = params?["pane_id"]?.string == "p9" ? DevHerdrFixture.agyScreen : params?["pane_id"]?.string == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
             json = method == "pane.read" ? ["result": ["read": ["text": .string(screen)]]] : ["result": .null]
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())

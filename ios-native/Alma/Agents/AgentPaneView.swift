@@ -477,6 +477,8 @@ private struct AgentChatView: View {
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
+    /// An error agy printed only in its terminal, after the last message sent.
+    @State private var failure: ScreenFailure?
     /// The prompt a Stop gave back, on its way to the message field.
     @State private var restoredPrompt: RestoredPrompt?
     /// The list of subagents at work, unfolded from their pill.
@@ -615,6 +617,7 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: answered) { await watchAnswered() }
         .task(id: pane.agentStatus) { await readStatusLine() }
@@ -707,6 +710,31 @@ private struct AgentChatView: View {
                 if next != suggestion { withAnimation(Motion.snappy) { suggestion = next } }
                 if next != nil { return }
             }
+        }
+    }
+
+    private struct FailureKey: Hashable {
+        var status: AgentStatus
+        var last: String?
+        var sending: Int
+    }
+
+    /// agy keeps a refused turn out of its transcript, so a chat that ends
+    /// at the message sent, with agy no longer working, looks at the screen
+    /// for the warning it printed instead of a reply.
+    private func readFailure() async {
+        guard pane.agent == "agy", model.sending.isEmpty, model.items.last?.kind == .user,
+              pane.agentStatus != .working, pane.agentStatus != .blocked else {
+            if failure != nil { withAnimation(Motion.snappy) { failure = nil } }
+            return
+        }
+        for delay in [0.3, 1.5, 4] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            guard let screen = try? await agents.screen(pane, ansi: false) else { continue }
+            let next = ScreenFailure.parse(screen)
+            if next != failure { withAnimation(Motion.snappy) { failure = next } }
+            if next != nil { return }
         }
     }
 
@@ -821,6 +849,7 @@ private struct AgentChatView: View {
                         AgentChatItemView(item: item).id(item.id)
                             .transition(.offset(y: 10).combined(with: .opacity))
                     }
+                    if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
                 }
                 .animation(Motion.snappy, value: model.sending)
                 .environment(\.commandRuns, CommandRuns(model.items))
