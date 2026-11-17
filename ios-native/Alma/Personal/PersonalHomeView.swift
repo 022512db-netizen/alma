@@ -27,24 +27,36 @@ enum PersonalThread {
     static func stored(for pairingId: String?) -> String? { UserDefaults.standard.string(forKey: key(pairingId)) }
     static func store(_ id: String, for pairingId: String?) { UserDefaults.standard.set(id, forKey: key(pairingId)) }
 
-    /// One creation per Mac at a time, owned by no view: home can be rebuilt
-    /// (pairing, size class) while the request is in flight, and a second
-    /// view must join it rather than make a second conversation. It is not
-    /// cancelled with the view either, so the id is always stored.
-    @MainActor private static var inflight: [String: Task<String, Error>] = [:]
+    /// The first time, home opens a draft: the Mac gets the conversation
+    /// with the first message sent in it, not when the app opens (an
+    /// opened-and-closed app left an empty untitled chat in the Mac's
+    /// sidebar). One draft id per Mac, kept for the run, so a rebuilt home
+    /// (pairing, size class) finds the same draft.
+    @MainActor private static var drafts: [String: String] = [:]
+    /// Drafts the Mac has made, to their real ids.
+    @MainActor private static var made: [String: String] = [:]
 
-    @MainActor static func create(_ app: AppModel) async throws -> String {
-        let pairing = app.pairing?.id
-        let k = key(pairing)
-        if let running = inflight[k] { return try await running.value }
-        let task = Task { @MainActor in
-            defer { inflight[k] = nil }
-            let t = try await app.createThread(title: "Alma")
-            store(t.id, for: pairing)
-            return t.id
+    @MainActor static func draftId(for pairingId: String?) -> String {
+        let k = key(pairingId)
+        if let id = drafts[k] { return id }
+        let id = "draft-\(UUID().uuidString)"
+        drafts[k] = id
+        return id
+    }
+
+    /// `id`'s model; a draft's stores its real id once it is made, and a
+    /// page that still holds the draft's id after that (its model let go
+    /// with a tab switch) gets the real conversation, not a new draft.
+    @MainActor static func model(_ app: AppModel, _ id: String) -> ThreadModel {
+        guard id.hasPrefix("draft-") else { return app.threadModel(for: id) }
+        if let real = made[id] { return app.openThreadModel(id) ?? app.threadModel(for: real) }
+        return app.lazyDraftModel(id, title: "Alma") { m in
+            let pairing = app.pairing?.id
+            m.onCreated = { t in
+                made[id] = t.id
+                store(t.id, for: pairing)
+            }
         }
-        inflight[k] = task
-        return try await task.value
     }
 }
 
@@ -85,7 +97,7 @@ struct PersonalHomeView: View {
             switch tab {
             case .chat:
                 if let threadId {
-                    let model = app.threadModel(for: threadId)
+                    let model = PersonalThread.model(app, threadId)
                     ChatView(model: model)
                         .environment(\.personalChat, true)
                         .id(threadId)
@@ -133,7 +145,9 @@ struct PersonalHomeView: View {
             if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
         }
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
-        .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
+        // A draft's model takes its real id with the first send: that id
+        // is the one to register as the main conversation.
+        .task(id: SyncKey(threadId: liveId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in
             // Missing from a list is not proof it was deleted: a refresh
             // that started before it was created comes back without it.
@@ -159,13 +173,19 @@ struct PersonalHomeView: View {
     private struct RunsKey: Equatable { let rail: Bool; let online: Bool; let tick: Int }
     private struct SyncKey: Equatable { let threadId: String?; let online: Bool }
 
+    /// The conversation's server id: a draft's once its row exists.
+    private var liveId: String? {
+        guard let threadId else { return nil }
+        return threadId.hasPrefix("draft-") ? PersonalThread.model(app, threadId).threadId : threadId
+    }
+
     /// The Mac's personal agent reports background results into one main
     /// conversation; it should be this one. If the Mac already has a main
     /// conversation that still exists (set from another phone or the Mac
     /// itself), home follows it, so every device reads the same place.
     /// A Mac without the personal agent (404) is left alone.
     private func syncMain() async {
-        guard let id = threadId, !id.hasPrefix("draft-"), app.status.isOnline, let api = app.api else { return }
+        guard let id = liveId, !id.hasPrefix("draft-"), app.status.isOnline, let api = app.api else { return }
         guard let overview = try? await api.personalOverview() else { return }
         let pairing = app.pairing?.id
         if let main = overview.threadId, main != id {
@@ -235,16 +255,8 @@ struct PersonalHomeView: View {
             threadId = main
             return
         }
-        do {
-            let id = try await PersonalThread.create(app)
-            failed = nil
-            threadId = id
-        } catch is CancellationError {
-            return
-        } catch {
-            if threadId == stored { threadId = nil }
-            failed = error.localizedDescription
-        }
+        failed = nil
+        threadId = PersonalThread.draftId(for: pairing)
     }
 
     private var runsButton: some View {
@@ -300,7 +312,7 @@ struct PersonalHomeView: View {
             .padding(.top, (Self.badge - 44) / 2)
             // She is the top of the page; the switch hangs under her.
             VStack(spacing: 8) {
-                let model = threadId.map { app.threadModel(for: $0) }
+                let model = threadId.map { PersonalThread.model(app, $0) }
                 MascotBadge(model: model, size: Self.badge)
                     .overlay(alignment: .topLeading) {
                         // Bottom left on her disc's top right rim, clear of her hair.

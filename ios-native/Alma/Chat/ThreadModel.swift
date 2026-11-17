@@ -16,6 +16,10 @@ final class ThreadModel {
     private let draftWorkspaceId: String?
     /// A draft started in the "No project" group: no default project.
     private let draftNoProject: Bool
+    /// The title a draft's row is created with.
+    private var draftTitle = ChatThread.untitled
+    /// A draft's row was made on the Mac.
+    @ObservationIgnored var onCreated: (@MainActor (ChatThread) -> Void)?
     private unowned let app: AppModel
     /// The paired computer this conversation is on. A model can outlive a
     /// switch to another computer (a send awaiting its upload, an ack
@@ -108,8 +112,9 @@ final class ThreadModel {
 
     /// A new chat opens instantly: the page is empty and ready to type
     /// into while the server row is created behind it. Sending waits for
-    /// that row, and nothing else needs it.
-    init(draft draftId: String, workspaceId: String?, noProject: Bool = false, app: AppModel) {
+    /// that row, and nothing else needs it. `lazy`: the row waits for
+    /// something that needs it (the first send) instead.
+    init(draft draftId: String, workspaceId: String?, noProject: Bool = false, title: String = ChatThread.untitled, lazy: Bool = false, app: AppModel) {
         self.threadId = draftId
         self.draftId = draftId
         self.draftWorkspaceId = workspaceId
@@ -118,7 +123,8 @@ final class ThreadModel {
         mac = app.pairing?.id
         workspace = WorkspaceModel(threadId: draftId, app: app)
         loaded = true
-        creation = Task { [weak self] in await self?.createOnServer() ?? false }
+        draftTitle = title
+        if !lazy { creation = Task { [weak self] in await self?.createOnServer() ?? false } }
     }
 
     private func createOnServer() async -> Bool {
@@ -127,13 +133,14 @@ final class ThreadModel {
             return false
         }
         do {
-            let t = try await app.createThread(title: ChatThread.untitled, workspaceId: draftWorkspaceId, noProject: draftNoProject)
+            let t = try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
             thread = t
             threadId = t.id
             activePath = t.activePath
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
             lastError = nil
+            onCreated?(t)
             return true
         } catch {
             lastError = error.localizedDescription

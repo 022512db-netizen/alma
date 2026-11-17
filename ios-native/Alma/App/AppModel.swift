@@ -570,6 +570,21 @@ final class AppModel {
         return id
     }
 
+    /// The model open for `id`, if one is.
+    func openThreadModel(_ id: String) -> ThreadModel? { threadModels[id] }
+
+    /// The draft `id`'s model, made (a draft whose row waits for its first
+    /// send) when there is none: a page that keeps a draft's id across its
+    /// model being let go gets the draft back, not a model loading a
+    /// thread the Mac never had.
+    func lazyDraftModel(_ id: String, title: String, setUp: (ThreadModel) -> Void) -> ThreadModel {
+        if let m = threadModels[id] { return m }
+        let m = ThreadModel(draft: id, workspaceId: nil, title: title, lazy: true, app: self)
+        setUp(m)
+        threadModels[id] = m
+        return m
+    }
+
     /// The draft's server row landed: route its events under the real id.
     func adoptDraft(_ m: ThreadModel, as id: String) {
         threadModels[id] = m

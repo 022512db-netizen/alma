@@ -48,7 +48,10 @@ class ThreadModel private constructor(
     private val draftWorkspaceId: String?,
     private val app: AppModel,
     private val draftNoProject: Boolean = false,
+    private val draftTitle: String = ChatThread.UNTITLED,
 ) {
+    /** A draft's row was made on the computer (on the main thread). */
+    var onCreated: ((ChatThread) -> Unit)? = null
     /** The computer this conversation lives on. Everything it sends, fetches
      *  or keeps goes there: once the phone has switched away, the model's
      *  late work finds no connection rather than another computer's. */
@@ -108,11 +111,19 @@ class ThreadModel private constructor(
     }
 
     companion object {
-        /** A new chat opens instantly; the server row is created behind it. */
-        fun draft(draftId: String, workspaceId: String?, app: AppModel, noProject: Boolean = false): ThreadModel {
-            val m = ThreadModel(draftId, draftId, workspaceId, app, noProject)
+        /** A new chat opens instantly; the server row is created behind it,
+         *  or, `lazy`, only when something needs it there (the first send). */
+        fun draft(
+            draftId: String,
+            workspaceId: String?,
+            app: AppModel,
+            noProject: Boolean = false,
+            title: String = ChatThread.UNTITLED,
+            lazy: Boolean = false,
+        ): ThreadModel {
+            val m = ThreadModel(draftId, draftId, workspaceId, app, noProject, title)
             m.loaded = true
-            m.startCreation()
+            if (!lazy) m.startCreation()
             return m
         }
 
@@ -133,13 +144,14 @@ class ThreadModel private constructor(
     }
 
     private suspend fun createOnServer(): Boolean = try {
-        val t = app.createThread(ChatThread.UNTITLED, draftWorkspaceId, draftNoProject)
+        val t = app.createThread(draftTitle, draftWorkspaceId, draftNoProject)
         thread = t
         threadId = t.id
         takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)
         lastError = null
+        onCreated?.invoke(t)
         true
     } catch (e: CancellationException) {
         throw e

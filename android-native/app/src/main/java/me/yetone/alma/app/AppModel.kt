@@ -603,6 +603,13 @@ class AppModel {
         return id
     }
 
+    /** The draft [id]'s model, made (a draft whose row waits for its first
+     *  send) when there is none: a page that keeps a draft's id across its
+     *  model being let go gets the draft back, not a model loading a
+     *  thread the computer never had. */
+    fun lazyDraftModel(id: String, title: String, setUp: (ThreadModel) -> Unit): ThreadModel =
+        threadModels.getOrPut(id) { ThreadModel.draft(id, null, this, title = title, lazy = true).also(setUp) }
+
     fun adoptDraft(m: ThreadModel, id: String) { if (m.pairingId == pairing?.id) threadModels[id] = m }
 
     fun attach(m: ThreadModel) {

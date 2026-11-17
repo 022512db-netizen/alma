@@ -28,11 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
@@ -40,11 +35,11 @@ import me.yetone.alma.app.topChromeHeader
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.chat.ChatView
+import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
-import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import kotlin.math.roundToInt
 
@@ -77,29 +72,29 @@ object PersonalThread {
     val devThread: String? get() = DevFlags.env("ALMA_DEV_PERSONAL_THREAD")?.takeIf { it.isNotEmpty() }
 
     /**
-     * One creation per computer at a time, owned by no view: home can be
-     * rebuilt (pairing, window size) while the request is in flight, and a
-     * second view must join it rather than make a second conversation. It
-     * is not cancelled with the view either, so the id is always stored.
+     * The first time, home opens a draft: the computer gets the
+     * conversation with the first message sent in it, not when the app
+     * opens (an opened-and-closed app left an empty untitled chat in the
+     * computer's sidebar). One draft id per computer, kept for the run,
+     * so a rebuilt home (pairing, window size) finds the same draft.
      */
-    private val inflight = HashMap<String, Deferred<String>>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val drafts = HashMap<String, String>()
 
-    suspend fun create(app: AppModel): String {
-        val pairing = app.pairing?.id
-        val k = key(pairing)
-        inflight[k]?.let { return it.await() }
-        val task = scope.async {
-            try {
-                val t = app.createThread("Alma")
-                store(t.id, pairing)
-                t.id
-            } finally {
-                inflight.remove(k)
-            }
+    fun draftId(pairingId: String?): String =
+        drafts.getOrPut(key(pairingId)) { "draft-${java.util.UUID.randomUUID().toString().uppercase()}" }
+
+    /** Drafts the computer has made, to their real ids. */
+    private val made = HashMap<String, String>()
+
+    /** [id]'s model; a draft's stores its real id once it is made, and a
+     *  page that still holds the draft's id after that (its model let go
+     *  with a tab switch) gets the real conversation, not a new draft. */
+    fun model(app: AppModel, id: String): ThreadModel {
+        if (!id.startsWith("draft-")) return app.threadModel(id)
+        made[id]?.let { return app.openThreadModel(id) ?: app.threadModel(it) }
+        return app.lazyDraftModel(id, "Alma") { m ->
+            m.onCreated = { t -> made[id] = t.id; store(t.id, m.pairingId) }
         }
-        inflight[k] = task
-        return task.await()
     }
 }
 
@@ -182,16 +177,8 @@ fun PersonalHomeView(
             failed = "A debug launch doesn't create the conversation. Pass ALMA_DEV_PERSONAL_THREAD to open one."
             return
         }
-        try {
-            val id = PersonalThread.create(app)
-            failed = null
-            threadId = id
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            if (threadId == stored) threadId = null
-            failed = ErrorText.of(e, "Couldn't create the conversation.")
-        }
+        failed = null
+        threadId = PersonalThread.draftId(pairing)
     }
 
     /**
@@ -201,9 +188,8 @@ fun PersonalHomeView(
      * computer itself), home follows it, so every device reads the same
      * place. A computer without the personal agent (404) is left alone.
      */
-    suspend fun syncMain() {
-        val id = threadId ?: return
-        if (id.startsWith("draft-") || !app.status.isOnline) return
+    suspend fun syncMain(id: String?) {
+        if (id == null || id.startsWith("draft-") || !app.status.isOnline) return
         val api = app.api ?: return
         val overview = runCatching { api.personalOverview() }.getOrNull() ?: return
         val pairing = app.pairing?.id
@@ -222,7 +208,10 @@ fun PersonalHomeView(
     }
 
     LaunchedEffect(app.threadsLoaded, app.status.isOnline, app.pairing?.id) { resolve() }
-    LaunchedEffect(threadId, app.status.isOnline) { syncMain() }
+    // A draft's model takes its real id with the first send: that id is
+    // the one to register as the main conversation.
+    val liveId = threadId?.let { id -> if (id.startsWith("draft-")) PersonalThread.model(app, id).threadId else id }
+    LaunchedEffect(liveId, app.status.isOnline) { syncMain(liveId) }
     // Missing from a list is not proof it was deleted: a refresh that
     // started before it was created comes back without it. resolve() asks
     // the computer about this one thread first.
@@ -266,7 +255,7 @@ fun PersonalHomeView(
                         if (id != null) {
                             key(id) {
                                 CompositionLocalProvider(LocalPersonalChat provides true) {
-                                    ChatView(app, app.threadModel(id), header = slot, headerHeight = headerHeight)
+                                    ChatView(app, PersonalThread.model(app, id), header = slot, headerHeight = headerHeight)
                                 }
                             }
                         } else {
@@ -365,7 +354,7 @@ private fun PersonalHeader(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val model = threadId?.let { app.threadModel(it) }
+            val model = threadId?.let { PersonalThread.model(app, it) }
             Box {
                 MascotBadge(model, size = PersonalBadgeSize)
                 // Bottom left on her disc's top right rim, clear of her hair.
