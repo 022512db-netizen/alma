@@ -289,6 +289,7 @@ func (a *App) update(fn func()) {
 // Connect starts syncing with the backend at base. Safe from any goroutine.
 func (a *App) Connect(base string) {
 	client := api.NewClient(base)
+	a.tzFollow()
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
 	sock.OnEvent = func(ev api.Event) { a.update(func() { a.handleEvent(ev) }) }
 	sock.OnConnect = func() {
