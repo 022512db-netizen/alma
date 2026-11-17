@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
+// Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import { parseThreadWindow } from './threadWindow';
+import time)
 import { cronNextRunAt } from './services/cronNextRun';
 import './ws-proxy-patch';
 import { unquoteTitle } from './title-quotes';
@@ -14068,8 +14069,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const startTime = Date.now();
             const { id } = req.params;
             const previousChronology = databaseService.getThreadById(id)?.metadata?.chronology;
-            let thread = databaseService.getThreadWithMessages(id);
+            // ?tail=N / ?before=<id>&limit=N: one page of a long conversation
+            // (threadWindow.ts). No parameter: every message, as before.
+            const window = parseThreadWindow(req.query as Record<string, unknown>);
+            const read = () => (window ? databaseService.getThreadWithMessages(id, window) : databaseService.getThreadWithMessages(id));
+            let thread = read();
             const dbTime = Date.now() - startTime;
+            if (thread === null) {
+                return res.status(409).json({ error: 'Message is no longer on the thread path', code: 'window_anchor_gone' });
+            }
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
@@ -14085,7 +14093,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const newWorkspace = databaseService.createArtifactWorkspace(`Artifacts - ${thread.title}`);
                     databaseService.updateThread(id, { artifactWorkspaceId: newWorkspace.id }, { skipUpdatedAt: true });
                     // Refresh thread data
-                    thread = databaseService.getThreadWithMessages(id)!;
+                    thread = read()!;
                 }
             }
 
@@ -14105,7 +14113,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
             const extractTime = Date.now() - extractStart;
             const totalTime = Date.now() - startTime;
-            console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
+            console.log(
+                `[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}${window ? ` window=${JSON.stringify(window)}` : ''}`
+            );
 
             res.json({ ...thread, messages: messagesWithExtractedImages.map(message => this.slimMessageForRenderer(message)) });
         } catch (error) {

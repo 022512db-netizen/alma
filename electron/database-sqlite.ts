@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable no-empty */
+import { windowActivePath, type ThreadWindowRequest } from './threadWindow';
 import { normalizeEnabledModelIds } from './enabledModelIds';
 import Database from 'better-sqlite3';
 import path from 'path';
@@ -3741,11 +3742,16 @@ export class DatabaseService {
      * write then finds the snapshot stale (SQLITE_BUSY*), it is redone under
      * the write lock.
      */
-    getThreadWithMessages(id: string): ChatThreadWithMessages | undefined {
+    getThreadWithMessages(id: string): ChatThreadWithMessages | undefined;
+    getThreadWithMessages(id: string, window: ThreadWindowRequest): (ChatThreadWithMessages & { messagesOffset: number; messagesTotal: number }) | null | undefined;
+    getThreadWithMessages(
+        id: string,
+        window?: ThreadWindowRequest
+    ): (ChatThreadWithMessages & { messagesOffset?: number; messagesTotal?: number }) | null | undefined {
         if (!this.db || !this.sqlite) {
             throw new Error('Database not initialized');
         }
-        const read = this.sqlite.transaction(() => this.readThreadWithMessages(id));
+        const read = this.sqlite.transaction(() => this.readThreadWithMessages(id, window));
         try {
             return read();
         } catch (err) {
@@ -3754,7 +3760,13 @@ export class DatabaseService {
         }
     }
 
-    private readThreadWithMessages(id: string): ChatThreadWithMessages | undefined {
+    // `window` (threadWindow.ts) reads only a slice of the path: the repairs
+    // above it still run over the whole tree, but only the slice's rows are
+    // loaded with their content. null: the window's anchor is not on the path.
+    private readThreadWithMessages(
+        id: string,
+        window?: ThreadWindowRequest
+    ): (ChatThreadWithMessages & { messagesOffset?: number; messagesTotal?: number }) | null | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -4031,13 +4043,22 @@ export class DatabaseService {
             }
         }
 
+        let pathIds = activePath;
+        let offset = 0;
+        if (window) {
+            const w = windowActivePath(activePath, window);
+            if (!w) return null;
+            pathIds = w.ids;
+            offset = w.offset;
+        }
+
         // Now fetch ONLY the messages in activePath (with full content) using IN clause
         let messages: ChatMessage[] = [];
-        if (activePath.length > 0) {
-            const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, activePath)).all();
+        if (pathIds.length > 0) {
+            const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, pathIds)).all();
             // Sort by activePath order
             const mapById = new Map(fetchedMessages.map(m => [m.id, m]));
-            messages = activePath.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);
+            messages = pathIds.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);
         }
 
         // Enrich metadata for version UI
@@ -4050,10 +4071,16 @@ export class DatabaseService {
             m.metadata = {
                 ...meta,
                 slotId: slot,
-                depth: typeof m.depth === 'number' ? m.depth : i,
+                depth: typeof m.depth === 'number' ? m.depth : offset + i,
                 versionIndex: idx === -1 ? 0 : idx,
                 versionCount: siblings.length,
             };
+        }
+
+        if (window) {
+            // A slice cannot say how the whole conversation runs, so the stored
+            // chronology stays as the last full read left it.
+            return { ...thread, metadata: this.getThreadById(id)?.metadata || {}, messages, messagesOffset: offset, messagesTotal: activePath.length };
         }
 
         const chronology = conversationChronology(messages);
