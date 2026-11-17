@@ -389,10 +389,15 @@ func sGroup(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Element
 
 // sRowSpec is one row: the title (with an optional one-line description
 // and "Learn more" link) on the left, the control on the right, and
-// anything full-width (a model picker, a text area) below.
+// anything full-width (a model picker, a text area) below. badge draws
+// after the title (a "Custom" pill); reset, when set, is a ↺ before the
+// control that puts the default back (settings_reset.go resetFor); alert
+// is a line in the destructive tone under the description.
 type sRowSpec struct {
 	title, desc, link string
+	alert             string
 	control, below    func()
+	badge, reset      func()
 }
 
 // sRow is a title on the left and its control on the right.
@@ -412,7 +417,19 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 	return row.Children(func() {
 		ui.Row(c).Gap(19.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
-				ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+				if spec.badge != nil {
+					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+						ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+						spec.badge()
+					})
+				} else {
+					ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+				}
+				if spec.alert != "" {
+					defer func() {
+						ui.Text(c, spec.alert).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start)
+					}()
+				}
 				if spec.desc == "" && spec.link == "" {
 					return
 				}
@@ -425,14 +442,33 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 					}
 				})
 			})
-			if spec.control != nil {
-				ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Justify(ui.End).Children(spec.control)
+			if spec.control != nil || spec.reset != nil {
+				ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+					if spec.reset != nil && sResetButton(c.Key("row-reset"), p).Clicked() {
+						spec.reset()
+					}
+					if spec.control != nil {
+						spec.control()
+					}
+				})
 			}
 		})
 		if spec.below != nil {
 			spec.below()
 		}
 	})
+}
+
+// sBlock is free-form content as one row of the group being drawn: the
+// row's padding and hairline, without the title / control split.
+func sBlock(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
+	if sGroupRows != nil {
+		if *sGroupRows > 0 {
+			ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.6))
+		}
+		*sGroupRows++
+	}
+	return ui.Column(c).Padding(9.75, 13).Gap(9.75).Children(fn)
 }
 
 // rowSelect is sSelect as a row's control: at least 160 wide.

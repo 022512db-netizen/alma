@@ -1416,7 +1416,8 @@
                 "labelPlaceholder": "按钮名，如：这是啥意思",
                 "promptPlaceholder": "随选中内容一起发出的提示语，如：解释一下这段是什么意思",
                 "add": "添加按钮"
-            }
+            },
+            "hashlineEditLabel": "Hashline 编辑模式（实验性）"
         },
         "ui": {
             "title": "用户界面",
@@ -2602,7 +2603,8 @@
             "presetRetroDesc": "怀旧的锯齿波，带温暖滤波",
             "presetHint": "选择一个合成器预设并点击“{{preview}}”试听",
             "volumeLabel": "音量：{{volume}}%",
-            "adjustSynthVolume": "调整合成器音量"
+            "adjustSynthVolume": "调整合成器音量",
+            "volume": "音量"
         },
         "iosConnection": {
             "bridgeUnavailable": "原生配置桥不可用——这是 iOS 应用吗？",
@@ -3123,6 +3125,36 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "提交信息语言"
+        },
+        "reset": {
+            "toDefault": "恢复默认值",
+            "restoreDefaults": "恢复默认设置",
+            "confirm": "把本页的所有设置恢复为默认值？",
+            "custom": "自定义",
+            "conflictsWith": "与「{{action}}」冲突"
+        },
+        "groups": {
+            "appearance": "外观",
+            "sidebar": "侧边栏",
+            "editor": "编辑器",
+            "terminal": "终端",
+            "responses": "回复",
+            "tools": "工具",
+            "context": "上下文",
+            "recognition": "语音输入"
+        },
+        "uiShort": {
+            "diffPreview": "Edit 和 Write 调用显示完整差异；机器较慢时可关闭",
+            "haptics": "在时间轴上划过每个标记时轻震一下"
+        },
+        "chatShort": {
+            "openLinks": "Cmd/Ctrl+点击仍用系统浏览器打开",
+            "temperature": "越低越稳定，越高越有创意",
+            "singleDollar": "像 $x = y$ 这样的行内公式",
+            "infographic": "鼓励 AI 生成可视化图示",
+            "hashline": "编辑引用 LINE#HASH 标记而不是精确文本",
+            "autoCompact": "上下文快满时总结较早的轮次",
+            "keepRecent": "完整保留的最近轮次，2–20"
         }
     },
     "main": {

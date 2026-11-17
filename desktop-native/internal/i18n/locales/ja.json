@@ -1313,7 +1313,8 @@
                 "labelPlaceholder": "ボタン名（例：これは何？）",
                 "promptPlaceholder": "選択内容と一緒に送るプロンプト（例：この部分の意味を説明して）",
                 "add": "ボタンを追加"
-            }
+            },
+            "hashlineEditLabel": "Hashline 編集モード（実験的）"
         },
         "ui": {
             "title": "ユーザーインターフェース",
@@ -2491,7 +2492,8 @@
             "presetRetroDesc": "ノスタルジックなノコギリ波と温かいフィルター",
             "presetHint": "プリセットを選んで「{{preview}}」をクリックすると試聴できます",
             "volumeLabel": "音量：{{volume}}%",
-            "adjustSynthVolume": "シンセ音量を調整"
+            "adjustSynthVolume": "シンセ音量を調整",
+            "volume": "音量"
         },
         "iosConnection": {
             "bridgeUnavailable": "ネイティブ設定ブリッジが利用できません — iOS アプリですか？",
@@ -3012,6 +3014,36 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "コミットメッセージの言語"
+        },
+        "reset": {
+            "toDefault": "デフォルトに戻す",
+            "restoreDefaults": "デフォルトに戻す",
+            "confirm": "このページのすべての設定をデフォルトに戻しますか？",
+            "custom": "カスタム",
+            "conflictsWith": "{{action}} と競合しています"
+        },
+        "groups": {
+            "appearance": "外観",
+            "sidebar": "サイドバー",
+            "editor": "エディター",
+            "terminal": "ターミナル",
+            "responses": "応答",
+            "tools": "ツール",
+            "context": "コンテキスト",
+            "recognition": "音声入力"
+        },
+        "uiShort": {
+            "diffPreview": "Edit と Write を完全な差分で表示。遅いマシンではオフに",
+            "haptics": "タイムラインのマーカーを通過するたびに軽い振動"
+        },
+        "chatShort": {
+            "openLinks": "Cmd/Ctrl+クリックはシステムのブラウザで開きます",
+            "temperature": "低いほど安定、高いほど創造的",
+            "singleDollar": "$x = y$ のようなインライン数式",
+            "infographic": "AI に図解の作成を促します",
+            "hashline": "編集は正確なテキストではなく LINE#HASH タグを参照",
+            "autoCompact": "コンテキストが埋まると古いターンを要約",
+            "keepRecent": "そのまま残す最近のターン数（2〜20）"
         }
     },
     "main": {

@@ -112,7 +112,57 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
 	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},
 	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm", ""},
-	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", ""},
+	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", "darwin"},
+	{"ui", "settings-ui-haptics-style", "settings.ui.hapticsStyle", "Ratchet style", "haptics trackpad style", "darwin"},
+	{"ui", "settings-ui-haptics-strength", "settings.ui.hapticsStrength", "Strength", "haptics trackpad strength", "darwin"},
+	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font Size", "font size text", ""},
+	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show Edit Diff Preview", "diff edit preview", ""},
+	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font Size", "terminal font size", ""},
+	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
+	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process", "reasoning thinking collapse", ""},
+	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
+	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser", ""},
+	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound Preset", "sound preset synth", ""},
+	{"chat", "settings-chat-sound-volume", "settings.chatUi.volume", "Volume", "sound volume", ""},
+	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction Threshold", "compact threshold context", ""},
+	{"chat", "settings-chat-compact-keep", "settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns", "compact keep recent turns", ""},
+	{"chat", "settings-chat-compact-model", "settings.chat.autoCompact.summaryModel", "Compaction model", "compact summary model", ""},
+	{"whisper", "settings-whisper-enabled", "settings.whisper.enableWhisper", "Enable Speech Input", "speech voice input microphone whisper", ""},
+	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition Language", "speech language whisper", ""},
+	{"tts", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
+	{"tts", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},
+}
+
+// settingsDeepAnchors moves the command palette's deep links (paletteDeep,
+// generated) from the old cards to the rows that now hold each setting.
+var settingsDeepAnchors = map[string]string{
+	"deep:chat.temperature":       "settings-chat-temperature",
+	"deep:chat.maxTokens":         "settings-chat-max-tokens",
+	"deep:chat.streaming":         "settings-chat-streaming",
+	"deep:chat.tokenUsage":        "settings-chat-token-usage",
+	"deep:chat.markdown":          "settings-chat-markdown",
+	"deep:chat.singleDollarMath":  "settings-chat-single-dollar",
+	"deep:chat.infographic":       "settings-chat-infographic",
+	"deep:chat.autoSuggestions":   "settings-chat-suggestions",
+	"deep:ui.density":             "settings-ui-density",
+	"deep:ui.sidebarWidth":        "settings-ui-sidebar-width",
+	"deep:ui.lineNumbers":         "settings-ui-line-numbers",
+	"deep:ui.wordWrap":            "settings-ui-word-wrap",
+	"deep:ui.minimap":             "settings-ui-minimap",
+	"deep:ui.systemCaret":         "settings-ui-system-caret",
+	"deep:ui.toolCardExpand":      "settings-ui-tool-card-expand",
+	"deep:ui.persistTerminals":    "settings-ui-persist-terminal",
+	"deep:ui.terminalCursorBlink": "settings-ui-cursor-blink",
+	"deep:whisper.model":          "settings-whisper-model",
+	"deep:tts.provider":           "settings-tts-voices",
+}
+
+// deepAnchor is it's anchor on the page as drawn now.
+func deepAnchor(it paletteDeepItem) string {
+	if a, ok := settingsDeepAnchors[it.id]; ok {
+		return a
+	}
+	return it.anchor
 }
 
 // settingsIndex is every searchable setting, in the language in use:
@@ -132,7 +182,7 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: "page:" + t.id, title: t.name(), tab: t.id, page: true}, t.id, settingsSearchKeywords[t.id])
 	}
 	for _, it := range paletteDeep {
-		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: it.anchor}, it.keywords...)
+		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
 		if it.goos != "" && it.goos != runtime.GOOS {

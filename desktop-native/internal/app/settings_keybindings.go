@@ -4,7 +4,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -83,12 +82,10 @@ func (k kbSConfig) name() (string, string) {
 	return i18n.T("settings.keybindings."+k.key+".label", k.label), i18n.T("settings.keybindings."+k.key+".description", k.desc)
 }
 
-// kbSState is the section's state: which field records, and the Reset
-// All confirmation in flight.
+// kbSState is the section's state: which field records.
 type kbSState struct {
-	recording  string
-	focusSeen  bool // the recording field has had the focus
-	confirming bool
+	recording string
+	focusSeen bool // the recording field has had the focus
 }
 
 // kbSRecHold is the select id held open while a field records, so the
@@ -99,21 +96,13 @@ func (a *App) settingsKeybindings(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[kbSState](s, "kbS")
 	T := i18n.T
+	conflicts := kbSConflicts(s)
 	sStack(c, swCardGap, func() {
-		// Header: Reset All, right-aligned.
-		ui.Row(c).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			b := kbSOutlineIconButton(c.Key("kbS-reset-all"), p, siKbRotateCcw, T("settings.keybindings.resetAll", "Reset All"))
-			if b.Clicked() && !st.confirming {
-				a.kbSConfirmResetAll(st)
+		// Restore defaults (every binding) is in the page header.
+		sGroup(c.Key("kbS-shortcuts"), p, T("settings.keybindings.shortcuts", "Shortcuts"), func() {
+			for _, k := range kbSConfigs {
+				a.kbSRow(c.Key("kbS-"+k.id), p, st, k, conflicts[k.id])
 			}
-		})
-		sCard(c, p, func() {
-			sH3(c, p, T("settings.keybindings.shortcuts", "Shortcuts"), 13)
-			sStack(c, 13, func() {
-				for _, k := range kbSConfigs {
-					a.kbSRow(c.Key("kbS-"+k.id), p, st, k)
-				}
-			})
 		})
 		kbSTips(c, p)
 	})
@@ -121,49 +110,97 @@ func (a *App) settingsKeybindings(c *ui.Context, p *theme.Palette) {
 	hold.open = st.recording != ""
 }
 
-// kbSConfirmResetAll is handleResetAll's confirm(), as a native message
-// box; on OK every binding goes back to its default.
-func (a *App) kbSConfirmResetAll(st *kbSState) {
-	st.confirming = true
-	parent := a.sw.win
-	go func() {
-		r, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent:        parent,
-			Type:          mygo.MessageQuestion,
-			Message:       i18n.T("settings.keybindings.resetKeybindingConfirm", "Reset all keybindings to default values?"),
-			Buttons:       []string{i18n.T("common.ok", "OK"), i18n.T("common.cancel", "Cancel")},
-			DefaultButton: 0,
-			CancelButton:  1,
-		})
-		a.update(func() {
-			st.confirming = false
-			if err != nil || r.Button != 0 {
-				return
+// kbSValue is the binding id takes effect with: the stored one when the
+// key is present (an empty one is cleared), else its default, as
+// kbSShortcut reads it.
+func kbSValue(s *settingsWindow, k kbSConfig) (v string, custom bool) {
+	if kb, ok := s.get("keybindings").(map[string]any); ok {
+		if x, ok := kb[k.id].(string); ok {
+			return x, !kbSSameKeys(x, k.def())
+		}
+	}
+	return k.def(), false
+}
+
+// kbSSameKeys is whether two recorded bindings are the same keys.
+func kbSSameKeys(a, b string) bool {
+	return strings.EqualFold(strings.ReplaceAll(a, " ", ""), strings.ReplaceAll(b, " ", ""))
+}
+
+// kbSCustom is the ids whose binding is not the default.
+func kbSCustom(s *settingsWindow) []string {
+	var ids []string
+	for _, k := range kbSConfigs {
+		if _, custom := kbSValue(s, k); custom {
+			ids = append(ids, k.id)
+		}
+	}
+	return ids
+}
+
+// kbSConflicts maps each id to the first other action bound to the same
+// keys (by kbSConfigs order).
+func kbSConflicts(s *settingsWindow) map[string]string {
+	out := map[string]string{}
+	vals := make([]string, len(kbSConfigs))
+	for i, k := range kbSConfigs {
+		vals[i], _ = kbSValue(s, k)
+	}
+	for i, k := range kbSConfigs {
+		if vals[i] == "" {
+			continue
+		}
+		for j, o := range kbSConfigs {
+			if i != j && kbSSameKeys(vals[i], vals[j]) {
+				out[k.id] = o.id
+				break
 			}
-			kb := map[string]any{}
-			for _, k := range kbSConfigs {
-				kb[k.id] = k.def()
-			}
-			a.sw.set("keybindings", kb)
-		})
-	}()
+		}
+	}
+	return out
+}
+
+// kbSResetAll puts every binding back to its default (handleResetAll);
+// quick chat's global shortcut follows at once.
+func (a *App) kbSResetAll() {
+	for _, k := range kbSConfigs {
+		if _, custom := kbSValue(&a.sw, k); custom && k.id == "quickChat" {
+			a.a2QuickChatLive(k.def()) // a2_shortcuts.go
+		}
+	}
+	kb := map[string]any{}
+	for _, k := range kbSConfigs {
+		kb[k.id] = k.def()
+	}
+	a.sw.set("keybindings", kb)
 }
 
 type kbSFieldKey struct{}
 
-// kbSRow is one shortcut: its name and description on the left; the
-// read-only field, Clear (when set) and Reset on the right.
-func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig) {
+// kbSRow is one shortcut as a group row: its name (with a Custom badge
+// when changed) and description on the left, a destructive "Conflicts
+// with …" under them when another action has the same keys; Reset (when
+// changed), the read-only field and Clear (when set) on the right.
+func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig, conflict string) {
 	s := &a.sw
 	T := i18n.T
 	label, desc := k.name()
-	value := s.str("keybindings." + k.id)
+	value, custom := kbSValue(s, k)
 	recording := st.recording == k.id
-	ui.Row(c).Padding(13).Radius(swCardRadius).Border(1, p.Border).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, label).FontSize(13).FontWeight(500).LineHeight(czDenLH()).TextColor(p.Foreground)
-			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-		})
+	spec := sRowSpec{title: label, desc: desc}
+	if custom {
+		spec.badge = func() {
+			sBadge(c, p, T("settings.reset.custom", "Custom"), p.MutedForeground, p.Muted)
+		}
+		spec.reset = func() { a.kbSSet(k.id, k.def()) }
+	}
+	for _, o := range kbSConfigs {
+		if conflict != "" && o.id == conflict {
+			name, _ := o.name()
+			spec.alert = T("settings.reset.conflictsWith", "Conflicts with {{action}}", "action", name)
+		}
+	}
+	spec.control = func() {
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
 			shown := value
 			fg := p.Foreground
@@ -178,6 +215,9 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig)
 				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer).
 				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 			border := p.Input
+			if conflict != "" {
+				border = p.Destructive.Alpha(0.7)
+			}
 			if p.Dark {
 				f.Background(p.Input.Alpha(0.3))
 			}
@@ -244,16 +284,16 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig)
 			f.Children(func() {
 				ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
 			})
-			if value != "" {
-				if kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.clear", "Clear shortcut")).Clicked() {
-					a.kbSSet(k.id, "")
-				}
-			}
-			if kbSGhostIcon(c.Key("reset"), p, siKbRotateCcw, T("settings.keybindings.resetToDefault", "Reset to default")).Clicked() {
-				a.kbSSet(k.id, k.def())
+			// Clear keeps its place, so the field does not shift.
+			clear := kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.clear", "Clear shortcut"))
+			if value == "" {
+				clear.Opacity(0).IgnoreInput(true)
+			} else if clear.Clicked() {
+				a.kbSSet(k.id, "")
 			}
 		})
-	})
+	}
+	sRowOf(c, p, spec)
 }
 
 // kbSSet is handleKeybindingUpdate: settings.keybindings[id] = v in the
@@ -288,20 +328,6 @@ func kbSGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) u
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-}
-
-// kbSOutlineIconButton is Button variant="outline" size="sm" with a
-// leading 13px icon (mr-2) and its text: Reset All.
-func kbSOutlineIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).AlignItems(ui.Center).Label(label)
-	outlineSurface(b, p)
-	if !p.Dark && !b.Hovered() {
-		b.Background(ui.Color{})
-	}
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
-	})
 }
 
 // kbSTips is the blue Tips card.

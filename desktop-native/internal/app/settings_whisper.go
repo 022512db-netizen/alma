@@ -11,10 +11,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// WhisperSettings.tsx: the Speech card (enable checkbox), and while
-// enabled the Model Selection card (model + language Selects) and the
-// Available Models card, whose rows download, show progress and delete
-// the local Whisper models. GET /api/whisper/models is polled every 1s.
+// WhisperSettings.tsx as grouped rows: the enable switch and, while on,
+// the model and language, then the Available Models group, whose rows
+// download, show progress and delete the local Whisper models.
+// GET /api/whisper/models is polled every 1s.
 
 func init() {
 	settingsPages["whisper"] = (*App).settingsWhisper
@@ -93,36 +93,35 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 	if model == "" {
 		model = "base"
 	}
-	ui.Column(c).Gap(19.5).Children(func() {
-		sCard(c.Key("whisper"), p, func() {
-			sH3(c, p, T("settings.whisper.title", "Speech"), 6.5)
-			sDesc(c, p, T("settings.whisper.description", ""), 13)
-			s.checkbox(c, p, "whisper.enabled", T("settings.whisper.enableWhisper", "Enable Speech Input"), false)
-			sHint(c, p, T("settings.whisper.enableWhisperDesc", ""), 3.25)
-		})
-		if !s.on("whisper.enabled") {
-			return
-		}
-		sCard(c.Key("whisper-model"), p, func() {
-			sH3(c, p, T("settings.whisper.modelSelection", "Model Selection"), 13)
-			sStack(c, 13, func() {
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.whisper.selectedModel", "Selected Model")).Margin(0, 0, 6.5, 0)
-					var opts []selOpt
-					cur := ""
-					for _, w := range downloaded {
-						label := w.name + " (" + w.size + ")"
-						if w.recommended {
-							label += " · Recommended"
-						}
-						opts = append(opts, selOpt{w.id, label})
-						if w.id == model {
-							cur = model
-						}
-					}
+	sStack(c, swCardGap, func() {
+		sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech Input"), func() {
+			s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable Speech Input"),
+				T("settings.whisper.enableWhisperDesc", ""), false)
+			if !s.on("whisper.enabled") {
+				return
+			}
+			var opts []selOpt
+			cur := ""
+			for _, w := range downloaded {
+				label := w.name + " (" + w.size + ")"
+				if w.recommended {
+					label += " · Recommended"
+				}
+				opts = append(opts, selOpt{w.id, label})
+				if w.id == model {
+					cur = model
+				}
+			}
+			desc := ""
+			if len(downloaded) == 0 {
+				desc = T("settings.whisper.downloadModelFirst", "")
+			}
+			a2Mark(c, p, "settings-whisper-model", sRowOf(c.Key("model"), p, sRowSpec{
+				title: T("settings.whisper.selectedModel", "Active Model"), desc: desc, reset: s.resetFor("whisper.model"),
+				control: func() {
 					// disabled={downloadedModels.length === 0}: opacity-50,
 					// and the trigger cannot open.
-					box := ui.Column(c)
+					box := ui.Column(c).MinWidth(200)
 					if len(downloaded) == 0 {
 						box.Opacity(0.5).IgnoreInput(true)
 					}
@@ -131,96 +130,60 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 							s.set("whisper.model", v)
 						}
 					})
-					if len(downloaded) == 0 {
-						ui.Text(c, T("settings.whisper.downloadModelFirst", "")).FontSize(textXs).LineHeight(lhXs).
-							TextColor(g5Amber600).Margin(6.5, 0, 0, 0)
-					}
-				})
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.whisper.language", "Language")).Margin(0, 0, 6.5, 0)
-					lang := s.str("whisper.language")
-					if lang == "" {
-						lang = "auto"
-					}
-					if v, ok := s.sSelect(c, p, "whisper-language", lang, whisperLanguages); ok {
+				}}))
+			lang := s.str("whisper.language")
+			if lang == "" {
+				lang = "auto"
+			}
+			a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
+				title: T("settings.whisper.language", "Recognition Language"), reset: s.resetFor("whisper.language"),
+				control: func() {
+					if v, ok := s.rowSelect(c, p, "whisper-language", lang, whisperLanguages); ok {
 						s.set("whisper.language", v)
 					}
-					sDesc(c, p, T("settings.whisper.languageDesc", ""), 0).Margin(3.25, 0, 0, 0)
-				})
-			})
+				}}))
 		})
-		sCard(c.Key("whisper-models"), p, func() {
-			sH3(c, p, T("settings.whisper.availableModels", "Available Models"), 6.5)
-			sDesc(c, p, T("settings.whisper.availableModelsDesc", ""), 13)
+		if !s.on("whisper.enabled") {
+			return
+		}
+		sGroup(c.Key("whisper-models"), p, T("settings.whisper.availableModels", "Available Models"), func() {
 			if !st.poll.done {
 				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(26, 0).Children(func() {
 					g5Spinner(c, 19.5, g5Gray400)
 				})
 				return
 			}
-			sStack(c, 9.75, func() {
-				for _, w := range whisperModels {
-					a.whisperRow(c.Key(w.id), p, st, w, model)
-				}
-			})
+			for _, w := range whisperModels {
+				a.whisperRow(c.Key(w.id), p, st, w, model)
+			}
 		})
 	})
 }
 
+// whisperRow is one model's row: its name, size and badges, the line
+// under it, its action on the right, and the download's progress below.
 func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w whisperModel, selected string) {
 	T := i18n.T
 	ws := st.statuses[w.id]
-	bg := g5Gray50
-	if p.Dark {
-		bg = g5Gray800.Alpha(0.5)
-	}
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(9.75).Radius(swCardRadius).Background(bg).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, w.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				ui.Text(c, "("+w.size+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				if w.recommended {
-					whisperBadge(c, p)
-				}
-				if ws.downloaded {
-					ui.Icon(c, siWhisperCheck).Size(13, 13).TextColor(g5Green500)
-				}
-			})
-			sDesc(c, p, w.desc, 0).Margin(1.625, 0, 0, 0)
-			if ws.downloading {
-				ui.Column(c).Margin(6.5, 0, 0, 0).Children(func() {
-					g5Progress(c, p, 4.875, float32(ws.progress), false)
-					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
-						xs := func(s string, col ui.Color) {
-							ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-						}
-						xs(fmt.Sprintf("%d%%", int(math.Round(ws.progress))), p.MutedForeground)
-						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-							if ws.speed != 0 {
-								xs(whisperBytes(ws.speed)+"/s", p.MutedForeground)
-								xs("•", g5Gray400)
-								xs(whisperETA(ws.eta)+" "+T("settings.whisper.remaining", "remaining"), p.MutedForeground)
-							} else {
-								xs(T("settings.whisper.calculating", "Calculating..."), p.MutedForeground)
-							}
-						})
-					})
-				})
+	sRowOf(c, p, sRowSpec{
+		title: w.name, desc: w.desc,
+		badge: func() {
+			ui.Text(c, w.size).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			if w.recommended {
+				whisperBadge(c, p)
 			}
-			if ws.err != "" {
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
-					ui.Icon(c, siWhisperCircleAlert).Size(9.75, 9.75).TextColor(g5Red500)
-					ui.Text(c, ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
-				})
+			if ws.downloaded {
+				ui.Icon(c, siWhisperCheck).Size(13, 13).TextColor(g5Green500)
 			}
-		})
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 0, 13).Children(func() {
+		},
+		control: func() {
 			switch {
 			case ws.downloaded:
-				// variant="ghost" size="sm" text-muted-foreground
+				// variant="ghost" icon-only, text-muted-foreground
 				// hover:text-destructive
-				b := ui.ButtonBase(c.Key("delete")).Height(26).Padding(0, 8.45).Radius(swCardRadius).AlignItems(ui.Center).
-					Label(T("common.delete", "Delete"))
+				label := T("common.delete", "Delete")
+				b := ui.ButtonBase(c.Key("delete")).Size(26, 26).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
+					Label(label).Tooltip(label)
 				fg := p.MutedForeground
 				if b.Hovered() {
 					fg = p.Destructive
@@ -243,7 +206,35 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 					a.whisperDownload(st, w.id)
 				}
 			}
-		})
+		},
+		below: func() {
+			if ws.downloading {
+				ui.Column(c).Children(func() {
+					g5Progress(c, p, 4.875, float32(ws.progress), false)
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
+						xs := func(s string, col ui.Color) {
+							ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
+						}
+						xs(fmt.Sprintf("%d%%", int(math.Round(ws.progress))), p.MutedForeground)
+						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							if ws.speed != 0 {
+								xs(whisperBytes(ws.speed)+"/s", p.MutedForeground)
+								xs("•", g5Gray400)
+								xs(whisperETA(ws.eta)+" "+T("settings.whisper.remaining", "remaining"), p.MutedForeground)
+							} else {
+								xs(T("settings.whisper.calculating", "Calculating..."), p.MutedForeground)
+							}
+						})
+					})
+				})
+			}
+			if ws.err != "" {
+				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, siWhisperCircleAlert).Size(9.75, 9.75).TextColor(g5Red500)
+					ui.Text(c, ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
+				})
+			}
+		},
 	})
 }
 

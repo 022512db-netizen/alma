@@ -16,6 +16,7 @@ import (
 // Settings → Scheduled Tasks lists the jobs, and Run now, the switch and
 // Delete reach the server.
 func TestUx25CronPage(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	var mu sync.Mutex
 	var hits []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +92,7 @@ func TestUx25CronPage(t *testing.T) {
 }
 
 func TestUx25CronEmpty(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/cron/jobs" {
 			w.Write([]byte(`[]`))

@@ -17,6 +17,7 @@ import (
 // picking one asks the server for that model alone, and its numbers
 // replace the page's.
 func TestUx25UsageFilter(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

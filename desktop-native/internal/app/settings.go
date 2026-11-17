@@ -644,6 +644,7 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 				}
 				ui.Text(c, cur.name()).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 			})
+			a.settingsRestoreDefaults(c, p, s.tab) // settings_reset.go
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
 		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {

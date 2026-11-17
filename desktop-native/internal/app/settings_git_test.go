@@ -10,6 +10,7 @@ import (
 // Settings → Git shows the commit message language, English when unset,
 // and a pick lands in git.commitMessageLanguage of the draft.
 func TestSettingsGitCommitLanguage(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	a := New()
 	a.settingsTree = map[string]any{"general": map[string]any{"language": "zh"}}
 	a.sw.tab, a.settingsTab = "git", "git"

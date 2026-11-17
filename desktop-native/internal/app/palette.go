@@ -728,7 +728,7 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 	case palDeep:
 		rememberQuery(s.query)
 		a.closePalette()
-		a.openSettingsTab(r.deep.tab, r.deep.anchor)
+		a.openSettingsTab(r.deep.tab, deepAnchor(*r.deep)) // settings_search.go
 	case palNav:
 		rememberQuery(s.query)
 		a.closePalette()

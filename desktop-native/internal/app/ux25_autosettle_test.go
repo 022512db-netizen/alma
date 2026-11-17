@@ -56,6 +56,7 @@ func TestUx25AutoSettle(t *testing.T) {
 
 // The setting sits in Settings → Chat.
 func TestUx25AutoSettleCard(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{}`))
 	}))

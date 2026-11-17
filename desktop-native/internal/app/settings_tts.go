@@ -18,7 +18,8 @@ import (
 )
 
 // TTSSettings.tsx + ReadAloudSettings.tsx: the on-device voice (sherpa-
-// onnx). Two auto-speak switches, and a row per voice that downloads
+// onnx), as grouped rows. The engine, two auto-speak switches, and a
+// Voices group with a row per voice that downloads
 // (progress from the /api/tts/speech/events SSE stream), tests (split +
 // synthesize + play, like lib/ttsPlayer.ts) and removes it.
 
@@ -85,53 +86,52 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 	}
 	available := st.status == nil || st.status.Available
 
-	ui.Column(c).Gap(19.5).Children(func() {
-		ui.Column(c).Children(func() {
-			sH3(c, p, "Text-to-Speech (TTS)", 0)
-			ui.Text(c, "A private, on-device voice — used for reading replies aloud in the app and for voice replies in your messaging channels.").
-				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-		})
-		sCard(c.Key("tts-card"), p, func() {
-			// Card gap-6 plus space-y-4.
-			sStack(c, 32.5, func() {
-				ui.Column(c).Children(func() {
-					ui.Text(c, T("settings.readAloud.title", "")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					sDesc(c, p, T("settings.readAloud.desc", ""), 0)
-				})
-				if !available {
+	sStack(c, swCardGap, func() {
+		sGroup(c.Key("tts-card"), p, T("settings.readAloud.title", "Read Aloud (on-device)"), func() {
+			if !available {
+				sBlock(c.Key("na"), p, func() {
 					ui.Text(c, T("settings.readAloud.notAvailable", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+				})
+			}
+			// gc1_tts_engines.go: the voice engine and reference voice, in
+			// a block of their own once the server says it has engines.
+			if e := a.gc1Tts().engines; e != nil && e.Supported {
+				a2Mark(c, p, "settings-tts-engine", sBlock(c.Key("engine"), p, func() { a.gc1TtsEngines(c, p) }))
+			} else {
+				a.gc1TtsEngines(c, p) // loads the engines; draws nothing yet
+			}
+			for _, k := range []string{"autoReadReplies", "readNotifications"} {
+				title := T("settings.readAloud."+k, "")
+				anchor := map[string]string{"autoReadReplies": "settings-tts-auto-read", "readNotifications": "settings-tts-read-notifications"}[k]
+				var reset func()
+				if available {
+					reset = s.resetFor("tts." + k)
 				}
-				a.gc1TtsEngines(c, p) // gc1_tts_engines.go: the voice engine and reference voice
-				for _, k := range []string{"autoReadReplies", "readNotifications"} {
-					ui.Row(c.Key(k)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(13).Children(func() {
-						ui.Column(c).Gap(1.625).Children(func() {
-							ui.Text(c, T("settings.readAloud."+k, "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-							sDesc(c, p, T("settings.readAloud."+k+"Desc", ""), 0)
-						})
+				a2Mark(c, p, anchor, sRowOf(c.Key(k), p, sRowSpec{
+					title: title, desc: T("settings.readAloud."+k+"Desc", ""), reset: reset,
+					control: func() {
 						box := ui.Box(c)
 						if !available {
 							box.Opacity(0.5).IgnoreInput(true)
 						}
 						box.Children(func() {
 							on := s.on("tts." + k)
-							if sSwitch(c, p, T("settings.readAloud."+k, ""), on) {
+							if sSwitch(c, p, title, on) {
 								a2TTSSet(s, k, !on) // a2_settings.go: the whole tts object
 								if !on {
 									a.ttsEnsure(st, lang, false)
 								}
 							}
 						})
-					})
-				}
-				ui.Column(c).Gap(6.5).Padding(3.25, 0, 0, 0).Children(func() {
-					sDesc(c, p, T("settings.readAloud.voices", "Voices"), 0)
-					for _, v := range ttsVoices {
-						installed := st.status != nil && ((v.lang == "zh" && st.status.Zh) || (v.lang == "en" && st.status.En))
-						a.ttsVoiceRow(c.Key(v.lang), p, st, v, installed, available)
-					}
-				})
-			})
+					}}))
+			}
 		})
+		a2Mark(c, p, "settings-tts-voices", sGroup(c.Key("voices"), p, T("settings.readAloud.voices", "Voices"), func() {
+			for _, v := range ttsVoices {
+				installed := st.status != nil && ((v.lang == "zh" && st.status.Zh) || (v.lang == "en" && st.status.En))
+				a.ttsVoiceRow(c.Key(v.lang), p, st, v, installed, available)
+			}
+		}))
 	})
 }
 
@@ -152,93 +152,91 @@ func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVo
 		percent = float32(math.Min(100, math.Floor(dl.downloaded/dl.total*100)))
 	}
 
-	ui.Column(c).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T(v.labelKey, v.label)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(9.5)
-				if installed {
-					fg := g5Green600
-					if p.Dark {
-						fg = g5Green400
-					}
-					pill.Background(g5Green500.Alpha(0.15)).Children(func() {
-						ui.Icon(c, siTtsCheck).Size(9.75, 9.75).TextColor(fg)
-						ui.Text(c, T("settings.readAloud.installed", "Installed")).FontSize(11).LineHeight(15.7143 / 11).TextColor(fg)
-					})
-				} else {
-					pill.Background(p.Muted).Children(func() {
-						ui.Text(c, T("settings.readAloud.notInstalled", "Not installed")).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
-					})
+	sRowOf(c, p, sRowSpec{title: T(v.labelKey, v.label),
+		badge: func() {
+			pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(9.5)
+			if installed {
+				fg := g5Green600
+				if p.Dark {
+					fg = g5Green400
 				}
-			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				switch {
-				case downloading:
-					label := T("settings.readAloud.starting", "Starting…")
-					if hasDL {
-						if dl.loading {
-							label = T("settings.readAloud.loading", "Loading…")
-						} else {
-							label = fmt.Sprintf("%d%%", int(percent))
-						}
-					}
-					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-						g5Spinner(c, 9.75, p.MutedForeground)
-						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					})
-				case installed:
-					icon, spin := siTtsPlay, false
-					switch testStatus {
-					case "loading":
-						icon, spin = siTtsLoaderCircle, true
-					case "playing":
-						icon = siTtsSquare
-					}
-					label := T("settings.readAloud.test", "Test")
-					if testStatus != "" {
-						label = T("common.stop", "Stop")
-					}
-					if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, icon: icon, spin: spin, iconSize: 9.75, iconGap: 3.25, disabled: !available}, label).Clicked() {
-						a.ttsToggleSpeak(a.ttsPlayer(), testID, v.sample)
-					}
-					icon, spin = siTtsTrash2, false
-					if st.removing[v.lang] {
-						icon, spin = siTtsLoaderCircle, true
-					}
-					if g5Button(c.Key("remove"), p, g5Btn{v: g5DestructiveOutline, sm: true, icon: icon, spin: spin, iconSize: 9.75,
-						disabled: st.removing[v.lang], title: T("settings.readAloud.removeVoice", "Remove this voice")}, "").Clicked() {
-						a.ttsRemove(st, v.lang)
-					}
-				default:
-					if g5Button(c.Key("download"), p, g5Btn{v: g5Outline, sm: true, icon: siTtsDownload, iconSize: 9.75, iconGap: 3.25, disabled: !available},
-						T("settings.readAloud.download", "Download")).Clicked() {
-						a.ttsEnsure(st, v.lang, true)
-					}
-				}
-			})
-		})
-		if downloading {
-			detail := T("settings.readAloud.starting", "Starting…")
+				pill.Background(g5Green500.Alpha(0.15)).Children(func() {
+					ui.Icon(c, siTtsCheck).Size(9.75, 9.75).TextColor(fg)
+					ui.Text(c, T("settings.readAloud.installed", "Installed")).FontSize(11).LineHeight(15.7143 / 11).TextColor(fg)
+				})
+			} else {
+				pill.Background(p.Muted).Children(func() {
+					ui.Text(c, T("settings.readAloud.notInstalled", "Not installed")).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
+				})
+			}
+		},
+		control: func() {
 			switch {
-			case hasDL && dl.loading:
-				detail = T("settings.readAloud.preparingVoice", "")
-			case hasDL && dl.total > 0:
-				detail = T("settings.readAloud.downloadOf", "{{downloaded}} of {{total}}", "downloaded", ttsMB(dl.downloaded), "total", ttsMB(dl.total))
-				if sp := ttsSpeed(dl.bytesPerSec); sp != "" {
-					detail += " · " + sp
+			case downloading:
+				label := T("settings.readAloud.starting", "Starting…")
+				if hasDL {
+					if dl.loading {
+						label = T("settings.readAloud.loading", "Loading…")
+					} else {
+						label = fmt.Sprintf("%d%%", int(percent))
+					}
+				}
+				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+					g5Spinner(c, 9.75, p.MutedForeground)
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				})
+			case installed:
+				icon, spin := siTtsPlay, false
+				switch testStatus {
+				case "loading":
+					icon, spin = siTtsLoaderCircle, true
+				case "playing":
+					icon = siTtsSquare
+				}
+				label := T("settings.readAloud.test", "Test")
+				if testStatus != "" {
+					label = T("common.stop", "Stop")
+				}
+				if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, icon: icon, spin: spin, iconSize: 9.75, iconGap: 3.25, disabled: !available}, label).Clicked() {
+					a.ttsToggleSpeak(a.ttsPlayer(), testID, v.sample)
+				}
+				icon, spin = siTtsTrash2, false
+				if st.removing[v.lang] {
+					icon, spin = siTtsLoaderCircle, true
+				}
+				if g5Button(c.Key("remove"), p, g5Btn{v: g5DestructiveOutline, sm: true, icon: icon, spin: spin, iconSize: 9.75,
+					disabled: st.removing[v.lang], title: T("settings.readAloud.removeVoice", "Remove this voice")}, "").Clicked() {
+					a.ttsRemove(st, v.lang)
+				}
+			default:
+				if g5Button(c.Key("download"), p, g5Btn{v: g5Outline, sm: true, icon: siTtsDownload, iconSize: 9.75, iconGap: 3.25, disabled: !available},
+					T("settings.readAloud.download", "Download")).Clicked() {
+					a.ttsEnsure(st, v.lang, true)
 				}
 			}
-			ui.Column(c).Gap(3.25).Margin(6.5, 0, 0, 0).Children(func() {
-				pct := percent
-				if hasDL && dl.loading {
-					pct = 100
+		},
+		below: func() {
+			if downloading {
+				detail := T("settings.readAloud.starting", "Starting…")
+				switch {
+				case hasDL && dl.loading:
+					detail = T("settings.readAloud.preparingVoice", "")
+				case hasDL && dl.total > 0:
+					detail = T("settings.readAloud.downloadOf", "{{downloaded}} of {{total}}", "downloaded", ttsMB(dl.downloaded), "total", ttsMB(dl.total))
+					if sp := ttsSpeed(dl.bytesPerSec); sp != "" {
+						detail += " · " + sp
+					}
 				}
-				g5Progress(c, p, 4.875, pct, hasDL && dl.loading)
-				ui.Text(c, detail).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
-			})
-		}
-	})
+				ui.Column(c).Gap(3.25).Children(func() {
+					pct := percent
+					if hasDL && dl.loading {
+						pct = 100
+					}
+					g5Progress(c, p, 4.875, pct, hasDL && dl.loading)
+					ui.Text(c, detail).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
+				})
+			}
+		}})
 }
 
 func (a *App) ttsRefresh(st *ttsState) {

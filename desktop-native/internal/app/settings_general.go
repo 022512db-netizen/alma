@@ -109,11 +109,13 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 
 		sAdvanced(c, p, "general", generalAdvancedAnchors, func() {
 			opts := append([]selOpt{{"auto", T("settings.translateTo.auto", "Auto")}}, translateTargets...)
-			a2Mark(c, p, "settings-general-translate-to", sRow(c.Key("translate-to"), p, T("settings.translateTo.title", "Translate To"), "", func() {
-				if v, ok := s.rowSelect(c, p, "translate-to", s.str("general.translateTo"), opts); ok {
-					s.set("general.translateTo", v)
-				}
-			}))
+			a2Mark(c, p, "settings-general-translate-to", sRowOf(c.Key("translate-to"), p, sRowSpec{
+				title: T("settings.translateTo.title", "Translate To"), reset: s.resetFor("general.translateTo"),
+				control: func() {
+					if v, ok := s.rowSelect(c, p, "translate-to", s.str("general.translateTo"), opts); ok {
+						s.set("general.translateTo", v)
+					}
+				}}))
 			a2Mark(c, p, "settings-general-app-icon", sRow(c.Key("app-icon"), p, T("settings.appIcon.title", "App Icon"), "", func() {
 				for _, ic := range []struct{ key, label string }{
 					{"default", T("settings.generalUi.iconDefault", "Default")},
@@ -223,7 +225,11 @@ func (a *App) generalCodingAgent(c *ui.Context, p *theme.Palette) {
 // toggleRow is a row whose control is a Switch bound to path, under the
 // anchor id; dim is opacity-50 and disabled.
 func (s *settingsWindow) toggleRow(c *ui.Context, p *theme.Palette, id, path, title, desc string, dim bool) {
-	a2Mark(c, p, id, sRow(c.Key(path), p, title, desc, func() {
+	var reset func()
+	if !dim {
+		reset = s.resetFor(path) // settings_reset.go
+	}
+	a2Mark(c, p, id, sRowOf(c.Key(path), p, sRowSpec{title: title, desc: desc, reset: reset, control: func() {
 		on := s.on(path)
 		box := ui.Box(c)
 		if dim {
@@ -234,7 +240,7 @@ func (s *settingsWindow) toggleRow(c *ui.Context, p *theme.Palette, id, path, ti
 				s.flip(path)
 			}
 		})
-	}))
+	}}))
 }
 
 // checkbox is one labelled Checkbox bound to path; dim is opacity-50 and

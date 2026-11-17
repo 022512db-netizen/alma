@@ -15,6 +15,7 @@ import (
 // Settings → Data shows the database's size; Reclaim space asks the server
 // to VACUUM and shows the size after.
 func TestUx25Reclaim(t *testing.T) {
+	fxWithLang(t, "en") // restored after: a leaked language breaks later tests
 	var reclaimed atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

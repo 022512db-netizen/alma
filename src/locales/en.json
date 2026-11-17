@@ -1418,7 +1418,8 @@
                 "labelPlaceholder": "Button, e.g. What does this mean",
                 "promptPlaceholder": "Prompt sent with the selection, e.g. Explain what this means",
                 "add": "Add button"
-            }
+            },
+            "hashlineEditLabel": "Hashline edit mode (experimental)"
         },
         "ui": {
             "title": "User Interface",
@@ -2604,7 +2605,8 @@
             "presetRetroDesc": "Nostalgic sawtooth with warm filtering",
             "presetHint": "Choose a synth preset and click \"{{preview}}\" to hear it",
             "volumeLabel": "Volume: {{volume}}%",
-            "adjustSynthVolume": "Adjust synth volume"
+            "adjustSynthVolume": "Adjust synth volume",
+            "volume": "Volume"
         },
         "iosConnection": {
             "bridgeUnavailable": "Native config bridge unavailable — is this the iOS app?",
@@ -3125,6 +3127,36 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "Commit message language"
+        },
+        "reset": {
+            "toDefault": "Reset to default",
+            "restoreDefaults": "Restore defaults",
+            "confirm": "Restore every setting on this page to its default?",
+            "custom": "Custom",
+            "conflictsWith": "Conflicts with {{action}}"
+        },
+        "groups": {
+            "appearance": "Appearance",
+            "sidebar": "Sidebar",
+            "editor": "Editor",
+            "terminal": "Terminal",
+            "responses": "Responses",
+            "tools": "Tools",
+            "context": "Context",
+            "recognition": "Speech Input"
+        },
+        "uiShort": {
+            "diffPreview": "Edit and Write calls as full diffs; turn off on slow machines",
+            "haptics": "A tick for each marker you sweep across on the timeline rail"
+        },
+        "chatShort": {
+            "openLinks": "Cmd/Ctrl+click still opens the system browser",
+            "temperature": "Lower is steadier, higher is more creative",
+            "singleDollar": "Inline math like $x = y$",
+            "infographic": "Encourage the AI to draw visualizations",
+            "hashline": "Edits reference LINE#HASH tags instead of exact text",
+            "autoCompact": "Summarize older turns as the context window fills",
+            "keepRecent": "Recent turns kept in full, 2–20"
         }
     },
     "main": {

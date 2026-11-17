@@ -11,9 +11,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// ChatSettings.tsx: Chat Parameters, Response Settings, Selection
-// Actions, Default Tool / Skill Selection, Sound Effects, Auto Compact
-// and Hashline Edit, one Card each, space-y-6 apart.
+// ChatSettings.tsx: Responses, Tools, Ask about selected text, Sound
+// Effects and Context groups, with the parameters under Advanced.
 
 func init() {
 	settingsPages["chat"] = (*App).settingsChat
@@ -94,102 +93,135 @@ var (
 	chatCompactFields = []string{"enabled", "threshold", "keepRecentMessages"}
 )
 
+// chatAdvancedAnchors are the rows inside Chat's Advanced fold.
+var chatAdvancedAnchors = map[string]bool{
+	"settings-chat-temperature":   true,
+	"settings-chat-max-tokens":    true,
+	"settings-chat-single-dollar": true,
+	"settings-chat-infographic":   true,
+	"settings-chat-browser-pip":   true,
+	"settings-chat-hashline-edit": true,
+}
+
+// ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,
+// Tools, Ask about selected text, Sound Effects and Context, and the
+// model parameters and rarely changed switches under Advanced.
 func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
-	ui.Column(c).Gap(19.5).Children(func() {
-		a.chatParameters(c.Key("params"), p)
-		a.chatResponse(c.Key("response"), p)
-		a.chatSelectionActions(c.Key("selection"), p)
-		chatRadioCard(c.Key("tools"), p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
-		chatRadioCard(c.Key("skills"), p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
-		a.chatSound(c.Key("sound"), p)
-		a.chatAutoCompact(c.Key("compact"), p)
-		a.ux25AutoSettleCard(c.Key("auto-settle"), p) // ux25_autosettle.go
-
-		// Hashline Edit Mode: Card className="p-4".
-		a2Card("settings-chat-hashline-edit", c.Key("hashline"), p, func() { // a2_anchor.go
-			ui.Text(c, T("settings.chat.hashlineEdit", "Edit Tool Mode")).FontSize(textSm).FontWeight(600).LineHeight(lhSm).
-				TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
-			label := T("settings.chat.hashlineEditLabel", "Hashline edit mode (experimental)")
-			// Label is leading-none: its row is the 13px box's height.
-			if sCheckbox(c, p, label, s.on("tools.hashlineEdit"), false) {
-				s.set("tools.hashlineEdit", !s.on("tools.hashlineEdit"))
-			}
-			sDesc(c, p, T("settings.chat.hashlineEditDesc", "When enabled, the Read tool outputs LINE#HASH tags and the Edit tool references them instead of exact string matching. This improves edit reliability across all models by eliminating whitespace/content reproduction errors. Based on the hashline approach from oh-my-pi."), 0).
-				Margin(6.5, 0, 0, 0)
+	sStack(c, swCardGap, func() {
+		sGroup(c.Key("responses"), p, T("settings.groups.responses", "Responses"), func() {
+			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable Streaming Response"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown Rendering"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-token-usage", "chat.showTokenUsage", T("settings.chat.showTokenUsage", "Show Token Usage"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
+				T("settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
+				T("settings.chat.autoSuggestions.enable", "Enable Quick Reply Suggestions"), "", false, func(v bool) {
+					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)
+				})
+			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
+				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
 		})
+		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {
+			chatSelectRow(c, p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
+			chatSelectRow(c, p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
+		})
+		a.chatSelectionActions(c.Key("selection"), p)
+		a.chatSound(c.Key("sound"), p)
+		sGroup(c.Key("context"), p, T("settings.groups.context", "Context"), func() {
+			a.chatAutoCompact(c, p)
+			a.ux25AutoSettleRow(c, p) // ux25_autosettle.go
+		})
+		sAdvanced(c, p, "chat", chatAdvancedAnchors, func() { a.chatAdvanced(c, p) })
 	})
 }
 
-func (a *App) chatParameters(c *ui.Context, p *theme.Palette) {
+// chatSwitch is a switch row bound to path; set, when given, writes the
+// value (a nested object written whole); dim is opacity-50 and disabled.
+func chatSwitch(c *ui.Context, p *theme.Palette, s *settingsWindow, anchor, path, title, desc string, dim bool, set func(bool)) {
+	if set == nil {
+		s.toggleRow(c, p, anchor, path, title, desc, dim)
+		return
+	}
+	var reset func()
+	if !dim {
+		reset = s.resetFor(path)
+	}
+	a2Mark(c, p, anchor, sRowOf(c.Key(path), p, sRowSpec{title: title, desc: desc, reset: reset, control: func() {
+		on := s.on(path)
+		box := ui.Box(c)
+		if dim {
+			box.Opacity(0.5)
+		}
+		box.Children(func() {
+			if sSwitch(c, p, title, on) && !dim {
+				set(!on)
+			}
+		})
+	}}))
+}
+
+// chatSelectRow is Default Tool / Skill Selection as a row: auto / all /
+// none in a select, the chosen one's hint under the title.
+func chatSelectRow(c *ui.Context, p *theme.Palette, s *settingsWindow, path, key string) {
+	T := i18n.T
+	cur := s.str(path)
+	if cur == "" {
+		cur = "auto"
+	}
+	var opts []selOpt
+	for _, v := range []string{"auto", "all", "none"} {
+		opts = append(opts, selOpt{v, T(key+"."+v, v)})
+	}
+	id := a2ChatRadioID[path] // a2_anchor.go
+	a2Mark(c, p, id, sRowOf(c.Key(path), p, sRowSpec{
+		title: T(key+".title", ""), desc: T(key+"."+cur+"Desc", ""), reset: s.resetFor(path),
+		control: func() {
+			if v, ok := s.rowSelect(c, p, id, cur, opts); ok {
+				s.set(path, v)
+			}
+		}}))
+}
+
+// chatSliderRow is a row whose control is a 140-wide slider and its value.
+func chatSliderRow(c *ui.Context, p *theme.Palette, anchor, title, desc, shown string, v, lo, hi, step float64, reset func(), set func(float64)) {
+	a2Mark(c, p, anchor, sRowOf(c.Key(anchor), p, sRowSpec{title: title, desc: desc, reset: reset, control: func() {
+		ui.Column(c).Width(140).Children(func() {
+			if nv, ok := g2Slider(c.Key("slider"), p, v, lo, hi, step); ok {
+				set(nv)
+			}
+		})
+		ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Width(42).TextAlign(ui.End)
+	}}))
+}
+
+func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
-	a2Card("settings-chat-parameters", c, p, func() { // a2_anchor.go
-		sH3(c, p, T("settings.chat.chatParameters", "Chat Parameters"), 13)
-		ui.Column(c).Gap(19.5).Children(func() {
-			temp := chatNum(s, "chat.temperature", 0.7)
-			ui.Column(c).Children(func() {
-				sLabel(c, p, T("settings.chat.temperature", "Temperature")+": "+g2Num(temp)).Margin(0, 0, 6.5, 0)
-				if v, ok := g2Slider(c.Key("temperature"), p, temp, 0, 2, 0.1); ok {
-					s.set("chat.temperature", v)
-				}
-				ui.Row(c).Justify(ui.SpaceBetween).Margin(3.25, 0, 0, 0).Children(func() {
-					for _, k := range []string{"conservativeDesc", "balancedDesc", "creativeDesc"} {
-						sDesc(c, p, T("settings.chat."+k, ""), 0)
-					}
-				})
-				sDesc(c, p, T("settings.chat.temperatureDesc", ""), 0).Margin(6.5, 0, 0, 0)
-			})
-			ui.Column(c).Children(func() {
-				sFieldLabel(c, p, T("settings.chat.maxTokens", "Max Tokens"))
+	temp := chatNum(s, "chat.temperature", 0.7)
+	chatSliderRow(c, p, "settings-chat-temperature", T("settings.chat.temperature", "Temperature"),
+		T("settings.chatShort.temperature", "Lower is steadier, higher is more creative"), g2Num(temp), temp, 0, 2, 0.1,
+		s.resetFor("chat.temperature"), func(v float64) { s.set("chat.temperature", v) })
+	a2Mark(c, p, "settings-chat-max-tokens", sRowOf(c.Key("max-tokens"), p, sRowSpec{
+		title: T("settings.chat.maxTokens", "Max Tokens"), desc: T("settings.chat.maxTokensDesc", ""), reset: s.resetFor("chat.maxTokens"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
 				if v, ok := g2NumberField(s, c, p, "maxTokens", int(chatNum(s, "chat.maxTokens", 2048)), 1, 8192); ok {
 					s.set("chat.maxTokens", float64(v))
 				}
-				sDesc(c, p, T("settings.chat.maxTokensDesc", ""), 0).Margin(3.25, 0, 0, 0)
 			})
-		})
-	})
-}
-
-func (a *App) chatResponse(c *ui.Context, p *theme.Palette) {
-	s := &a.sw
-	T := i18n.T
-	check := func(path, label, desc string, ml, hintML float32, on bool, set func(bool)) {
-		if chatIndented(c.Key(path), ml, func(c *ui.Context) bool { return sCheckbox(c, p, label, on, false) }) {
-			set(!on)
-		}
-		sDesc(c, p, desc, 0).Margin(0, 0, 0, hintML)
-	}
-	plain := func(path, key, descKey string) {
-		check(path, T(key, ""), T(descKey, ""), 0, 22.75, s.on(path), func(v bool) { s.set(path, v) })
-	}
-	a2Card("settings-chat-response", c, p, func() { // a2_anchor.go
-		sH3(c, p, T("settings.responseSettings", "Response Settings"), 13)
-		sStack(c, 13, func() {
-			plain("chat.streamResponse", "settings.enableStreamingResponse", "settings.chat.streamingResponseDesc")
-			plain("chat.showTokenUsage", "settings.chat.showTokenUsage", "settings.chat.showTokenUsageDesc")
-			plain("chat.enableMarkdown", "settings.enableMarkdownRendering", "settings.chat.markdownRenderingDesc")
-			if s.on("chat.enableMarkdown") {
-				for _, k := range []string{"singleDollarTextMath", "infographicEnabled"} {
-					path := "chat." + k
-					check(path, T("settings.chat."+k, ""), T("settings.chat."+k+"Desc", ""), 13, 35.75, s.on(path),
-						func(v bool) { s.set(path, v) })
-				}
-			}
-			plain("chat.autoCollapseReasoning", "settings.chat.autoCollapseReasoning", "settings.chat.autoCollapseReasoningDesc")
-			check("chat.autoSuggestions.enabled", T("settings.chat.autoSuggestions.enable", ""), T("settings.chat.autoSuggestions.enableDesc", ""),
-				0, 22.75, s.on("chat.autoSuggestions.enabled"), func(v bool) {
-					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)
-				})
-			// openLinksInApp and browserAutoPip are on unless false.
-			for _, k := range []string{"openLinksInApp", "browserAutoPip"} {
-				path := "chat." + k
-				on := s.get(path) != false
-				check(path, T("settings.chat."+k, ""), T("settings.chat."+k+"Desc", ""), 0, 22.75, on, func(v bool) { s.set(path, v) })
-			}
-		})
-	})
+		}}))
+	// Both need Markdown rendering: dim while it is off.
+	md := !s.on("chat.enableMarkdown")
+	chatSwitch(c, p, s, "settings-chat-single-dollar", "chat.singleDollarTextMath",
+		T("settings.chat.singleDollarTextMath", "Render Single Dollar Sign Math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$"), md, nil)
+	chatSwitch(c, p, s, "settings-chat-infographic", "chat.infographicEnabled",
+		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
+	chatSwitch(c, p, s, "settings-chat-browser-pip", "chat.browserAutoPip", T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
+		"", false, nil)
+	chatSwitch(c, p, s, "settings-chat-hashline-edit", "tools.hashlineEdit", T("settings.chat.hashlineEditLabel", "Hashline edit mode (experimental)"),
+		T("settings.chatShort.hashline", "Edits reference LINE#HASH tags instead of exact text"), false, nil)
 }
 
 // chatActions reads chat.selectionActions verbatim (blank rows included).
@@ -229,10 +261,9 @@ func (a *App) chatSelectionActions(c *ui.Context, p *theme.Palette) {
 		pr, _ := m["prompt"].(string)
 		st.labels[i], st.prompts[i] = l, pr
 	}
-	a2Card("settings-chat-selection-actions", c, p, func() { // a2_anchor.go
-		sH3(c, p, T("settings.chat.selectionActions.title", "Ask about selected text"), 6.5)
-		sDesc(c, p, T("settings.chat.selectionActions.description", ""), 13)
-		sStack(c, 9.75, func() {
+	a2Mark(c, p, "settings-chat-selection-actions", sGroup(c, p, T("settings.chat.selectionActions.title", "Ask about selected text"), func() {
+		ui.Column(c.Key("body")).Padding(9.75, 13).Gap(9.75).Children(func() {
+			sDesc(c, p, T("settings.chat.selectionActions.description", ""), 0)
 			remove := -1
 			for i := range acts {
 				ui.Row(c.Key(fmt.Sprint("action-", i))).Gap(6.5).AlignItems(ui.Center).Children(func() {
@@ -265,14 +296,7 @@ func (a *App) chatSelectionActions(c *ui.Context, p *theme.Palette) {
 				}
 			}
 		})
-	})
-}
-
-// chatIndented runs fn inside a box with a left margin of ml.
-func chatIndented(c *ui.Context, ml float32, fn func(*ui.Context) bool) bool {
-	var hit bool
-	ui.Box(c).Margin(0, 0, 0, ml).AlignSelf(ui.Start).Children(func() { hit = fn(c) })
-	return hit
+	}))
 }
 
 func chatWith(m map[string]any, k string, v any) map[string]any {
@@ -295,149 +319,58 @@ func chatGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, 
 	return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground) })
 }
 
-// chatRadioCard is the Default Tool / Skill Selection card: an h3 and
-// its hint over a RadioGroup of auto / all / none label cards (flex
-// items-center p-3 border rounded-lg hover:bg-muted/50).
-func chatRadioCard(c *ui.Context, p *theme.Palette, s *settingsWindow, path, key string) {
-	T := i18n.T
-	a2Card(a2ChatRadioID[path], c, p, func() { // a2_anchor.go
-		sH3(c, p, T(key+".title", ""), 6.5)
-		sDesc(c, p, T(key+".description", ""), 13)
-		cur := s.str(path)
-		if cur == "" {
-			cur = "auto"
-		}
-		chatRadioGroup(c, func() {
-			for _, v := range []string{"auto", "all", "none"} {
-				sel := cur
-				r := ui.RadioBase(c.Key(v), &sel, v).Padding(9.75).Border(1, p.Border).Radius(swCardRadius).AlignItems(ui.Center).
-					Label(T(key+"."+v, ""))
-				chatHoverBg(r, p)
-				r.Children(func() {
-					g2RadioDot(c, p, cur == v, r.FocusVisible())
-					chatRadioText(c, p, T(key+"."+v, ""), T(key+"."+v+"Desc", "")).Margin(0, 0, 0, 9.75)
-				})
-				if r.Changed() || r.Clicked() {
-					s.set(path, v)
-				}
-			}
-		})
-	})
-}
-
-// chatRadioGroup is RadioGroup className="space-y-3": grid gap-3, whose
-// space-y-3 margins add to the gap.
-func chatRadioGroup(c *ui.Context, fn func()) {
-	ui.Column(c).Gap(chatRadioGap).Children(fn)
-}
-
-// chatRadioGap is the grid's gap-3 plus space-y-3's margin.
-const chatRadioGap = 9.75 + 9.75
-
-// chatHoverBg is hover:bg-muted/50 with transition-colors... the label
-// cards have no transition class, so the change is immediate.
-func chatHoverBg(e ui.Element, p *theme.Palette) {
-	if e.Hovered() {
-		e.Background(p.Muted.Alpha(0.5))
-	}
-}
-
-// chatRadioText is `grid gap-1.5 leading-none`: a text-sm font-medium
-// title over a text-xs muted hint.
-func chatRadioText(c *ui.Context, p *theme.Palette, title, desc string) ui.Element {
-	return ui.Column(c).Gap(4.875).Grow(1).MinWidth(0).Children(func() {
-		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(chatRadioTitleLH).TextColor(p.Foreground)
-		sDesc(c, p, desc, 0)
-	})
-}
-
-// chatRadioTitleLH is the title's line height: text-sm's own 16.25
-// wins over the grid's leading-none.
-const chatRadioTitleLH = lhSm
-
 // chatSynthPresets is SYNTH_PRESETS without 'off', in order.
 var chatSynthPresets = []struct{ key, name string }{
 	{"classic", "Classic"}, {"ethereal", "Ethereal"}, {"digital", "Digital"}, {"retro", "Retro"},
 }
 
+// chatSound is the Sound Effects group: the switch (the ryOS credit under
+// it) and, while on, the preset with its Preview and the volume.
 func (a *App) chatSound(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	enabled := s.on("chat.soundEffects.enabled")
 	volume := chatNum(s, "chat.soundEffects.volume", 1)
 	preset := s.str("chat.soundEffects.synthPreset")
-	a2Card("settings-chat-sound-effects", c, p, func() { // a2_anchor.go
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, 13, 0).Children(func() {
-			sH3(c, p, T("settings.soundEffects", "Sound Effects"), 0)
-			chatCredit(c, p, T("settings.soundEffectsCredit", "Inspired by <author>Ryo Lu</author>'s <project>ryOS</project>, thanks!"))
-		})
-		sStack(c, 19.5, func() {
-			if sCheckbox(c.Key("sound-enabled"), p, T("settings.chatUi.enableStreamingSoundEffects", ""), enabled, false) {
-				chatSetIn(s, "chat.soundEffects", chatSoundFields, "enabled", !enabled)
-			}
-			sHint(c, p, T("settings.chatUi.streamingSoundEffectsDesc", ""), 0)
-			if !enabled {
-				return
-			}
-			ui.Column(c).Gap(13).Margin(0, 0, 0, 22.75).Children(func() {
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.chatUi.soundPreset", "Sound Preset")).Margin(0, 0, 6.5, 0)
-					chatRadioGroup(c, func() {
-						for _, pr := range chatSynthPresets {
-							sel := preset
-							row := ui.Row(c.Key(pr.key)).Padding(9.75).Border(1, p.Border).Radius(swCardRadius).AlignItems(ui.Center).
-								Justify(ui.SpaceBetween)
-							chatHoverBg(row, p)
-							row.Children(func() {
-								r := ui.RadioBase(c.Key("radio"), &sel, pr.key).Gap(9.75).AlignItems(ui.Center).Label(pr.name)
-								r.Children(func() {
-									g2RadioDot(c, p, preset == pr.key, r.FocusVisible())
-									desc := T("settings.chatUi.preset"+strings.ToUpper(pr.key[:1])+pr.key[1:]+"Desc", "")
-									chatRadioText(c, p, pr.name, desc)
-								})
-								if r.Changed() || r.Clicked() {
-									chatSetIn(s, "chat.soundEffects", chatSoundFields, "synthPreset", pr.key)
-								}
-								if chatPreviewButton(c.Key("preview"), p, T("settings.preview", "Preview"), textSm).Clicked() {
-									chatPlayDemo(pr.key, volume)
-								}
-							})
-						}
-					})
-					sDesc(c, p, T("settings.chatUi.presetHint", "", "preview", T("settings.preview", "Preview")), 0).Margin(6.5, 0, 0, 0)
-				})
-				ui.Column(c).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, 19.5, 0).Children(func() {
-						sLabel(c, p, T("settings.chatUi.volumeLabel", "Volume: {{volume}}%", "volume", int(math.Round(volume*100))))
-						if chatPreviewButton(c.Key("volume-preview"), p, T("settings.preview", "Preview"), textXs).Clicked() {
-							chatPlayDemo(preset, volume)
-						}
-					})
-					if v, ok := g2Slider(c.Key("volume"), p, volume, 0, 1, 0.05); ok {
-						chatSetIn(s, "chat.soundEffects", chatSoundFields, "volume", v)
-					}
-					sDesc(c, p, T("settings.chatUi.adjustSynthVolume", ""), 0).Margin(3.25, 0, 0, 0)
-				})
-			})
-		})
-	})
-}
-
-// chatPreviewButton is the outline sm Preview button: Play w-3 h-3,
-// the density's 6.5 gap, text-sm (or text-xs); size-sm's has-svg padding (8.45) beats
-// the px-3 / px-2 classes.
-func chatPreviewButton(c *ui.Context, p *theme.Palette, label string, size float32) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).
-		Label(label).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	outlineSurface(b, p)
-	var lh float32 = lhSm
-	if size == textXs {
-		lh = lhXs
+	if preset == "" {
+		preset = "classic"
 	}
-	return b.Children(func() {
-		ui.Icon(c, siChatPlay).Size(9.75, 9.75).TextColor(p.Foreground)
-		ui.Text(c, label).FontSize(size).FontWeight(500).LineHeight(lh).TextColor(p.Foreground).MaxLines(1)
+	sGroup(c, p, T("settings.soundEffects", "Sound Effects"), func() {
+		title := T("settings.chatUi.enableStreamingSoundEffects", "Enable streaming sound effects")
+		a2Mark(c, p, "settings-chat-sound-effects", sRowOf(c.Key("sound-enabled"), p, sRowSpec{
+			title: title, desc: T("settings.chatUi.streamingSoundEffectsDesc", ""), reset: s.resetFor("chat.soundEffects.enabled"),
+			control: func() {
+				if sSwitch(c, p, title, enabled) {
+					chatSetIn(s, "chat.soundEffects", chatSoundFields, "enabled", !enabled)
+				}
+			},
+			below: func() {
+				chatCredit(c, p, T("settings.soundEffectsCredit", "Inspired by <author>Ryo Lu</author>'s <project>ryOS</project>, thanks!"))
+			}}))
+		if !enabled {
+			return
+		}
+		var opts []selOpt
+		for _, pr := range chatSynthPresets {
+			opts = append(opts, selOpt{pr.key, pr.name})
+		}
+		preview := T("settings.preview", "Preview")
+		a2Mark(c, p, "settings-chat-sound-preset", sRowOf(c.Key("sound-preset"), p, sRowSpec{
+			title: T("settings.chatUi.soundPreset", "Sound Preset"),
+			desc:  T("settings.chatUi.preset"+strings.ToUpper(preset[:1])+preset[1:]+"Desc", ""),
+			reset: s.resetFor("chat.soundEffects.synthPreset"),
+			control: func() {
+				if chatGhostIcon(c.Key("preview"), p, siChatPlay, preview, 22.75, 11.375).Tooltip(preview).Clicked() {
+					chatPlayDemo(preset, volume)
+				}
+				if v, ok := s.rowSelect(c, p, "sound-preset", preset, opts); ok {
+					chatSetIn(s, "chat.soundEffects", chatSoundFields, "synthPreset", v)
+					chatPlayDemo(v, volume)
+				}
+			}}))
+		chatSliderRow(c, p, "settings-chat-sound-volume", T("settings.chatUi.volume", "Volume"), "",
+			fmt.Sprintf("%d%%", int(math.Round(volume*100))), volume, 0, 1, 0.05, s.resetFor("chat.soundEffects.volume"),
+			func(v float64) { chatSetIn(s, "chat.soundEffects", chatSoundFields, "volume", v) })
 	})
 }
 
@@ -494,71 +427,58 @@ func chatKeepSpaces(s string) string {
 	return t + strings.Repeat("\u00a0", len(s)-len(t))
 }
 
+// chatAutoCompact is the Context group's Auto Compact rows: the switch
+// and, while on, the threshold, the turns kept whole and the model that
+// summarizes.
 func (a *App) chatAutoCompact(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	enabled := s.on("chat.autoCompact.enabled")
-	a2Card("settings-chat-auto-compact", c, p, func() { // a2_anchor.go
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 13, 0).Children(func() {
-			ui.Icon(c, siChatSparkles).Size(16.25, 16.25).TextColor(p.Primary)
-			sH3(c, p, T("settings.chat.autoCompact.title", "Auto Compact"), 0)
+	chatSwitch(c, p, s, "settings-chat-auto-compact", "chat.autoCompact.enabled", T("settings.chat.autoCompact.enable", "Enable Auto Compact"),
+		T("settings.chatShort.autoCompact", "Summarize older turns as the context window fills"), false, func(v bool) {
+			chatSetIn(s, "chat.autoCompact", chatCompactFields, "enabled", v)
 		})
-		sStack(c, 19.5, func() {
-			if sCheckbox(c.Key("compact-enabled"), p, T("settings.chat.autoCompact.enable", ""), enabled, false) {
-				chatSetIn(s, "chat.autoCompact", chatCompactFields, "enabled", !enabled)
-			}
-			sHint(c, p, T("settings.chat.autoCompact.enableDesc", ""), 0)
-			if !enabled {
-				return
-			}
-			ui.Column(c).Gap(19.5).Margin(0, 0, 0, 22.75).Children(func() {
-				th := chatNum(s, "chat.autoCompact.threshold", 80)
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.chat.autoCompact.threshold", "")+": "+g2Num(th)+"%").Margin(0, 0, 6.5, 0)
-					if v, ok := g2Slider(c.Key("threshold"), p, th, 5, 95, 5); ok {
-						chatSetIn(s, "chat.autoCompact", chatCompactFields, "threshold", v)
-					}
-					ui.Row(c).Justify(ui.SpaceBetween).Margin(3.25, 0, 0, 0).Children(func() {
-						sDesc(c, p, T("settings.chat.autoCompact.thresholdEarly", ""), 0)
-						sDesc(c, p, T("settings.chat.autoCompact.thresholdLate", ""), 0)
-					})
-					sDesc(c, p, T("settings.chat.autoCompact.thresholdDesc", ""), 0).Margin(6.5, 0, 0, 0)
-				})
-				ui.Column(c).Children(func() {
-					sFieldLabel(c, p, T("settings.chat.autoCompact.keepRecentMessages", ""))
-					ui.Box(c).Width(104).Children(func() {
-						keep := int(chatNum(s, "chat.autoCompact.keepRecentMessages", 4))
-						if v, ok := g2NumberField(s, c, p, "keepRecent", keep, 2, 20); ok {
-							chatSetIn(s, "chat.autoCompact", chatCompactFields, "keepRecentMessages", float64(v))
-						}
-					})
-					sDesc(c, p, T("settings.chat.autoCompact.keepRecentMessagesDesc", ""), 0).Margin(3.25, 0, 0, 0)
-				})
-				ui.Column(c).Children(func() {
-					sFieldLabel(c, p, T("settings.chat.autoCompact.summaryModel", ""))
-					cur := s.str("chat.autoCompact.summaryModel")
-					if cur == "" {
-						cur = chatCompactDefault
-					}
-					opts := []selOpt{{chatCompactDefault, T("settings.chat.autoCompact.summaryModelDefault", "")}}
-					for _, m := range a.models {
-						label := m.Name
-						if label == "" {
-							label = m.ID
-						}
-						opts = append(opts, selOpt{m.Key(), label})
-					}
-					ui.Box(c).FillWidth().MaxWidth(364).Children(func() {
-						if v, ok := s.sSelect(c, p, "compact-model", cur, opts); ok {
-							if v == chatCompactDefault {
-								v = ""
-							}
-							chatSetIn(s, "chat.autoCompact", chatCompactFields, "summaryModel", v)
-						}
-					})
-					sDesc(c, p, T("settings.chat.autoCompact.summaryModelDesc", ""), 0).Margin(6.5, 0, 0, 0)
-				})
+	if !enabled {
+		return
+	}
+	th := chatNum(s, "chat.autoCompact.threshold", 80)
+	chatSliderRow(c, p, "settings-chat-compact-threshold", T("settings.chat.autoCompact.threshold", "Compaction Threshold"), "",
+		g2Num(th)+"%", th, 5, 95, 5, s.resetFor("chat.autoCompact.threshold"),
+		func(v float64) { chatSetIn(s, "chat.autoCompact", chatCompactFields, "threshold", v) })
+	a2Mark(c, p, "settings-chat-compact-keep", sRowOf(c.Key("compact-keep"), p, sRowSpec{
+		title: T("settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns"),
+		desc:  T("settings.chatShort.keepRecent", "Recent turns kept in full, 2–20"),
+		reset: s.resetFor("chat.autoCompact.keepRecentMessages"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				keep := int(chatNum(s, "chat.autoCompact.keepRecentMessages", 4))
+				if v, ok := g2NumberField(s, c, p, "keepRecent", keep, 2, 20); ok {
+					chatSetIn(s, "chat.autoCompact", chatCompactFields, "keepRecentMessages", float64(v))
+				}
 			})
-		})
-	})
+		}}))
+	cur := s.str("chat.autoCompact.summaryModel")
+	if cur == "" {
+		cur = chatCompactDefault
+	}
+	opts := []selOpt{{chatCompactDefault, T("settings.chat.autoCompact.summaryModelDefault", "Same as conversation model (recommended)")}}
+	for _, m := range a.models {
+		label := m.Name
+		if label == "" {
+			label = m.ID
+		}
+		opts = append(opts, selOpt{m.Key(), label})
+	}
+	a2Mark(c, p, "settings-chat-compact-model", sRowOf(c.Key("compact-model"), p, sRowSpec{
+		title: T("settings.chat.autoCompact.summaryModel", "Compaction model"), reset: s.resetFor("chat.autoCompact.summaryModel"),
+		control: func() {
+			ui.Column(c).Width(240).Children(func() {
+				if v, ok := s.sSelect(c, p, "compact-model", cur, opts); ok {
+					if v == chatCompactDefault {
+						v = ""
+					}
+					chatSetIn(s, "chat.autoCompact", chatCompactFields, "summaryModel", v)
+				}
+			})
+		}}))
 }

@@ -83,32 +83,28 @@ func (a *App) ux25SettleLoaded() {
 	time.AfterFunc(time.Hour, tick)
 }
 
-// ux25AutoSettleCard is the setting, in Settings → Chat.
-func (a *App) ux25AutoSettleCard(c *ui.Context, p *theme.Palette) {
+// ux25AutoSettleRow is the setting, a row of Settings → Chat's Context.
+func (a *App) ux25AutoSettleRow(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
-	a2Card("settings-chat-auto-settle", c, p, func() { // a2_anchor.go
-		ui.Row(c).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				sH3(c, p, T("settings.chat.autoSettle.title", "Mark inactive threads Done"), 3.25)
-				sDesc(c, p, T("settings.chat.autoSettle.description", "Inbox threads with no activity for a while move to Done."), 0)
-			})
-			cur := "0"
-			if v, ok := s.get(ux25SettlePath).(float64); ok && v > 0 {
-				cur = strconv.Itoa(int(v))
+	cur := "0"
+	if v, ok := s.get(ux25SettlePath).(float64); ok && v > 0 {
+		cur = strconv.Itoa(int(v))
+	}
+	opts := []selOpt{{"0", T("settings.chat.autoSettle.off", "Off")}}
+	for _, d := range []int{3, 7, 14, 30} {
+		opts = append(opts, selOpt{strconv.Itoa(d), fmt.Sprintf(T("settings.chat.autoSettle.days", "After %d days"), d)})
+	}
+	a2Mark(c, p, "settings-chat-auto-settle", sRowOf(c.Key("auto-settle"), p, sRowSpec{ // a2_anchor.go
+		title: T("settings.chat.autoSettle.title", "Mark inactive threads Done"),
+		desc:  T("settings.chat.autoSettle.description", "Inbox threads with no activity for a while move to Done."),
+		reset: s.resetFor(ux25SettlePath),
+		control: func() {
+			if v, ok := s.rowSelect(c, p, "auto-settle", cur, opts); ok && v != cur {
+				n, _ := strconv.Atoi(v)
+				s.set(ux25SettlePath, float64(n))
 			}
-			opts := []selOpt{{"0", T("settings.chat.autoSettle.off", "Off")}}
-			for _, d := range []int{3, 7, 14, 30} {
-				opts = append(opts, selOpt{strconv.Itoa(d), fmt.Sprintf(T("settings.chat.autoSettle.days", "After %d days"), d)})
-			}
-			ui.Box(c).Width(150).Shrink(0).Children(func() {
-				if v, ok := s.sSelect(c, p, "auto-settle", cur, opts); ok && v != cur {
-					n, _ := strconv.Atoi(v)
-					s.set(ux25SettlePath, float64(n))
-				}
-			})
-		})
-	})
+		}}))
 }
 
 // ---- ux45: per-thread opt-out ----
