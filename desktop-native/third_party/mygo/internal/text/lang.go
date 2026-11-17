@@ -28,6 +28,24 @@ func writesHan(lang string) bool {
 	return false
 }
 
+// hanLocale returns the locale Han characters without a language of
+// their own are drawn in: the first of the user's locales, in the order
+// they count, whose language writes Han, or "" when none does. Windows
+// keeps the regional formats apart from the display languages and the
+// languages the user added, so an English Windows with a Chinese
+// language pack, or a Chinese keyboard, has the formats of en-US and
+// would draw Chinese with the Japanese glyphs and fonts DirectWrite picks
+// for Han in a locale that does not write it (Chromium's
+// LayoutLocale::LocaleForHan reads the accept languages alike).
+func hanLocale(locales ...string) string {
+	for _, l := range locales {
+		if writesHan(l) {
+			return l
+		}
+	}
+	return ""
+}
+
 // isCJK reports whether r is a Han character, or a mark of punctuation
 // or a full-width form that the languages writing Han draw apart.
 func isCJK(r rune) bool {

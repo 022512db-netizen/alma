@@ -44,12 +44,14 @@ func newEngine() engine {
 }
 
 var (
-	dwriteDLL           = syscall.NewLazyDLL(systemDir() + `\dwrite.dll`)
-	procDWriteCreate    = dwriteDLL.NewProc("DWriteCreateFactory")
-	kernel32DLL         = syscall.NewLazyDLL(systemDir() + `\kernel32.dll`)
-	procUserLocaleName  = kernel32DLL.NewProc("GetUserDefaultLocaleName")
-	procSystemDirectory = syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
-	procSystemParams    = syscall.NewLazyDLL(systemDir() + `\user32.dll`).NewProc("SystemParametersInfoW")
+	dwriteDLL            = syscall.NewLazyDLL(systemDir() + `\dwrite.dll`)
+	procDWriteCreate     = dwriteDLL.NewProc("DWriteCreateFactory")
+	kernel32DLL          = syscall.NewLazyDLL(systemDir() + `\kernel32.dll`)
+	procUserLocaleName   = kernel32DLL.NewProc("GetUserDefaultLocaleName")
+	procSystemLocaleName = kernel32DLL.NewProc("GetSystemDefaultLocaleName")
+	procPreferredUILangs = kernel32DLL.NewProc("GetUserPreferredUILanguages")
+	procSystemDirectory  = syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
+	procSystemParams     = syscall.NewLazyDLL(systemDir() + `\user32.dll`).NewProc("SystemParametersInfoW")
 )
 
 func systemDir() string {
@@ -431,13 +433,89 @@ func newDWrite() (*dwrite, error) {
 	if hr := call(e.factory, factoryGetSystemFontCollection, uintptr(unsafe.Pointer(&e.system)), 0); failed(hr) {
 		return nil, fmt.Errorf("IDWriteFactory::GetSystemFontCollection failed (HRESULT %#08x)", uint32(hr))
 	}
-	buf := make([]uint16, 85)
-	if n, _, _ := procUserLocaleName.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
-		e.locale = buf[:n]
-	} else {
-		e.locale = utf16z("en-US")
-	}
+	e.locale = utf16z(userLocale())
 	return e, nil
+}
+
+// userLocale returns the locale text without a language is laid out in:
+// the user's regional formats (GetUserDefaultLocaleName), unless their
+// language does not write Han and another of the user's does, which Han
+// characters are then drawn in (hanLocale): the display languages
+// (GetUserPreferredUILanguages), the languages of Settings > Time &
+// language > Language & region, and the system's locale.
+func userLocale() string {
+	formats := localeName(procUserLocaleName)
+	if formats == "" {
+		formats = "en-US"
+	}
+	if writesHan(formats) {
+		return formats
+	}
+	locales := append(preferredUILanguages(), profileLanguages()...)
+	locales = append(locales, localeName(procSystemLocaleName))
+	if l := hanLocale(locales...); l != "" {
+		return l
+	}
+	return formats
+}
+
+// localeName calls GetUserDefaultLocaleName or GetSystemDefaultLocaleName.
+func localeName(proc *syscall.LazyProc) string {
+	buf := make([]uint16, 85) // LOCALE_NAME_MAX_LENGTH
+	if n, _, _ := proc.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
+		return syscall.UTF16ToString(buf)
+	}
+	return ""
+}
+
+// preferredUILanguages returns the user's display languages, in order.
+func preferredUILanguages() []string {
+	const muiLanguageName = 0x8
+	var count, size uint32
+	if ok, _, _ := procPreferredUILangs.Call(muiLanguageName, uintptr(unsafe.Pointer(&count)), 0, uintptr(unsafe.Pointer(&size))); ok == 0 || size == 0 {
+		return nil
+	}
+	buf := make([]uint16, size)
+	if ok, _, _ := procPreferredUILangs.Call(muiLanguageName, uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ok == 0 {
+		return nil
+	}
+	return multiSZ(buf)
+}
+
+// profileLanguages returns the languages the user added in Settings, with
+// or without their display language installed, in order (the Languages
+// value of HKCU\Control Panel\International\User Profile).
+func profileLanguages() []string {
+	var key syscall.Handle
+	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, &utf16z(`Control Panel\International\User Profile`)[0], 0, syscall.KEY_READ, &key) != nil {
+		return nil
+	}
+	defer syscall.RegCloseKey(key)
+	name := utf16z("Languages")
+	var typ, size uint32
+	if syscall.RegQueryValueEx(key, &name[0], nil, &typ, nil, &size) != nil || typ != syscall.REG_MULTI_SZ || size < 2 {
+		return nil
+	}
+	buf := make([]uint16, size/2)
+	if syscall.RegQueryValueEx(key, &name[0], nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
+		return nil
+	}
+	return multiSZ(buf)
+}
+
+// multiSZ splits a list of strings, each ending in a NUL.
+func multiSZ(buf []uint16) []string {
+	var out []string
+	start := 0
+	for i, c := range buf {
+		if c == 0 {
+			if i > start {
+				out = append(out, syscall.UTF16ToString(buf[start:i]))
+			}
+			start = i + 1
+		}
+	}
+	return out
 }
 
 // has reports whether a collection has a family.
@@ -502,8 +580,9 @@ func dwStyle(italic bool) uintptr {
 
 // localeName returns the locale name DirectWrite takes for a language, which
 // text formats shape with and the font fallback picks fonts by: the
-// language's tag, or for "" the user's locale of regional formats
-// (GetUserDefaultLocaleName), as text without a language had.
+// language's tag, or for "" the user's locale (userLocale), as text
+// without a language had, and Han characters in a language that does not
+// write them have.
 func (e *dwrite) localeName(lang string) []uint16 {
 	if lang == "" {
 		return e.locale
