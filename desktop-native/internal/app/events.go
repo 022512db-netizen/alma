@@ -570,8 +570,16 @@ func (a *App) deleteMessage(threadID, messageID string) {
 }
 
 func (a *App) newChat() {
+	scope := a.ux39Active() // ux39: the list's project is the new chat's
+	if a.sidebarMode == "project" {
+		// In project mode the open chat's project comes first: a new chat
+		// from inside a project's chat belongs to that project.
+		if proj := a.ux53OpenProject(); proj != "" {
+			scope = proj
+		}
+	}
 	a.navigate("")
-	if scope := a.ux39Active(); scope != "" { // ux39: the list's project is the new chat's
+	if scope != "" {
 		a.cmpWsPatch("", map[string]any{"workspaceId": scope})
 	}
 }
