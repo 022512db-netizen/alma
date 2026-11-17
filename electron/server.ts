@@ -16694,13 +16694,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId), ...web };
             },
             nativeToolAllowed: (kind, cfg) =>
-                kind === 'WebFetch' || kind === 'WebSearch'
-                    ? cfg.web !== undefined
-                    : cfg.root === undefined
-                      ? false
-                      : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
-                        ? cfg.bash !== undefined
-                        : kind !== 'Read' || !isHashlineEnabled(),
+                kind === 'TodoWrite'
+                    ? true
+                    : kind === 'WebFetch' || kind === 'WebSearch'
+                      ? cfg.web !== undefined
+                      : cfg.root === undefined
+                        ? false
+                        : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
+                          ? cfg.bash !== undefined
+                          : kind !== 'Read' || !isHashlineEnabled(),
             // go-bridge(turns): native_bash.go
             bashGate: (command, cwd, toolCallId) => bashApprovalGate(command, cwd, toolCallId),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),

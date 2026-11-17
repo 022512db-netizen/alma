@@ -29,6 +29,7 @@ const (
 	nvPlainBool // z.boolean()
 	nvURL       // z.string().url(): only URLs Go and WHATWG read alike
 	nvStrArray  // z.array(z.string())
+	nvObjArray  // z.array(z.object(item)).max(maxItems)
 )
 
 type nvField struct {
@@ -40,6 +41,8 @@ type nvField struct {
 	enum     []string
 	positive bool // .positive(); otherwise .nonnegative() for ints
 	max      float64
+	item     []nvField // nvObjArray's element schema
+	maxItems int       // nvObjArray's .max(n) (0: none)
 }
 
 func nvStr(name string) nvField { return nvField{name: name, kind: nvString} }
@@ -119,6 +122,13 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "max_results", kind: nvInt, positive: true, max: 10}, float64(5)),
 		nvDef(nvField{name: "include_markdown", kind: nvPlainBool}, false),
 	},
+	"TodoWrite": {
+		{name: "todos", kind: nvObjArray, maxItems: 50, item: []nvField{
+			{name: "content", kind: nvString, minLen: 1},
+			nvOpt(nvStr("activeForm")),
+			{name: "status", kind: nvString, enum: []string{"pending", "in_progress", "completed"}},
+		}},
+	},
 }
 
 // nativeValidate returns zod's parsed value for a native tool's input, or
@@ -128,6 +138,12 @@ func nativeValidate(kind string, v any) (*jsjson.Object, bool) {
 	if !known {
 		return nil, false
 	}
+	return nvObject(fields, v)
+}
+
+// nvObject is z.object(fields).parse(v): the keys in schema order, unknown
+// ones stripped.
+func nvObject(fields []nvField, v any) (*jsjson.Object, bool) {
 	in, isObj := v.(*jsjson.Object)
 	if !isObj || in == nil {
 		return nil, false
@@ -219,6 +235,20 @@ func (f nvField) check(x any) (any, bool) {
 				return nil, false
 			}
 			out[i] = s
+		}
+		return out, true
+	case nvObjArray:
+		a, ok := x.([]any)
+		if !ok || (f.maxItems != 0 && len(a) > f.maxItems) {
+			return nil, false
+		}
+		out := make([]any, len(a))
+		for i, e := range a {
+			o, ok := nvObject(f.item, e)
+			if !ok {
+				return nil, false
+			}
+			out[i] = o
 		}
 		return out, true
 	}

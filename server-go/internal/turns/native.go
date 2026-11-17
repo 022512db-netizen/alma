@@ -33,6 +33,15 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
+// nativeNeedsRoot: the kinds that work in the turn's local workspace.
+func nativeNeedsRoot(kind string) bool {
+	switch kind {
+	case "TodoWrite":
+		return false
+	}
+	return true
+}
+
 // errNativeFallback: the call goes to Node.
 var errNativeFallback = errors.New("native tool: fall back to Node")
 
@@ -46,7 +55,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return nil, false, nil
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
-	if webKind && nt.Web == nil || !webKind && !filepath.IsAbs(nt.Root) {
+	if webKind && nt.Web == nil || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
@@ -109,6 +118,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			}
 			run = func(context.Context) (any, error) { return nativeKillShell(in) }
 		}
+	case "TodoWrite":
+		tb, ok := t.r.Bridge.(TodosBridge)
+		if !ok {
+			return nil, false, nil
+		}
+		run = func(c context.Context) (any, error) { return t.nativeTodoWrite(c, tb, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

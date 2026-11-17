@@ -63,6 +63,9 @@
       "blocked_domains",
       "max_results",
       "include_markdown"
+    ],
+    "TodoWrite": [
+      "todos"
     ]
   },
   "cases": [
@@ -740,6 +743,768 @@
       "input": {
         "query": "abc",
         "include_markdown": "true"
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": []
+      },
+      "output": {
+        "todos": []
+      }
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "status": "pending",
+            "content": "a",
+            "x": 1,
+            "activeForm": "A"
+          }
+        ],
+        "extra": 2
+      },
+      "output": {
+        "todos": [
+          {
+            "content": "a",
+            "activeForm": "A",
+            "status": "pending"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "b",
+            "status": "in_progress"
+          },
+          {
+            "content": "c",
+            "status": "completed"
+          }
+        ]
+      },
+      "output": {
+        "todos": [
+          {
+            "content": "b",
+            "status": "in_progress"
+          },
+          {
+            "content": "c",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "",
+            "status": "pending"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "a",
+            "status": "done"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "a",
+            "status": "pending",
+            "activeForm": 3
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "a"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          }
+        ]
+      },
+      "output": {
+        "todos": [
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          },
+          {
+            "content": "x",
+            "status": "pending"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": "a"
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {},
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          null
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "TodoWrite",
+      "input": {
+        "todos": [
+          [
+            "a"
+          ]
+        ]
       },
       "output": null
     }

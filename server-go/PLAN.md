@@ -10270,3 +10270,20 @@ TS server fixes that landed on main while the port was under way, now in Go:
   (retry-after, *-ratelimit-reset) survives a Go turn.
 - cron: GET /api/cron/jobs carries `nextRunAt` (cron pattern + timezone,
   a future one-shot, an interval's live phase; null otherwise).
+
+## Built-in tools run by the Go turn (2026-11-17)
+
+Toward "the whole server in Go": the built-in tools move into the Go turn
+one by one, each tagged on the Node side (`tagNativeTool`) and run by
+`execNative` (internal/turns/native.go), with anything Go cannot reproduce
+handed back to /turn/tool.
+
+- Read, Write, Edit, Grep, Glob, Bash, BashOutput, KillShell (local
+  workspace); WebFetch, WebSearch (headless).
+- TodoWrite (native_todowrite.go): Go validates the input
+  (native_validate's nvObjArray), builds the stored list and the output
+  ({count, todos, savedAt}), and stores it through /__alma_go/todos "set",
+  which keeps Node's per-thread map and the todo_update broadcast while
+  Node code still reads them. Needs no workspace.
+- Next: Skill, ToolSearch, the thread/settings/memory tools, then
+  turn/prepare, finish and compact.
