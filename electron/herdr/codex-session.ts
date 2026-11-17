@@ -34,6 +34,8 @@ interface Pane {
     cwd?: string | null;
     agent?: string | null;
     agent_session?: { agent?: string; value?: string } | null;
+    /** What herdr says the agent is doing ('working', 'idle', …), when it says. */
+    agent_status?: string | null;
 }
 
 /** A running Codex inside a herdr pane. */
@@ -81,6 +83,8 @@ const PROCESS_SLACK_MS = 1_000;
 const PROCESS_TTL_MS = 5_000;
 /** How long one walk of every day folder is reused. */
 const WRITTEN_TTL_MS = 30_000;
+/** How much later than the pane's thread another must have been written for the pane to have moved to it. */
+const FOLLOW_MS = 2_000;
 
 /**
  * Where the finder reads Codex's rollouts: this computer's disk, or what a
@@ -121,8 +125,10 @@ export class CodexSessionFinder {
     /** Each rollout's first line, or for one not yet readable, the size it had then. */
     private metas = new Map<string, Rollout | number>();
     private reported = new Set<string>();
-    /** "pane thread" pairs already reported as a pane's new thread. */
-    private renamed = new Set<string>();
+    /** The thread last reported as each named pane's new one. */
+    private renamed = new Map<string, string>();
+    /** When each named Codex pane was first seen: a thread written since may be one it moved to. */
+    private watching = new Map<string, number>();
     private procs: { at: number; list: CodexProcess[] } | null = null;
     private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
     private registry: { at: number; list: CodexThread[] | null } | null = null;
@@ -290,25 +296,88 @@ export class CodexSessionFinder {
      */
     private switched(panes: Pane[], mayRename: (paneId: string) => boolean, t: number): { paneId: string; sessionId: string }[] {
         const named = panes.filter(p => p.agent === 'codex' && !!p.agent_session?.value && mayRename(p.pane_id));
+        const ids = new Set(named.map(p => p.pane_id));
+        for (const id of this.watching.keys()) if (!ids.has(id)) this.watching.delete(id);
+        for (const id of this.renamed.keys()) if (!ids.has(id)) this.renamed.delete(id);
         if (named.length === 0) return [];
-        const own = this.processesOf(new Set(named.map(p => p.pane_id)), t);
+        for (const p of named) if (!this.watching.has(p.pane_id)) this.watching.set(p.pane_id, t);
+        const own = this.processesOf(ids, t);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
-            const open = proc?.rollout ? this.meta(proc.rollout) : proc ? this.newestAfter(p, proc, panes, claimed, registry) : null;
-            if (!proc || !open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
+            const open = proc?.rollout
+                ? this.meta(proc.rollout)
+                : ((proc ? this.newestAfter(p, proc, panes, claimed, registry) : null) ?? this.lastWritten(p, proc, panes, claimed, registry, t));
+            if (!open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
             // A leftover the registry never knew, older than the process, is not where it is now.
-            if (registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
-            const key = `${p.pane_id} ${open.id}`;
-            if (this.renamed.has(key)) continue;
-            this.renamed.add(key);
+            if (proc && registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
+            if (this.renamed.get(p.pane_id) === open.id) continue;
+            this.renamed.set(p.pane_id, open.id);
             claimed.add(open.id);
             out.push({ paneId: p.pane_id, sessionId: open.id });
         }
         return out;
+    }
+
+    /**
+     * The thread a named pane is writing now, when it is not the one it is
+     * named for. With Codex 0.165+ the pane's process has no rollout open,
+     * and on Windows no process is known at all, so a pane that moved to an
+     * older thread with /resume, or was named wrong to begin with, kept the
+     * old name for good: its chat showed another conversation than its screen
+     * (alma-releases#286). A TUI thread in the pane's folder written since the
+     * pane's process started (or since it was first seen), well after the
+     * thread it is named for was last written, while the pane is working, is
+     * where it went. A folder-mate that may have gone there instead (its own
+     * thread quiet as well) leaves it to the one of them that is working.
+     */
+    private lastWritten(
+        p: Pane,
+        proc: CodexProcess | undefined,
+        panes: Pane[],
+        claimed: Set<string>,
+        registry: CodexThread[] | null,
+        t: number
+    ): Rollout | null {
+        if (!p.cwd) return null;
+        // Only a pane at work writes; one known to be idle stays where it is.
+        if (p.agent_status != null && p.agent_status !== 'working') return null;
+        const since = (proc?.started ?? this.watching.get(p.pane_id) ?? t) - PROCESS_SLACK_MS;
+        const list = this.written(since, t);
+        const known = registry && new Map(registry.map(r => [r.id, r] as const));
+        // The walk of every day folder is reused for a while, so a thread
+        // begun since then is missing from it: it was written when it began.
+        let begun: Rollout[] | undefined;
+        const writtenAt = (id: string | undefined) =>
+            id
+                ? (list.find(r => r.id === id)?.written ?? known?.get(id)?.updated ?? (begun ??= this.recentAll(since)).find(r => r.id === id)?.started ?? 0)
+                : 0;
+        const current = p.agent_session?.value;
+        const last = writtenAt(current);
+        const r = list
+            .filter(
+                r =>
+                    r.tui &&
+                    r.cwd === p.cwd &&
+                    r.id !== current &&
+                    !claimed.has(r.id) &&
+                    !known?.get(r.id)?.archived &&
+                    !known?.get(r.id)?.side &&
+                    (r.written ?? 0) > last + FOLLOW_MS
+            )
+            .sort((a, b) => (b.written ?? 0) - (a.written ?? 0))[0];
+        if (!r) return null;
+        const at = r.written ?? 0;
+        // Folder-mates whose own thread went quiet while this one was written: any of them may be its writer.
+        const could = panes.filter(
+            o => o.pane_id !== p.pane_id && o.agent === 'codex' && o.cwd === p.cwd && writtenAt(o.agent_session?.value ?? undefined) + FOLLOW_MS < at
+        );
+        if (could.length === 0) return r;
+        if (p.agent_status !== 'working') return null;
+        return could.some(o => o.agent_status == null || o.agent_status === 'working') ? null : r;
     }
 
     /**

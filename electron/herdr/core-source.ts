@@ -864,6 +864,7 @@ export class HerdrCoreSource {
                 cwd: t.foreground?.cwd || t.cwd || null,
                 agent,
                 agent_session: unchecked ? null : this.sessionOf(t, agent),
+                agent_status: t.status?.state ?? null,
             };
         };
         // Each machine's terminals are matched with its own processes and

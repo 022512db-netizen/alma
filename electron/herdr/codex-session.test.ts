@@ -389,6 +389,62 @@ describe('CodexSessionFinder', () => {
         expect(fresh.find([codex('t1', '/p', 'first'), codex('t2', '/p', 'x')])).toEqual([]);
     });
 
+    it('follows a pane to an older thread it resumed when no process is known, as on Windows (alma-releases#286)', () => {
+        const dir = home();
+        const named = rollout(dir, 'named', '/p', NOW - 3_600_000);
+        const resumed = rollout(dir, 'resumed', '/p', NOW - 7_200_000);
+        rollout(dir, 'other-folder', '/q', NOW - 7_000_000);
+        fs.utimesSync(named, new Date(NOW - 600_000), new Date(NOW - 600_000));
+        let t = NOW;
+        const finder = new CodexSessionFinder(
+            dir,
+            () => t,
+            () => [],
+            () => null
+        );
+        const pane = (session: string, status: string) => ({ ...codex('t1', '/p', session), agent_status: status });
+        expect(finder.find([pane('named', 'working')])).toEqual([]);
+        // /resume in the TUI, then a turn: the old thread is written, the named one is not.
+        t = NOW + 60_000;
+        fs.utimesSync(resumed, new Date(t - 5_000), new Date(t - 5_000));
+        // An idle pane is not the one writing it.
+        expect(finder.find([pane('named', 'idle')])).toEqual([]);
+        expect(finder.find([pane('named', 'working')])).toEqual([{ paneId: 't1', sessionId: 'resumed' }]);
+        expect(finder.find([pane('resumed', 'working')])).toEqual([]);
+        // And back again.
+        t = NOW + 120_000;
+        fs.utimesSync(named, new Date(t - 5_000), new Date(t - 5_000));
+        expect(finder.find([pane('resumed', 'working')])).toEqual([{ paneId: 't1', sessionId: 'named' }]);
+    });
+
+    it('follows the working pane of two in one folder to the thread it resumed (Codex 0.165+, alma-releases#286)', () => {
+        const dir = home();
+        const a = rollout(dir, 'a-thread', '/p', NOW - 3_600_000);
+        const b = rollout(dir, 'b-thread', '/p', NOW - 3_000_000);
+        const old = rollout(dir, 'old', '/p', NOW - 86_400_000 / 2);
+        fs.utimesSync(a, new Date(NOW - 600_000), new Date(NOW - 600_000));
+        fs.utimesSync(b, new Date(NOW - 500_000), new Date(NOW - 500_000));
+        fs.utimesSync(old, new Date(NOW - 2_000), new Date(NOW - 2_000));
+        const procs = () => [
+            { paneId: 't1', started: NOW - 3_700_000 },
+            { paneId: 't2', started: NOW - 3_100_000 },
+        ];
+        const finder = () =>
+            new CodexSessionFinder(
+                dir,
+                () => NOW,
+                procs,
+                () => null
+            );
+        const pane = (id: string, session: string, status: string) => ({ ...codex(id, '/p', session), agent_status: status });
+        expect(finder().find([pane('t1', 'a-thread', 'working'), pane('t2', 'b-thread', 'idle')])).toEqual([{ paneId: 't1', sessionId: 'old' }]);
+        // Both at work: either may be writing it.
+        expect(finder().find([pane('t1', 'a-thread', 'working'), pane('t2', 'b-thread', 'working')])).toEqual([]);
+        // The folder-mate still writing its own thread is not the one that moved.
+        fs.utimesSync(b, new Date(NOW - 1_000), new Date(NOW - 1_000));
+        expect(finder().find([pane('t1', 'a-thread', 'working'), pane('t2', 'b-thread', 'working')])).toEqual([{ paneId: 't1', sessionId: 'old' }]);
+    });
+
     it('names each pane its own thread when Codex runs them all in its app-server daemon (Codex 0.165+)', () => {
         // The first TUI starts the daemon, which keeps that pane's environment
         // and holds every TUI's rollout open; the TUIs hold none.
