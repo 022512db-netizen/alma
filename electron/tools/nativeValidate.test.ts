@@ -4,14 +4,15 @@ import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', async () => await import('../headless/electron-shim'));
 
+import { attemptCompletionTool } from './attemptCompletion';
 import { bashTool } from './bash';
 import { bashOutputTool } from './bashOutput';
 import { editTool } from './edit';
+import { barChartTool, pieChartTool, widgetReadmeTool, widgetRendererTool } from './generativeUI';
 import { globTool } from './glob';
 import { grepTool } from './grep';
 import { killShellTool } from './killShell';
 import { readTool } from './read';
-import { todoWriteTool } from './todoWrite';
 import { webFetchTool } from './webFetch';
 import { webSearchTool } from './webSearch';
 import { writeTool } from './write';
@@ -35,7 +36,11 @@ const tools = {
     KillShell: killShellTool,
     WebFetch: webFetchTool,
     WebSearch: webSearchTool,
-    TodoWrite: todoWriteTool,
+    AttemptCompletion: attemptCompletionTool,
+    widgetReadme: widgetReadmeTool,
+    widgetRenderer: widgetRendererTool,
+    pieChart: pieChartTool,
+    barChart: barChartTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

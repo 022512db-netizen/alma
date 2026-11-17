@@ -16694,7 +16694,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId), ...web };
             },
             nativeToolAllowed: (kind, cfg) =>
-                kind === 'TodoWrite'
+                kind === 'AttemptCompletion' || kind === 'widgetReadme' || kind === 'widgetRenderer' || kind === 'pieChart' || kind === 'barChart'
                     ? true
                     : kind === 'WebFetch' || kind === 'WebSearch'
                       ? cfg.web !== undefined

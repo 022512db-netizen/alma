@@ -64,8 +64,27 @@
       "max_results",
       "include_markdown"
     ],
-    "TodoWrite": [
-      "todos"
+    "AttemptCompletion": [
+      "result",
+      "command"
+    ],
+    "widgetReadme": [
+      "modules"
+    ],
+    "widgetRenderer": [
+      "title",
+      "description",
+      "html"
+    ],
+    "pieChart": [
+      "title",
+      "description",
+      "data"
+    ],
+    "barChart": [
+      "title",
+      "description",
+      "data"
     ]
   },
   "cases": [
@@ -747,764 +766,263 @@
       "output": null
     },
     {
-      "tool": "TodoWrite",
+      "tool": "AttemptCompletion",
       "input": {
-        "todos": []
+        "command": "ls",
+        "result": "ok",
+        "x": 1
       },
       "output": {
-        "todos": []
+        "result": "ok",
+        "command": "ls"
       }
     },
     {
-      "tool": "TodoWrite",
+      "tool": "AttemptCompletion",
       "input": {
-        "todos": [
-          {
-            "status": "pending",
-            "content": "a",
-            "x": 1,
-            "activeForm": "A"
-          }
-        ],
-        "extra": 2
+        "result": ""
       },
       "output": {
-        "todos": [
-          {
-            "content": "a",
-            "activeForm": "A",
-            "status": "pending"
-          }
-        ]
+        "result": ""
       }
     },
     {
-      "tool": "TodoWrite",
+      "tool": "AttemptCompletion",
       "input": {
-        "todos": [
-          {
-            "content": "b",
-            "status": "in_progress"
-          },
-          {
-            "content": "c",
-            "status": "completed"
-          }
+        "result": 1
+      },
+      "output": null
+    },
+    {
+      "tool": "AttemptCompletion",
+      "input": {
+        "result": "a",
+        "command": null
+      },
+      "output": null
+    },
+    {
+      "tool": "widgetReadme",
+      "input": {
+        "modules": [
+          "chart",
+          "art"
         ]
       },
       "output": {
-        "todos": [
-          {
-            "content": "b",
-            "status": "in_progress"
-          },
-          {
-            "content": "c",
-            "status": "completed"
-          }
+        "modules": [
+          "chart",
+          "art"
         ]
       }
     },
     {
-      "tool": "TodoWrite",
+      "tool": "widgetReadme",
       "input": {
-        "todos": [
-          {
-            "content": "",
-            "status": "pending"
-          }
-        ]
-      },
-      "output": null
-    },
-    {
-      "tool": "TodoWrite",
-      "input": {
-        "todos": [
-          {
-            "content": "a",
-            "status": "done"
-          }
-        ]
-      },
-      "output": null
-    },
-    {
-      "tool": "TodoWrite",
-      "input": {
-        "todos": [
-          {
-            "content": "a",
-            "status": "pending",
-            "activeForm": 3
-          }
-        ]
-      },
-      "output": null
-    },
-    {
-      "tool": "TodoWrite",
-      "input": {
-        "todos": [
-          {
-            "content": "a"
-          }
-        ]
-      },
-      "output": null
-    },
-    {
-      "tool": "TodoWrite",
-      "input": {
-        "todos": [
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          }
-        ]
-      },
-      "output": null
-    },
-    {
-      "tool": "TodoWrite",
-      "input": {
-        "todos": [
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          }
-        ]
+        "modules": []
       },
       "output": {
-        "todos": [
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          },
-          {
-            "content": "x",
-            "status": "pending"
-          }
-        ]
+        "modules": []
       }
     },
     {
-      "tool": "TodoWrite",
+      "tool": "widgetReadme",
       "input": {
-        "todos": "a"
+        "modules": [
+          "nope"
+        ]
       },
       "output": null
     },
     {
-      "tool": "TodoWrite",
+      "tool": "widgetReadme",
+      "input": {
+        "modules": "chart"
+      },
+      "output": null
+    },
+    {
+      "tool": "widgetReadme",
       "input": {},
       "output": null
     },
     {
-      "tool": "TodoWrite",
+      "tool": "widgetRenderer",
       "input": {
-        "todos": [
+        "html": "<b>",
+        "title": "t",
+        "description": "d",
+        "z": 0
+      },
+      "output": {
+        "title": "t",
+        "description": "d",
+        "html": "<b>"
+      }
+    },
+    {
+      "tool": "widgetRenderer",
+      "input": {
+        "title": "t",
+        "description": "d"
+      },
+      "output": null
+    },
+    {
+      "tool": "pieChart",
+      "input": {
+        "data": [
+          {
+            "value": 1.5,
+            "label": "a",
+            "q": 1
+          },
+          {
+            "label": "b",
+            "value": -2
+          }
+        ],
+        "title": "t",
+        "description": "d"
+      },
+      "output": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a",
+            "value": 1.5
+          },
+          {
+            "label": "b",
+            "value": -2
+          }
+        ]
+      }
+    },
+    {
+      "tool": "pieChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a",
+            "value": "1"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "pieChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "pieChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
           null
         ]
       },
       "output": null
     },
     {
-      "tool": "TodoWrite",
+      "tool": "pieChart",
       "input": {
-        "todos": [
-          [
-            "a"
-          ]
+        "title": "t",
+        "description": "d",
+        "data": {}
+      },
+      "output": null
+    },
+    {
+      "tool": "barChart",
+      "input": {
+        "data": [
+          {
+            "value": 1.5,
+            "label": "a",
+            "q": 1
+          },
+          {
+            "label": "b",
+            "value": -2
+          }
+        ],
+        "title": "t",
+        "description": "d"
+      },
+      "output": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a",
+            "value": 1.5
+          },
+          {
+            "label": "b",
+            "value": -2
+          }
         ]
+      }
+    },
+    {
+      "tool": "barChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a",
+            "value": "1"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "barChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          {
+            "label": "a"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "barChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": [
+          null
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "barChart",
+      "input": {
+        "title": "t",
+        "description": "d",
+        "data": {}
       },
       "output": null
     }

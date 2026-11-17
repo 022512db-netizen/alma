@@ -14,6 +14,7 @@ package turns
 
 import (
 	"math"
+	"slices"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
@@ -30,6 +31,7 @@ const (
 	nvURL       // z.string().url(): only URLs Go and WHATWG read alike
 	nvStrArray  // z.array(z.string())
 	nvObjArray  // z.array(z.object(item)).max(maxItems)
+	nvNumber    // z.number()
 )
 
 type nvField struct {
@@ -54,9 +56,9 @@ func nvDef(f nvField, d any) nvField {
 }
 
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
-// glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts and webSearch.ts's
-// input schemas, keys in
-// their order.
+// glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
+// attemptCompletion.ts and generativeUI.ts's input schemas, keys in their
+// order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -122,12 +124,27 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "max_results", kind: nvInt, positive: true, max: 10}, float64(5)),
 		nvDef(nvField{name: "include_markdown", kind: nvPlainBool}, false),
 	},
-	"TodoWrite": {
-		{name: "todos", kind: nvObjArray, maxItems: 50, item: []nvField{
-			{name: "content", kind: nvString, minLen: 1},
-			nvOpt(nvStr("activeForm")),
-			{name: "status", kind: nvString, enum: []string{"pending", "in_progress", "completed"}},
-		}},
+	"AttemptCompletion": {
+		nvStr("result"),
+		nvOpt(nvStr("command")),
+	},
+	"widgetReadme": {
+		{name: "modules", kind: nvStrArray, enum: genUIModuleNames()},
+	},
+	"widgetRenderer": {
+		nvStr("title"),
+		nvStr("description"),
+		nvStr("html"),
+	},
+	"pieChart": []nvField{
+		nvStr("title"),
+		nvStr("description"),
+		{name: "data", kind: nvObjArray, item: []nvField{nvStr("label"), {name: "value", kind: nvNumber}}},
+	},
+	"barChart": []nvField{
+		nvStr("title"),
+		nvStr("description"),
+		{name: "data", kind: nvObjArray, item: []nvField{nvStr("label"), {name: "value", kind: nvNumber}}},
 	},
 }
 
@@ -223,6 +240,15 @@ func (f nvField) check(x any) (any, bool) {
 			return nil, false
 		}
 		return s, true
+	case nvNumber:
+		n, ok := x.(float64)
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, false
+		}
+		if n == 0 {
+			n = 0 // -0 → 0, as JSON round trips it
+		}
+		return n, true
 	case nvStrArray:
 		a, ok := x.([]any)
 		if !ok {
@@ -231,7 +257,7 @@ func (f nvField) check(x any) (any, bool) {
 		out := make([]any, len(a))
 		for i, e := range a {
 			s, ok := e.(string)
-			if !ok {
+			if !ok || (f.enum != nil && !slices.Contains(f.enum, s)) {
 				return nil, false
 			}
 			out[i] = s

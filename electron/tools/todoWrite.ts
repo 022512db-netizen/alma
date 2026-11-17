@@ -1,7 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { writeTodos, getTodos, getTodosForThread, getCurrentThreadId } from './todoState';
-import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
 
 const todoSchema = z.object({
@@ -218,7 +217,6 @@ When in doubt, use this tool. Being proactive with task management demonstrates 
         };
     },
 });
-tagNativeTool(todoWriteTool, 'TodoWrite'); // go-bridge(turns): native_todowrite.go
 
 // Helper to get todos with proper thread isolation
 export const getTodosSnapshot = () => {

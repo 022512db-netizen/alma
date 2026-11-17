@@ -10280,10 +10280,12 @@ handed back to /turn/tool.
 
 - Read, Write, Edit, Grep, Glob, Bash, BashOutput, KillShell (local
   workspace); WebFetch, WebSearch (headless).
-- TodoWrite (native_todowrite.go): Go validates the input
-  (native_validate's nvObjArray), builds the stored list and the output
-  ({count, todos, savedAt}), and stores it through /__alma_go/todos "set",
-  which keeps Node's per-thread map and the todo_update broadcast while
-  Node code still reads them. Needs no workspace.
+- AttemptCompletion, widgetReadme, widgetRenderer, pieChart, barChart
+  (genui.go): no side effects; widgetReadme's guidelines are a copy in
+  genui_guidelines.json, pinned by generativeUIGuidelines.go.test.ts.
+- TodoWrite went native in 0.4.733 and came back out: todoWrite.ts is not
+  in builtInTools (nothing registers it). Check a tool is registered
+  before porting it; readThread, searchThread and readSettings are not
+  either.
 - Next: Skill, ToolSearch, the thread/settings/memory tools, then
   turn/prepare, finish and compact.

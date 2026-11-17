@@ -13,6 +13,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { getGuidelines, AVAILABLE_MODULES } from './generativeUIGuidelines';
+import { tagNativeTool } from './nativeTool';
 
 // ─── widgetReadme ─────────────────────────────────────────────────────
 const widgetReadmeInputSchema = z.object({
@@ -129,3 +130,9 @@ export const barChartTool = tool({
         return { rendered: true };
     },
 });
+
+// go-bridge(turns): the Go turn runs these itself (server-go/internal/turns/genui.go).
+tagNativeTool(widgetReadmeTool, 'widgetReadme');
+tagNativeTool(widgetRendererTool, 'widgetRenderer');
+tagNativeTool(pieChartTool, 'pieChart');
+tagNativeTool(barChartTool, 'barChart');

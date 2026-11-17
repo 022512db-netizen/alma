@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { tagNativeTool } from './nativeTool';
 
 /**
  * AttemptCompletion tool - helps prevent Gemini models from stopping prematurely.
@@ -43,3 +44,4 @@ export const attemptCompletionTool = tool({
         };
     },
 });
+tagNativeTool(attemptCompletionTool, 'AttemptCompletion'); // go-bridge(turns): genui.go

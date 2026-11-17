@@ -8,7 +8,22 @@ export const NATIVE_TOOL = Symbol.for('alma.nativeTool');
 
 export function tagNativeTool<T extends object>(
     tool: T,
-    kind: 'Read' | 'Write' | 'Edit' | 'Grep' | 'Glob' | 'Bash' | 'BashOutput' | 'KillShell' | 'WebFetch' | 'WebSearch' | 'TodoWrite'
+    kind:
+        | 'Read'
+        | 'Write'
+        | 'Edit'
+        | 'Grep'
+        | 'Glob'
+        | 'Bash'
+        | 'BashOutput'
+        | 'KillShell'
+        | 'WebFetch'
+        | 'WebSearch'
+        | 'AttemptCompletion'
+        | 'widgetReadme'
+        | 'widgetRenderer'
+        | 'pieChart'
+        | 'barChart'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;

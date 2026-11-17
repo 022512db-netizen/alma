@@ -36,7 +36,7 @@ import (
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
-	case "TodoWrite":
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme":
 		return false
 	}
 	return true
@@ -118,12 +118,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			}
 			run = func(context.Context) (any, error) { return nativeKillShell(in) }
 		}
-	case "TodoWrite":
-		tb, ok := t.r.Bridge.(TodosBridge)
-		if !ok {
-			return nil, false, nil
-		}
-		run = func(c context.Context) (any, error) { return t.nativeTodoWrite(c, tb, in) }
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme":
+		run = func(c context.Context) (any, error) { return genUIRun(kind, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

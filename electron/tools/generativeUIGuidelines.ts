@@ -2,7 +2,7 @@
 // Based on claude.ai's visual creation guidelines, modified for Alma's
 // CSS variable system, pre-styled elements, and iframe hosting model.
 
-const CORE = `# Widget renderer — Visual Creation Suite
+export const CORE = `# Widget renderer — Visual Creation Suite
 
 ## Modules
 Call read_me again with the modules parameter to load detailed guidance:
@@ -859,7 +859,9 @@ Use \`widgetRenderer\`. Wrap the entire thing in a single raised card (use the \
 </div>
 \`\`\``;
 
-const MODULE_SECTIONS: Record<string, string[]> = {
+// Exported for generativeUIGuidelines.go.test.ts, which pins the Go copy
+// (server-go/internal/turns/genui_guidelines.json).
+export const MODULE_SECTIONS: Record<string, string[]> = {
     art: [SVG_SETUP, ART_AND_ILLUSTRATION],
     mockup: [UI_COMPONENTS, COLOR_PALETTE],
     interactive: [UI_COMPONENTS, COLOR_PALETTE],
