@@ -13,6 +13,8 @@ import (
 
 const rgTlPreviewCap = 2000 // PREVIEW_INPUT_CAP
 
+var rgTlQuoteTag = regexp.MustCompile(`</?quote\b[^>]*>`)
+
 var rgTlPreviewSteps = []struct {
 	re  *regexp.Regexp
 	rep string
@@ -31,6 +33,19 @@ var rgTlPreviewSteps = []struct {
 // rgTlPreview is toPreview, then capped at max bytes on a rune boundary
 // (the card clamps to 2–3 lines anyway).
 func rgTlPreview(s string, max int) string {
+	// What the bubble hides the card hides (after T3Code #38250): a
+	// reminder or a picked element is markup there, not the turn's words;
+	// a quote's passage stays, as its words. Cut wider first so a block
+	// the cap would split still closes.
+	if len(s) > 4*rgTlPreviewCap {
+		s = rgTlCut(s, 4*rgTlPreviewCap)
+	}
+	if strings.IndexByte(s, '<') >= 0 {
+		for _, re := range []*regexp.Regexp{n3aReAppshot, n3aRePicked, n3aReReminder, n3aReThink} {
+			s = re.ReplaceAllString(s, " ")
+		}
+		s = rgTlQuoteTag.ReplaceAllString(s, " ")
+	}
 	if len(s) > rgTlPreviewCap {
 		s = rgTlCut(s, rgTlPreviewCap)
 	}
