@@ -180,3 +180,22 @@ func TestResolveSpawnableWindows(t *testing.T) {
 		t.Fatal("npx")
 	}
 }
+
+// Codex's npx fallback runs the maintained adapter at its latest release:
+// a bare spec kept running the deprecated @zed-industries/codex-acp 0.16.0
+// out of a stale npx cache, which exits on reasoning effort "max".
+func TestResolveAcpLaunchCodexNpxLatest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX PATH shapes")
+	}
+	h := fakeHost(t, map[string]string{"PATH": t.TempDir()})
+	ClearAcpProbeCaches()
+	t.Cleanup(ClearAcpProbeCaches)
+	want := ResolvedAcpLaunch{SpawnableCommand{"npx", []string{"-y", "@agentclientprotocol/codex-acp@latest"}}, "npx", "npx:@agentclientprotocol/codex-acp"}
+	if got := h.ResolveAcpLaunch("codex-acp", nil); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	if hint := BuiltinAcpAgents["codex-acp"].InstallHint; hint != "npm install -g @agentclientprotocol/codex-acp" {
+		t.Fatal(hint)
+	}
+}

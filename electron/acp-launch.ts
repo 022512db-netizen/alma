@@ -24,7 +24,7 @@
  *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
  */
 
-import { closeSync, existsSync, openSync, readSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
@@ -146,6 +146,12 @@ export type AcpLauncher = 'local' | 'npx';
 export interface AcpAgentSetting {
     /** npm package that provides the ACP agent (used for the `npx -y` fallback). */
     packageName: string;
+    /**
+     * Version or dist-tag the `npx -y` fallback asks for. `latest` makes npx
+     * check the registry on each launch; without one, npx keeps running
+     * whatever version its cache got first, however old.
+     */
+    npxVersion?: string;
     /** Executable name placed on PATH by a global install. */
     binName: string;
     /** Args appended after the package spec to run the agent in ACP mode. */
@@ -153,6 +159,11 @@ export interface AcpAgentSetting {
     /** Human-facing install command shown when the agent can't be launched. */
     installHint: string;
 }
+
+/** The maintained Codex ACP adapter. */
+export const CODEX_ACP_PACKAGE = '@agentclientprotocol/codex-acp';
+/** Zed's deprecated one, still what older global installs and npx caches run. */
+export const LEGACY_CODEX_ACP_PACKAGE = '@zed-industries/codex-acp';
 
 /**
  * Built-in ACP agents Alma ships UI for. `acpCommand` (the map key) is the value
@@ -171,11 +182,17 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         defaultArgs: [],
         installHint: 'npm install -g acp-extension-claude',
     },
+    // Zed's @zed-industries/codex-acp is deprecated, its last release (0.16.0)
+    // too old for current Codex config: `model_reasoning_effort = "max"` made it
+    // exit on start. The adapter moved to @agentclientprotocol/codex-acp, which
+    // installs the same `codex-acp` bin. Its auth method ids differ
+    // (codexAcpAuthMethodId).
     'codex-acp': {
-        packageName: '@zed-industries/codex-acp',
+        packageName: CODEX_ACP_PACKAGE,
+        npxVersion: 'latest',
         binName: 'codex-acp',
         defaultArgs: [],
-        installHint: 'npm install -g @zed-industries/codex-acp',
+        installHint: `npm install -g ${CODEX_ACP_PACKAGE}`,
     },
     gemini: {
         packageName: '@google/gemini-cli',
@@ -363,7 +380,8 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
 
     // 3. Known agent, not installed — fetch on demand via npx.
     if (agent) {
-        const npxArgs = ['-y', agent.packageName, ...finalArgs];
+        const spec = agent.npxVersion ? `${agent.packageName}@${agent.npxVersion}` : agent.packageName;
+        const npxArgs = ['-y', spec, ...finalArgs];
         return { ...resolveSpawnableCommand('npx', npxArgs), launcher: 'npx', source: `npx:${agent.packageName}` };
     }
 
@@ -475,4 +493,73 @@ export function purgeAcpNpxCache(): void {
     } catch {
         // best-effort
     }
+}
+
+/**
+ * Which Codex ACP adapter a resolved launch runs: `current` for
+ * @agentclientprotocol/codex-acp, `legacy` for Zed's, null when it can't be
+ * told (a binary that names neither package). npx launches name the package
+ * in their args; an installed `codex-acp` is a symlink or a shim (`.cmd`, a
+ * pnpm shell script) into its package's directory.
+ */
+export function codexAcpFlavor(command: string, args: string[] = [], inspect: (file: string) => string = inspectLaunchFile): 'current' | 'legacy' | null {
+    const fromText = (text: string) => {
+        const t = text.replace(/\\/g, '/');
+        if (t.includes(CODEX_ACP_PACKAGE)) return 'current' as const;
+        if (t.includes(LEGACY_CODEX_ACP_PACKAGE)) return 'legacy' as const;
+        return null;
+    };
+    if (isNpxCommand(command) || /(^|[\\/])cmd(\.exe)?$/i.test(command)) {
+        const found = fromText(args.join(' '));
+        if (found || isNpxCommand(command)) return found;
+    }
+    const target = [command, ...args].find(a => /codex-acp/i.test(a));
+    if (!target) return null;
+    return fromText(target) ?? fromText(inspect(target));
+}
+
+/** A launch file's real path and the head of its text: enough to see which package a bin or shim points into. */
+function inspectLaunchFile(file: string): string {
+    let real = file;
+    try {
+        real = realpathSync(file);
+    } catch {
+        return '';
+    }
+    let head = '';
+    let fd: number | undefined;
+    try {
+        fd = openSync(real, 'r');
+        const buf = Buffer.alloc(4096);
+        const n = readSync(fd, buf, 0, buf.length, 0);
+        head = buf.subarray(0, n).toString('latin1');
+    } catch {
+        /* unreadable: the path alone decides */
+    } finally {
+        if (fd !== undefined) closeSync(fd);
+    }
+    return `${real}\n${head}`;
+}
+
+/** Zed adapter auth method ids → @agentclientprotocol/codex-acp's. */
+const CODEX_ACP_AUTH_IDS: Record<string, string> = {
+    'openai-api-key': 'api-key',
+    'codex-api-key': 'api-key',
+    chatgpt: 'chat-gpt',
+};
+
+/**
+ * The auth method id to hand the agent. Providers store Zed's ids
+ * (`openai-api-key`…); @agentclientprotocol/codex-acp offers `api-key` and
+ * `chat-gpt`, and the ACP SDK skips authenticating with an id the agent
+ * doesn't offer, so session/new then fails "Authentication required".
+ */
+export function codexAcpAuthMethodId(
+    authMethodId: string | undefined,
+    command: string,
+    args: string[] = [],
+    inspect?: (file: string) => string
+): string | undefined {
+    if (!authMethodId || !CODEX_ACP_AUTH_IDS[authMethodId]) return authMethodId;
+    return codexAcpFlavor(command, args, inspect) === 'current' ? CODEX_ACP_AUTH_IDS[authMethodId] : authMethodId;
 }

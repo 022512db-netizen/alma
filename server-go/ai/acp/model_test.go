@@ -551,3 +551,33 @@ func TestMergeEnv(t *testing.T) {
 		t.Fatalf("env %v", got)
 	}
 }
+
+func TestOfferedAuthMethod(t *testing.T) {
+	methods := func(ids ...string) []any {
+		out := make([]any, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, jsjson.Obj("id", id))
+		}
+		return out
+	}
+	newCodex := methods("api-key", "chat-gpt")
+	oldCodex := methods("chatgpt", "codex-api-key", "openai-api-key")
+	cases := []struct {
+		methods []any
+		want    string
+		out     string
+	}{
+		{oldCodex, "openai-api-key", "openai-api-key"},
+		{newCodex, "openai-api-key", "api-key"},
+		{newCodex, "codex-api-key", "api-key"},
+		{newCodex, "chatgpt", "chat-gpt"},
+		{newCodex, "api-key", "api-key"},
+		{newCodex, "", ""},
+		{methods("oauth"), "openai-api-key", ""},
+	}
+	for _, c := range cases {
+		if got := offeredAuthMethod(c.methods, c.want); got != c.out {
+			t.Errorf("offeredAuthMethod(%v, %q) = %q, want %q", c.methods, c.want, got, c.out)
+		}
+	}
+}

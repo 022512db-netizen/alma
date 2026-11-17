@@ -2804,7 +2804,8 @@ export function NewProvidersSettings() {
                                                                         <strong>Antigravity CLI:</strong> <CopyableCode text="npm i -g agy-acp" />
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Codex CLI:</strong> <CopyableCode text="npm i -g @zed-industries/codex-acp" />
+                                                                        <strong>Codex CLI:</strong>{' '}
+                                                                        <CopyableCode text="npm i -g @agentclientprotocol/codex-acp" />
                                                                     </li>
                                                                 </ul>
                                                             </div>
@@ -4032,7 +4033,7 @@ export function NewProvidersSettings() {
                                                             <strong>Antigravity CLI:</strong> <CopyableCode text="npm i -g agy-acp" />
                                                         </li>
                                                         <li>
-                                                            <strong>Codex CLI:</strong> <CopyableCode text="npm i -g @zed-industries/codex-acp" />
+                                                            <strong>Codex CLI:</strong> <CopyableCode text="npm i -g @agentclientprotocol/codex-acp" />
                                                         </li>
                                                     </ul>
                                                 </div>

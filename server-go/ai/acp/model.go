@@ -419,23 +419,50 @@ func (m *Model) connectClient(ctx context.Context) error {
 		return err
 	}
 	methods, _ := mustGet(initResult, "authMethods").([]any)
-	valid := false
-	for _, a := range methods {
-		if o, _ := a.(*jsjson.Object); o != nil && m.settings.AuthMethodID != "" && o.GetString("id") == m.settings.AuthMethodID {
-			valid = true
-			break
-		}
-	}
+	methodID := offeredAuthMethod(methods, m.settings.AuthMethodID)
 	if len(methods) > 0 {
-		if !valid {
+		if methodID == "" {
 			logf("[acp-ai-provider] Warning: No authMethodId specified in config, skipping authentication step. If this is not desired, please set one of the authMethodId in the ACPProviderSettings. %s", prettyJSON(methods))
 			return nil
 		}
-		if _, err := conn.Authenticate(ctx, jsjson.Obj("methodId", m.settings.AuthMethodID)); err != nil {
+		if _, err := conn.Authenticate(ctx, jsjson.Obj("methodId", methodID)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// authMethodAliases maps the auth method ids Zed's codex-acp offered, which
+// providers store, to @agentclientprotocol/codex-acp's.
+var authMethodAliases = map[string]string{
+	"openai-api-key": "api-key",
+	"codex-api-key":  "api-key",
+	"chatgpt":        "chat-gpt",
+}
+
+// offeredAuthMethod is the method to authenticate with: want when the agent
+// offers it, else its alias when the agent offers that, else "" (skip).
+// Without the alias, the new codex-acp skipped auth and session/new failed
+// "Authentication required".
+func offeredAuthMethod(methods []any, want string) string {
+	if want == "" {
+		return ""
+	}
+	offered := func(id string) bool {
+		for _, a := range methods {
+			if o, _ := a.(*jsjson.Object); o != nil && o.GetString("id") == id {
+				return true
+			}
+		}
+		return false
+	}
+	if offered(want) {
+		return want
+	}
+	if alias := authMethodAliases[want]; alias != "" && offered(alias) {
+		return alias
+	}
+	return ""
 }
 
 func prettyJSON(v any) string {

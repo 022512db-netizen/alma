@@ -22,7 +22,7 @@ import {
     parseAskUserQuestionPermissionMeta,
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
-import { buildAcpEnv } from './acp-launch';
+import { buildAcpEnv, codexAcpAuthMethodId } from './acp-launch';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
@@ -895,8 +895,10 @@ class ACPSessionManager {
         };
 
         // Add authMethodId if provided
-        if (config.authMethodId) {
-            (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
+        // Zed's codex-acp auth ids → the adapter's own (@agentclientprotocol/codex-acp).
+        const authMethodId = codexAcpAuthMethodId(config.authMethodId, config.command, config.args);
+        if (authMethodId) {
+            (providerOptions as unknown as Record<string, unknown>).authMethodId = authMethodId;
         }
 
         // Build the launch environment (Lody-style, centralised in acp-launch):

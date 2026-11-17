@@ -165,15 +165,24 @@ type AcpAgentSetting struct {
 	BinName     string
 	DefaultArgs []string
 	InstallHint string
+	// NpxVersion is the version or dist-tag the npx fallback asks for.
+	// "latest" makes npx check the registry on each launch; without one, npx
+	// keeps running whatever version its cache got first, however old.
+	NpxVersion string
 }
+
+// CodexAcpPackage is the maintained Codex ACP adapter. Zed's
+// @zed-industries/codex-acp is deprecated; its last release (0.16.0) exits on
+// start when ~/.codex/config.toml sets model_reasoning_effort = "max".
+const CodexAcpPackage = "@agentclientprotocol/codex-acp"
 
 // BuiltinAcpAgents is BUILTIN_ACP_AGENTS, keyed by the provider row's
 // acpCommand (claude-code-acp launches the acp-extension-claude fork).
 var BuiltinAcpAgents = map[string]AcpAgentSetting{
-	"claude-code-acp": {"acp-extension-claude", "acp-extension-claude", []string{}, "npm install -g acp-extension-claude"},
-	"codex-acp":       {"@zed-industries/codex-acp", "codex-acp", []string{}, "npm install -g @zed-industries/codex-acp"},
-	"gemini":          {"@google/gemini-cli", "gemini", []string{"--experimental-acp"}, "npm install -g @google/gemini-cli"},
-	"agy-acp":         {"agy-acp", "agy-acp", []string{}, "npm install -g agy-acp"},
+	"claude-code-acp": {"acp-extension-claude", "acp-extension-claude", []string{}, "npm install -g acp-extension-claude", ""},
+	"codex-acp":       {PackageName: CodexAcpPackage, BinName: "codex-acp", DefaultArgs: []string{}, InstallHint: "npm install -g " + CodexAcpPackage, NpxVersion: "latest"},
+	"gemini":          {"@google/gemini-cli", "gemini", []string{"--experimental-acp"}, "npm install -g @google/gemini-cli", ""},
+	"agy-acp":         {"agy-acp", "agy-acp", []string{}, "npm install -g agy-acp", ""},
 }
 
 var shimExtRE = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
@@ -430,7 +439,11 @@ func (h Host) ResolveAcpLaunch(command string, args []string) ResolvedAcpLaunch 
 		return ResolvedAcpLaunch{h.ResolveSpawnable(h.ResolveAcpCommand(bin), final), "local", "path"}
 	}
 	if known {
-		return ResolvedAcpLaunch{h.ResolveSpawnable("npx", append([]string{"-y", agent.PackageName}, final...)), "npx", "npx:" + agent.PackageName}
+		spec := agent.PackageName
+		if agent.NpxVersion != "" {
+			spec += "@" + agent.NpxVersion
+		}
+		return ResolvedAcpLaunch{h.ResolveSpawnable("npx", append([]string{"-y", spec}, final...)), "npx", "npx:" + agent.PackageName}
 	}
 	return ResolvedAcpLaunch{h.ResolveSpawnable(command, final), "local", "unresolved"}
 }

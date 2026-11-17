@@ -209,7 +209,8 @@ import { resolveAcpSpawn } from './acp-utils';
 import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId } from './acp-launch';
+import { acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
@@ -9355,6 +9356,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                     // Augment the env with PATH / isolated npm cache (for the npx fallback)
                     // on top of any auth env set above, so an un-installed agent still launches.
+                    (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAcpAuthMethodId(
+                        (acpOptions as unknown as Record<string, unknown>).authMethodId as string | undefined,
+                        resolvedSpawn.command,
+                        resolvedSpawn.args
+                    );
                     const testApiEnv = (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
                     (acpOptions as unknown as Record<string, unknown>).env = {
                         ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
@@ -9363,7 +9369,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const tempProvider = (await loadAcpSdk()).createACPProvider(acpOptions);
 
                     try {
-                        const session = await tempProvider.initSession();
+                        const initPromise = tempProvider.initSession();
+                        const agentExit = watchAcpAgentExit(tempProvider, provider.acpCommand!);
+                        let session: Awaited<typeof initPromise>;
+                        try {
+                            session = await Promise.race([initPromise, agentExit.promise]);
+                        } catch (initError) {
+                            const agentSaid = await acpStartupFailureText(initError, {
+                                command: resolvedSpawn.command,
+                                args: resolvedSpawn.args,
+                                env: (acpOptions as unknown as { env?: Record<string, string> }).env,
+                                cwd: process.cwd(),
+                            });
+                            throw agentSaid ? new Error(`"${provider.acpCommand}" failed to start: ${agentSaid}`) : initError;
+                        } finally {
+                            agentExit.dispose();
+                        }
                         // Count models from configOptions (modern ACP) OR legacy models.availableModels.
                         const sessionAny = session as unknown as {
                             models?: { availableModels?: unknown[] };
@@ -9384,7 +9405,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 } catch (error) {
                     testResult = {
                         success: false,
-                        error: error instanceof Error ? error.message : 'Failed to initialize ACP session',
+                        error: error instanceof Error ? error.message : acpErrorMessage(error),
                         latencyMs: Date.now() - startTime,
                     };
                 }
@@ -11041,6 +11062,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
+                        // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
+                        const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
+                        discoverOpts.authMethodId = codexAcpAuthMethodId(
+                            discoverOpts.authMethodId as string | undefined,
+                            resolvedSpawn.command,
+                            resolvedSpawn.args
+                        );
                         // Augment env with PATH / isolated npm cache (for the npx fallback)
                         // on top of any auth env set above.
                         const discoverApiEnv = (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
@@ -11062,9 +11090,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         let session!: Awaited<ReturnType<ReturnType<typeof createACPProvider>['initSession']>>;
                         for (let attempt = 1; ; attempt++) {
                             tempProvider = (await loadAcpSdk()).createACPProvider(acpDiscoverOptions);
+                            // The SDK spawns the agent inside initSession(): watch it, so one
+                            // that exits on start fails now rather than at the timeout.
+                            const initPromise = tempProvider.initSession();
+                            const agentExit = watchAcpAgentExit(tempProvider, provider.acpCommand);
                             try {
                                 session = await withTimeout(
-                                    tempProvider.initSession(),
+                                    Promise.race([initPromise, agentExit.promise]),
                                     initTimeoutMs,
                                     `Timeout: "${provider.acpCommand}" did not respond. Make sure it is installed and working.`
                                 );
@@ -11076,13 +11108,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     /* ignore cleanup errors */
                                 }
                                 if (attempt >= maxAttempts) {
+                                    // Read what the agent says (its stderr), which the SDK doesn't pass on.
+                                    const agentSaid = await acpStartupFailureText(attemptError, {
+                                        command: resolvedSpawn.command,
+                                        args: resolvedSpawn.args,
+                                        env: (acpDiscoverOptions as unknown as { env?: Record<string, string> }).env,
+                                        cwd: process.cwd(),
+                                    });
+                                    if (agentSaid) {
+                                        console.warn(`[ACP] "${provider.acpCommand}" failed to start, saying:\n${agentSaid}`);
+                                        throw Object.assign(new Error(`"${provider.acpCommand}" failed to start: ${agentSaid}`), { acpAgentSaid: true });
+                                    }
                                     throw attemptError;
                                 }
                                 console.warn(
                                     `[ACP] Discovery attempt ${attempt} failed for "${provider.acpCommand}"; purging npx cache and retrying:`,
-                                    attemptError instanceof Error ? attemptError.message : attemptError
+                                    acpErrorMessage(attemptError)
                                 );
                                 purgeAcpNpxCache();
+                            } finally {
+                                agentExit.dispose();
                             }
                         }
 
@@ -11171,7 +11216,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         }
                     } catch (error) {
                         console.error('Error discovering ACP models:', error);
-                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        const errorMessage = acpErrorMessage(error);
+                        if ((error as { acpAgentSaid?: boolean })?.acpAgentSaid) {
+                            return res.status(500).json({ error: errorMessage });
+                        }
                         const errorCode = (error as NodeJS.ErrnoException)?.code || '';
                         const errorName = (error as Error)?.name || '';
 
@@ -11613,7 +11661,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             args: resolvedSpawn.args,
             cwd: workspacePath || process.cwd(),
             mcpServers,
-            authMethodId,
+            // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
+            authMethodId: codexAcpAuthMethodId(authMethodId, resolvedSpawn.command, resolvedSpawn.args),
             apiProviderEnv,
             // Store linked provider ID and target model for proxy
             linkedProviderId: codexLinkedProviderId,

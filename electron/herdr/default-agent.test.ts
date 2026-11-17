@@ -51,6 +51,7 @@ describe('herdrAgentForAcpCommand', () => {
     it('reads the agent from the command or its npx package', () => {
         expect(herdrAgentForAcpCommand('codex-acp')).toBe('codex');
         expect(herdrAgentForAcpCommand('npx', ['-y', '@zed-industries/codex-acp'])).toBe('codex');
+        expect(herdrAgentForAcpCommand('npx', ['-y', '@agentclientprotocol/codex-acp@latest'])).toBe('codex');
         expect(herdrAgentForAcpCommand('acp-extension-claude')).toBe('claude');
         expect(herdrAgentForAcpCommand('gemini', ['--experimental-acp'])).toBeNull();
         expect(herdrAgentForAcpCommand(null)).toBeNull();

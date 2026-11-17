@@ -735,7 +735,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		{label: "Claude Code:", code: "npm i -g acp-extension-claude"},
 		{label: "Gemini CLI:", code: "npm i -g @google/gemini-cli"},
 		{label: "Antigravity CLI:", code: "npm i -g agy-acp"},
-		{label: "Codex CLI:", code: "npm i -g @zed-industries/codex-acp"},
+		{label: "Codex CLI:", code: "npm i -g @agentclientprotocol/codex-acp"},
 	})
 }
 
