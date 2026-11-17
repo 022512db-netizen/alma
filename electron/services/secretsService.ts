@@ -37,8 +37,7 @@ export const RESERVED_SECRET_PREFIX = 'ALMA_';
  * seals with the key the native app keeps in the OS credential store, and
  * reports unavailable when it was started without one.
  */
-const safeStorage: SafeStorageLike =
-    (electron as unknown as { keychainSafeStorage?: SafeStorageLike }).keychainSafeStorage ?? electron.safeStorage;
+const safeStorage: SafeStorageLike = (electron as unknown as { keychainSafeStorage?: SafeStorageLike }).keychainSafeStorage ?? electron.safeStorage;
 
 const PLAIN_PREFIX = 'plain:';
 const ENC_PREFIX = 'enc:';

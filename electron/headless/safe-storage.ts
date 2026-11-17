@@ -74,10 +74,7 @@ function openElectron(enc: Buffer, platform: NodeJS.Platform, electronKey: Buffe
     throw new Error("safeStorage: sealed by Electron Alma's safeStorage, whose key is not available here");
 }
 
-export function createSafeStorage(
-    env: Record<string, string | undefined>,
-    platform: NodeJS.Platform = process.platform
-): SafeStorageLike {
+export function createSafeStorage(env: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform): SafeStorageLike {
     const key = takeKey(env, SAFE_STORAGE_KEY_ENV);
     const electronKey = takeKey(env, SAFE_STORAGE_ELECTRON_KEY_ENV);
     return {
