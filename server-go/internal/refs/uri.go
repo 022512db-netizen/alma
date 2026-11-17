@@ -150,3 +150,15 @@ func ParseURI(raw string) (uri, kind string, ok bool) {
 	}
 	return FormatURI(host, segs...), host, true
 }
+
+// URISegments splits a canonical URI (ParseURI's) into its kind and decoded
+// segments: parseReferenceUri's kind and segments for it.
+func URISegments(canon string) (host string, segs []string) {
+	raws := strings.Split(strings.TrimPrefix(canon, scheme), "/")
+	for _, s := range raws[1:] {
+		if s != "" {
+			segs = append(segs, decodeSegment(s))
+		}
+	}
+	return raws[0], segs
+}

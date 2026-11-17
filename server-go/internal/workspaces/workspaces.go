@@ -920,7 +920,7 @@ func (s *Service) getPins(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 }
 
 // effectivePins is databaseService.getWorkspacePinnedReferences.
-func effectivePins(ctx context.Context, db *sql.DB, id string) ([]any, error) {
+func effectivePins(ctx context.Context, db querier, id string) ([]any, error) {
 	var chain []*workspace
 	hops := 0
 	for id != "" {

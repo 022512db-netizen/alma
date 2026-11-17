@@ -122,6 +122,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
+	"github.com/yetone/alma/server-go/internal/turnrefs"
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/updatehost"
 	"github.com/yetone/alma/server-go/internal/usage"
@@ -244,6 +245,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turnprompt.ChannelChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = workspaces.TurnProjectChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = turnrefs.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -933,6 +935,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.Workspaces != nil && r.Method == http.MethodPost && r.URL.Path == workspaces.TurnProjectPath && s.fromNode(r) {
 		s.openDB()
 		s.Workspaces.ServeTurnProject(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turnrefs.Path && s.fromNode(r) {
+		s.openDB()
+		(&turnrefs.Service{DB: s.DB}).ServeHTTP(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnprompt.ChannelPath && s.fromNode(r) {

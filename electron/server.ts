@@ -162,7 +162,7 @@ import { registerSupportRoutes } from './support/support-api';
 import { rearview, registerRearviewGoBridge } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { bareAddress, inboundEmailText } from './channels/email-quote';
-import { buildReferencedObjectsContext } from './references/context';
+import { buildTurnReferencedObjectsContext, useGoTurnRefs } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
 import { assembleDocument as assembleWidgetDocument } from '../src/components/generative-ui/assemble-document';
@@ -3164,6 +3164,9 @@ if (GO_TURN_SKILLS_URL) useGoTurnSkills(GO_TURN_SKILLS_URL, GO_BRIDGE_SECRET);
 const GO_TURN_PROJECT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROJECT_URL) || '';
 delete process.env.ALMA_GO_TURN_PROJECT_URL;
 if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET);
+const GO_TURN_REFS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_REFS_URL) || '';
+delete process.env.ALMA_GO_TURN_REFS_URL;
+if (GO_TURN_REFS_URL) useGoTurnRefs(GO_TURN_REFS_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);
@@ -23875,16 +23878,16 @@ ${memoryList}`;
         }
 
         try {
-            let pinnedRefs: Array<{ uri: string; label: string }> = [];
-            try {
-                const refThread = databaseService.getThreadById(threadId);
-                if (refThread?.workspaceId) {
-                    pinnedRefs = databaseService.getWorkspacePinnedReferences(refThread.workspaceId);
+            const pinnedRefs = (): Array<{ uri: string; label: string }> => {
+                try {
+                    const refThread = databaseService.getThreadById(threadId);
+                    if (refThread?.workspaceId) return databaseService.getWorkspacePinnedReferences(refThread.workspaceId);
+                } catch {
+                    /* pins are best-effort */
                 }
-            } catch {
-                /* pins are best-effort */
-            }
-            const referencedObjects = await buildReferencedObjectsContext(turn.messages, { threadId }, pinnedRefs);
+                return [];
+            };
+            const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs);
             if (referencedObjects) {
                 systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
                 rearview.visit(`turn:${threadId}`, 'reference');

@@ -10439,5 +10439,13 @@ handed back to /turn/tool.
   {threadId} to /__alma_go/turn/project. A lone surrogate, a cut through a
   surrogate pair, a non-text column and a name that is not UTF-8 stay in
   Node. Contract TestTurnProject runs in both modes.
-- Next in turn/prepare: references; then finish and compact, the Node tool paths and tool
-  approvals.
+- turn/prepare, eleventh piece: the <referenced_objects> block is built in
+  Go (internal/turnrefs over refs, threadshttp's ReadThread and the
+  workspaces' effective pins; buildReferencedObjectsContext in
+  electron/references/context.ts). With ALMA_GO_TURN_REFS_URL set (unless
+  ALMA_NODE_TURN_REFS=1) Node POSTs {threadId, messages (text parts only)}
+  to /__alma_go/turn/refs. Go resolves thread, message and snippet
+  mentions and pins; other kinds, a thread whose read would migrate its
+  active path, non-string text and a lone surrogate stay in Node.
+  Contract TestTurnRefs runs in both modes.
+- Next: finish and compact, the Node tool paths and tool approvals.

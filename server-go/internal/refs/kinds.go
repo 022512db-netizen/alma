@@ -353,3 +353,35 @@ func ExtractInline(text string) []InlineRef {
 	}
 	return out
 }
+
+// StripInline is stripInlineReferences(text) with its default render:
+// each token becomes @label.
+func StripInline(text string) string {
+	var b strings.Builder
+	cursor := 0
+	for i := 0; i < len(text); {
+		at := strings.IndexByte(text[i:], '@')
+		if at < 0 {
+			break
+		}
+		at += i
+		if ref, n, ok := matchInline(text, at); ok {
+			b.WriteString(text[cursor:at])
+			b.WriteString("@" + ref.label)
+			cursor = at + n
+			i = cursor
+		} else {
+			i = at + 1
+		}
+	}
+	b.WriteString(text[cursor:])
+	return b.String()
+}
+
+// UIMessageText is uiMessageText for another package; ok=false where Node
+// would String() a non-string text.
+func UIMessageText(msg any) (string, bool) { return uiMessageText(msg) }
+
+// Clip is registry.ts clip(text, max); ok=false for a cut through a
+// surrogate pair.
+func Clip(text string, max int) (string, bool) { return clip(text, max) }

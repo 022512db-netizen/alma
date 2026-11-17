@@ -152,3 +152,46 @@ export async function buildReferencedObjectsContext(
     sections.push('</referenced_objects>');
     return sections.join('\n');
 }
+
+let goTurnRefs: { base: string; secret: string } | null = null;
+
+/** go-bridge(turnrefs): the Go server builds the block (see buildTurnReferencedObjectsContext). */
+export function useGoTurnRefs(base: string, secret: string): void {
+    goTurnRefs = base && secret ? { base, secret } : null;
+}
+
+/**
+ * A turn's block: buildReferencedObjectsContext with the thread's project
+ * pins, through the Go server first. POST /__alma_go/turn/refs answers
+ * {"result": text} or {"fallback": reason}; on a fallback (or a failed
+ * request) this process builds it.
+ */
+export async function buildTurnReferencedObjectsContext(
+    threadId: string,
+    messages: UIMessage[],
+    pins: () => Array<{ uri: string; label: string }>
+): Promise<string> {
+    const server = goTurnRefs;
+    if (server) {
+        try {
+            const slim = messages.map(m => ({
+                role: m.role,
+                parts: Array.isArray(m.parts)
+                    ? m.parts.filter(p => p && typeof p === 'object' && p.type === 'text').map(p => ({ type: 'text', text: (p as { text?: unknown }).text }))
+                    : null,
+            }));
+            const res = await fetch(server.base + '/__alma_go/turn/refs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body: JSON.stringify({ threadId, messages: slim }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const out = (await res.json()) as { result?: string; fallback?: string };
+            if (typeof out.result === 'string') return out.result;
+            console.warn('[GoTurnRefs] fallback:', out.fallback);
+        } catch (err) {
+            console.warn('[GoTurnRefs] bridge failed:', err instanceof Error ? err.message : err);
+        }
+    }
+    return buildReferencedObjectsContext(messages, { threadId }, pins());
+}
