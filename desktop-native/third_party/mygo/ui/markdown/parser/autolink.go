@@ -113,9 +113,7 @@ func (ip *inlineParser) wwwLink() bool {
 	if end == 0 {
 		return false
 	}
-	for end < len(data) && !isUnicodeSpaceByte(data[end]) && data[end] != '<' {
-		end++
-	}
+	end = bareURLEnd(data, end)
 	ip.d.steps += end
 	end = autolinkDelim(data, end)
 	if end == 0 {
@@ -124,6 +122,43 @@ func (ip *inlineParser) wwwLink() bool {
 	ip.addAutolink(pos, pos+end, "http://"+data[:end])
 	ip.pos = pos + end
 	return true
+}
+
+// bareURLEnd is where a bare link that has read up to end stops: at a
+// space, a '<', or a full-width CJK or Arabic punctuation mark. Those
+// marks are written straight after a link with no space ("见
+// https://alma.now，然后"), and a URL that means one percent-encodes it,
+// so they end the link instead of taking the sentence into it.
+func bareURLEnd(data string, end int) int {
+	for end < len(data) && !isUnicodeSpaceByte(data[end]) && data[end] != '<' {
+		if data[end] >= utf8.RuneSelf {
+			r, n := utf8.DecodeRuneInString(data[end:])
+			if isSentencePunct(r) {
+				break
+			}
+			end += n
+			continue
+		}
+		end++
+	}
+	return end
+}
+
+// isSentencePunct is a full-width or Arabic sentence mark: CJK
+// punctuation (、。「」《》【】…), the full-width forms of ,.:;!?()
+// and Arabic's comma, semicolon, question mark and full stop.
+func isSentencePunct(r rune) bool {
+	switch {
+	case r >= 0x3000 && r <= 0x303F:
+		return true
+	case r == 0xFF01, r == 0xFF08, r == 0xFF09, r == 0xFF0C, r == 0xFF0E, r == 0xFF1A, r == 0xFF1B, r == 0xFF1F:
+		return true
+	case r == 0x060C, r == 0x061B, r == 0x061F, r == 0x06D4:
+		return true
+	case r == 0x2026, r == 0x201C, r == 0x201D, r == 0x2018, r == 0x2019: // … “ ” ‘ ’
+		return true
+	}
+	return false
 }
 
 func isUnicodeSpaceByte(c byte) bool {
@@ -165,10 +200,7 @@ func (ip *inlineParser) urlLink() bool {
 	if n == 0 {
 		return false
 	}
-	end := 3 + n
-	for end < len(data) && !isUnicodeSpaceByte(data[end]) && data[end] != '<' {
-		end++
-	}
+	end := bareURLEnd(data, 3+n)
 	ip.d.steps += end
 	end = autolinkDelim(data, end)
 	if end == 0 {
