@@ -45,10 +45,9 @@ type msgUIState struct {
 	summary markdown.Options // the compaction summary: prose-xs
 	prose   markdown.Options // the assistant's text: .alma-prose
 
-	media     msgMedia // images: fetched pictures and the lightbox
-	prewarmed string   // the message whose voices were last prewarmed
-	trace     msgTraceUI
-	rollback  msgRollbackUI
+	media    msgMedia // images: fetched pictures and the lightbox
+	trace    msgTraceUI
+	rollback msgRollbackUI
 }
 
 func (a *App) msgState() *msgUIState {

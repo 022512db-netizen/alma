@@ -187,11 +187,6 @@ func (c *Client) MsgAddScratchReference(ctx context.Context, kind, label string,
 	return c.do(ctx, "POST", "/api/refs/scratch", body, nil)
 }
 
-// MsgTtsPrewarm loads the voice models text needs, when they are on disk.
-func (c *Client) MsgTtsPrewarm(ctx context.Context, text string) {
-	_ = c.do(ctx, "POST", "/api/tts/speech/prewarm", map[string]any{"text": text}, nil)
-}
-
 // MsgTrace is one turn's execution snapshot (AgentOpTraceResult).
 type MsgTrace struct {
 	Op struct {

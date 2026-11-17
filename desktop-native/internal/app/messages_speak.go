@@ -20,12 +20,11 @@ type msgSpinKey struct{}
 
 // msgReadAloud is the button: Loader2 animate-spin while the first
 // sentence synthesizes, text-primary while it plays, the tooltip Read
-// aloud or Stop reading; hovering prewarms the voice models.
+// aloud or Stop reading.
 func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.Message) {
 	if strings.TrimSpace(n3aPlainText(m)) == "" {
 		return // w4: canReadAloud needs text (canCopy)
 	}
-	s := a.msgState()
 	st := a.ttsPlayer()
 	st.mu.Lock()
 	stat := ""
@@ -56,11 +55,9 @@ func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *ap
 		e = b.build(c, p, luVolume2, label)
 	}
 	text := strings.TrimSpace(n3aPlainText(m)) // w4: + AttemptCompletion text
-	if e.Hovered() && s.prewarmed != m.ID && text != "" && a.client != nil {
-		s.prewarmed = m.ID
-		client, ctx := a.client, a.ctx
-		go client.MsgTtsPrewarm(ctx, text)
-	}
+	// No prewarm on hover: /api/tts/speech/prewarm starts the Python TTS
+	// worker and loads the voice models (hundreds of MB) — far too much for
+	// a pointer passing over the icon. The click loads them when asked to.
 	if e.Clicked() && text != "" && a.client != nil {
 		a.ttsToggleSpeak(st, m.ID, text)
 	}
