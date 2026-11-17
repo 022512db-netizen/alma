@@ -249,14 +249,22 @@ var cmpPrefsW struct {
 
 // ---- models ----
 
+// cmpModelsSig is what cmpLoadModels refetches on: the model list, and its
+// load generation — a provider update can change only a model's capabilities
+// (an ACP agent's thinking levels), not the list.
+func (a *App) cmpModelsSig() string {
+	sig := strconv.Itoa(a.modelsGen) + "/" + strconv.Itoa(len(a.models))
+	if n := len(a.models); n > 0 {
+		sig += a.models[0].Key() + a.models[n-1].Key()
+	}
+	return sig
+}
+
 // cmpLoadModels keeps the capability list in step with a.models, which the
 // app refetches when providers change.
 func (a *App) cmpLoadModels() {
 	s := &a.cmp
-	sig := strconv.Itoa(len(a.models))
-	if n := len(a.models); n > 0 {
-		sig += a.models[0].Key() + a.models[n-1].Key()
-	}
+	sig := a.cmpModelsSig()
 	if sig == s.modelsSig || s.modelsLoading || a.client == nil {
 		return
 	}
@@ -290,8 +298,14 @@ func (a *App) cmpSupportsTools(m *api.CmpModel) bool {
 	return m == nil || m.Capabilities.FunctionCalling || m.Capabilities.FunctionCallingViaXML
 }
 
+// An ACP model qualifies only once its agent has advertised a thinking-depth
+// option (acpEffortLevels, stored by the server): the level then goes to the
+// agent through session/set_config_option.
 func (a *App) cmpSupportsReasoning(m *api.CmpModel) bool {
-	return m != nil && m.Capabilities.Reasoning && m.ProviderType != "acp"
+	if m == nil || !m.Capabilities.Reasoning {
+		return false
+	}
+	return m.ProviderType != "acp" || len(m.Capabilities.AcpEffortLevels) > 0
 }
 
 func (a *App) cmpSupportsFast(m *api.CmpModel) bool {

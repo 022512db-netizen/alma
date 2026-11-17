@@ -10,6 +10,8 @@ export interface ModelCapabilities {
     reasoning?: boolean;
     /** Thinking levels the model offers; absent = the standard low…xhigh scale */
     reasoningLevels?: string[];
+    /** ACP: the agent's thinking-depth values, set once it advertised them for the model */
+    acpEffortLevels?: string[];
     /** Service tiers offered beyond the default; 'priority' = Fast mode */
     serviceTiers?: string[];
     /** The tier used when a chat makes no choice (e.g. the plugin's own Fast setting). */

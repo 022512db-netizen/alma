@@ -615,9 +615,12 @@ function ChatComposerInner({
     }, [selectedModel, models]);
 
     const supportsTools = selectedModelMeta?.capabilities?.functionCalling === true || selectedModelMeta?.capabilities?.functionCallingViaXml === true;
-    // ACP agents pick the effort themselves (Codex bakes it into the model id, e.g.
-    // `gpt-5.2/high`) and ignore ours, so a thinking model there gets no picker.
-    const supportsReasoning = selectedModelMeta?.capabilities?.reasoning === true && selectedModelMeta.providerType !== 'acp';
+    // An ACP model gets the picker only once its agent advertised a thinking-depth
+    // option (Claude Code "effort", codex-acp "reasoning_effort"): the server then
+    // applies the level through session/set_config_option. Other agents ignore ours.
+    const supportsReasoning =
+        selectedModelMeta?.capabilities?.reasoning === true &&
+        (selectedModelMeta.providerType !== 'acp' || (selectedModelMeta.capabilities.acpEffortLevels?.length ?? 0) > 0);
     // The aspect-ratio control only makes sense when an image-GENERATION model is selected.
     const supportsImageOutput = selectedModelMeta?.capabilities?.imageOutput === true;
 

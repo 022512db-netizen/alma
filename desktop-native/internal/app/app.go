@@ -107,6 +107,7 @@ type App struct {
 	sp spState // speech input (speech.go)
 
 	models        []api.Model
+	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)
 	defaultModel  string
 	favoriteModel []string
 	themeSetting  string // light | dark | system
@@ -364,7 +365,7 @@ func (a *App) loadModels(c *api.Client) {
 		log.Printf("models: %v", err)
 		return
 	}
-	a.update(func() { a.models = ms })
+	a.update(func() { a.models = ms; a.modelsGen++ })
 }
 
 func (a *App) loadSettings(c *api.Client) {

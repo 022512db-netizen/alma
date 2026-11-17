@@ -24,9 +24,12 @@ type CmpCaps struct {
 	FunctionCallingViaXML bool     `json:"functionCallingViaXml"`
 	Reasoning             bool     `json:"reasoning"`
 	ReasoningLevels       []string `json:"reasoningLevels,omitempty"`
-	ServiceTiers          []string `json:"serviceTiers,omitempty"`
-	DefaultServiceTier    string   `json:"defaultServiceTier,omitempty"`
-	ContextWindow         int      `json:"contextWindow,omitempty"`
+	// AcpEffortLevels are an ACP agent's thinking-depth values, set once
+	// the agent advertised them for the model.
+	AcpEffortLevels    []string `json:"acpEffortLevels,omitempty"`
+	ServiceTiers       []string `json:"serviceTiers,omitempty"`
+	DefaultServiceTier string   `json:"defaultServiceTier,omitempty"`
+	ContextWindow      int      `json:"contextWindow,omitempty"`
 }
 
 // CmpModel is one /api/models row with its full capabilities.
