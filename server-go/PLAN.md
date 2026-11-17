@@ -10299,5 +10299,10 @@ handed back to /turn/tool.
 - SlashCommand (native_slash.go): /pwd, /ls and /cat in a local
   workspace (Node sends DEFAULT_WORKSPACE_ROOT for /pwd); /todo reads
   Node's todo state and stays there, as do readdir/readFile failures.
-- Next: AskUserQuestion, TaskOutput, then turn/prepare, finish and
-  compact.
+- Not worth porting alone: AskUserQuestion asks through
+  user-question.ts's dispatcher (windows, mobile relay, channels), which
+  Go's ACP path also reaches by a Node hook; port the dispatcher, then
+  the tool. TaskOutput reads Node's task manager and running subagents;
+  it moves with Task.
+- Next: turn/prepare, finish and compact; then the user-question
+  dispatcher, then Task + TaskOutput.
