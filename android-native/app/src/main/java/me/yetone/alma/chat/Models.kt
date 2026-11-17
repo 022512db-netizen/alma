@@ -33,6 +33,15 @@ data class ChatThread(
      *  list asks for every chat on each render. */
     val isBackgroundRun: Boolean = raw["metadata"]?.get("personalRun")?.isNull == false
 
+    /** The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox, todo,
+     *  in_progress, done or archived. Inbox when unset. */
+    val gtdStatus: String = raw["metadata"]?.get("gtdStatus")?.string?.ifEmpty { null } ?: "inbox"
+    /** Thread labels it carries (`metadata.labelIds`). */
+    val labelIds: List<String> = raw["metadata"]?.get("labelIds")?.array?.mapNotNull { it.string } ?: emptyList()
+    /** Pinned among the favorites (the GTD sidebar's top), and its order there. */
+    val isFavoritePinned: Boolean = raw["isFavoritePinned"]?.bool ?: false
+    val favoritePinnedOrder: Double = raw["favoritePinnedOrder"]?.double ?: 0.0
+
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 
     companion object {
@@ -64,6 +73,16 @@ data class ChatThread(
                 updatedAt = Iso.parse(json["updatedAt"]?.string) ?: created,
                 raw = json,
             )
+        }
+    }
+}
+
+/** A thread label from GET /api/thread-labels (the GTD sidebar's Labels). */
+data class ThreadLabel(val id: String, val name: String, val color: String, val sortOrder: Int) {
+    companion object {
+        fun from(json: JsonValue?): ThreadLabel? {
+            val id = json?.get("id")?.string ?: return null
+            return ThreadLabel(id, json["name"]?.string ?: "", json["color"]?.string ?: "", json["sortOrder"]?.int ?: 0)
         }
     }
 }

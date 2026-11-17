@@ -64,6 +64,10 @@ class AlmaApi(val backend: Backend) {
 
     suspend fun threads(): List<ChatThread> = check(backend.get("/api/threads")).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
 
+    /** The GTD sidebar's thread labels, in their order. */
+    suspend fun threadLabels(): List<me.yetone.alma.chat.ThreadLabel> =
+        check(backend.get("/api/thread-labels")).json?.array.orEmpty().mapNotNull { me.yetone.alma.chat.ThreadLabel.from(it) }
+
     suspend fun workspaces(): List<Workspace> =
         check(backend.get("/api/workspaces?includeWorktrees=true")).json?.array.orEmpty().mapNotNull { Workspace.from(it) }
 

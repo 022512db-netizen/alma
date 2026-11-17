@@ -110,6 +110,8 @@ class AppModel {
     val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
     var threadsLoaded by mutableStateOf(false); private set
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
+    /** The GTD layout's labels (GET /api/thread-labels). */
+    var threadLabels by mutableStateOf<List<me.yetone.alma.chat.ThreadLabel>>(emptyList()); private set
 
     var pendingPairingLink by mutableStateOf<PairingLink?>(null)
 
@@ -310,6 +312,7 @@ class AppModel {
     private fun resetMacState() {
         threads = emptyList()
         workspaces = emptyList()
+        threadLabels = emptyList()
         threadsLoaded = false
         models = emptyList()
         generatingIds = emptySet()
@@ -425,6 +428,7 @@ class AppModel {
             val m = scope.async { api.models() }
             val t = scope.async { api.threads() }
             val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
+            val l = scope.async { runCatching { api.threadLabels() }.getOrNull() }
             val settings = s.await()
             val models = m.await()
             val threads = t.await()
@@ -434,6 +438,7 @@ class AppModel {
             this.models = models
             this.threads = threads.sortedByDescending { it.updatedAt }
             this.workspaces = w.await() ?: this.workspaces
+            this.threadLabels = l.await() ?: this.threadLabels
             threadsLoaded = true
             if (selectedModel == null || models.none { it.id == selectedModel }) {
                 updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
@@ -545,9 +550,11 @@ class AppModel {
         val api = api ?: return
         val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
         val s = scope.async { runCatching { api.settings() }.getOrNull() }
+        val l = scope.async { runCatching { api.threadLabels() }.getOrNull() }
         runCatching { api.threads() }.getOrNull()?.let { threads = it.sortedByDescending { t -> t.updatedAt } }
         w.await()?.let { workspaces = it }
         s.await()?.let { settings = it }
+        l.await()?.let { threadLabels = it }
     }
 
     /** The computer's models as they are now (a provider added or removed since bootstrap). */

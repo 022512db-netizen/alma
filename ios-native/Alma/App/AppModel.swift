@@ -85,6 +85,8 @@ final class AppModel {
     let personalRuns = PersonalRunStore()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = []
+    /// The GTD layout's labels (GET /api/thread-labels).
+    private(set) var threadLabels: [ThreadLabel] = []
     /// This Mac's chats as the phone last saw them (see ThreadCache).
     var threadCache: ThreadCache? {
         #if DEBUG
@@ -279,6 +281,7 @@ final class AppModel {
         threads = []
         unseenReplies = [:]
         workspaces = []
+        threadLabels = []
         threadsLoaded = false
         models = []
         generatingIds = []
@@ -422,6 +425,7 @@ final class AppModel {
             async let m = api.models()
             async let t = api.threads()
             async let w = api.workspaces()
+            async let l = api.threadLabels()
             let (settings, models, threads) = try await (s, m, t)
             self.settings = settings
             loadPhoneProjectOrder()
@@ -430,6 +434,7 @@ final class AppModel {
             self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
             // Projects are decoration on the list; the list must not wait on them.
             self.workspaces = (try? await w) ?? self.workspaces
+            self.threadLabels = (try? await l) ?? self.threadLabels
             threadsLoaded = true
             loadUnseenReplies()
             threadCache?.save(threads: self.threads, workspaces: self.workspaces)
@@ -491,9 +496,11 @@ final class AppModel {
         guard let api else { return }
         async let w = api.workspaces()
         async let s = api.settings()
+        async let l = api.threadLabels()
         let t = try? await api.threads()
         if let t { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
         if let w = try? await w { workspaces = w }
+        if let l = try? await l { threadLabels = l }
         if t != nil { threadCache?.save(threads: threads, workspaces: workspaces) }
         if let s = try? await s { settings = s }
     }
@@ -1032,9 +1039,10 @@ extension AppModel {
 
     /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
-    func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace]) {
+    func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace], labels: [ThreadLabel] = []) {
         self.threads = threads
         self.workspaces = workspaces
+        self.threadLabels = labels
         threadsLoaded = true
         status = .online
     }

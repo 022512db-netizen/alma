@@ -78,6 +78,12 @@ final class AlmaAPI: Sendable {
         return (r.json?.array ?? []).compactMap(Workspace.init)
     }
 
+    /// The GTD sidebar's thread labels, in their order.
+    func threadLabels() async throws -> [ThreadLabel] {
+        let r = try check(await backend.get("/api/thread-labels"))
+        return (r.json?.array ?? []).compactMap(ThreadLabel.init)
+    }
+
     /// One folder on the computer and its subfolders (GET /api/fs/browse).
     /// Nil path starts at the computer's home folder.
     func browseFolders(_ path: String?, showHidden: Bool = false) async throws -> FolderListing {

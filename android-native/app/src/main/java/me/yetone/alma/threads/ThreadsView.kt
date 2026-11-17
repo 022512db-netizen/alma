@@ -66,7 +66,11 @@ import me.yetone.alma.settings.SettingsView
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 
-enum class ThreadsLayout(val label: String) { Recents("Recents"), Projects("Projects") }
+/** `key` is what Defaults keeps ("threads.layout"), the same words as iOS. */
+enum class ThreadsLayout(val label: String, val key: String) {
+    Recents("Recents", "recents"), Projects("Projects", "projects"), Gtd("GTD", "gtd");
+    companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Recents }
+}
 
 private val gutter = Theme.Spacing.gutter
 /** Kept across launches: the split view's list as the reader left it. */
@@ -134,9 +138,9 @@ fun ThreadsView(app: AppModel) {
     }
     var rename by remember { mutableStateOf(RenameDraft()) }
     var layout by remember {
-        // Dev: ALMA_DEV_LAYOUT=projects|recents opens on that tab without touching the saved choice.
+        // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd opens on that tab without touching the saved choice.
         val dev = DevFlags.env("ALMA_DEV_LAYOUT")
-        mutableStateOf(if ((dev ?: Defaults.string("threads.layout")) == "projects") ThreadsLayout.Projects else ThreadsLayout.Recents)
+        mutableStateOf(ThreadsLayout.of(dev ?: Defaults.string("threads.layout")))
     }
     var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
     // Cards unfolded past the recent five, for this look at the list only.
@@ -270,7 +274,12 @@ fun ThreadsView(app: AppModel) {
         val known = workspacesNow.mapTo(HashSet()) { it.id }
         threadsNow.any { t -> t.workspaceId?.let { it in known } ?: false }
     }
-    val showsGroups = layout == ThreadsLayout.Projects && anyProjectChat
+    val labelsNow = app.threadLabels
+    // The desktop's GTD sidebar: Favorites, then statuses, then labels.
+    val gtd = remember(layout, filtered, labelsNow, app.threads) {
+        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow) { app.isFavorited(it) } else emptyList()
+    }
+    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && anyProjectChat)
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
 
     fun setCollapsed(id: String, on: Boolean) {
@@ -318,7 +327,7 @@ fun ThreadsView(app: AppModel) {
                     if (app.threadsLoaded && app.threads.isNotEmpty()) {
                         SegmentedPicker(
                             ThreadsLayout.entries, layout, { it.label },
-                            { layout = it; Haptics.selection(); Defaults.set("threads.layout", if (it == ThreadsLayout.Projects) "projects" else "recents") },
+                            { layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key) },
                             Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp),
                         )
                     }
@@ -373,6 +382,30 @@ fun ThreadsView(app: AppModel) {
                                         if (query.isEmpty()) "Start one below." else "Try another search.",
                                         Modifier.padding(top = 120.dp),
                                     )
+                                }
+                                layout == ThreadsLayout.Gtd -> {
+                                    gtd.forEach { sec ->
+                                        // Kept with the projects' folds, apart by the prefix;
+                                        // open until folded (the desktop's start closed).
+                                        val key = "gtd:${sec.id}"
+                                        val folded = collapsed.contains(key) && !searching
+                                        card(key) {
+                                            val tint = when (val k = sec.kind) {
+                                                ThreadGrouping.GtdKind.Favorites -> Sys.orange
+                                                ThreadGrouping.GtdKind.Status -> Theme.Text.secondary
+                                                is ThreadGrouping.GtdKind.Label -> labelColor(k.color) ?: Theme.Text.secondary
+                                            }
+                                            Box(Modifier.pressableRow { setCollapsed(key, !folded) }) {
+                                                GroupHeader(sec.title, sec.symbol, tint, sec.threads.size, folded)
+                                            }
+                                        }
+                                        if (!folded) {
+                                            val (shown, hidden) = ThreadGrouping.folded(sec.threads, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
+                                            cardRows(key, shown, true, actions)
+                                            if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
+                                        }
+                                        cardEnd(key)
+                                    }
                                 }
                                 showsGroups -> {
                                     if (pinned.isNotEmpty()) {
@@ -701,6 +734,14 @@ private fun LazyListScope.sessionsEntry(inCard: Boolean, count: Int, open: () ->
             }
         }
     }
+}
+
+/** A label's "#rrggbb" (as the desktop stores it), or null. */
+internal fun labelColor(hex: String): Color? {
+    val h = hex.trim().removePrefix("#")
+    if (h.length != 6) return null
+    val v = h.toLongOrNull(16) ?: return null
+    return Color(0xFF000000 or v)
 }
 
 /** A group card's first item (its title row), rounded on top. */

@@ -17,7 +17,8 @@ struct DevThreadsSurface: View {
             guard !ready else { return }
             UserDefaults.standard.set(false, forKey: "home.personal")
             UserDefaults.standard.set(LaunchPage.home.rawValue, forKey: LaunchPage.key)
-            UserDefaults.standard.set("recents", forKey: "threads.layout")
+            // ALMA_DEV_THREADS_LAYOUT=projects|gtd: that layout instead of Recents.
+            UserDefaults.standard.set(ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LAYOUT"] ?? "recents", forKey: "threads.layout")
             let key = MacScope.active("threads.later")
             if let id = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LATER"], let day = Calendar.current.date(byAdding: .day, value: 1, to: .now),
                let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day) {
@@ -25,7 +26,8 @@ struct DevThreadsSurface: View {
             } else {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: Self.workspaces.compactMap(Workspace.init))
+            app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: Self.workspaces.compactMap(Workspace.init),
+                               labels: Self.labels.compactMap(ThreadLabel.init))
             // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
@@ -42,23 +44,33 @@ struct DevThreadsSurface: View {
         ["id": "w2", "name": "website", "path": "/Users/me/code/website", "threadCount": 2],
     ]
 
+    private static let labels: [JSONValue] = [
+        ["id": "l1", "name": "Work", "color": "#3b82f6", "sortOrder": 0],
+        ["id": "l2", "name": "Personal", "color": "#22c55e", "sortOrder": 1],
+    ]
+
     private static var threads: [JSONValue] {
-        func t(_ id: String, _ title: String, _ ws: String?, _ ago: Double, generating: Bool = false, fav: Bool = false) -> JSONValue {
+        func t(_ id: String, _ title: String, _ ws: String?, _ ago: Double, generating: Bool = false, fav: Bool = false,
+               status: String? = nil, labels: [String] = []) -> JSONValue {
             var o: [String: JSONValue] = ["id": .string(id), "title": .string(title), "updatedAt": iso(ago), "createdAt": iso(ago + 30),
                                           "isGenerating": .bool(generating), "isFavorited": .bool(fav)]
             if let ws { o["workspaceId"] = .string(ws) }
+            var meta: [String: JSONValue] = [:]
+            if let status { meta["gtdStatus"] = .string(status) }
+            if !labels.isEmpty { meta["labelIds"] = .array(labels.map { .string($0) }) }
+            if !meta.isEmpty { o["metadata"] = .object(meta) }
             return .object(o)
         }
         return [
-            t("c1", "Fix the iOS archive on CI", "w1", 1, generating: true),
-            t("c2", "Why is Friday's TestFlight build missing", "w1", 18),
-            t("c3", "Landing page hero copy", "w2", 52, fav: true),
-            t("c4", "Weekend trip to Hakone", nil, 95),
-            t("c5", "Settings redesign review", "w1", 160),
-            t("c6", "Flaky UI tests on the Mac mini", "w1", 300),
+            t("c1", "Fix the iOS archive on CI", "w1", 1, generating: true, status: "in_progress", labels: ["l1"]),
+            t("c2", "Why is Friday's TestFlight build missing", "w1", 18, status: "todo", labels: ["l1"]),
+            t("c3", "Landing page hero copy", "w2", 52, fav: true, status: "todo"),
+            t("c4", "Weekend trip to Hakone", nil, 95, labels: ["l2"]),
+            t("c5", "Settings redesign review", "w1", 160, status: "done"),
+            t("c6", "Flaky UI tests on the Mac mini", "w1", 300, status: "in_progress"),
             t("c7", "Pricing table for the docs", "w2", 60 * 26),
-            t("c8", "Read aloud voices compared", "w1", 60 * 50),
-            t("c9", "Tax receipts for October", nil, 60 * 74),
+            t("c8", "Read aloud voices compared", "w1", 60 * 50, status: "archived"),
+            t("c9", "Tax receipts for October", nil, 60 * 74, labels: ["l2"]),
         ]
     }
 }

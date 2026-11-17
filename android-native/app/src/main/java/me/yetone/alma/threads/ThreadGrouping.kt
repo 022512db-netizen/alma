@@ -3,6 +3,7 @@
 package me.yetone.alma.threads
 
 import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
 
 object ThreadGrouping {
@@ -96,13 +97,57 @@ object ThreadGrouping {
      *  Folded, the first [RECENT_LIMIT] show, plus the open chat when it sits
      *  further down, so the page beside the list keeps its row. `hidden` is
      *  null when the group is too short to fold at all. */
-    fun folded(threads: List<ChatThread>, revealed: Boolean, openId: String?): Pair<List<ChatThread>, Int?> {
-        if (threads.size <= RECENT_LIMIT) return threads to null
-        if (revealed) return threads to threads.size - RECENT_LIMIT
-        val shown = threads.take(RECENT_LIMIT).toMutableList()
+    fun folded(threads: List<ChatThread>, revealed: Boolean, openId: String?, limit: Int = RECENT_LIMIT): Pair<List<ChatThread>, Int?> {
+        if (threads.size <= limit) return threads to null
+        if (revealed) return threads to threads.size - limit
+        val shown = threads.take(limit).toMutableList()
         val i = if (openId == null) -1 else threads.indexOfFirst { it.id == openId }
-        if (i >= RECENT_LIMIT) shown.add(threads[i])
+        if (i >= limit) shown.add(threads[i])
         return shown to threads.size - shown.size
+    }
+
+    /** The desktop GTD sidebar's statuses, in its order (sidebar_gtd.go). */
+    data class GtdStatus(val id: String, val title: String, val symbol: String)
+    val GTD_STATUSES = listOf(
+        GtdStatus("inbox", "Inbox", "tray"),
+        GtdStatus("todo", "To Do", "list.bullet"),
+        GtdStatus("in_progress", "In Progress", "clock"),
+        GtdStatus("done", "Done", "checkmark.circle"),
+        GtdStatus("archived", "Archived", "archivebox"),
+    )
+    /** A GTD section lists this many before "Show all", as the desktop's. */
+    const val GTD_LIMIT = 20
+
+    sealed interface GtdKind {
+        data object Favorites : GtdKind
+        data object Status : GtdKind
+        data class Label(val color: String) : GtdKind
+    }
+    data class GtdSection(val id: String, val kind: GtdKind, val title: String, val symbol: String, val threads: List<ChatThread>)
+
+    /** The GTD layout, as the desktop's GTD sidebar builds it (sbGtdBuild):
+     *  Favorites (pinned ones by their order, then the rest newest first),
+     *  each status that holds a chat (unset is Inbox), then every label in
+     *  its order, empty or not. Chats in a section are newest first. */
+    fun gtdSections(
+        threads: List<ChatThread>, labels: List<ThreadLabel>,
+        isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
+    ): List<GtdSection> {
+        val newest = threads.sortedByDescending { it.updatedAt }
+        val out = mutableListOf<GtdSection>()
+        val favs = newest.filter(isFavorited)
+        if (favs.isNotEmpty()) {
+            val pinnedFavs = favs.filter { it.isFavoritePinned }.sortedByDescending { it.favoritePinnedOrder }
+            out += GtdSection("favorites", GtdKind.Favorites, "Favorites", "star.fill", pinnedFavs + favs.filter { !it.isFavoritePinned })
+        }
+        for (s in GTD_STATUSES) {
+            val list = newest.filter { it.gtdStatus == s.id }
+            if (list.isNotEmpty()) out += GtdSection("status-${s.id}", GtdKind.Status, s.title, s.symbol, list)
+        }
+        for (l in labels.sortedBy { it.sortOrder }) {
+            out += GtdSection("label-${l.id}", GtdKind.Label(l.color), l.name.ifEmpty { "Label" }, "tag.fill", newest.filter { l.id in it.labelIds })
+        }
+        return out
     }
 
     fun pinned(threads: List<ChatThread>): List<ChatThread> =

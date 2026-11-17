@@ -1034,3 +1034,8 @@
 "Search Chats" = "搜索对话";
 "New Chat" = "新对话";
 "Error ID: %@" = "错误 ID：%@";
+"Inbox" = "收件箱";
+"To Do" = "待办";
+"In Progress" = "进行中";
+"gtd.done" = "已完成";
+"Archived" = "已归档";

@@ -155,7 +155,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "server.rack" -> SymIcons.Server
     "wand.and.rays" -> SymIcons.WandSparkles
     "flag" -> SymIcons.Flag
-    "list.bullet.indent" -> SymIcons.List
+    "list.bullet.indent", "list.bullet" -> SymIcons.List
+    "tag", "tag.fill" -> SymIcons.Tag
     "powerplug" -> SymIcons.Plug
     "brain" -> BrainSymbol.Brain
     "checklist" -> SymIcons.ListChecks

@@ -41,6 +41,14 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// keeps these off the main page, one row away.
     /// Read once from `raw`: the list asks for every chat on each render.
     private(set) var isBackgroundRun: Bool
+    /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
+    /// todo, in_progress, done or archived. Inbox when unset.
+    private(set) var gtdStatus: String
+    /// Thread labels it carries (`metadata.labelIds`).
+    private(set) var labelIds: [String]
+    /// Pinned among the favorites (the GTD sidebar's top), and its order there.
+    private(set) var isFavoritePinned: Bool
+    private(set) var favoritePinnedOrder: Double
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -60,11 +68,33 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
         raw = json
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
+        let status = json["metadata"]?["gtdStatus"]?.string ?? ""
+        gtdStatus = status.isEmpty ? "inbox" : status
+        labelIds = json["metadata"]?["labelIds"]?.array?.compactMap(\.string) ?? []
+        isFavoritePinned = json["isFavoritePinned"]?.bool ?? false
+        favoritePinnedOrder = json["favoritePinnedOrder"]?.double ?? 0
     }
 
     mutating func apply(_ json: JSONValue) {
         guard let next = ChatThread(json) else { return }
         self = next
+    }
+}
+
+/// A thread label from GET /api/thread-labels (the desktop GTD sidebar's
+/// Labels section).
+struct ThreadLabel: Identifiable, Sendable, Equatable {
+    let id: String
+    var name: String
+    var color: String
+    var sortOrder: Int
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string else { return nil }
+        self.id = id
+        name = json["name"]?.string ?? ""
+        color = json["color"]?.string ?? ""
+        sortOrder = json["sortOrder"]?.int ?? 0
     }
 }
 

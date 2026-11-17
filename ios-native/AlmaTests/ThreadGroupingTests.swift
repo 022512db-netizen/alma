@@ -52,4 +52,41 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(short.shown.count, 5)
         XCTAssertNil(short.hidden)
     }
+
+    private func gtd(_ id: String, day: Int, status: String? = nil, labels: [String] = [], fav: Bool = false,
+                     pinned: Double? = nil) -> ChatThread {
+        var meta: [String: JSONValue] = [:]
+        if let status { meta["gtdStatus"] = .string(status) }
+        if !labels.isEmpty { meta["labelIds"] = .array(labels.map { .string($0) }) }
+        var json: [String: JSONValue] = [
+            "id": .string(id),
+            "updatedAt": .string(String(format: "2026-01-%02dT00:00:00Z", day)),
+            "isFavorited": .bool(fav),
+            "metadata": .object(meta),
+        ]
+        if let pinned { json["isFavoritePinned"] = .bool(true); json["favoritePinnedOrder"] = .number(pinned) }
+        return ChatThread(.object(json))!
+    }
+
+    /// As the desktop GTD sidebar: Favorites (pinned by order, then newest),
+    /// non-empty statuses in their order (unset = Inbox), then every label.
+    func testGTDSectionsMirrorTheDesktopSidebar() {
+        let threads = [
+            gtd("a", day: 1),
+            gtd("b", day: 5, status: "done", labels: ["l1"]),
+            gtd("c", day: 3, status: "todo", fav: true),
+            gtd("d", day: 2, status: "todo", labels: ["l1", "gone"], fav: true, pinned: 1),
+            gtd("e", day: 4, fav: true, pinned: 2),
+        ]
+        let labels = [ThreadLabel(.object(["id": "l2", "name": "Two", "color": "#00ff00", "sortOrder": 2]))!,
+                      ThreadLabel(.object(["id": "l1", "name": "One", "color": "#ff0000", "sortOrder": 1]))!]
+        let s = ThreadGrouping.gtdSections(threads: threads, labels: labels)
+        XCTAssertEqual(s.map(\.id), ["favorites", "status-inbox", "status-todo", "status-done", "label-l1", "label-l2"])
+        XCTAssertEqual(s[0].threads.map(\.id), ["e", "d", "c"])
+        XCTAssertEqual(s[1].threads.map(\.id), ["e", "a"])
+        XCTAssertEqual(s[2].threads.map(\.id), ["c", "d"])
+        XCTAssertEqual(s[4].threads.map(\.id), ["b", "d"])
+        XCTAssertTrue(s[5].threads.isEmpty)
+        XCTAssertEqual(ThreadsView.labelColor("#ff0000") != nil, true)
+    }
 }

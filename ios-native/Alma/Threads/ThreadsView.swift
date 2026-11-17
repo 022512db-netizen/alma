@@ -6,7 +6,15 @@ import UIKit
 
 enum ThreadsLayout: String, CaseIterable {
     case recents, projects
-    var label: String { self == .recents ? String(localized: "Recents") : String(localized: "Projects") }
+    /// The desktop GTD sidebar's arrangement: Favorites, the statuses, the labels.
+    case gtd
+    var label: String {
+        switch self {
+        case .recents: String(localized: "Recents")
+        case .projects: String(localized: "Projects")
+        case .gtd: "GTD"
+        }
+    }
 }
 
 struct ThreadsView: View {
@@ -203,6 +211,7 @@ struct ThreadsView: View {
     /// rebuilt the search field under the typing, which dropped the
     /// keyboard and a pinyin composition with it (Discord: deentu).
     private var showsGroups: Bool {
+        if layout == .gtd { return true }
         guard layout == .projects else { return false }
         let known = Set(app.workspaces.map(\.id))
         return app.threads.contains { $0.workspaceId.map(known.contains) ?? false }
@@ -868,12 +877,13 @@ struct ThreadsView: View {
         let replies = newReplies
         let firstId = replies.isEmpty ? shown.first?.id : nil
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) : []
+        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited) : []
         let backgroundCount = searching ? 0 : backgroundSessions.count
         if personalOnTop {
             personalEntry
         }
         if !replies.isEmpty {
-            newRepliesSection(replies, inCards: grouped.contains(where: \.isProject))
+            newRepliesSection(replies, inCards: layout == .gtd || grouped.contains(where: \.isProject))
         }
         if !app.threadsLoaded && app.threads.isEmpty {
             ForEach(0..<6, id: \.self) { _ in
@@ -889,6 +899,8 @@ struct ThreadsView: View {
             .pullProbe(!personalOnTop) { pulled(to: $0) }
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
+        } else if layout == .gtd {
+            gtdCards(gtd, firstProbe: !personalOnTop && replies.isEmpty)
         } else if grouped.contains(where: \.isProject) {
             // Each group is its own card: a title row, and while open, its
             // chats inside the same card. Collapsed, the page reads as a
@@ -963,6 +975,62 @@ struct ThreadsView: View {
         if !searching {
             laterSection
         }
+    }
+
+    // MARK: GTD
+
+    /// The GTD layout: a card per section, as the Projects layout's
+    /// group cards. Folded state shares the projects' per-phone set,
+    /// keyed "gtd:<section>".
+    @ViewBuilder
+    private func gtdCards(_ sections: [ThreadGrouping.GTDSection], firstProbe: Bool) -> some View {
+        ForEach(Array(sections.enumerated()), id: \.element.id) { i, sec in
+            let key = "gtd:" + sec.id
+            let isCollapsed = collapsed.contains(key) && !searching
+            Section {
+                Button { setCollapsed(key, !isCollapsed) } label: {
+                    GroupHeader(title: sec.title, symbol: sec.symbol, tint: Self.gtdTint(sec.kind),
+                                count: sec.threads.count, collapsed: isCollapsed)
+                }
+                .buttonStyle(.pressableRow)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                .contextMenu {
+                    Button { setCollapsed(key, !isCollapsed) } label: {
+                        Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                    }
+                }
+                .pullProbe(firstProbe && i == 0) { pulled(to: $0) }
+                .listRowInsets(Self.rowInsets)
+                .listRowBackground(Theme.Surface.card)
+                if !isCollapsed {
+                    // The first twenty, then "Show all", as the desktop's
+                    // sections do. A search lists every match.
+                    let folded = ThreadGrouping.folded(sec.threads, revealed: searching || revealed.contains(key), openId: path.first, limit: ThreadGrouping.gtdLimit)
+                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true) }
+                    if let hidden = folded.hidden, !searching {
+                        moreRow(key, hidden: hidden, revealed: revealed.contains(key))
+                    }
+                }
+            }
+        }
+    }
+
+    fileprivate static func gtdTint(_ kind: ThreadGrouping.GTDSection.Kind) -> Color {
+        switch kind {
+        case .favorites: return .orange
+        case .status: return Theme.Text.secondary
+        case .label(let hex): return labelColor(hex) ?? Theme.Text.secondary
+        }
+    }
+
+    /// A label's "#rrggbb" color.
+    static func labelColor(_ hex: String) -> Color? {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 
     // MARK: Later

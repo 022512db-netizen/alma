@@ -274,6 +274,8 @@ internal object SymIcons {
     val WandSparkles: ImageVector by lazy { icon("wand-sparkles") { s("M21.64 3.64L20.36 2.36A1.21 1.21 0 0 0 18.64 2.36L2.36 18.64A1.21 1.21 0 0 0 2.36 20.36L3.64 21.64A1.2 1.2 0 0 0 5.36 21.64L21.64 5.36A1.2 1.2 0 0 0 21.64 3.64M14 7L17 10M5 6L5 10M19 14L19 18M10 2L10 4M7 8L3 8M21 16L17 16M11 3L9 3") } }
     val Flag: ImageVector by lazy { icon("flag") { s("M4 22L4 4A1 1 0 0 1 4.4 3.2A6 6 0 0 1 8 2C11 2 13 4 15.333 4Q17.333 4 18.4 3.2A1 1 0 0 1 20 4L20 14A1 1 0 0 1 19.6 14.8A6 6 0 0 1 16 16C13 16 11 14 8 14A6 6 0 0 0 4 15.528") } }
     val List: ImageVector by lazy { icon("list") { s("M3 5L3.01 5M3 12L3.01 12M3 19L3.01 19M8 5L21 5M8 12L21 12M8 19L21 19") } }
+    // Lucide "tag" (the GTD list's label sections).
+    val Tag: ImageVector by lazy { icon("tag") { s("M12.586 2.586A2 2 0 0 0 11.172 2H4A2 2 0 0 0 2 4V11.172A2 2 0 0 0 2.586 12.586L11.29 21.29A2.426 2.426 0 0 0 14.71 21.29L21.29 14.71A2.426 2.426 0 0 0 21.29 11.29ZM7.5 7.5L7.51 7.5") } }
     val Plug: ImageVector by lazy { icon("plug") { s("M12 22L12 17M15 8L15 2M17 8A1 1 0 0 1 18 9L18 13A4 4 0 0 1 14 17L10 17A4 4 0 0 1 6 13L6 9A1 1 0 0 1 7 8ZM9 8L9 2") } }
     val Brain: ImageVector by lazy { icon("brain") { s("M12 18L12 5M15 13A4.17 4.17 0 0 1 12 9A4.17 4.17 0 0 1 9 13M17.707 6.294A3 3 0 1 0 12 5A3 3 0 1 0 6.293 6.294M17.996 5.125A4 4 0 0 1 20.522 10.895M18 18A4 4 0 0 0 20 10.535M19.967 17.482A4 4 0 1 1 12 17.999A4 4 0 1 1 4.033 17.482M6 18A4 4 0 0 1 4 10.535M6.004 5.125A4 4 0 0 0 3.478 10.895") } }
     val ListChecks: ImageVector by lazy { icon("list-checks") { s("M13 5L21 5M13 12L21 12M13 19L21 19M3 17L5 19L9 15M3 7L5 9L9 5") } }

@@ -91,11 +91,11 @@ enum ThreadGrouping {
     /// Folded, the first `recentLimit` show, plus the open chat when it sits
     /// further down, so the page beside the list keeps its row. `hidden` is
     /// nil when the group is too short to fold at all.
-    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?) -> (shown: [ChatThread], hidden: Int?) {
-        guard threads.count > recentLimit else { return (threads, nil) }
-        if revealed { return (threads, threads.count - recentLimit) }
-        var shown = Array(threads.prefix(recentLimit))
-        if let openId, let i = threads.firstIndex(where: { $0.id == openId }), i >= recentLimit {
+    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?, limit: Int = recentLimit) -> (shown: [ChatThread], hidden: Int?) {
+        guard threads.count > limit else { return (threads, nil) }
+        if revealed { return (threads, threads.count - limit) }
+        var shown = Array(threads.prefix(limit))
+        if let openId, let i = threads.firstIndex(where: { $0.id == openId }), i >= limit {
             shown.append(threads[i])
         }
         return (shown, threads.count - shown.count)
@@ -105,5 +105,58 @@ enum ThreadGrouping {
     static func pinned(_ threads: [ChatThread]) -> [ChatThread] {
         threads.filter { ($0.sidebarPinSlot ?? 0) >= 1 && ($0.sidebarPinSlot ?? 0) <= 3 }
             .sorted { ($0.sidebarPinSlot ?? 0) < ($1.sidebarPinSlot ?? 0) }
+    }
+
+    // MARK: GTD
+
+    /// The desktop GTD sidebar's statuses, in its order (GTDSidebar.tsx).
+    static let gtdStatuses: [(id: String, title: String, symbol: String)] = [
+        ("inbox", String(localized: "Inbox"), "tray"),
+        ("todo", String(localized: "To Do"), "list.bullet"),
+        ("in_progress", String(localized: "In Progress"), "clock"),
+        ("done", String(localized: "gtd.done", defaultValue: "Done"), "checkmark.circle"),
+        ("archived", String(localized: "Archived"), "archivebox"),
+    ]
+
+    /// A GTD section shows this many chats until "Show all" is tapped
+    /// (MAX_THREADS_PER_SECTION on the desktop).
+    static let gtdLimit = 20
+
+    struct GTDSection: Identifiable, Equatable {
+        enum Kind: Equatable { case favorites, status, label(color: String) }
+        /// favorites, status-<id> or label-<id>, as the desktop keys them.
+        let id: String
+        let kind: Kind
+        let title: String
+        let symbol: String
+        var threads: [ChatThread]
+    }
+
+    /// The desktop GTD sidebar's sections: Favorites (pinned favorites in
+    /// their order, then the rest newest first), each status that has
+    /// chats, then every label in its order (a label shows even when
+    /// empty). A chat sits under its status and under each of its labels.
+    static func gtdSections(threads: [ChatThread], labels: [ThreadLabel],
+                            isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [GTDSection] {
+        let newest = threads.sorted { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : a.id < b.id }
+        var out: [GTDSection] = []
+        let favs = newest.filter(isFavorited)
+        let pinnedFavs = favs.filter(\.isFavoritePinned).enumerated()
+            .sorted { $0.element.favoritePinnedOrder != $1.element.favoritePinnedOrder ? $0.element.favoritePinnedOrder > $1.element.favoritePinnedOrder : $0.offset < $1.offset }
+            .map(\.element)
+        if !favs.isEmpty {
+            out.append(GTDSection(id: "favorites", kind: .favorites, title: String(localized: "Favorites"), symbol: "star.fill",
+                                  threads: pinnedFavs + favs.filter { !$0.isFavoritePinned }))
+        }
+        for st in gtdStatuses {
+            let list = newest.filter { $0.gtdStatus == st.id }
+            if list.isEmpty { continue }
+            out.append(GTDSection(id: "status-" + st.id, kind: .status, title: st.title, symbol: st.symbol, threads: list))
+        }
+        for lb in labels.enumerated().sorted(by: { $0.element.sortOrder != $1.element.sortOrder ? $0.element.sortOrder < $1.element.sortOrder : $0.offset < $1.offset }).map(\.element) {
+            out.append(GTDSection(id: "label-" + lb.id, kind: .label(color: lb.color), title: lb.name, symbol: "tag.fill",
+                                  threads: newest.filter { $0.labelIds.contains(lb.id) }))
+        }
+        return out
     }
 }
