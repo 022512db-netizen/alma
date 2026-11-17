@@ -1,0 +1,168 @@
+/**
+ * Which skills a turn lists in <available_skills>, the text that lists them,
+ * and the tools they need (Bash, Skill and each skill's allowed-tools).
+ *
+ * go-bridge(turnskills): the Go server reads the skills, the thread's earlier
+ * picks and its channel mapping; POST /__alma_go/turn/skills answers
+ * {"result": TurnSkills} or {"fallback": reason}, and on a fallback (or a
+ * failed request) this file's own reading runs. Go only answers when its
+ * enabled skills are this process's (enabledIds + unofferedIds).
+ */
+import { mergeAutoSelection } from './autoSelectionOrder';
+import { channelMappingService } from './channels/channel-mapping';
+import { databaseService } from './database-sqlite';
+import { skillsManager, type Skill } from './skills/skillsManager';
+
+export interface TurnSkillsRequest {
+    threadId: string;
+    workspacePath?: string;
+    hasThread: boolean;
+    /** useAutoSkillSelection */
+    auto: boolean;
+    /** skillAnalysisResult?.skillIds */
+    analysisSkillIds: string[] | null | undefined;
+    /** shouldEnablePresentationSkill (only read in auto mode) */
+    presentation: boolean;
+    threadSkillIds: unknown;
+    /** getSkillAllowList */
+    allow: Set<string> | null;
+    forceNoTools: boolean;
+    acp: boolean;
+    /** The auto-selection candidates: enabled, offered, inside the allow list. */
+    enabledSkills: Skill[];
+}
+
+export interface TurnSkills {
+    skillIds: string[];
+    prompt: string;
+    names: string[];
+    alwaysInject: string[];
+    requiredTools: string[];
+}
+
+let goServer: { base: string; secret: string } | null = null;
+
+export function useGoTurnSkills(base: string, secret: string): void {
+    goServer = base && secret ? { base, secret } : null;
+}
+
+export async function buildTurnSkills(req: TurnSkillsRequest): Promise<TurnSkills> {
+    const server = goServer;
+    if (server) {
+        try {
+            const split = skillsManager.offerSplit();
+            const res = await fetch(server.base + '/__alma_go/turn/skills', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body: JSON.stringify({
+                    threadId: req.threadId,
+                    workspacePath: req.workspacePath || '',
+                    hasThread: req.hasThread,
+                    auto: req.auto,
+                    analysisSkillIds: req.analysisSkillIds ?? null,
+                    presentation: req.presentation,
+                    threadSkillIds: req.threadSkillIds ?? null,
+                    allow: req.allow ? [...req.allow] : null,
+                    forceNoTools: req.forceNoTools,
+                    acp: req.acp,
+                    enabledIds: split.enabled,
+                    unofferedIds: split.unoffered,
+                }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const out = (await res.json()) as { result?: TurnSkills; fallback?: string };
+            if (out.result) {
+                logTurnSkills(req, out.result);
+                return out.result;
+            }
+            console.warn('[GoTurnSkills] fallback:', out.fallback);
+        } catch (err) {
+            console.warn('[GoTurnSkills] bridge failed:', err instanceof Error ? err.message : err);
+        }
+    }
+    const result = turnSkills(req);
+    logTurnSkills(req, result);
+    return result;
+}
+
+function logTurnSkills(req: TurnSkillsRequest, r: TurnSkills): void {
+    if (req.auto) console.log('[AutoSkillSelection] Accumulated skills for thread:', r.skillIds);
+    if (r.alwaysInject.length > 0) console.log('[Skills] Always-inject skills:', r.alwaysInject.join(', '));
+    if (req.forceNoTools) console.log('[Skills] Force-cleared all skills for image generation model');
+    if (r.prompt) console.log(`[Skills] ✨ Injected ${r.names.length} skill(s): ${r.names.join(', ')}`);
+}
+
+const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', 'selfie', 'image-gen'];
+
+const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
+
+/** This process's own reading (the fallback). */
+export function turnSkills(req: TurnSkillsRequest): TurnSkills {
+    const { enabledSkills } = req;
+    let ids: string[] = [];
+    if (req.auto) {
+        // Merge with previously accumulated skills from this thread's messages.
+        // Earlier picks keep their place: this order is the order of
+        // <available_skills> in the system prompt (see mergeAutoSelection).
+        const earlierSkillIds: string[] = [];
+        // Lightweight metadata query: no message content (base64 images).
+        for (const msg of databaseService.getMessageMetadataByThreadId(req.threadId)) {
+            const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
+            if (metadata?.autoSelectedSkills) {
+                for (const skillId of metadata.autoSelectedSkills) {
+                    if (enabledSkills.some(s => s.id === skillId)) earlierSkillIds.push(skillId);
+                }
+            }
+        }
+        ids = mergeAutoSelection(earlierSkillIds, req.analysisSkillIds);
+
+        // Group chats always get the Telegram API, send-file and friends.
+        const mapping = req.hasThread ? channelMappingService.getMappingByThreadId(req.threadId) : null;
+        if (mapping?.chatId?.startsWith('-')) {
+            for (const skillName of GROUP_CHAT_SKILLS) {
+                const skill = enabledSkills.find(s => s.name === skillName);
+                if (skill && !ids.includes(skill.id)) ids.push(skill.id);
+            }
+        }
+
+        // Presentation requests never depend on the tool model's choice alone.
+        if (req.presentation) {
+            const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
+            if (presentationSkill && !ids.includes(presentationSkill.id)) ids.push(presentationSkill.id);
+        }
+    } else if (Array.isArray(req.threadSkillIds) && req.threadSkillIds.length > 0) {
+        ids = [...(req.threadSkillIds as string[])];
+    }
+
+    // Project boundary: explicitly-selected skills outside the allow-list
+    // are dropped too (thread-level selections predate the boundary).
+    const allow = req.allow;
+    if (allow) {
+        ids = ids.filter(id => {
+            const sk = skillsManager.getSkillById(id);
+            return sk ? allow.has(sk.name.toLowerCase()) : false;
+        });
+    }
+
+    const alwaysInjectSkills = skillsManager.getAlwaysInjectSkills();
+    for (const skill of alwaysInjectSkills) {
+        if (!ids.includes(skill.id)) ids.push(skill.id);
+    }
+    if (req.forceNoTools) ids = [];
+
+    const out: TurnSkills = { skillIds: ids, prompt: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
+    if (ids.length === 0) return out;
+
+    const skillsContext = skillsManager.buildSkillsContext(ids, { withPaths: req.acp });
+    if (skillsContext) {
+        out.prompt = `\n\n<available_skills>\n${skillsContext}\n</available_skills>${req.acp ? ACP_SKILLS_TEXT : ''}`;
+        out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
+    }
+    const required = new Set(['Bash', 'Skill']);
+    for (const skillId of ids) {
+        const skill = skillsManager.getSkillById(skillId);
+        if (skill?.allowedTools) for (const tool of skill.allowedTools) required.add(tool);
+    }
+    out.requiredTools = [...required];
+    return out;
+}

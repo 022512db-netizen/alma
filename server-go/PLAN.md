@@ -10421,5 +10421,16 @@ handed back to /turn/tool.
   ~/.config/alma/groups (discord_*.log ids, README.md). No home and a
   file name that is not UTF-8 stay in Node. Pinned by
   testdata/channel-golden.json, fixtures included, on both sides.
-- Next in turn/prepare: skills, project context and references; then finish and compact, the Node tool paths and tool
+- turn/prepare, ninth piece: the turn's skills are picked in Go
+  (internal/skills turn.go, electron/turn-skills.ts). With
+  ALMA_GO_TURN_SKILLS_URL set (unless ALMA_NODE_TURN_SKILLS=1) Node POSTs
+  the analysis picks, the explicit selection, the project allow list and
+  its own enabled/held-back skill ids to /__alma_go/turn/skills; Go reads
+  the skills (rescanning once when its list is not Node's), the thread's
+  earlier autoSelectedSkills and its channel mapping, and answers the ids,
+  the <available_skills> text and the required tools. Node keeps the tool
+  activation. A remote workspace, metadata Node's for…of would throw on,
+  a string allowed-tools and non-ASCII names under an allow list stay in
+  Node. Contract TestTurnSkills runs in both modes.
+- Next in turn/prepare: project context and references; then finish and compact, the Node tool paths and tool
   approvals.

@@ -164,6 +164,7 @@ type Server struct {
 	Caps       *modelcaps.Catalog
 	MCP        *mcpclient.Manager // nil while Node owns the MCP connections
 	Poppy      *poppy.Service
+	Skills     *skills.Service
 	Cron       *cron.Service            // nil while Node runs its own CronService
 	Heartbeat  *heartbeat.Service       // nil while Node runs its own heartbeat timer
 	Email      *email.Manager           // nil while Node runs the IMAP runners
@@ -240,6 +241,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turnprompt.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnprompt.GuideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnprompt.ChannelChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -573,7 +575,8 @@ func New(cfg Config) *Server {
 	(&updatehost.Service{}).Register(r)
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
-	(&skills.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	s.Skills = &skills.Service{DB: s.DB, Bridge: s.Bridge}
+	s.Skills.Register(r)
 	s.Bun = &bun.Sandbox{BunPath: s.Bridge.BunPath}
 	bun.Register(r, s.Bun)
 	gallery.Register(r, s.DB)
@@ -918,6 +921,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {
 		s.openDB()
 		s.analysis.ServeHTTP(w, r)
+		return
+	}
+	if s.Skills != nil && r.Method == http.MethodPost && r.URL.Path == skills.TurnPath && s.fromNode(r) {
+		s.Skills.ServeTurn(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnprompt.ChannelPath && s.fromNode(r) {

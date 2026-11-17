@@ -1,0 +1,171 @@
+package skills
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const turnSchema = `CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, timestamp INTEGER, metadata TEXT);
+CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER)`
+
+func turnSetup(t *testing.T) (*env, map[string]string) {
+	e := setup(t)
+	if _, err := e.db.Exec(turnSchema); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, sk := range []struct{ name, extra string }{
+		{"alpha", ""},
+		{"beta", "allowed-tools:\n  - WebFetch\n  - Bash\n"},
+		{"telegram", ""},
+		{"Presentations", ""},
+		{"herdr", ""},
+		{"always", "always-inject: true\n"},
+		{"off", ""},
+	} {
+		ids[sk.name] = skillID(write(t, e.personal(), sk.name, md(sk.name, "Does "+sk.name, sk.extra, "\n# Body\n")))
+	}
+	return e, ids
+}
+
+func (e *env) turnReq(ids map[string]string) TurnRequest {
+	e.svc.mu.Lock()
+	all, _ := e.svc.load(context.Background(), e.db, wsKey{}, false)
+	e.svc.mu.Unlock()
+	req := TurnRequest{ThreadID: "t1", HasThread: true}
+	for _, sk := range all {
+		id, _ := sk.Val("id").(string)
+		if sk.Val("enabled") != true {
+			continue
+		}
+		if id == ids["herdr"] {
+			req.UnofferedIDs = append(req.UnofferedIDs, id)
+		} else {
+			req.EnabledIDs = append(req.EnabledIDs, id)
+		}
+	}
+	return req
+}
+
+func runTurn(t *testing.T, e *env, req TurnRequest) (TurnResult, error) {
+	t.Helper()
+	e.svc.mu.Lock()
+	defer e.svc.mu.Unlock()
+	return e.svc.turn(context.Background(), e.db, req)
+}
+
+func TestTurnSkillsAuto(t *testing.T) {
+	e, ids := turnSetup(t)
+	saveState(context.Background(), e.db, ids["off"], filepath.Join(e.personal(), "off"), false, 6, "2026-01-01T00:00:00.000Z")
+	e.db.Exec(`INSERT INTO chat_messages VALUES ('m1','t1',1,'{"autoSelectedSkills":["` + ids["beta"] + `","` + ids["off"] + `",7]}'), ('m2','t1',2,'{"autoSelectedSkills":"x"}'), ('m3','t1',3,NULL), ('m4','t2',0,'{"autoSelectedSkills":["` + ids["alpha"] + `"]}')`)
+	e.db.Exec(`INSERT INTO channel_mappings VALUES ('c','t1','telegram','-100','u',1)`)
+	req := e.turnReq(ids)
+	req.Auto, req.Presentation = true, true
+	req.AnalysisSkillIDs = []any{ids["alpha"], ids["beta"], ids["herdr"]}
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{ids["beta"], ids["alpha"], ids["herdr"], ids["telegram"], ids["Presentations"], ids["always"]}
+	if strings.Join(r.SkillIDs, ",") != strings.Join(want, ",") {
+		t.Fatalf("ids %v want %v", r.SkillIDs, want)
+	}
+	// herdr is held back: picked (the analysis said so) but not listed.
+	wantPrompt := "\n\n<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n- \"always\": Does always\n</available_skills>"
+	if r.Prompt != wantPrompt || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
+		t.Fatalf("%q %v %v", r.Prompt, r.RequiredTools, r.AlwaysInject)
+	}
+
+	// The project boundary, and ACP paths.
+	req.Allow = []string{"alpha", "presentations"}
+	req.ACP = true
+	r, _ = runTurn(t, e, req)
+	if strings.Join(r.SkillIDs, ",") != ids["alpha"]+","+ids["Presentations"]+","+ids["always"] ||
+		!strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+		t.Fatalf("%v %q", r.SkillIDs, r.Prompt)
+	}
+
+	// Metadata Node's for…of would throw on.
+	e.db.Exec(`INSERT INTO chat_messages VALUES ('m5','t1',4,'{"autoSelectedSkills":{"a":1}}')`)
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("object picks: %v", err)
+	}
+	e.db.Exec(`UPDATE chat_messages SET metadata = '{' WHERE id = 'm5'`)
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("bad JSON: %v", err)
+	}
+}
+
+func TestTurnSkillsExplicit(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	req.ThreadSkillIDs = []any{ids["beta"], "gone", ids["beta"]}
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(r.SkillIDs, ",") != ids["beta"]+",gone,"+ids["beta"]+","+ids["always"] || strings.Count(r.Prompt, `- "beta"`) != 2 {
+		t.Fatalf("%v %q", r.SkillIDs, r.Prompt)
+	}
+	req.ForceNoTools = true
+	if r, _ = runTurn(t, e, req); len(r.SkillIDs) != 0 || r.Prompt != "" || r.RequiredTools != nil {
+		t.Fatalf("%+v", r)
+	}
+	req.ForceNoTools = false
+	req.ThreadSkillIDs = []any{1.0}
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("non-string id: %v", err)
+	}
+	// A string allowed-tools is Node's (for…of iterates its characters).
+	write(t, e.personal(), "beta", md("beta", "Does beta", "allowed-tools: WebFetch\n", ""))
+	e.svc.loadedAt = time.Time{}
+	req = e.turnReq(ids)
+	req.ThreadSkillIDs = []any{ids["beta"]}
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("string allowed-tools: %v", err)
+	}
+}
+
+func TestTurnSkillsCacheMismatch(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	// A skill Node knows and Go has not scanned yet: Go rescans.
+	newID := skillID(write(t, e.personal(), "fresh", md("fresh", "Does fresh", "", "")))
+	req.EnabledIDs = append(req.EnabledIDs, newID)
+	if r, err := runTurn(t, e, req); err != nil || !strings.Contains(r.Prompt, `"always"`) {
+		t.Fatalf("rescan: %v", err)
+	}
+	req.EnabledIDs = append(req.EnabledIDs, "only-node")
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("mismatch: %v", err)
+	}
+}
+
+func TestTurnSkillsBridge(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	body := `{"threadId":"t1","threadSkillIds":["` + ids["alpha"] + `"],"enabledIds":["` + strings.Join(req.EnabledIDs, `","`) + `"],"unofferedIds":["` + ids["herdr"] + `"]}`
+	w := httptest.NewRecorder()
+	e.svc.ServeTurn(w, httptest.NewRequest(http.MethodPost, TurnPath, strings.NewReader(body)))
+	if !strings.HasPrefix(w.Body.String(), `{"result":{"skillIds":["`+ids["alpha"]+`","`+ids["always"]+`"],"prompt":"\n\n<available_skills>\n- \"alpha\": Does alpha`) {
+		t.Fatal(w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	e.svc.ServeTurn(w, httptest.NewRequest(http.MethodPost, TurnPath, strings.NewReader(`{"enabledIds":[]}`)))
+	if strings.TrimSpace(w.Body.String()) != `{"fallback":"turnskills: node"}` {
+		t.Fatal(w.Body.String())
+	}
+	t.Setenv("ALMA_NODE_TURN_SKILLS", "")
+	if got := TurnChildEnv([]string{"A=1", TurnEnv + "=old"}, "u"); strings.Join(got, " ") != "A=1 "+TurnEnv+"=u" {
+		t.Fatalf("%v", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_SKILLS", "1")
+	if got := TurnChildEnv([]string{TurnEnv + "=old"}, "u"); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

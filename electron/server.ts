@@ -91,6 +91,7 @@ import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
 import { buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
 import { buildTurnChannel, useGoTurnChannel } from './turn-channel';
+import { buildTurnSkills, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
@@ -3156,6 +3157,9 @@ if (GO_TURN_GUIDE_URL) useGoTurnGuide(GO_TURN_GUIDE_URL, GO_BRIDGE_SECRET);
 const GO_TURN_CHANNEL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_CHANNEL_URL) || '';
 delete process.env.ALMA_GO_TURN_CHANNEL_URL;
 if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET);
+const GO_TURN_SKILLS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SKILLS_URL) || '';
+delete process.env.ALMA_GO_TURN_SKILLS_URL;
+if (GO_TURN_SKILLS_URL) useGoTurnSkills(GO_TURN_SKILLS_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);
@@ -23784,107 +23788,32 @@ ${memoryList}`;
         );
 
         if (useAutoSkillSelection) {
-            // Earlier picks are kept even when this turn's analysis failed or had no text.
-            {
-                console.log('[AutoSkillSelection] User text:', userTextForAnalysis.substring(0, 100));
-                console.log('[AutoSkillSelection] Enabled skills count:', enabledSkills.length);
-                console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
-
-                // Merge with previously accumulated skills from this thread's messages.
-                // Earlier picks keep their place: this order is the order of
-                // <available_skills> in the system prompt (see mergeAutoSelection).
-                const earlierSkillIds: string[] = [];
-
-                // Use lightweight metadata query to avoid loading full message content (including base64 images)
-                const threadMessageMetadata = databaseService.getMessageMetadataByThreadId(threadId);
-                for (const msg of threadMessageMetadata) {
-                    const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
-                    if (metadata?.autoSelectedSkills) {
-                        for (const skillId of metadata.autoSelectedSkills) {
-                            // Validate skill still exists and is enabled
-                            if (enabledSkills.some(s => s.id === skillId)) {
-                                earlierSkillIds.push(skillId);
-                            }
-                        }
-                    }
-                }
-
-                effectiveSkillIds = mergeAutoSelection(earlierSkillIds, skillAnalysisResult?.skillIds);
-                console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
-                console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
-            }
-
-            // Always inject telegram + send-file skills for group chats
-            // so Alma can proactively use Telegram API and send files
-            const mapping = currentThread ? channelMappingService.getMappingByThreadId(currentThread.id) : null;
-            if (mapping?.chatId?.startsWith('-')) {
-                const alwaysInjectSkillNames = ['telegram', 'send-file', 'web-search', 'web-fetch', 'selfie', 'image-gen'];
-                for (const skillName of alwaysInjectSkillNames) {
-                    const skill = enabledSkills.find(s => s.name === skillName);
-                    if (skill && !effectiveSkillIds.includes(skill.id)) {
-                        effectiveSkillIds.push(skill.id);
-                    }
-                }
-                console.log('[AutoSkillSelection] Group chat — force-injected: telegram, send-file, web-search, web-fetch');
-            }
-
-            // Presentation requests must never depend solely on the tool model's
-            // probabilistic skill choice. Route explicit deck language and PPT/PPTX
-            // attachments to the bundled presentation workflow deterministically.
-            const latestUserMessage = [...turn.messages].reverse().find(message => message.role === 'user');
-            if (shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts)) {
-                const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
-                if (presentationSkill && !effectiveSkillIds.includes(presentationSkill.id)) {
-                    effectiveSkillIds.push(presentationSkill.id);
-                    console.log('[AutoSkillSelection] Deterministically injected presentations skill');
-                }
-            }
-        } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
-            // Explicit skill selection - use the thread's skillIds directly
-            effectiveSkillIds = threadSkillIds;
+            console.log('[AutoSkillSelection] User text:', userTextForAnalysis.substring(0, 100));
+            console.log('[AutoSkillSelection] Enabled skills count:', enabledSkills.length);
+            console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
+            console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
         }
+        // The thread's earlier picks, this turn's analysis, the group-chat and
+        // presentation skills, the project boundary and always-inject skills,
+        // and the <available_skills> text (see turn-skills.ts).
+        const latestUserMessage = [...turn.messages].reverse().find(message => message.role === 'user');
+        const turnSkillsResult = await buildTurnSkills({
+            threadId,
+            workspacePath: turn.workspacePath,
+            hasThread: !!currentThread,
+            auto: useAutoSkillSelection,
+            analysisSkillIds: skillAnalysisResult?.skillIds,
+            presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
+            threadSkillIds,
+            allow: projectSkillAllow,
+            forceNoTools,
+            acp: provider?.type === 'acp',
+            enabledSkills,
+        });
+        effectiveSkillIds = turnSkillsResult.skillIds;
 
-        // Project boundary: drop explicitly-selected skills outside the
-        // allow-list too (thread-level selections predate the boundary).
-        if (projectSkillAllow) {
-            effectiveSkillIds = effectiveSkillIds.filter(id => {
-                const sk = skillsManager.getSkillById(id);
-                return sk ? projectSkillAllow.has(sk.name.toLowerCase()) : false;
-            });
-        }
-
-        // Always merge in always-inject skills (e.g., skill-search)
-        const alwaysInjectSkills = skillsManager.getAlwaysInjectSkills();
-        for (const skill of alwaysInjectSkills) {
-            if (!effectiveSkillIds.includes(skill.id)) {
-                effectiveSkillIds.push(skill.id);
-            }
-        }
-        if (alwaysInjectSkills.length > 0) {
-            console.log('[Skills] Always-inject skills:', alwaysInjectSkills.map(s => s.name).join(', '));
-        }
-
-        // Force clear skills for image generation models
-        if (forceNoTools) {
-            effectiveSkillIds = [];
-            console.log('[Skills] Force-cleared all skills for image generation model');
-        }
-
-        // Add Skills context if any skills are selected (either manually or via auto-selection)
         if (effectiveSkillIds.length > 0) {
-            // ACP agents (Codex, Claude Code via ACP) have no Skill tool: give them
-            // each SKILL.md path so they read Alma's skill instead of searching the
-            // disk and finding an unrelated same-name one.
-            const skillsByPath = provider?.type === 'acp';
-            const skillsContext = skillsManager.buildSkillsContext(effectiveSkillIds, { withPaths: skillsByPath });
-            if (skillsContext) {
-                systemPrompt = `${systemPrompt}\n\n<available_skills>\n${skillsContext}\n</available_skills>`;
-                if (skillsByPath) {
-                    systemPrompt += `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
-                }
-                const skillNames = effectiveSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
-                console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
-            }
+            systemPrompt += turnSkillsResult.prompt;
 
             // Auto-inject only the minimal tools needed for skills to function.
             // Skills use CLI commands via Bash (skill-first architecture), so they need
@@ -23892,16 +23821,7 @@ ${memoryList}`;
             // additional tools it requires.
             // Skip if noTools flag is set (e.g., image generation mode)
             if (!(opts?.noTools || forceNoTools) && (!provider || provider.type !== 'acp')) {
-                const skillRequiredTools = new Set(['Bash', 'Skill']);
-                // Collect allowedTools from each selected skill
-                for (const skillId of effectiveSkillIds) {
-                    const skill = skillsManager.getSkillById(skillId);
-                    if (skill?.allowedTools) {
-                        for (const tool of skill.allowedTools) {
-                            skillRequiredTools.add(tool);
-                        }
-                    }
-                }
+                const skillRequiredTools = new Set(turnSkillsResult.requiredTools);
                 for (const tool of skillRequiredTools) {
                     if (!effectiveToolKeys.includes(tool)) {
                         effectiveToolKeys.push(tool);

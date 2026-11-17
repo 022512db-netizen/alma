@@ -663,6 +663,13 @@ class SkillsManager {
         return this.getAllSkills().filter(s => s.enabled && s.alwaysInject && this.offered(s));
     }
 
+    /** The enabled skills' ids: those offered, and those an offer gate holds back. */
+    offerSplit(): { enabled: string[]; unoffered: string[] } {
+        const out = { enabled: [] as string[], unoffered: [] as string[] };
+        for (const s of this.getAllSkills()) if (s.enabled) (this.offered(s) ? out.enabled : out.unoffered).push(s.id);
+        return out;
+    }
+
     /**
      * Offer the skill named `name` only while `offered()` is true. A skill
      * that drives something absent (herdr not installed) would otherwise be
