@@ -33,6 +33,8 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"notify when", "settings-general-herdr-notifications", ""},
 	{"notification sound", "settings-general-notification-sound", ""},
 	{"analytics", "settings-general-analytics", ""},
+	{"plugin update badge", "settings-general-plugin-badge", ""},
+	{"log folder", "settings-general-logs", ""},
 }
 
 // Every General setting is found by the settings search, and choosing it
