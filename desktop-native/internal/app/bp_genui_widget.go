@@ -568,9 +568,30 @@ func bpgHead(t bpgThemeSnap) string {
 		bpgThemeCSS + bpgFormCSSHead + bpgSVGCSS + bpgFormCSSTail + css + "</style>\n</head>\n"
 }
 
+// bpgShellNoMorph lets the shell show content before morphdom has come from
+// the CDN. The bridge held it in _pending until then, and _runScripts, sent
+// 50ms after the stream ended, found an empty page: on a slow link to the CDN
+// the final html arrived later through innerHTML, its scripts never ran, and a
+// card's buttons, whose handlers those scripts define, did nothing on a click.
+// Until morphdom is ready the content is set as is; morphdom only diffs.
+const bpgShellNoMorph = `
+(function() {
+  var morph = window._setContent;
+  var root = document.getElementById('content');
+  if (root) _ro.observe(root);
+  window._setContent = function(html) {
+    if (window._morphReady) return morph(html);
+    var r = document.getElementById('content');
+    if (!r) return;
+    r.innerHTML = html;
+    reportSize();
+  };
+})();
+`
+
 // bpgShellDoc is assembleShellDocument.
 func bpgShellDoc(t bpgThemeSnap) string {
-	return bpgHead(t) + "<body>\n<div id=\"content\"></div>\n<script>" + bpgBridgeJS + "</script>\n" +
+	return bpgHead(t) + "<body>\n<div id=\"content\"></div>\n<script>" + bpgBridgeJS + bpgShellNoMorph + "</script>\n" +
 		"<script src=\"https://cdn.jsdelivr.net/npm/morphdom@2.7.4/dist/morphdom-umd.min.js\"\n" +
 		"  onload=\"window._morphReady=true;_ro.observe(document.getElementById('content')||document.body);if(window._pending){window._setContent(window._pending);window._pending=null;}\"></script>\n" +
 		"</body>\n</html>"
