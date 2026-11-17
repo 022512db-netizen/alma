@@ -316,7 +316,7 @@ final class AppModel {
             }
             Task { _ = await relay.tunnel.observeRoute(onRoute) }
         }
-        let api = AlmaAPI(backend: b)
+        let api = AlmaAPI(backend: b, scope: pairingId)
         self.api = api
         let socket = ThreadSocket(backend: b)
         self.socket = socket

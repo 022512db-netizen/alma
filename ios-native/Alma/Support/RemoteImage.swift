@@ -1,5 +1,6 @@
 // Images that live on the Mac: fetched through the backend so gallery-cache
-// URLs resolve over the tunnel, with a small in-memory cache.
+// URLs resolve over the tunnel, with a small in-memory cache of decoded
+// pictures over the bytes AlmaAPI keeps on disk (DiskCache).
 
 import ImageIO
 import SwiftUI
@@ -52,7 +53,8 @@ final class ImageCache {
         return img
     }
 
-    /// The picture as sent, for the full-screen viewer and saving. Not kept.
+    /// The picture as sent, for the full-screen viewer and saving. Not kept
+    /// decoded; its bytes come from the disk cache when the chat showed it.
     func fullImage(for url: String, api: AlmaAPI?) async -> UIImage? {
         guard let api, let data = try? await api.imageData(url: url) else { return nil }
         return await Task.detached(priority: .userInitiated) { Self.decode(data, maxPixels: nil) }.value

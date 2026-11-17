@@ -32,8 +32,10 @@ extension AlmaAPI {
         return FileContent(j)
     }
 
-    func fileBytes(workspaceId: String, path: String) async throws -> Data {
-        try check(await backend.get("/api/workspaces/\(workspaceId)/files-binary/\(Self.encodePath(path))")).body
+    /// `version` (the file's size and modification time, when known) lets
+    /// the disk cache answer for a file that hasn't changed since.
+    func fileBytes(workspaceId: String, path: String, version: String? = nil) async throws -> Data {
+        try await cachedBody("/api/workspaces/\(workspaceId)/files-binary/\(Self.encodePath(path))", version: version)
     }
 
     func threadFileWrites(threadId: String) async throws -> [FileWrite] {

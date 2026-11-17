@@ -260,7 +260,16 @@ extension WorkspaceModel: FileSource {
 
     func fileBytes(_ path: String) async throws -> Data {
         guard let api, let workspaceId else { throw APIError(status: 0, message: String(localized: "No workspace.")) }
-        return try await api.fileBytes(workspaceId: workspaceId, path: path)
+        return try await api.fileBytes(workspaceId: workspaceId, path: path, version: cacheVersion(of: path))
+    }
+
+    /// The file's size and modification time from the tree, which name its
+    /// bytes. Nil once the Mac said it changed since the tree came (the tree
+    /// may not have caught up) or when it didn't say: then it is fetched.
+    func cacheVersion(of path: String) -> String? {
+        guard fileVersions[path] == nil, let node = FileNode.find(path, in: files), !node.isDirectory,
+              let size = node.size, let modified = node.modifiedAt else { return nil }
+        return "\(size)@\(modified.timeIntervalSince1970)"
     }
 
     func version(of path: String) -> Int? { fileVersions[path] }

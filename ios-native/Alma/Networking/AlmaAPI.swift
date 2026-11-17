@@ -34,8 +34,36 @@ struct APIError: Error, LocalizedError, Sendable {
 
 final class AlmaAPI: Sendable {
     let backend: any Backend
+    /// Which paired computer this talks to, so the disk cache keeps each
+    /// one's files apart. Nil (tests, dev surfaces): nothing is kept on disk.
+    let scope: String?
+    let disk: DiskCache?
 
-    init(backend: any Backend) { self.backend = backend }
+    init(backend: any Backend, scope: String? = nil, disk: DiskCache? = nil) {
+        self.backend = backend
+        self.scope = scope
+        self.disk = disk ?? (scope == nil ? nil : DiskCache.shared)
+    }
+
+    /// GET `path`'s body, from the disk cache when `version` says the bytes
+    /// under it can't have changed (nil: always from the computer). Read
+    /// once, an attachment no longer comes down the relay again.
+    func cachedBody(_ path: String, version: String?) async throws -> Data {
+        guard let version, let scope, let disk else { return try check(await backend.get(path)).body }
+        let key = DiskCache.key(scope, path, version)
+        if let hit = disk.data(for: key) { return hit }
+        let body = try check(await backend.get(path)).body
+        disk.store(body, for: key)
+        return body
+    }
+
+    /// Gallery-cache files never change under their name: it is the content's
+    /// hash (`upload-`, `inline-`, `attachment-<sha256>`) or a message id and
+    /// index written once (electron/server.ts). Any other path, such as a
+    /// file on the Mac an agent may write again, is fetched every time.
+    static func isImmutable(_ path: String) -> Bool {
+        path.hasPrefix("/api/gallery/cache/") && !path.contains("?")
+    }
 
     func check(_ r: HTTPResponse) throws -> HTTPResponse {
         guard r.isOK else {
@@ -286,7 +314,7 @@ final class AlmaAPI: Sendable {
             return data
         }
         if let path = Self.backendImagePath(for: url) {
-            return try check(await backend.get(path)).body
+            return try await cachedBody(path, version: Self.isImmutable(path) ? "" : nil)
         }
         guard let u = URL(string: url) else { throw APIError(status: 0, message: "Bad URL") }
         let (data, _) = try await URLSession.shared.data(from: u)
