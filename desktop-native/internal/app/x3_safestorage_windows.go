@@ -42,6 +42,16 @@ func x3DPAPIOpen(b []byte) ([]byte, error) {
 // x3SafeStorageUnsealer opens Electron's safeStorage with the key in
 // <userData>/Local State, unsealed by DPAPI.
 func x3SafeStorageUnsealer(dir string) (func(string) (string, error), error) {
+	key, err := x3SafeStorageGCMKey(dir)
+	if err != nil {
+		return nil, err
+	}
+	return x3SSBase64(func(b []byte) (string, error) { return x3SSOpenGCM(b, key) }), nil
+}
+
+// x3SafeStorageGCMKey is Electron's safeStorage key: <userData>/Local
+// State's os_crypt.encrypted_key, unsealed by DPAPI (no prompt).
+func x3SafeStorageGCMKey(dir string) ([]byte, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "Local State"))
 	if err != nil {
 		return nil, err
@@ -62,5 +72,8 @@ func x3SafeStorageUnsealer(dir string) (func(string) (string, error), error) {
 	if err != nil {
 		return nil, err
 	}
-	return x3SSBase64(func(b []byte) (string, error) { return x3SSOpenGCM(b, key) }), nil
+	if len(key) != 32 {
+		return nil, errors.New("Electron's safeStorage key is not 32 bytes")
+	}
+	return key, nil
 }

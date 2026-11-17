@@ -29,3 +29,7 @@ func x3SafeStorageUnsealer(string) (func(string) (string, error), error) {
 	key := x3SSKey(pw, 1003)
 	return x3SSBase64(func(b []byte) (string, error) { return x3SSOpenCBC(b, key, "v10") }), nil
 }
+
+// x3SafeStorageGCMKey is Windows' (x3_safestorage_windows.go): here
+// Electron's key is not handed to the server.
+func x3SafeStorageGCMKey(string) ([]byte, error) { return nil, errors.ErrUnsupported }

@@ -12,7 +12,8 @@
  *  - Anything a command prints is redacted before it reaches the model or
  *    the UI (`redactSecretValues`) — `echo $TOKEN` shows a placeholder.
  */
-import { safeStorage } from 'electron';
+import * as electron from 'electron';
+import type { SafeStorageLike } from '../headless/safe-storage';
 import { databaseService } from '../database-sqlite';
 
 export interface SecretMeta {
@@ -29,6 +30,15 @@ export interface SecretMeta {
 /** Env-var-safe name: what every shell accepts, no ALMA_ squatting. */
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const RESERVED_SECRET_PREFIX = 'ALMA_';
+
+/**
+ * Electron's safeStorage in the Electron app. The headless server (the
+ * native desktop app's backend) has none; its shim's keychainSafeStorage
+ * seals with the key the native app keeps in the OS credential store, and
+ * reports unavailable when it was started without one.
+ */
+const safeStorage: SafeStorageLike =
+    (electron as unknown as { keychainSafeStorage?: SafeStorageLike }).keychainSafeStorage ?? electron.safeStorage;
 
 const PLAIN_PREFIX = 'plain:';
 const ENC_PREFIX = 'enc:';
@@ -61,10 +71,8 @@ class SecretsService {
         const nameError = this.validateName(name);
         if (nameError) throw new Error(nameError);
         if (!value) throw new Error('Secret value must not be empty.');
-        let stored: string;
-        if (safeStorage.isEncryptionAvailable()) {
-            stored = ENC_PREFIX + safeStorage.encryptString(value).toString('base64');
-        } else {
+        let stored = this.encryptValue(value);
+        if (!stored) {
             // Same degradation the OAuth token stores use — better a working
             // secret than a refusal, but the flag is surfaced in list().
             stored = PLAIN_PREFIX + Buffer.from(value, 'utf8').toString('base64');
@@ -103,6 +111,16 @@ class SecretsService {
         return removed;
     }
 
+    /**
+     * Seals every plain value now that OS encryption is available (a no-op
+     * without it). Run once at startup; loadCache does it as it reads.
+     */
+    encryptStoredSecrets(): void {
+        if (!safeStorage.isEncryptionAvailable()) return;
+        this.cache = null;
+        this.loadCache();
+    }
+
     /** The Go server wrote the table (go-bridge(secrets-written), B52). */
     invalidate(): void {
         this.cache = null;
@@ -124,13 +142,39 @@ class SecretsService {
         }
     }
 
+    /**
+     * A value stored before OS encryption was available (the native app's
+     * server had none until it got the keychain key) is sealed now that it
+     * is. The sealed form is checked to open to the same value before it
+     * replaces the plain one, so a secret is never traded for one that can't
+     * be read back.
+     */
+    private encryptValue(value: string): string | null {
+        if (!safeStorage.isEncryptionAvailable()) return null;
+        const sealed = ENC_PREFIX + safeStorage.encryptString(value).toString('base64');
+        return this.decrypt(sealed) === value ? sealed : null;
+    }
+
+    private migratePlain(row: { name: string; note: string | null; env: number }, value: string): void {
+        try {
+            const sealed = this.encryptValue(value);
+            if (!sealed) return;
+            databaseService.upsertSecret({ name: row.name, encryptedValue: sealed, note: row.note, env: row.env ? 1 : 0 });
+        } catch (err) {
+            console.error('[Secrets] encrypting a stored secret failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
     private loadCache(): Map<string, { value: string; env: boolean }> {
         if (this.cache) return this.cache;
         const map = new Map<string, { value: string; env: boolean }>();
         try {
             for (const row of databaseService.listSecrets()) {
                 const value = this.decrypt(row.encryptedValue);
-                if (value) map.set(row.name, { value, env: !!row.env });
+                if (value) {
+                    map.set(row.name, { value, env: !!row.env });
+                    if (row.encryptedValue.startsWith(PLAIN_PREFIX)) this.migratePlain(row, value);
+                }
             }
         } catch (err) {
             console.error('[Secrets] load failed:', err instanceof Error ? err.message : err);

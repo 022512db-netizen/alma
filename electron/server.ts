@@ -30624,6 +30624,9 @@ Never:
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+        // Seal secrets stored before OS encryption was available (the native
+        // app's server got its keychain key later than its first secrets).
+        secretsService.encryptStoredSecrets();
 
         // Apply the persisted Windows shell preference before any tool spawns.
         // It must follow initialize(): read earlier, getSettings() throws and

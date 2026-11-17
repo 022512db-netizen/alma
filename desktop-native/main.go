@@ -82,7 +82,8 @@ func main() {
 		// The alma command (internal/sidecar/fa6_cli.go).
 		go sidecar.Fa6InstallCLI()
 		go func() {
-			s, err := sidecar.StartWith(context.Background(), sidecar.Options{Attach: true, Output: app.Fa6LogOutput()})
+			s, err := sidecar.StartWith(context.Background(), sidecar.Options{Attach: true, Output: app.Fa6LogOutput(),
+				Env: app.SafeStorageEnv()}) // ss_server_key.go: the secrets table's keychain key
 			if err != nil {
 				log.Printf("backend: %v", err)
 				win.Update(func() { a.SetBackendError(err) })

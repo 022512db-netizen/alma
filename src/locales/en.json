@@ -2367,7 +2367,7 @@
             "delete": "Delete",
             "deleteTitle": "Delete secret?",
             "deleteBody": "{{name}} will be removed. Commands that rely on ${{name}} will stop working.",
-            "unencrypted": "Stored without OS-level encryption (safeStorage unavailable on this system).",
+            "unencrypted": "Stored on this device without encryption, since no system keychain is available here.",
             "envOn": "env: on",
             "envOff": "env: off",
             "saved": "Secret saved",

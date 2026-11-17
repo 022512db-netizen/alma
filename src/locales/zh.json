@@ -2365,7 +2365,7 @@
             "delete": "删除",
             "deleteTitle": "删除密钥？",
             "deleteBody": "将删除 {{name}}。依赖 ${{name}} 的命令会失效。",
-            "unencrypted": "未使用系统级加密存储（此系统上 safeStorage 不可用）。",
+            "unencrypted": "已保存在本机，未加密：此设备上没有可用的系统钥匙串。",
             "envOn": "注入：开",
             "envOff": "注入：关",
             "saved": "密钥已保存",

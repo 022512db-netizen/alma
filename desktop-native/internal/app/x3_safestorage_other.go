@@ -7,3 +7,7 @@ import "errors"
 func x3SafeStorageUnsealer(string) (func(string) (string, error), error) {
 	return nil, errors.ErrUnsupported
 }
+
+// x3SafeStorageGCMKey is Windows' (x3_safestorage_windows.go): here
+// Electron's key is not handed to the server.
+func x3SafeStorageGCMKey(string) ([]byte, error) { return nil, errors.ErrUnsupported }

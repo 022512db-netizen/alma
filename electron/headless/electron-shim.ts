@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { listNativeCaptureSources, setNativeKeepAwake } from '../window-capture-native-host';
 import { nativeImage } from './native-image';
+import { createSafeStorage } from './safe-storage';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -184,6 +185,9 @@ export const ipcMain = {
 // safeStorage
 // ---------------------------------------------------------------------------
 
+// Stays key-less: the OAuth/MCP/Copilot token stores it serves are also
+// read and written by the Go server (server-go mcpoauth, claudesub) in
+// their plain form.
 export const safeStorage = {
     isEncryptionAvailable(): boolean {
         return false;
@@ -196,6 +200,13 @@ export const safeStorage = {
         return encrypted.toString('utf-8');
     },
 };
+
+/**
+ * Real OS-backed encryption for the secrets table (secretsService): the
+ * native app's keychain key, ALMA_SAFE_STORAGE_KEY. See ./safe-storage.ts.
+ * Not part of Electron's API; secretsService falls back to safeStorage.
+ */
+export const keychainSafeStorage = createSafeStorage(process.env);
 
 // ---------------------------------------------------------------------------
 // shell
@@ -541,6 +552,7 @@ export default {
     ipcMain,
     ipcRenderer,
     safeStorage,
+    keychainSafeStorage,
     shell,
     net,
     session,

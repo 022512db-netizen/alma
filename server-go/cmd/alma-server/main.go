@@ -212,6 +212,11 @@ func main() {
 		log.Fatalf("[alma-server] listen: %v", err)
 	}
 	env := setEnv(os.Environ(), "ALMA_PORT", strconv.Itoa(port))
+	// The secrets table's keys (desktop-native ss_server_key.go) are for
+	// Node alone: env keeps them for it, and nothing else this process
+	// starts (terminals, CLIs) inherits them.
+	os.Unsetenv("ALMA_SAFE_STORAGE_KEY")
+	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_KEY")
 	dataDir := store.DataDir()
 	if o.dataDir != "" {
 		abs, err := filepath.Abs(o.dataDir)
