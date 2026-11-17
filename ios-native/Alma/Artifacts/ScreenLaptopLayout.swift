@@ -19,24 +19,48 @@ enum ScreenLaptopPosture {
     /// The hinge's status, as far as the layout cares.
     enum Hinge: Equatable { case unknown, closed, partiallyOpen, fullyOpen }
 
-    /// Half open with the hinge across. The division region says which way
-    /// the hinge runs; without one (a system that reports no region), a
+    /// The hinge's angle (180° flat) at which folding starts to count, and
+    /// the one at which the top half stands like a laptop's lid.
+    static let flatAngle = 174.0
+    static let lidAngle = 122.0
+    /// With the angle known, the laptop counts once the lid is half up and
+    /// holds until it is most of the way back down: a hand resting part way
+    /// flips nothing.
+    static let enterAt = 0.5
+    static let leaveAt = 0.3
+
+    /// How far the hinge has folded toward the laptop: 0 flat, 1 a lid.
+    static func progress(angle: Double) -> Double {
+        min(max((flatAngle - angle) / (flatAngle - lidAngle), 0), 1)
+    }
+
+    /// The hinge runs across the screen. The division region says which
+    /// way it runs; without one (a system that reports no region), a
     /// clamshell's hinge runs across a screen taller than wide.
-    static func isLaptop(hinge: Hinge?, divisions: [CGRect], size: CGSize) -> Bool {
-        guard hinge == .partiallyOpen else { return false }
+    static func across(divisions: [CGRect], size: CGSize) -> Bool {
         if let d = divisions.first(where: { $0.width > 0 && $0.height > 0 }) {
             return d.width > d.height
         }
         return size.height > size.width
     }
 
+    /// Half open with the hinge across, and, when the hinge says how far,
+    /// folded far enough (`was`: the laptop already).
+    static func isLaptop(hinge: Hinge?, divisions: [CGRect], size: CGSize,
+                         progress: Double? = nil, was: Bool = false) -> Bool {
+        guard hinge == .partiallyOpen, across(divisions: divisions, size: size) else { return false }
+        guard let progress else { return true }
+        return progress >= (was ? leaveAt : enterAt)
+    }
+
     /// The Screen tab in the sheet, as the phone folds: folding into the
-    /// laptop opens the full page (which then takes the laptop layout);
-    /// unfolding closes it again, but only when the fold opened it. Returns
-    /// whether the full page shows, and whether the fold opened it.
+    /// laptop opens the full page (which then takes the laptop layout).
+    /// Unfolding leaves it open, a tablet's full screen; its close button
+    /// goes back. Returns whether the full page shows, and whether the fold
+    /// opened it.
     static func fullPage(folded: Bool, shown: Bool, byFold: Bool) -> (shown: Bool, byFold: Bool) {
         if folded { return shown ? (true, byFold) : (true, true) }
-        return byFold ? (false, false) : (shown, false)
+        return (shown, shown && byFold)
     }
 
     /// The hinge's division regions in the proxy's space (empty before iOS 27.1).
@@ -65,20 +89,48 @@ extension ScreenLaptopPosture.Hinge {
 }
 #endif
 
-/// Reports whether the device is in the laptop posture, as it changes.
+/// Reports whether the device is in the laptop posture, as it changes, and
+/// how far the hand has folded it on the way (when the hinge reports its
+/// angle). The posture counts once it has held for `settle`: a wobble about
+/// the threshold (in, out, in) moves nothing.
 private struct ScreenLaptopPostureReader: ViewModifier {
     let onChange: (Bool) -> Void
+    let onHand: ((Double) -> Void)?
 
     @State private var hinge: ScreenLaptopPosture.Hinge?
+    @State private var angle: Double?
     @State private var geometry = Geometry()
+    /// What was last reported (nil before the first report).
+    @State private var reported: Bool?
+    @State private var lastSample = Date.distantPast
+    #if DEBUG
+    @State private var devFold = ScreenLaptopDevFold.shared
+    #endif
 
     struct Geometry: Equatable {
         var size: CGSize = .zero
         var divisions: [CGRect] = []
     }
 
+    private var source: (hinge: ScreenLaptopPosture.Hinge?, angle: Double?) {
+        #if DEBUG
+        if devFold.running { return (devFold.hinge, devFold.angle) }
+        #endif
+        return (hinge, angle)
+    }
+
+    /// How far toward the laptop the hinge is, while it runs across and
+    /// says its angle.
+    private var hand: Double? {
+        let s = source
+        guard let a = s.angle, s.hinge == .partiallyOpen || s.hinge == .fullyOpen,
+              ScreenLaptopPosture.across(divisions: geometry.divisions, size: geometry.size) else { return nil }
+        return ScreenLaptopPosture.progress(angle: a)
+    }
+
     private var laptop: Bool {
-        ScreenLaptopPosture.isLaptop(hinge: hinge, divisions: geometry.divisions, size: geometry.size)
+        ScreenLaptopPosture.isLaptop(hinge: source.hinge, divisions: geometry.divisions, size: geometry.size,
+                                     progress: hand, was: reported == true)
     }
 
     func body(content: Content) -> some View {
@@ -86,13 +138,40 @@ private struct ScreenLaptopPostureReader: ViewModifier {
             .onGeometryChange(for: Geometry.self) { g in
                 Geometry(size: g.size, divisions: ScreenLaptopPosture.divisions(in: g))
             } action: { geometry = $0 }
-            .onChange(of: laptop, initial: true) { _, now in onChange(now) }
+            // The first answer at once (the page opens as the phone is),
+            // every later one once it has held.
+            .onChange(of: laptop, initial: true) { _, now in
+                guard reported == nil else { return }
+                reported = now
+                onChange(now)
+            }
+            .task(id: laptop) {
+                let now = laptop
+                guard let last = reported, last != now else { return }
+                try? await Task.sleep(for: ScreenLaptopMotion.settle)
+                guard !Task.isCancelled, reported != now, laptop == now else { return }
+                reported = now
+                onChange(now)
+            }
+            .onChange(of: hand) { _, p in
+                guard let p, let onHand else { return }
+                let now = Date()
+                Log.view.debug("hinge p=\(String(format: "%.3f", p)) dt=\(Int(now.timeIntervalSince(lastSample) * 1000))ms")
+                lastSample = now
+                onHand(p)
+            }
+            #if DEBUG
+            .onAppear { devFold.startIfAsked() }
+            #endif
     }
 
     @ViewBuilder private func observingHinge(_ content: Content) -> some View {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            content.onHingeChange { _, new in hinge = ScreenLaptopPosture.Hinge(new.hinge) }
+            content.onHingeChange { _, new in
+                hinge = ScreenLaptopPosture.Hinge(new.hinge)
+                angle = new.hinge?.angle.degrees
+            }
         } else {
             content
         }
@@ -104,11 +183,61 @@ private struct ScreenLaptopPostureReader: ViewModifier {
 
 extension View {
     /// Called with true when the device is half folded with its hinge
-    /// across (the laptop posture), false when it leaves it.
-    func onScreenLaptopPosture(_ action: @escaping (Bool) -> Void) -> some View {
-        modifier(ScreenLaptopPostureReader(onChange: action))
+    /// across (the laptop posture), false when it leaves it; `hand`, with
+    /// how far toward it (0 flat, 1 a lid) each time the hinge moves.
+    func onScreenLaptopPosture(_ action: @escaping (Bool) -> Void,
+                               hand: ((Double) -> Void)? = nil) -> some View {
+        modifier(ScreenLaptopPostureReader(onChange: action, onHand: hand))
     }
 }
+
+#if DEBUG
+/// ALMA_DEV_SCREEN_FOLD_CYCLE=1: a stand-in hinge for a simulator (which has
+/// none), for recording the motion. 2s after the first page that watches it
+/// opens, it folds from flat to 115° over 0.6s as a hand would, holds 3s,
+/// opens back over 0.6s, and goes round again. `=timed` sends only the
+/// status, no angle: the hinge of a system that doesn't say how far.
+@MainActor @Observable final class ScreenLaptopDevFold {
+    static let shared = ScreenLaptopDevFold()
+    private(set) var running = false
+    private(set) var hinge: ScreenLaptopPosture.Hinge? = .fullyOpen
+    private(set) var angle: Double? = 180
+
+    func startIfAsked() {
+        let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FOLD_CYCLE"]
+        guard !running, mode == "1" || mode == "timed" else { return }
+        running = true
+        let withAngle = mode == "1"
+        if !withAngle { angle = nil }
+        Task { @MainActor in
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .seconds(2))
+                await sweep(from: 180, to: 115, withAngle: withAngle)
+                try? await Task.sleep(for: .seconds(3))
+                await sweep(from: 115, to: 180, withAngle: withAngle)
+            }
+        }
+    }
+
+    private func sweep(from a: Double, to b: Double, withAngle: Bool) async {
+        guard withAngle else {
+            hinge = b < 170 ? .partiallyOpen : .fullyOpen
+            return
+        }
+        let start = Date()
+        while true {
+            let x = min(Date().timeIntervalSince(start) / 0.6, 1)
+            // A hand: gathering speed, then slowing as it arrives.
+            let e = x < 0.5 ? 2 * x * x : 1 - pow(2 - 2 * x, 2) / 2
+            let now = a + (b - a) * e
+            angle = now
+            hinge = now < 178 ? .partiallyOpen : .fullyOpen
+            if x >= 1 { break }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+}
+#endif
 
 // MARK: - Split
 
@@ -136,17 +265,177 @@ struct ScreenLaptopSplit: Equatable {
     }
 }
 
+// MARK: - Motion
+
+/// How the page folds into the laptop and back, as the device itself does.
+/// The fold is one number, `progress`: 0 the flat page, 1 the laptop. The
+/// hand sets it while it folds the phone (from the hinge's angle); when it
+/// lets go, or when the hinge only says where it ended up, it runs to the
+/// end on its own. The picture goes with it into the lid, anchored at the
+/// top, its bottom edge rising to the hinge; the keys light up on the deck
+/// below once the picture has cleared them, row by row from the hinge.
+/// Unfolding: the keys go dark together, then the picture grows back.
+enum ScreenLaptopMotion {
+    /// How long a change of posture has to hold before it counts.
+    static let settle: Duration = .milliseconds(150)
+    /// No new angle for this long: the hand has let go.
+    static let handIdle: Duration = .milliseconds(120)
+
+    /// Moving on screen: strong ease-in-out.
+    static let move = Curve(0.77, 0, 0.175, 1)
+    /// Entering, leaving, and finishing what the hand started: strong ease-out.
+    static let enter = Curve(0.23, 1, 0.32, 1)
+
+    /// The fold on its own: the picture into the lid.
+    static let fold = 0.42
+    /// The keys go dark together, then the picture grows back.
+    static let darkOut = 0.13
+    static let unfoldDelay = 0.09
+    static let unfold = 0.28
+    /// Each row lighting, the next one `rowStagger` behind.
+    static let lightIn = 0.24
+    static let rowStagger = 0.022
+    /// The earliest the keys light, however small the picture: the lid is
+    /// under way first.
+    static let lightFloor = 0.35
+    /// The hand let go part way: the rest, quickly, from where it is.
+    static func finish(_ distance: Double) -> Double { min(max(0.12 + 0.3 * distance, 0.16), 0.32) }
+    /// Opened from the Screen tab: the black behind is in by this far.
+    static let backdropReach = 0.45
+    /// Reduce Motion: a crossfade, nothing moves.
+    static let fade = 0.2
+
+    struct Curve: Equatable {
+        let x1, y1, x2, y2: Double
+        init(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
+            (self.x1, self.y1, self.x2, self.y2) = (x1, y1, x2, y2)
+        }
+
+        func animation(_ duration: Double, delay: Double = 0) -> Animation {
+            .timingCurve(x1, y1, x2, y2, duration: duration).delay(delay)
+        }
+
+        private func bez(_ t: Double, _ a: Double, _ b: Double) -> Double {
+            let u = 1 - t
+            return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+        }
+
+        /// Progress (0...1) at time fraction `x`, as the animation draws it.
+        func value(at x: Double) -> Double {
+            let x = min(max(x, 0), 1)
+            // x(t) only grows: bisect for the t that gives x.
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<40 {
+                let mid = (lo + hi) / 2
+                if bez(mid, x1, x2) < x { lo = mid } else { hi = mid }
+            }
+            return bez((lo + hi) / 2, y1, y2)
+        }
+
+        /// The time fraction at which the animation reaches `y`.
+        func time(at y: Double) -> Double {
+            let y = min(max(y, 0), 1)
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<40 {
+                let mid = (lo + hi) / 2
+                if value(at: mid) < y { lo = mid } else { hi = mid }
+            }
+            return (lo + hi) / 2
+        }
+    }
+
+    static func lerp(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect {
+        CGRect(x: a.minX + (b.minX - a.minX) * t, y: a.minY + (b.minY - a.minY) * t,
+               width: a.width + (b.width - a.width) * t, height: a.height + (b.height - a.height) * t)
+    }
+}
+
+/// Draws the picture, laid out at `laid`, a fraction `progress` of the way
+/// from `from` to `to`. Transform alone, worked out afresh on every frame
+/// of an animation: the live picture is laid out once and never rebuilt.
+private struct ScreenLaptopLid: ViewModifier, Animatable {
+    var progress: Double
+    /// The screen's frame, and the picture in it, as laid out.
+    let size: CGSize
+    let laid: CGRect
+    let from: CGRect
+    let to: CGRect
+
+    nonisolated var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let drawn = ScreenLaptopMotion.lerp(from, to, progress)
+        let scale = laid.width > 0 ? drawn.width / laid.width : 1
+        return content
+            .scaleEffect(scale, anchor: UnitPoint(x: size.width > 0 ? laid.midX / size.width : 0.5,
+                                                  y: size.height > 0 ? laid.midY / size.height : 0.5))
+            .offset(x: drawn.midX - laid.midX, y: drawn.midY - laid.midY)
+    }
+}
+
+/// What fades with the fold: opaque from `reach` on (0: always).
+struct ScreenLaptopReach: ViewModifier, Animatable {
+    var progress: Double
+    let reach: Double
+
+    nonisolated var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(reach > 0 ? min(max(progress / reach, 0), 1) : 1)
+    }
+}
+
+/// Where the picture is, the layout reports up: on the whole room now
+/// (global), and how far into the fold it has cleared the keys.
+struct ScreenLaptopRooms: Equatable {
+    var full: CGRect = .zero
+    var clearAt: Double = 0.5
+}
+
 // MARK: - Layout
 
 /// The laptop: `screen` (the picture, or what stands in for it) above the
-/// hinge, the keyboard and trackpad below.
+/// hinge, the keyboard and trackpad below. Unfolded, `screen` has the whole
+/// room. The screen keeps its place in the tree either way, so the live
+/// picture in it is never rebuilt (a rebuilt video view shows black).
 struct ScreenLaptopLayout<Screen: View>: View {
     let live: ScreenLiveModel
+    /// Laid out as the laptop, the screen in the top half: only once the
+    /// fold is at rest there. On the way, the screen keeps the whole room
+    /// and is drawn smaller, so it is never drawn larger than laid out.
+    let folded: Bool
+    /// How far into the lid the picture is drawn: 0 its room (or `origin`),
+    /// 1 the top half.
+    let progress: Double
+    /// Where the picture starts (global), when not where its room puts it:
+    /// the Screen tab's, or where it was as the fold began.
+    let origin: CGRect?
+    /// The keys are there (dark or lit): from the fold's start to its end.
+    let deckShown: Bool
+    /// Build the keys ahead, unseen (a hinge that may fold): put up only
+    /// as the fold starts, they would cost the hand its first frames.
+    var deckReady = false
+    let lit: Bool
+    /// The picture's zoom (it widens the box the picture shows through).
+    let zoom: CGFloat
+    var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
     @ViewBuilder let screen: () -> Screen
 
     /// Holds the phone's keyboard claim, so no bar under this page raises
     /// the software keyboard over these keys.
     @State private var owner = UUID()
+    /// The home indicator's inset as it was while folded: the bar coming
+    /// back on unfolding must not resize the keys.
+    @State private var deckInset: CGFloat = 0
+    /// The room the stage lays its picture out in, kept as ScreenStage
+    /// keeps it: a keyboard bar taking the bottom doesn't move the picture.
+    @State private var steady: CGSize = .zero
 
     var body: some View {
         GeometryReader { g in
@@ -154,53 +443,114 @@ struct ScreenLaptopLayout<Screen: View>: View {
             let split = ScreenLaptopSplit.make(height: g.size.height,
                                                divisions: ScreenLaptopPosture.divisions(in: g),
                                                middle: global.maxY / 2 - global.minY)
-            let picture = ScreenStage.fit(aspect, in: CGSize(width: g.size.width, height: split.top))
-            VStack(spacing: 0) {
+            let fullRoom = CGSize(width: g.size.width, height: max(0, g.size.height - g.safeAreaInsets.bottom))
+            let lidRoom = CGSize(width: g.size.width, height: split.top)
+            let room = folded ? lidRoom : fullRoom
+            let follows = folded || deckShown
+            let stageSteady = follows || steady.width != room.width || room.height > steady.height ? room : steady
+            let laid = Self.picture(aspect, room: room, steady: stageSteady, zoom: zoom)
+            let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom) : laid
+            let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom)
+            let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
+            let metrics = ScreenLaptopMetrics(size: CGSize(width: g.size.width, height: split.bottom))
+            let keysTop = split.top + split.gap + metrics.top
+            let clear = from.maxY <= keysTop || from.maxY <= lid.maxY
+                ? 0 : (from.maxY - keysTop) / (from.maxY - lid.maxY)
+            let rooms = ScreenLaptopRooms(full: full.offsetBy(dx: global.minX, dy: global.minY),
+                                          clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9))
+            ZStack(alignment: .top) {
+                if deckShown || deckReady {
+                    ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: folded ? g.safeAreaInsets.bottom : deckInset,
+                                     lit: lit && deckShown)
+                        .frame(width: g.size.width, height: split.bottom)
+                        .offset(y: split.top + split.gap)
+                        .opacity(deckShown ? 1 : 0)
+                        .accessibilityHidden(!deckShown)
+                }
+                // Not clipped: on the way the picture is drawn outside its
+                // room (the Screen tab's place).
                 screen()
-                    .frame(width: g.size.width, height: split.top)
-                    .clipped()
-                Color.black.frame(height: split.gap)
-                ScreenLaptopDeck(live: live, picture: picture, bottomInset: g.safeAreaInsets.bottom)
-                    .frame(width: g.size.width, height: split.bottom)
+                    .frame(width: g.size.width, height: room.height)
+                    .modifier(ScreenLaptopLid(progress: progress, size: CGSize(width: g.size.width, height: room.height), laid: laid, from: from, to: lid))
             }
+            .frame(width: g.size.width, height: g.size.height, alignment: .top)
+            .onChange(of: room, initial: true) { _, now in
+                if follows || steady.width != now.width || now.height > steady.height { steady = now }
+            }
+            .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
+            .onChange(of: g.safeAreaInsets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
+            .onChange(of: deckShown, initial: true) { _, now in if now { deckInset = g.safeAreaInsets.bottom } }
         }
         // The deck reaches the bottom edge and keeps its keys clear of the
         // home indicator itself; the screen's middle is the window's.
         .ignoresSafeArea(.container, edges: .bottom)
-        .onAppear {
-            live.claimKeyboard(owner)
-            live.keyboardShown = false
+        .onChange(of: folded, initial: true) { _, now in
+            if now {
+                live.claimKeyboard(owner)
+                live.keyboardShown = false
+            } else {
+                live.releaseKeyboard(owner)
+            }
         }
         .onDisappear { live.releaseKeyboard(owner) }
     }
 
-    private var aspect: CGFloat {
-        let s = live.displaySize
-        return s.width > 0 && s.height > 0 ? s.width / s.height : 16 / 9
+    private var aspect: CGFloat { ScreenStage.aspect(of: live) }
+
+    /// The picture in a room the stage fills, as the stage lays it out
+    /// (`steady` its kept room): in the room's space.
+    static func picture(_ aspect: CGFloat, room: CGSize, steady: CGSize, zoom: CGFloat) -> CGRect {
+        let l = ScreenStage.layout(aspect, room: room, steady: steady, scale: zoom)
+        let v = l.viewport
+        return CGRect(x: (room.width - v.width) / 2, y: (l.room.height - v.height) / 2, width: v.width, height: v.height)
     }
 }
 
 /// The bottom half: the keyboard, and the trackpad below it when there is
 /// room (a short half keeps only the keys; the picture is a trackpad too).
+/// They light up like a backlight: row by row from the hinge, the trackpad
+/// last; they go dark together.
 private struct ScreenLaptopDeck: View {
     let live: ScreenLiveModel
     let picture: CGSize
     let bottomInset: CGFloat
+    let lit: Bool
 
     var body: some View {
         GeometryReader { g in
             let m = ScreenLaptopMetrics(size: CGSize(width: g.size.width, height: max(0, g.size.height - bottomInset)))
             VStack(spacing: m.gap) {
-                ScreenLaptopKeyboard(live: live, metrics: m)
+                ScreenLaptopKeyboard(live: live, metrics: m, lit: lit)
                 if let pad = m.trackpad {
                     ScreenLaptopTrackpad(live: live, picture: picture)
                         .frame(width: pad.width, height: pad.height)
+                        .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
                 }
             }
             .padding(.top, m.top)
             .frame(width: g.size.width, alignment: .top)
+            .allowsHitTesting(lit)
         }
-        .background(Color.black)
+    }
+}
+
+/// One row of the deck lighting up (strong ease-out from a touch smaller,
+/// `order` rows behind the first) or going dark (all together, quicker).
+/// With Reduce Motion it only fades.
+struct ScreenLaptopBacklight: ViewModifier {
+    let lit: Bool
+    let order: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        typealias M = ScreenLaptopMotion
+        let animation: Animation = reduceMotion
+            ? M.enter.animation(M.fade)
+            : lit ? M.enter.animation(M.lightIn, delay: Double(order) * M.rowStagger) : M.enter.animation(M.darkOut)
+        return content
+            .opacity(lit ? 1 : 0)
+            .scaleEffect(lit || reduceMotion ? 1 : 0.96)
+            .animation(animation, value: lit)
     }
 }
 

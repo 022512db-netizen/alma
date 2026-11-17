@@ -18,13 +18,23 @@ struct ScreenLiveView: View {
     @State private var zoom = PageZoom()
     /// The same screen filling the phone, free to turn with it.
     @State private var fullScreen = false
-    /// Folding the phone into the laptop opened the full page, so
-    /// unfolding closes it again.
+    /// Folding the phone into the laptop opened the full page: it came up
+    /// from this picture, with no motion of its own.
     @State private var fullByFold = false
+    /// The hand opened it part way into the fold, this far.
+    @State private var handStart: Double?
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
     /// The desktop-or-window picker is up.
     @State private var pickingTarget = false
+    /// The phone folded like a laptop, for the full page too.
+    @State private var folded = false
+    /// The stage's room (global), to tell the full page where the picture is.
+    @State private var stageRoom: CGRect = .zero
+    /// The full page, opened by the fold, shows the picture: this one would
+    /// show through behind it while the page's black fades in.
+    @State private var stageHidden = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,14 +59,46 @@ struct ScreenLiveView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { ScreenKeyboardBar(live: live) }
         }
-        .fullScreenCover(isPresented: $fullScreen) {
-            ScreenFullView(live: live) { fullScreen = false; fullByFold = false }
+        // Captured here, in the body: read only inside the cover, the first
+        // presentation would get them as they were before the fold set them.
+        .fullScreenCover(isPresented: $fullScreen) { [folded, fullByFold, handStart] in
+            ScreenFullView(live: live, hostFolded: folded, openedByFold: fullByFold,
+                           dock: ScreenStage.pictureRect(ScreenStage.aspect(of: live), in: stageRoom, scale: zoom.scale),
+                           handStart: handStart) {
+                stageHidden = false
+                fullScreen = false
+                self.fullByFold = false
+            } onDocked: {
+                // Flat again before the fold got anywhere: the picture is
+                // back on this one, and the page goes with no motion.
+                stageHidden = false
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) {
+                    fullScreen = false
+                    self.fullByFold = false
+                }
+            }
+            .presentationBackground(fullByFold ? .clear : .black)
         }
         // A Duo folded like a laptop becomes one from here too, not only
-        // from the full page.
+        // from the full page: the picture goes up out of this one into the
+        // lid (see ScreenFullView), no cover sliding up over it. Unfolded,
+        // the page stays, the whole screen.
         .onScreenLaptopPosture { now in
-            (fullScreen, fullByFold) = ScreenLaptopPosture.fullPage(
+            folded = now
+            let next = ScreenLaptopPosture.fullPage(
                 folded: now || DevFlags.screenLaptop, shown: fullScreen, byFold: fullByFold)
+            if next.shown, !fullScreen {
+                openByFold(hand: nil)
+            } else {
+                (fullScreen, fullByFold) = next
+            }
+        } hand: { p in
+            // The hand has started folding: the page comes up at once, so
+            // the picture can go with the hand from the first degree.
+            guard p > 0.04, !fullScreen, !reduceMotion, live.hasPicture else { return }
+            openByFold(hand: p)
         }
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
@@ -219,8 +261,32 @@ struct ScreenLiveView: View {
 
     private var stage: some View {
         ScreenStage(live: live, zoom: $zoom)
+            .opacity(stageHidden ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stageRoom = $0 }
             .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
             .onAppear { seedZoom() }
+    }
+
+    /// The fold opens the full page: no motion of its own, the picture
+    /// starting where this one is.
+    private func openByFold(hand: Double?) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) {
+            handStart = hand
+            fullByFold = true
+            fullScreen = true
+        }
+        hideStageUnderPage()
+    }
+
+    /// A moment after the page opened by the fold is up: its own picture
+    /// has drawn by then, so hiding this one never leaves a gap.
+    private func hideStageUnderPage() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            if fullScreen, fullByFold { stageHidden = true }
+        }
     }
 
     private func seedZoom() {
@@ -825,16 +891,29 @@ struct ScreenStage: View {
     let live: ScreenLiveModel
     @Binding var zoom: PageZoom
     var interactive = true
+    /// The room changes for reasons other than the keyboard (the laptop
+    /// layout cuts it at the hinge): the picture always fits the room as it is.
+    var followsRoom = false
     @Environment(\.displayScale) private var displayScale
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
     @State private var steady: CGSize = .zero
 
-    private var aspect: CGFloat {
+    private var aspect: CGFloat { Self.aspect(of: live) }
+
+    /// The desktop's shape (width over height).
+    @MainActor static func aspect(of live: ScreenLiveModel) -> CGFloat {
         let size = live.displaySize
         return size.width > 0 && size.height > 0
             ? size.width / size.height
             : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9)
+    }
+
+    /// Where the picture shows in a `room` the stage fills (the box it
+    /// shows through, in the middle), in the room's space.
+    nonisolated static func pictureRect(_ aspect: CGFloat, in room: CGRect, scale: CGFloat) -> CGRect {
+        let v = layout(aspect, room: room.size, steady: room.size, scale: scale).viewport
+        return CGRect(x: room.midX - v.width / 2, y: room.midY - v.height / 2, width: v.width, height: v.height)
     }
 
     var body: some View {
@@ -852,7 +931,7 @@ struct ScreenStage: View {
             // Laying it out in the shorter room shrank the 1× picture and
             // moved it, a zoom along with it.
             GeometryReader { room in
-                let g = Self.layout(aspect, room: room.size, steady: steady, scale: zoom.scale)
+                let g = Self.layout(aspect, room: room.size, steady: followsRoom ? room.size : steady, scale: zoom.scale)
                 let fit = g.fit
                 let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
@@ -904,7 +983,7 @@ struct ScreenStage: View {
                 .clipped()
                 .onChange(of: room.size, initial: true) { _, size in
                     let turned = steady != .zero && size.width != steady.width
-                    if steady.width != size.width || size.height > steady.height { steady = size }
+                    if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
                     // The room changed shape (the phone turned): a zoom
                     // measured in the old one no longer lines up.
                     if turned, zoom.scale != 1 { zoom = PageZoom(); return }
@@ -941,7 +1020,7 @@ struct ScreenStage: View {
         var covered: CGFloat
     }
 
-    static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat) -> Layout {
+    nonisolated static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat) -> Layout {
         let laid = steady.width == room.width && steady.height > room.height ? steady : room
         let fit = fit(aspect, in: laid)
         let viewport = CGSize(width: min(laid.width, fit.width * scale), height: min(laid.height, fit.height * scale))
@@ -950,7 +1029,7 @@ struct ScreenStage: View {
     }
 
     /// The picture at 1×: as wide as the room allows, or as tall.
-    static func fit(_ aspect: CGFloat, in room: CGSize) -> CGSize {
+    nonisolated static func fit(_ aspect: CGFloat, in room: CGSize) -> CGSize {
         guard room.width > 0, room.height > 0 else { return .zero }
         if room.width / room.height > aspect {
             return CGSize(width: room.height * aspect, height: room.height)

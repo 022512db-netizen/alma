@@ -134,13 +134,16 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertLessThanOrEqual(m.keyboardWidth, ScreenLaptopKeys.rowUnits * 72)
     }
 
-    func testFoldingOnTheScreenTabOpensTheFullPageAndUnfoldingClosesWhatItOpened() {
+    func testFoldingOnTheScreenTabOpensTheFullPageAndUnfoldingLeavesItOpen() {
         typealias P = ScreenLaptopPosture
         // Folded on the tab: the full page opens, marked as the fold's.
         var st = P.fullPage(folded: true, shown: false, byFold: false)
         XCTAssertTrue(st.shown); XCTAssertTrue(st.byFold)
-        // Unfolded: it closes again.
+        // Unfolded: it stays, the whole screen (its close button goes back).
         st = P.fullPage(folded: false, shown: st.shown, byFold: st.byFold)
+        XCTAssertTrue(st.shown); XCTAssertTrue(st.byFold)
+        // Closed by hand, then unfolded: still closed.
+        st = P.fullPage(folded: false, shown: false, byFold: true)
         XCTAssertFalse(st.shown); XCTAssertFalse(st.byFold)
         // Already full by hand, then folded and unfolded: it stays.
         st = P.fullPage(folded: true, shown: true, byFold: false)
@@ -150,5 +153,33 @@ final class ScreenLaptopTests: XCTestCase {
         // Flat and closed stays closed.
         st = P.fullPage(folded: false, shown: false, byFold: false)
         XCTAssertFalse(st.shown)
+    }
+
+    func testTheHingeAngleSaysHowFarIntoTheLaptop() {
+        typealias P = ScreenLaptopPosture
+        XCTAssertEqual(P.progress(angle: 180), 0)
+        XCTAssertEqual(P.progress(angle: P.flatAngle), 0)
+        XCTAssertEqual(P.progress(angle: P.lidAngle), 1)
+        XCTAssertEqual(P.progress(angle: 90), 1)
+        XCTAssertEqual(P.progress(angle: (P.flatAngle + P.lidAngle) / 2), 0.5, accuracy: 1e-9)
+    }
+
+    func testWithTheAngleKnownTheLaptopHoldsAcrossAHandRestingPartWay() {
+        typealias P = ScreenLaptopPosture
+        let across = [CGRect(x: 0, y: 470, width: 400, height: 10)]
+        let size = CGSize(width: 400, height: 950)
+        // On the way in: not yet below half, yes past it.
+        XCTAssertFalse(P.isLaptop(hinge: .partiallyOpen, divisions: across, size: size, progress: 0.4, was: false))
+        XCTAssertTrue(P.isLaptop(hinge: .partiallyOpen, divisions: across, size: size, progress: 0.6, was: false))
+        // Already the laptop: a lid eased back to 0.4 still is; most of the way down is not.
+        XCTAssertTrue(P.isLaptop(hinge: .partiallyOpen, divisions: across, size: size, progress: 0.4, was: true))
+        XCTAssertFalse(P.isLaptop(hinge: .partiallyOpen, divisions: across, size: size, progress: 0.2, was: true))
+    }
+
+    func testTheInverseCurveFindsWhenTheKeysLight() {
+        let c = ScreenLaptopMotion.move
+        for y in [0.1, 0.35, 0.5, 0.8] {
+            XCTAssertEqual(c.value(at: c.time(at: y)), y, accuracy: 1e-4)
+        }
     }
 }

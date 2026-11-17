@@ -165,6 +165,8 @@ struct ScreenLaptopMetrics: Equatable {
 struct ScreenLaptopKeyboard: View {
     let live: ScreenLiveModel
     let metrics: ScreenLaptopMetrics
+    /// Lit up, row by row from the hinge (see ScreenLaptopBacklight).
+    var lit = true
 
     /// fn, held the way the bar holds ⌘ ⌃ ⌥ ⇧.
     @State private var fn: ScreenModifiers.Hold?
@@ -179,6 +181,7 @@ struct ScreenLaptopKeyboard: View {
                     ForEach(row) { k in cap(k, height: m.keyHeight) }
                     if i == ScreenLaptopKeys.rows.count - 1 { arrows }
                 }
+                .modifier(ScreenLaptopBacklight(lit: lit, order: i))
             }
         }
         .frame(width: m.keyboardWidth)
@@ -304,8 +307,11 @@ private struct ScreenLaptopKeyCap<Label: View>: View {
                 shape.strokeBorder(Theme.accent.opacity(hold == .once ? 0.6 : 0), lineWidth: 1)
             }
             .contentShape(shape)
-            // Key feedback is instant: nothing here animates.
-            .transaction { $0.animation = nil }
+            // Key feedback is instant: a press or a held modifier never
+            // animates. Only those: a blanket `.transaction` here would also
+            // stop the rows lighting up and going dark.
+            .animation(nil, value: down)
+            .animation(nil, value: hold)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in

@@ -9,7 +9,42 @@ import SwiftUI
 
 struct ScreenFullView: View {
     let live: ScreenLiveModel
+    /// The Screen tab's reading of the hinge, when the tab presented this
+    /// page: one reader for both, so the tab and this page never disagree.
+    var hostFolded: Bool? = nil
+    /// Folding on the Screen tab opened this page. It came up with no
+    /// motion of its own and nothing behind it yet: the picture goes up
+    /// from the tab's into the lid as the black comes in behind it.
+    var openedByFold = false
+    /// Where the tab's picture is (global), for the fold to start from.
+    var dock: CGRect? = nil
+    /// Opened by the hand folding the phone, this far into the fold: the
+    /// fold counts on from there, the picture still at the tab's.
+    var handStart: Double? = nil
     let onClose: () -> Void
+    /// Opened by the fold, which went back flat before it got there: the
+    /// tab takes over again, nothing moving.
+    var onDocked: () -> Void = {}
+
+    init(live: ScreenLiveModel, hostFolded: Bool? = nil, openedByFold: Bool = false, dock: CGRect? = nil,
+         handStart: Double? = nil, onClose: @escaping () -> Void, onDocked: @escaping () -> Void = {}) {
+        (self.live, self.hostFolded, self.openedByFold, self.dock, self.handStart, self.onClose, self.onDocked)
+            = (live, hostFolded, openedByFold, dock, handStart, onClose, onDocked)
+        if openedByFold {
+            _deckShown = State(initialValue: true)
+            _origin = State(initialValue: dock)
+            _reach = State(initialValue: ScreenLaptopMotion.backdropReach)
+            _handBase = State(initialValue: min(handStart ?? 0, 0.9))
+        } else {
+            // Already folded: the page opens as the laptop, not the plain
+            // page turning into one.
+            let folded = DevFlags.screenLaptop || hostFolded == true
+            _shownLaptop = State(initialValue: folded)
+            _deckShown = State(initialValue: folded)
+            _lit = State(initialValue: folded)
+            _progress = State(initialValue: folded ? 1 : 0)
+        }
+    }
 
     @Environment(\.verticalSizeClass) private var vertical
     /// Regular width (an iPad, an open iPhone Duo): the window turns
@@ -32,45 +67,109 @@ struct ScreenFullView: View {
     @State private var mouseBeforeLaptop: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // The fold (see Folding): how far into the lid the picture is drawn,
+    // whether the page is laid out as the laptop (only at rest there), the
+    // keys there and lit, and where the picture started.
+    @State private var progress: Double = 0
+    @State private var shownLaptop = false
+    @State private var deckShown = false
+    /// The hinge says how far it is folded: the keys are built ahead.
+    @State private var deckReady = false
+    @State private var lit = false
+    @State private var origin: CGRect?
+    /// The black behind and the top bar come in with the fold, opaque from
+    /// this far in (0: always), while the Screen tab shows underneath.
+    @State private var reach: Double = 0
+    /// Reduce Motion, opened by the fold: the black fades in instead.
+    @State private var veil: Double = 1
+    @State private var pictureOpacity: Double = 1
+    @State private var rooms = ScreenLaptopRooms()
+    /// Counts each run to an end, so a newer one calls off the one before.
+    @State private var motion = 0
+    @State private var running = false
+    /// The hand on the hinge: when it last moved and where to, the most it
+    /// has had the keys lit at, and each move (`handTick`), to notice it
+    /// let go.
+    @State private var handLast = Date.distantPast
+    @State private var handRaw: Double = 0
+    @State private var handTick = 0
+    @State private var handIdle = 0
+    @State private var restTick = 0
+    @State private var restEnd: Double = 0
+    @State private var handSeen = false
+    @State private var handPeak: Double = 0
+    /// How far the hand had folded when the tab opened this page.
+    @State private var handBase: Double = 0
+    /// The hinge reports too seldom to follow: the fold runs on its own.
+    @State private var coarseSteps = 0
+    @State private var coarseHand = false
+    @State private var landedOnce = false
+    @State private var settled = false
+
     private var landscape: Bool { vertical == .compact }
+    private var posture: Bool { hostFolded ?? laptopPosture }
     /// The laptop layout: the screen above the hinge, keys and trackpad below.
-    private var laptop: Bool { laptopChoice ?? laptopPosture }
+    private var laptop: Bool { laptopChoice ?? posture }
     private var showsKeys: Bool { keysShown ?? !landscape }
+    private var aspect: CGFloat { ScreenStage.aspect(of: live) }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if laptop {
-                ScreenLaptopLayout(live: live) { content }
-                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 16)),
-                                                                      removal: .opacity))
-            } else {
-                content
+                .modifier(ScreenLaptopReach(progress: progress, reach: reach))
+                .opacity(veil)
+            ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
+                               deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
+                               onRooms: { rooms = $0 }) {
+                content.opacity(pictureOpacity)
             }
         }
-        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: laptop)
         .onScreenLaptopPosture { now in
+            guard hostFolded == nil else { return }
             laptopPosture = now
             laptopChoice = DevFlags.screenLaptop ? true : nil
+        } hand: { follow($0) }
+        .task(id: handTick) {
+            guard handTick > 0 else { return }
+            try? await Task.sleep(for: M.handIdle)
+            guard !Task.isCancelled else { return }
+            // Through a state change: this closure's copy of the page is as
+            // it was at the hand's last move (an older posture).
+            handIdle += 1
         }
-        .onChange(of: laptop, initial: true) { old, on in enterLaptop(on, changed: old != on) }
+        .onChange(of: handIdle) { letGo() }
+        .onChange(of: restTick) { rest(restEnd) }
+        .onChange(of: hostFolded) { _, now in
+            if now != nil { laptopChoice = DevFlags.screenLaptop ? true : nil }
+        }
+        .onChange(of: laptop, initial: true) { old, on in
+            enterLaptop(on, changed: old != on)
+            guard old != on else { return }
+            if settled { postureChanged(on) } else { snap(on) }
+        }
         .overlay(alignment: .bottom) {
             if live.locked, live.connected {
                 ScreenUnlockCard(live: live)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else if live.mouseHintShown, live.hasPicture, !laptop {
+            } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
                 ScreenMouseHint(live: live)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .animation(Motion.snappy, value: live.locked)
         .animation(Motion.snappy, value: live.mouseHintShown)
-        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topBar
+                .modifier(ScreenLaptopReach(progress: progress, reach: reach))
+                .opacity(veil)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if laptop {
+            // The keys below take over from the bar as the fold begins.
+            if shownLaptop || deckShown {
                 EmptyView()
             } else if live.bound, showsKeys {
                 ScreenKeyboardBar(live: live)
+                    .transition(.opacity.animation(M.enter.animation(M.darkOut)))
             } else if live.bound, live.dictation.state != .idle {
                 // Keys hidden (landscape): the words float over the picture.
                 DictationPill(dictation: live.dictation, onSend: { live.type($0) }, prominent: true)
@@ -84,9 +183,10 @@ struct ScreenFullView: View {
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
         }
-        .statusBarHidden(landscape || laptop)
+        .statusBarHidden(landscape)
         .preferredColorScheme(.dark)
         .onAppear {
+            arrive()
             live.retain()
             OrientationLock.allow(OrientationLock.base)
             #if DEBUG
@@ -146,6 +246,256 @@ struct ScreenFullView: View {
             mouseBeforeLaptop = nil
             live.mouseMode = before
         }
+    }
+
+    // MARK: - Folding
+
+    private typealias M = ScreenLaptopMotion
+    private typealias P = ScreenLaptopPosture
+
+    private static var still: Transaction {
+        var t = Transaction(animation: nil)
+        t.disablesAnimations = true
+        return t
+    }
+
+    /// The page came up. Opened by the fold, the picture goes on from the
+    /// tab's: on its own when the hinge only says it is folded, with the
+    /// hand when it says how far (if the hand has let go already, the rest
+    /// on its own). Otherwise the posture's first reading (just after) only
+    /// sets the layout.
+    private func arrive() {
+        guard openedByFold else {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                settled = true
+            }
+            return
+        }
+        settled = true
+        DispatchQueue.main.async {
+            if reduceMotion {
+                veil = 0
+                crossfade(true)
+                withAnimation(M.enter.animation(M.fade)) { veil = 1 }
+            } else if handStart == nil || laptop {
+                timed(true)
+            } else {
+                handTick += 1
+            }
+        }
+    }
+
+    /// The posture's first reading: the layout as it is, no motion.
+    private func snap(_ on: Bool) {
+        motion += 1
+        running = false
+        withTransaction(Self.still) {
+            shownLaptop = on
+            deckShown = on
+            lit = on
+            progress = on ? 1 : 0
+            origin = nil
+        }
+        if on { landedOnce = true }
+    }
+
+    /// The posture changed: the fold goes to its end, unless the hand is
+    /// still on the hinge (letting go finishes it).
+    private func postureChanged(_ on: Bool) {
+        let end: Double = on ? 1 : 0
+        if !running, abs(progress - end) < 0.001 { rest(end); return }
+        if laptopChoice != nil || reduceMotion || coarseHand || !handSeen { timed(on); return }
+        if Date().timeIntervalSince(handLast) < 0.2 { return }
+        finish(to: end)
+    }
+
+    /// The hinge moved: the picture goes where the hand has the lid, the
+    /// keys light once it has cleared them and go dark as soon as the lid
+    /// starts back down.
+    private func follow(_ raw: Double) {
+        let now = Date()
+        let dt = now.timeIntervalSince(handLast)
+        // Too far apart to draw a hand from (a hinge that reports only
+        // now and then): the fold runs on its own from the posture.
+        if !deckReady, !reduceMotion { deckReady = true }
+        if dt < 0.05 {
+            // Fine-grained after all: a gap was this page's own stall.
+            coarseSteps = 0
+        } else if dt > 0.09, dt < 1, abs(raw - handRaw) > 0.12 {
+            coarseSteps += 1
+            if coarseSteps >= 3, !coarseHand {
+                coarseHand = true
+                Log.view.info("hinge angle too coarse to follow: the fold runs on its own")
+            }
+        }
+        handLast = now
+        handRaw = raw
+        guard !coarseHand, !reduceMotion, laptopChoice == nil else { return }
+        let p = handBase > 0 ? max(0, (raw - handBase) / (1 - handBase)) : raw
+        guard deckShown || p > 0.001 else { return }
+        handSeen = true
+        motion += 1
+        running = false
+        handTick += 1
+        withTransaction(Self.still) {
+            if !deckShown {
+                origin = origin ?? rooms.full
+                deckShown = true
+            }
+            if shownLaptop, p < 0.999 { shownLaptop = false }
+        }
+        let rising = p >= progress
+        // Sample to sample, as the hand goes; after a stall (the page just
+        // put up), a short ease catches up rather than a jump.
+        let step = abs(p - progress) > 0.08
+            ? M.enter.animation(0.12) : .linear(duration: min(max(dt, 0), 0.034))
+        withAnimation(step) { progress = p }
+        if lit {
+            handPeak = max(handPeak, p)
+            if p < handPeak - 0.06 || p < rooms.clearAt { lit = false }
+        } else if rising, p >= rooms.clearAt + 0.04 {
+            handPeak = p
+            lit = true
+        }
+    }
+
+    /// The hand let go: on to the nearer end, quickly, from where it is.
+    private func letGo() {
+        guard !running, laptopChoice == nil, !coarseHand, !reduceMotion else { return }
+        let p = progress
+        let end: Double = p >= P.enterAt ? 1 : p <= P.leaveAt ? 0 : (laptop ? 1 : 0)
+        finish(to: end)
+    }
+
+    /// From where the fold is to `end`, strong ease-out.
+    private func finish(to end: Double) {
+        let from = progress
+        if abs(from - end) < 0.001 { rest(end); return }
+        motion += 1
+        let run = motion
+        running = true
+        let duration = M.finish(abs(end - from))
+        if end == 1 {
+            if from >= rooms.clearAt {
+                lit = true
+            } else {
+                lightUp(after: M.enter.time(at: (rooms.clearAt - from) / (1 - from)) * duration, run: run)
+            }
+        } else {
+            lit = false
+        }
+        withAnimation(M.enter.animation(duration)) { progress = end } completion: {
+            guard run == motion else { return }
+            running = false
+            restLater(end)
+        }
+    }
+
+    /// The fold on its own (the hinge says only where it ended up, or the
+    /// layout was chosen by hand): the picture rises into the lid, the keys
+    /// lighting as it clears them; or the keys go dark together and then
+    /// the picture grows back. Strong ease-in-out.
+    /// A motion's completion runs on the page as it was when the motion
+    /// began: the posture may have moved since, so the rest goes through
+    /// a state change and runs on the page as it is.
+    private func restLater(_ end: Double) {
+        restEnd = end
+        restTick += 1
+    }
+
+    private func timed(_ on: Bool) {
+        if reduceMotion { crossfade(on); return }
+        motion += 1
+        let run = motion
+        running = true
+        if on {
+            withTransaction(Self.still) {
+                if !deckShown {
+                    origin = origin ?? rooms.full
+                    deckShown = true
+                }
+            }
+            let from = progress
+            let duration = M.fold * max(1 - from, 0.4)
+            lightUp(after: M.move.time(at: (rooms.clearAt - from) / max(1 - from, 0.001)) * duration, run: run)
+            withAnimation(M.move.animation(duration)) { progress = 1 } completion: {
+                guard run == motion else { return }
+                running = false
+                restLater(1)
+            }
+        } else {
+            lit = false
+            withTransaction(Self.still) { shownLaptop = false }
+            withAnimation(M.move.animation(M.unfold * max(progress, 0.4), delay: M.unfoldDelay)) { progress = 0 } completion: {
+                guard run == motion else { return }
+                running = false
+                restLater(0)
+            }
+        }
+    }
+
+    private func lightUp(after delay: Double, run: Int) {
+        guard delay > 0.005 else { lit = true; return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+            guard run == motion else { return }
+            lit = true
+        }
+    }
+
+    /// Reduce Motion: nothing moves; the picture fades in at its new place.
+    private func crossfade(_ on: Bool) {
+        motion += 1
+        running = false
+        withTransaction(Self.still) {
+            pictureOpacity = 0
+            progress = on ? 1 : 0
+            origin = nil
+            if on {
+                deckShown = true
+            } else {
+                shownLaptop = false
+                deckShown = false
+            }
+        }
+        lit = on
+        if on { land() } else if openedByFold, !landedOnce { onDocked(); return }
+        DispatchQueue.main.async {
+            withAnimation(M.enter.animation(M.fade)) { pictureOpacity = 1 }
+        }
+    }
+
+    /// The fold came to rest at an end. In the lid, once the posture agrees,
+    /// the page lays out as the laptop; flat, the keys go, and the keyboard
+    /// bar comes back under the picture, which stays where it is. Flat
+    /// again before ever getting there, a page the fold opened goes.
+    private func rest(_ end: Double) {
+        if end == 1 {
+            if laptop { land() }
+            return
+        }
+        if openedByFold, !landedOnce { onDocked(); return }
+        withTransaction(Self.still) {
+            lit = false
+            deckShown = false
+            origin = nil
+        }
+    }
+
+    /// The laptop is in place: laid out as one (drawn just where it was),
+    /// with one soft tap, as a lid settling would.
+    private func land() {
+        guard !shownLaptop else { return }
+        withTransaction(Self.still) {
+            shownLaptop = true
+            origin = nil
+            reach = 0
+            handBase = 0
+        }
+        if !lit { lit = true }
+        landedOnce = true
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7)
     }
 
     /// Hand the orientation back before the cover goes. Pinned sideways by
@@ -302,7 +652,7 @@ struct ScreenFullView: View {
                 Button("Try Again") { live.reconnect() }
             }
         } else if live.hasPicture {
-            ScreenStage(live: live, zoom: $zoom)
+            ScreenStage(live: live, zoom: $zoom, followsRoom: shownLaptop || deckShown)
                 .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
                 .onAppear {
                     guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
