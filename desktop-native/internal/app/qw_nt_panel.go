@@ -105,6 +105,7 @@ type qwNtItem struct {
 
 	// The card's window (nil headless) and its pointer poll.
 	win      *mygo.Window
+	card     *qwNtCard // the pooled window win belongs to
 	opening  bool
 	pollStop chan struct{}
 	hitMu    sync.Mutex
@@ -119,8 +120,34 @@ type qwNtManager struct {
 	leaving []*qwNtItem // swiping out
 	queue   []*qwNtItem // pending
 
+	// idle holds card windows hidden after their card left, for the next
+	// card to reuse: a window costs a GPU device, swap chain and shaders on
+	// the UI thread (D3D11 on Windows), too much to pay per notification.
+	idle   []*qwNtCard
+	hooked *App // the main window's OnClosed closes idle
+
 	tts ttsState
 }
+
+// qwNtCard is one card window, shown for one card at a time.
+type qwNtCard struct {
+	win *mygo.Window
+	it  *qwNtItem // the card it draws; nil while hidden in the pool
+}
+
+// qwNtNewWindow makes a card window; tests count the calls.
+var qwNtNewWindow = mygo.NewWindow
+
+// qwNtWindows reports whether card windows open (the main window exists;
+// headless, tests drive qwNtPanelView themselves), and qwNtOnMain runs fn
+// on the UI thread outside the current frame. Tests swap both.
+var (
+	qwNtWorkArea = func() mygo.Rectangle {
+		return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+	}
+	qwNtWindows = func(a *App) bool { return a.win != nil }
+	qwNtOnMain  = func(a *App, fn func()) { go a.win.Update(fn) }
+)
 
 var qwNt qwNtManager
 
@@ -273,9 +300,39 @@ func (a *App) qwNtCloseWindow(it *qwNtItem) {
 		close(it.pollStop)
 		it.pollStop = nil
 	}
-	if w := it.win; w != nil {
-		it.win = nil
-		if !w.IsDestroyed() {
+	cw := it.card
+	it.win, it.card = nil, nil
+	if cw == nil || cw.it != it {
+		return
+	}
+	// Hidden, not closed: the next card reuses it (qwNtEnsureWindow).
+	cw.it = nil
+	w := cw.win
+	if w != nil && w.IsDestroyed() {
+		return
+	}
+	m := &qwNt
+	if len(m.idle) >= qwNtMaxVisible {
+		if w != nil {
+			w.Close()
+		}
+		return
+	}
+	if w != nil {
+		w.SetIgnoreMouseEvents(true)
+		w.Hide()
+	}
+	m.idle = append(m.idle, cw)
+}
+
+// qwNtCloseIdle closes the hidden card windows, so the app can quit once
+// its main window has closed.
+func qwNtCloseIdle() {
+	m := &qwNt
+	idle := m.idle
+	m.idle = nil
+	for _, cw := range idle {
+		if w := cw.win; w != nil && !w.IsDestroyed() {
 			w.Close()
 		}
 	}
@@ -295,51 +352,90 @@ func qwNtWindowSize(wa mygo.Rectangle) (int, int) {
 	return qwNtPanelW, max(h, qwNtPanelH)
 }
 
-// qwNtEnsureWindow creates the card's window at the top right of the
-// display under the pointer (bottom right on Windows, qwNtAtBottom) and shows it without activating it.
+// qwNtEnsureWindow shows the card in a window at the top right of the
+// display under the pointer (bottom right on Windows, qwNtAtBottom),
+// without activating it. A window hidden by an earlier card is reused; a
+// new one is made only when none is idle.
 func (a *App) qwNtEnsureWindow(it *qwNtItem) {
-	if a.win == nil || it.win != nil || it.opening {
-		return // headless: tests drive qwNtPanelView themselves
+	if !qwNtWindows(a) || it.card != nil || it.opening {
+		return
 	}
 	it.opening = true
 	// Not from inside a frame: the main window's Update runs it next.
-	go a.win.Update(func() {
+	qwNtOnMain(a, func() {
 		it.opening = false
 		if slices.Index(qwNt.visible, it) < 0 {
 			return // gone before its window opened
 		}
-		d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-		wa := d.WorkArea
+		wa := qwNtWorkArea()
 		pw, ph := qwNtWindowSize(wa)
 		x, y := wa.X+wa.Width-pw-16, wa.Y+12
 		if qwNtAtBottom {
 			y = wa.Y + wa.Height - ph - 12
 		}
-		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "Alma Notifications", Width: pw, Height: ph, X: x, Y: y,
-			Hidden: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000",
-			AlwaysOnTop: true, SkipTaskbar: true, Panel: true, DisableShadow: true,
-			DisableResize: true, DisableMove: true, DisableMinimize: true, DisableMaximize: true,
-			DisableFullScreen: true,
-			Vibrancy:          vbNtVibrancy(), // vb_window.go
-			Content:           ui.View(func(c *ui.Context) { a.qwNtItemView(c, it) }),
-		})
-		it.win = w
+		cw := a.qwNtTakeCard(x, y, pw, ph)
+		cw.it = it
+		it.card, it.win = cw, cw.win
+		it.hitMu.Lock()
+		it.hit = ui.Rect{}
+		it.hitMu.Unlock()
+		w := cw.win
+		if w == nil {
+			return // a test's window
+		}
 		vbNtInit(it)
-		w.SetVisibleOnAllWorkspaces(true)
 		w.SetIgnoreMouseEvents(true)
-		w.OnClosed(func() {
-			a.update(func() {
-				if it.win == w {
-					it.win = nil
-				}
-			})
-		})
 		stop := make(chan struct{})
 		it.pollStop = stop
 		go qwNtPollPointer(it, w, stop)
+		w.Invalidate()
 		w.ShowInactive()
 	})
+}
+
+// qwNtTakeCard is an idle card window moved to x, y, or a new one there.
+func (a *App) qwNtTakeCard(x, y, pw, ph int) *qwNtCard {
+	m := &qwNt
+	for len(m.idle) > 0 {
+		cw := m.idle[len(m.idle)-1]
+		m.idle = m.idle[:len(m.idle)-1]
+		if cw.win == nil || !cw.win.IsDestroyed() {
+			if cw.win != nil {
+				cw.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: pw, Height: ph})
+			}
+			return cw
+		}
+	}
+	if m.hooked != a && a.win != nil {
+		m.hooked = a
+		a.win.OnClosed(func() { qwNtCloseIdle() })
+	}
+	cw := &qwNtCard{}
+	w := qwNtNewWindow(mygo.WindowOptions{
+		Title: "Alma Notifications", Width: pw, Height: ph, X: x, Y: y,
+		Hidden: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000",
+		AlwaysOnTop: true, SkipTaskbar: true, Panel: true, DisableShadow: true,
+		DisableResize: true, DisableMove: true, DisableMinimize: true, DisableMaximize: true,
+		DisableFullScreen: true,
+		Vibrancy:          vbNtVibrancy(), // vb_window.go
+		Content:           ui.View(func(c *ui.Context) { a.qwNtCardView(c, cw) }),
+	})
+	cw.win = w
+	if w == nil {
+		return cw
+	}
+	w.SetVisibleOnAllWorkspaces(true)
+	w.OnClosed(func() {
+		a.update(func() {
+			if it := cw.it; it != nil && it.win == w {
+				it.win = nil
+			}
+			if i := slices.Index(qwNt.idle, cw); i >= 0 {
+				qwNt.idle = slices.Delete(qwNt.idle, i, i+1)
+			}
+		})
+	})
+	return cw
 }
 
 // qwNtPollPointer turns click-through off while the pointer is over the
@@ -407,6 +503,16 @@ func (a *App) qwNtPanelView(c *ui.Context) {
 			}
 		}
 	})
+}
+
+// qwNtCardView is a card window's content: the card it shows now, or
+// nothing while it waits hidden in the pool.
+func (a *App) qwNtCardView(c *ui.Context, cw *qwNtCard) {
+	if it := cw.it; it != nil {
+		a.qwNtItemView(c, it)
+		return
+	}
+	c.Root().Background(ui.Transparent)
 }
 
 // qwNtItemView is one card's window: NotificationsRoot with that card.

@@ -82,3 +82,89 @@ func TestQwNtBottomCard(t *testing.T) {
 		t.Errorf("card bottom %dpx above the window's, want about %v (card height %v)", gap, qwNtPadTop, it.cardH)
 	}
 }
+
+// TestQwNtWindowReuse: a card's window is hidden when the card leaves and
+// shown again for the next card, not closed and made anew. Each window
+// cost a GPU device, swap chain and shaders on the UI thread, which on
+// Windows froze the app as a notification came in. Cards on screen
+// together (the macOS stack) still get a window each.
+func TestQwNtWindowReuse(t *testing.T) {
+	chime, speak, use, bottom, maxV := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible
+	newWin, wins, onMain, area := qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	hdnUseSystem = func() bool { return false }
+	qwNtAtBottom, qwNtMaxVisible = false, 5
+	made := 0
+	qwNtNewWindow = func(mygo.WindowOptions) *mygo.Window { made++; return nil }
+	qwNtWindows = func(*App) bool { return true }
+	qwNtOnMain = func(_ *App, fn func()) { fn() }
+	qwNtWorkArea = func() mygo.Rectangle { return mygo.Rectangle{Width: 1920, Height: 1040} }
+	qwNt = qwNtManager{}
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible = chime, speak, use, bottom, maxV
+		qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea = newWin, wins, onMain, area
+		qwNt = qwNtManager{}
+	})
+	a := New()
+	leave := func(it *qwNtItem) {
+		t.Helper()
+		a.qwNtDismiss(it, 0)
+		a.qwNtFinish(it)
+		if it.card != nil || it.win != nil {
+			t.Fatal("a card that left keeps its window")
+		}
+	}
+
+	a.qwNtNotify(qwNtNotification{Title: "First", Message: "one"})
+	first := qwNtTop()
+	cw := first.card
+	if made != 1 || cw == nil || cw.it != first {
+		t.Fatalf("first card: %d windows made, card %+v", made, cw)
+	}
+	pw, ph := qwNtWindowSize(qwNtWorkArea())
+	tt := ui.NewTester(func(c *ui.Context) { a.qwNtCardView(c, cw) }, pw, ph)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("First"); !ok {
+		t.Fatalf("first card not drawn: %v", tt.Texts())
+	}
+	leave(first)
+	if len(qwNt.idle) != 1 || qwNt.idle[0] != cw || cw.it != nil {
+		t.Fatalf("the window is not waiting for the next card: idle %v", qwNt.idle)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("First"); ok {
+		t.Fatal("the idle window still draws the old card")
+	}
+
+	a.qwNtNotify(qwNtNotification{Title: "Second", Message: "two"})
+	second := qwNtTop()
+	if made != 1 {
+		t.Fatalf("second card made a window of its own: %d made", made)
+	}
+	if second.card != cw || cw.it != second || len(qwNt.idle) != 0 {
+		t.Fatal("second card is not in the first card's window")
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Second"); !ok {
+		t.Fatalf("the reused window does not draw the second card: %v", tt.Texts())
+	}
+
+	// Two on screen at once need two windows; both are kept after.
+	a.qwNtNotify(qwNtNotification{Title: "Third", Message: "three"})
+	if made != 2 {
+		t.Fatalf("a second card on screen: %d windows made, want 2", made)
+	}
+	third := qwNt.visible[1]
+	leave(second)
+	leave(third)
+	if len(qwNt.idle) != 2 {
+		t.Fatalf("idle windows %d, want 2", len(qwNt.idle))
+	}
+	a.qwNtNotify(qwNtNotification{Title: "Fourth", Message: "four"})
+	a.qwNtNotify(qwNtNotification{Title: "Fifth", Message: "five"})
+	if made != 2 {
+		t.Fatalf("cards after a pause made %d windows, want 2 reused", made)
+	}
+}
