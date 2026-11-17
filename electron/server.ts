@@ -25246,6 +25246,7 @@ Never:
             providerOptions,
             usesNativeContextManagement,
             useWireSafeBinaryCompactionEstimate,
+            compactOutputLimit: autoCompactMaxOutputTokens,
             sanitizeStatelessResponseMessages,
             systemWithCache,
             isGeminiTextModel,

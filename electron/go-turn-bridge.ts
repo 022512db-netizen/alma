@@ -594,6 +594,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number): R
         providerOptions: toWire(prepared.providerOptions),
         usesNativeContextManagement: prepared.usesNativeContextManagement,
         useWireSafeBinaryCompactionEstimate: prepared.useWireSafeBinaryCompactionEstimate,
+        compactOutputLimit: prepared.compactOutputLimit ?? null,
         isGeminiTextModel: prepared.isGeminiTextModel,
         hasCalledOtherToolsInSession: prepared.hasCalledOtherToolsInSession,
         isAcpProvider: prepared.isAcpProvider,

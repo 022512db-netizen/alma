@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -32,9 +34,15 @@ type midTurnCompaction struct {
 	turnID  string
 	enabled bool
 
+	// gate answers `none` locally (compact_gate.go); nil = Node decides.
+	gate *compactGate
+
 	mu                  sync.Mutex
 	state               nodebridge.TurnCompactState
 	stepsInPreviousCall int
+	// rememberedTools: the active tool set of the last non-quiet Node call,
+	// whose fixed overhead Node has remembered (nil until one is made).
+	rememberedTools *[]string
 }
 
 // newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
@@ -55,6 +63,9 @@ func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnC
 		_ = json.Unmarshal(p.AutoCompactSettings, &settings)
 	}
 	c.enabled = settings.Enabled && p.ContextWindow != nil && *p.ContextWindow > 0 && p.HasSummaryModel && !p.UsesNativeContextManagement
+	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" {
+		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.UseWireSafeBinaryCompactionEstimate)
+	}
 	return c
 }
 
@@ -120,9 +131,11 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
 	tools := []ai.ModelMessage{}
 	var usageKnown bool
+	var usage ai.Usage
 	if n := len(o.Steps); n > 0 {
 		last := o.Steps[n-1]
 		in.Usage = last.Usage
+		usage = last.Usage
 		usageKnown = last.Usage.InputTokens != nil && *last.Usage.InputTokens != 0
 		for _, m := range last.Response.Messages {
 			if m.Role == "tool" {
@@ -135,6 +148,9 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	// only when Node asks (need-messages = compaction triggers).
 	if !usageKnown {
 		in.Messages = messages
+	}
+	if c.localNone(o.StepNumber, usage, tools, activeTools) {
+		return nil, nil
 	}
 
 	stop := make(chan struct{})
@@ -164,6 +180,9 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 	}
 	c.mu.Lock()
 	c.state = resp.State
+	// The first call was non-quiet: Node remembered this tool set's overhead.
+	at := append([]string(nil), activeTools...)
+	c.rememberedTools = &at
 	c.mu.Unlock()
 	if resp.Kind != "compacted" {
 		return nil, nil
@@ -174,6 +193,27 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		return nil, nil
 	}
 	return out, resp.StaleSignatures
+}
+
+// localNone is the gate: true when prepareStepCompaction would answer
+// `none` with no effect left to have (its step line is logged here).
+func (c *midTurnCompaction) localNone(stepNumber int, usage ai.Usage, tools []ai.ModelMessage, activeTools []string) bool {
+	if c.gate == nil {
+		return false
+	}
+	c.mu.Lock()
+	remembered := c.rememberedTools != nil && sameToolSet(*c.rememberedTools, activeTools)
+	c.mu.Unlock()
+	if !remembered {
+		return false
+	}
+	v := c.gate.decide(usage, tools)
+	if !v.local {
+		return false
+	}
+	log.Printf("[AutoCompact:prepareStep] Step %d: previous request measured %s tokens (in=%s, cacheRead=%s, out=%s) of %s",
+		stepNumber, jsonx.FormatNumber(v.measured), jsonx.FormatNumber(v.in), jsonx.FormatNumber(v.cacheRead), jsonx.FormatNumber(v.out), jsonx.FormatNumber(c.gate.contextWindow))
+	return true
 }
 
 func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactInput) (*nodebridge.TurnCompactResponse, error) {

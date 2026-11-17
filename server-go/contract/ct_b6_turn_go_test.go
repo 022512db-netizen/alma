@@ -337,6 +337,75 @@ func TestB6MidTurnCompaction(t *testing.T) {
 	}
 }
 
+// go-bridge(turns): Go answers a step's `none` itself once Node has seen
+// the turn's tool set (the local compaction gate); the step whose usage
+// nears the window still reaches Node and compacts.
+func TestB6MidTurnCompactionLocalGate(t *testing.T) {
+	c := newClient(t)
+	llm := ctLLM(t)
+	model := b6Provider(t, c, "moonshot", llm.URL+"/v1", "mock-gate", nil)
+	b6WindowModel(t, c, model, 200000)
+	tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
+	ws := wsDial(t, "/ws/threads")
+	for i := 0; i < 5; i++ {
+		evs := turnEvents(t, ws, generate(t, ws, tid, model, fmt.Sprintf("ct-b6-gate-seed-%d hello", i)), tid)
+		if indexOf(evs, 0, isType("generation_completed")) < 0 {
+			t.Fatalf("seed %d did not complete; types %v", i, evTypes(evs))
+		}
+	}
+	isSummary := func(r *mockllm.Request) bool {
+		return r.Stream && strings.Contains(r.LastUserText(), "full conversation to compact")
+	}
+	bash := func(id, echo string) mockllm.ToolCall {
+		return mockllm.ToolCall{ID: id, Name: "Bash", Args: `{"command":"echo ` + echo + `","description":"contract test"}`}
+	}
+	llm.On(isSummary, mockllm.Reply{Text: "ct-b6-gate-summary"})
+	llm.On(func(r *mockllm.Request) bool { return r.Stream && r.HasToolResult("call_ct_gate_3") }, mockllm.Reply{Text: "ct-b6-gate done"})
+	llm.On(func(r *mockllm.Request) bool { return r.Stream && r.HasToolResult("call_ct_gate_2") }, mockllm.Reply{
+		ToolCalls: []mockllm.ToolCall{bash("call_ct_gate_3", "ct-gate-3")}, Usage: &mockllm.Usage{Input: 190000, Output: 20}})
+	llm.On(func(r *mockllm.Request) bool { return r.Stream && r.HasToolResult("call_ct_gate_1") }, mockllm.Reply{
+		ToolCalls: []mockllm.ToolCall{bash("call_ct_gate_2", "ct-gate-2")}, Usage: &mockllm.Usage{Input: 1200, Output: 20}})
+	llm.On(func(r *mockllm.Request) bool { return r.Stream && strings.Contains(r.LastUserText(), "ct-b6-gate-go") }, mockllm.Reply{
+		ToolCalls: []mockllm.ToolCall{bash("call_ct_gate_1", "ct-gate-1")}, Usage: &mockllm.Usage{Input: 1000, Output: 20}})
+
+	evs := turnEvents(t, ws, generate(t, ws, tid, model, "ct-b6-gate-go"), tid)
+	if indexOf(evs, 0, isType("generation_completed")) < 0 {
+		t.Fatalf("turn did not complete; types %v", evTypes(evs))
+	}
+	n := 0
+	for i := indexOf(evs, 0, isType("context_compaction_started")); i >= 0; i = indexOf(evs, i+1, isType("context_compaction_started")) {
+		n++
+	}
+	if n != 1 {
+		t.Fatalf("%d compactions; types %v", n, evTypes(evs))
+	}
+	done := indexOf(evs, 0, isType("context_compacted"))
+	if done < 0 || dig(evs[done], "data", "success") != true || dig(evs[done], "data", "compactedMessageCount") != 4.0 {
+		t.Fatalf("compaction %v", evs[done])
+	}
+	var follow *mockllm.Request
+	steps := 0
+	for _, r := range llm.Requests() {
+		r := r
+		if r.Stream && !isSummary(&r) && (strings.Contains(r.LastUserText(), "ct-b6-gate-go") || r.HasToolResult("call_ct_gate_1")) {
+			steps++
+		}
+		if r.Stream && r.HasToolResult("call_ct_gate_3") {
+			follow = &r
+		}
+	}
+	// Only the step after the near-window usage carries the summary.
+	if follow == nil || !strings.Contains(string(follow.Body), "ct-b6-gate-summary") || strings.Contains(string(follow.Body), "ct-b6-gate-seed-0") || steps != 4 {
+		t.Fatalf("follow-up %v, %d steps", follow != nil, steps)
+	}
+	for _, r := range llm.Requests() {
+		r := r
+		if r.Stream && r.HasToolResult("call_ct_gate_2") && !r.HasToolResult("call_ct_gate_3") && strings.Contains(string(r.Body), "ct-b6-gate-summary") {
+			t.Fatal("compacted before the window filled")
+		}
+	}
+}
+
 // Provider-native context management (b3:native-context): official
 // Anthropic and OpenAI endpoints get the context_management request field
 // and no client-side summariser.

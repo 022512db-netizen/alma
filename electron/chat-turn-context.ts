@@ -224,6 +224,8 @@ export interface PreparedTurnRequest {
     providerOptions: Record<string, any>;
     usesNativeContextManagement: boolean;
     useWireSafeBinaryCompactionEstimate: boolean;
+    /** The output limit prepare resolved for auto-compaction (a Go turn's local step gate reads it). */
+    compactOutputLimit?: number;
     sanitizeStatelessResponseMessages: (messages: ModelMessage[]) => ModelMessage[];
     systemWithCache: SystemModelMessage[];
     isGeminiTextModel: boolean;

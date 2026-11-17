@@ -1,0 +1,215 @@
+package turns
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func TestEstimateTextTokens(t *testing.T) {
+	for s, want := range map[string]int{"": 0, "abcd": 1, "abcde": 2, "你好ab": 2, "한": 1, "😀": 1, "😀😀a": 2} {
+		if got := estimateTextTokens(s); got != want {
+			t.Errorf("%q: %d want %d", s, got, want)
+		}
+	}
+}
+
+func estJSON(t *testing.T, raw string, wireSafe bool) int {
+	t.Helper()
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := estimateModelMessageTokens(v, wireSafe)
+	if err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return n
+}
+
+// The expected values are estimateModelMessageTokens' (context-compactor.ts).
+func TestEstimateModelMessageTokens(t *testing.T) {
+	big := strings.Repeat("A", 5000)
+	placeholder := strings.Repeat("I", 6400)
+	cases := []struct {
+		raw      string
+		wireSafe bool
+		want     int
+	}{
+		{`{"role":"user","content":"abcdefgh"}`, false, 12},
+		{`{"role":"user"}`, false, 10},
+		{`{"role":"assistant","content":[null,{"type":"text","text":"abcd"},{"type":"reasoning"},{"type":"tool-call","input":{"a":1}}]}`, false, 10 + 1 + 0 + 2 + 8},
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"text","value":"hello world"}}]}`, false,
+			10 + estimateTextTokens(`{"type":"text","value":"hello world"}`) + 8},
+		{`{"role":"tool","content":[{"type":"tool-result","output":"plain"}]}`, false, 10 + 2 + 8},
+		{`{"role":"tool","content":[{"type":"tool-result"}]}`, false, 10 + 1 + 8},
+		// Content output, native: text by text, images at 1600, the rest stringified.
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"content","value":[{"type":"text","text":"abcd"},{"type":"image-data","data":"x"},{"type":"file-data","mediaType":"image/png"},{"type":"x"}]}}]}`, false,
+			10 + 1 + 1600 + 1600 + estimateTextTokens(`{"type":"x"}`) + 8},
+		// Wire-safe: promoted images leave, the rest is stringified, inline binary billed per char.
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"content","value":[{"type":"text","text":"abcd"},{"type":"image-data","data":"x"},{"type":"file-data","mediaType":"application/pdf","data":"` + big + `"}]}}]}`, true,
+			10 + 1600 + estimateTextTokens(`{"type":"content","value":[{"type":"text","text":"abcd"},{"type":"file-data","mediaType":"application/pdf","data":"`+placeholder+`"}]}`) + 5000 + 8},
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"json","value":{"blob":"` + big + `","list":["` + big + `"]}}}]}`, false,
+			10 + estimateTextTokens(`{"type":"json","value":{"blob":"`+placeholder+`","list":["`+big+`"]}}`) + 8},
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"json","value":{"data":["` + big + `"]}}}]}`, true,
+			10 + estimateTextTokens(`{"type":"json","value":{"data":["`+big+`"]}}`) + 5000 + 8},
+		{`{"role":"user","content":[{"type":"image","image":"abc"},{"type":"file","mediaType":"application/pdf","data":"abcdefgh"},{"type":"file","data":""}]}`, false, 10 + 1600 + 2 + 100},
+		{`{"role":"user","content":[{"type":"file","mediaType":"application/pdf","data":"abcdefgh"},{"type":"file"},{"type":"file","mediaType":"image/png"}]}`, true, 10 + 8 + 100 + 1600},
+		{`{"role":"user","content":[{"type":"source","x":"abcd"},"abcd"]}`, false, 10 + estimateTextTokens(`{"type":"source","x":"abcd"}`) + 1},
+	}
+	for _, c := range cases {
+		if got := estJSON(t, c.raw, c.wireSafe); got != c.want {
+			t.Errorf("%.120s (wireSafe %v): %d want %d", c.raw, c.wireSafe, got, c.want)
+		}
+	}
+	// Values Node coerces in ways not ported: Node decides.
+	for _, raw := range []string{
+		`{"role":"user","content":[{"type":"text","text":7}]}`,
+		`{"role":"user","content":[{"type":"file","mediaType":{"a":1}}]}`,
+		`{"role":"user","content":[["x"]]}`,
+		`7`,
+	} {
+		v, _ := jsonx.Parse([]byte(raw))
+		if _, err := estimateModelMessageTokens(v, true); err == nil {
+			t.Errorf("%s estimated in Go", raw)
+		}
+	}
+}
+
+func TestEstimateToolMessagesTokens(t *testing.T) {
+	msgs := []ai.ModelMessage{{Role: "tool", Parts: []ai.ModelPart{{Type: "tool-result", ToolCallID: "c1", ToolName: "Bash",
+		Output: &provider.ToolResultOutput{Type: "text", Value: "hello"}}}}}
+	raw, _ := json.Marshal(msgs)
+	v, _ := jsonx.Parse(raw)
+	want, err := estimateModelMessageTokens(v.([]any)[0], false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := estimateToolMessagesTokens(msgs, false)
+	if err != nil || got != want || got < 18 {
+		t.Fatalf("%d %v want %d (%s)", got, err, want, raw)
+	}
+}
+
+func gateFor(t *testing.T, settings string, cw float64, out *float64) *compactGate {
+	t.Helper()
+	g := newCompactGate(json.RawMessage(settings), &cw, out, false)
+	if g == nil {
+		t.Fatal("no gate")
+	}
+	return g
+}
+
+func usageOf(in, out, cache int) ai.Usage {
+	u := ai.Usage{InputTokens: &in, OutputTokens: &out}
+	u.InputTokenDetails.CacheReadTokens = &cache
+	return u
+}
+
+func TestCompactGateDecide(t *testing.T) {
+	ol := 8000.0
+	g := gateFor(t, `{"enabled":true,"threshold":80}`, 200_000, &ol) // trigger 160000
+	for _, c := range []struct {
+		u     ai.Usage
+		local bool
+	}{
+		{usageOf(100_000, 500, 0), true},
+		{usageOf(151_000, 900, 0), true},     // 151950 < 152000
+		{usageOf(151_000, 1000, 0), false},   // 152050: inside the margin
+		{usageOf(10_000, 0, 150_000), false}, // cache > in: in+cache+out
+		{usageOf(150_000, 0, 140_000), true}, // cache <= in: in+out
+		{ai.Usage{}, false},                  // no usage
+		{usageOf(0, 10, 0), false},
+	} {
+		if v := g.decide(c.u, nil); v.local != c.local {
+			t.Errorf("%+v: %+v", c.u, v)
+		}
+	}
+	// The output reserve caps the trigger: 100000 - 32000 = 68000.
+	g = gateFor(t, `{"threshold":95}`, 100_000, nil)
+	if v := g.decide(usageOf(60_000, 0, 0), nil); v.trigger != 68_000 || !v.local {
+		t.Fatalf("%+v", v)
+	}
+	// Overflow: a zero output limit reserves OUTPUT_TOKEN_MAX for isOverflow
+	// but nothing for the trigger. 50000 > 40000 - 32000.
+	zero := 0.0
+	g = gateFor(t, `{"threshold":0}`, 40_000, &zero)
+	if v := g.decide(usageOf(9_000, 0, 0), nil); v.trigger != 32_000 || v.local {
+		t.Fatalf("%+v", v)
+	}
+	// Tool results count: 1000 'a' = 250 tokens + 18.
+	g = gateFor(t, `{}`, 10_000, &ol) // trigger min(8000, 2000) = 2000 → 1900
+	tools := []ai.ModelMessage{{Role: "tool", Content: strings.Repeat("a", 1000)}}
+	if v := g.decide(usageOf(1500, 0, 0), tools); v.current != 1500+260+50 || !v.local {
+		t.Fatalf("%+v", v)
+	}
+	if v := g.decide(usageOf(1700, 0, 0), tools); v.local {
+		t.Fatalf("%+v", v)
+	}
+	// Settings Node would coerce oddly: no gate.
+	cw := 1000.0
+	if newCompactGate(json.RawMessage(`{"threshold":"80"}`), &cw, nil, false) != nil || newCompactGate(nil, &cw, nil, false) != nil {
+		t.Fatal("odd settings gated")
+	}
+}
+
+func TestMidTurnCompactionLocalNone(t *testing.T) {
+	f := &fakeCompactBridge{}
+	none := func(r nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+		return &nodebridge.TurnCompactResponse{Kind: "none", State: r.State}
+	}
+	ol := 8000.0
+	cw := 200_000.0
+	p := compactPrepared(func(p *nodebridge.TurnPrepareResponse) { p.ContextWindow, p.CompactOutputLimit = &cw, &ol })
+	c := newMidTurnCompaction(f, p)
+	c.startCall()
+	stepAt := func(n, in int, tools []string) {
+		steps := make([]*ai.StepResult, n)
+		for i := range steps {
+			steps[i] = &ai.StepResult{Usage: usageOf(in, 10, 0)}
+		}
+		c.step(context.Background(), ai.PrepareStepOptions{StepNumber: n, Steps: steps}, nil, tools, func() {})
+	}
+	f.answers = append(f.answers, none)
+	stepAt(1, 1000, []string{"Bash", "Read"}) // the first ask goes to Node
+	stepAt(2, 2000, []string{"Read", "Bash"}) // same set: local
+	stepAt(3, 3000, []string{"Read", "Bash"})
+	if len(f.reqs) != 1 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+	f.answers = append(f.answers, none)
+	stepAt(4, 4000, []string{"Read", "Bash", "Grep"}) // the set widened: Node remembers it
+	stepAt(5, 5000, []string{"Read", "Bash", "Grep"})
+	if len(f.reqs) != 2 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+	f.answers = append(f.answers, none)
+	stepAt(6, 155_000, []string{"Read", "Bash", "Grep"}) // near the trigger: Node
+	if len(f.reqs) != 3 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+	// A step without usage is Node's.
+	f.answers = append(f.answers, none)
+	c.step(context.Background(), ai.PrepareStepOptions{StepNumber: 7, Steps: []*ai.StepResult{{}}}, nil, []string{"Read", "Bash", "Grep"}, func() {})
+	if len(f.reqs) != 4 {
+		t.Fatalf("%d asks", len(f.reqs))
+	}
+
+	// ALMA_NODE_STEP_COMPACT_GATE=1: every step asks Node.
+	t.Setenv("ALMA_NODE_STEP_COMPACT_GATE", "1")
+	f.reqs = nil
+	c = newMidTurnCompaction(f, p)
+	c.startCall()
+	f.answers = append(f.answers, none, none)
+	stepAt(1, 1000, nil)
+	stepAt(2, 1000, nil)
+	if len(f.reqs) != 2 {
+		t.Fatalf("%d asks with the gate off", len(f.reqs))
+	}
+}

@@ -10448,4 +10448,19 @@ handed back to /turn/tool.
   mentions and pins; other kinds, a thread whose read would migrate its
   active path, non-string text and a lone surrogate stay in Node.
   Contract TestTurnRefs runs in both modes.
-- Next: finish and compact, the Node tool paths and tool approvals.
+- compact, first piece: a Go turn's mid-turn step answers `none` itself
+  (turns/compact_gate.go) instead of POSTing /turn/compact on every step.
+  With the previous step's usage known, prepareStepCompaction's first
+  `none` is arithmetic: computeTotalContextTokens + the last step's tool
+  results (estimateModelMessageTokens ported over the bridge JSON, binary
+  placeholders and wire-safe images included) + 50 against the trigger, and
+  isOverflow. Go decides only under 95% of the trigger, and only after a
+  non-quiet Node call saw the same active tool set (so rememberFixedOverhead
+  would change nothing). prepare sends compactOutputLimit (the output limit
+  it resolved). Everything else (no usage, near the trigger, a compaction,
+  values Node would coerce oddly) stays Node's. Kill switch
+  ALMA_NODE_STEP_COMPACT_GATE=1. Contract: TestB6MidTurnCompactionLocalGate
+  (step 2 answered in Go, step 3 compacts in Node); the estimator matches
+  Node on every unit-test case (checked with tsx).
+- Next: the rest of compact (pre-send compaction and the summary), the Node
+  tool paths and tool approvals.

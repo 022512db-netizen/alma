@@ -273,10 +273,13 @@ type TurnPrepareResponse struct {
 	ProviderOptions                     json.RawMessage `json:"providerOptions,omitempty"`
 	UsesNativeContextManagement         bool            `json:"usesNativeContextManagement,omitempty"`
 	UseWireSafeBinaryCompactionEstimate bool            `json:"useWireSafeBinaryCompactionEstimate,omitempty"`
-	IsGeminiTextModel                   bool            `json:"isGeminiTextModel,omitempty"`
-	HasCalledOtherToolsInSession        bool            `json:"hasCalledOtherToolsInSession,omitempty"`
-	IsAcpProvider                       bool            `json:"isAcpProvider,omitempty"`
-	MaxOutputTokens                     *float64        `json:"maxOutputTokens,omitempty"`
+	// CompactOutputLimit is the output limit prepare resolved for
+	// auto-compaction (null: none), read by the local step gate.
+	CompactOutputLimit           *float64 `json:"compactOutputLimit,omitempty"`
+	IsGeminiTextModel            bool     `json:"isGeminiTextModel,omitempty"`
+	HasCalledOtherToolsInSession bool     `json:"hasCalledOtherToolsInSession,omitempty"`
+	IsAcpProvider                bool     `json:"isAcpProvider,omitempty"`
+	MaxOutputTokens              *float64 `json:"maxOutputTokens,omitempty"`
 	// DisableParallelToolCalls is prepare's openrouter rule (B6): getAIModel
 	// passes parallelToolCalls:false to the openrouter model when set.
 	DisableParallelToolCalls bool `json:"disableParallelToolCalls,omitempty"`
