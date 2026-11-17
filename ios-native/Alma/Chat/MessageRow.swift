@@ -287,7 +287,7 @@ private struct UserRow: View {
             MessagePreview(text: parsed.plain, user: true)
         }
         .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: String) -> Void in thread?.beginQuote(message, text: s, shown: SelectableText.styled(parsed.plain).string) } : nil)
+            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(parsed.plain).string, at: s.range) } : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -300,7 +300,7 @@ private struct MentionText: View {
     var body: some View {
         // One flat attributed run: a reduce of `Text + Text` nests once per
         // segment, and SwiftUI resolves that nesting recursively.
-        Text(segments.reduce(into: AttributedString()) { acc, seg in
+        let attributed = segments.reduce(into: AttributedString()) { acc, seg in
             switch seg {
             case .text(let s): acc += AttributedString(s)
             case .ref(let label, _):
@@ -308,7 +308,9 @@ private struct MentionText: View {
                 mention.inlinePresentationIntent = .stronglyEmphasized
                 acc += mention
             }
-        })
+        }
+        Text(attributed)
+            .citeMarkable { String(attributed.characters) }
     }
 }
 
@@ -677,7 +679,7 @@ private struct AssistantRow: View {
             MessagePreview(text: message.plainText, user: false)
         }
         .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: String) -> Void in thread?.beginQuote(message, text: s, shown: SelectableText.styled(message.plainText).string) } : nil)
+            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(message.plainText).string, at: s.range) } : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -1104,9 +1106,9 @@ struct SelectTextSheet: View {
     let text: String
     /// Reply to the message quoting the selected passage; nil where the
     /// message can't be replied to (still streaming, not saved yet).
-    var onQuote: ((String) -> Void)?
+    var onQuote: ((QuotedSelection) -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @State private var selection = ""
+    @State private var selection = QuotedSelection()
 
     var body: some View {
         NavigationStack {
@@ -1135,11 +1137,11 @@ struct SelectTextSheet: View {
                                 // A Label collapses to its icon in a bottom bar.
                                 HStack(spacing: 6) {
                                     Image(systemName: "text.quote")
-                                    Text(selection.isEmpty ? "Select a passage to quote" : "Quote Selection")
+                                    Text(selection.text.isEmpty ? "Select a passage to quote" : "Quote Selection")
                                 }
                                 .padding(.horizontal, 8)
                             }
-                            .disabled(selection.isEmpty)
+                            .disabled(selection.text.isEmpty)
                         }
                     }
                 }
@@ -1149,10 +1151,18 @@ struct SelectTextSheet: View {
     }
 }
 
+/// What the reader selected to quote, and where (UTF-16, in the sheet's
+/// text, `SelectableText.styled(text).string`): a passage that shows more
+/// than once is quoted from the place it was picked.
+struct QuotedSelection: Equatable {
+    var text = ""
+    var range: NSRange?
+}
+
 struct SelectableText: UIViewRepresentable {
     let text: String
-    @Binding var selection: String
-    var onQuote: ((String) -> Void)?
+    @Binding var selection: QuotedSelection
+    var onQuote: ((QuotedSelection) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -1184,9 +1194,10 @@ struct SelectableText: UIViewRepresentable {
         var shown: String?
         init(parent: SelectableText) { self.parent = parent }
 
-        private static func selected(in view: UITextView) -> String {
-            guard let range = view.selectedTextRange, !range.isEmpty else { return "" }
-            return (view.text(in: range) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        private static func selected(in view: UITextView) -> QuotedSelection {
+            guard let range = view.selectedTextRange, !range.isEmpty else { return QuotedSelection() }
+            let text = (view.text(in: range) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return QuotedSelection(text: text, range: text.isEmpty ? nil : view.selectedRange)
         }
 
         func textViewDidChangeSelection(_ view: UITextView) {
@@ -1200,7 +1211,7 @@ struct SelectableText: UIViewRepresentable {
             let quote = UIAction(title: "Quote", image: UIImage(systemName: "text.quote")) { [weak view] _ in
                 guard let view else { return }
                 let s = Self.selected(in: view)
-                guard !s.isEmpty else { return }
+                guard !s.text.isEmpty else { return }
                 Haptics.selection()
                 onQuote(s)
             }

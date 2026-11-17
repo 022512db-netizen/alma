@@ -50,6 +50,31 @@ func TestCtContextTrim(t *testing.T) {
 	}
 }
 
+// A passage that shows more than once in its paragraph takes its context
+// from the occurrence that was selected (the selection's range), not the
+// first, and the jump's mark lands on that occurrence again.
+func TestCtCiteRepeatedPassage(t *testing.T) {
+	para := "ship it. Then test, and ship it again."
+	start := len([]rune("ship it. Then test, and "))
+	pre, suf := ctContext([]ui.SelectedText{{Text: para, Start: start, End: start + len([]rune("ship it"))}})
+	if pre != "ship it. Then test, and " || suf != " again." {
+		t.Fatalf("second occurrence: %q / %q", pre, suf)
+	}
+	ct := &msgCite{MessageID: "a0", Text: "ship it", Prefix: pre, Suffix: suf}
+	hs := ctMarkRanges(para, ctMarkLines(ct), strings.TrimPrefix(ct.Prefix, "…"), ui.RGBA(0, 0, 0, 1))
+	if len(hs) != 1 || hs[0].Start != start || hs[0].End != start+7 {
+		t.Fatalf("mark on the selected occurrence: %+v", hs)
+	}
+	// The first occurrence selected: no context before, the mark at 0.
+	pre, _ = ctContext([]ui.SelectedText{{Text: para, Start: 0, End: 7}})
+	if pre != "" {
+		t.Fatalf("first occurrence: %q", pre)
+	}
+	if hs := ctMarkRanges(para, []string{"ship it"}, pre, ui.RGBA(0, 0, 0, 1)); len(hs) != 1 || hs[0].Start != 0 {
+		t.Fatalf("mark on the first: %+v", hs)
+	}
+}
+
 func TestCtMarkRanges(t *testing.T) {
 	bg := ui.RGBA(0, 0, 0, 1)
 	text := "Run it. Then run it again to be sure."

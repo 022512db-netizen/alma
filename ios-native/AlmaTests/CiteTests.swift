@@ -97,6 +97,52 @@ final class CiteTests: XCTestCase {
         XCTAssertEqual(whole.prefix + whole.suffix, "")
     }
 
+    /// A passage that shows more than once takes its context from the
+    /// occurrence the reader selected, not the first.
+    func testQuotingTakesTheSelectedOccurrence() {
+        let shown = "ship it. Then test, and ship it again."
+        let second = (shown as NSString).range(of: "ship it", options: .backwards)
+        let c = Cite(quoting: "ship it", in: shown, selected: second, messageId: "a0", threadId: "t1")!
+        XCTAssertEqual(c.prefix, "ship it. Then test, and ")
+        XCTAssertEqual(c.suffix, " again.")
+        // The selection still holds the whitespace the passage was trimmed of.
+        let wide = NSRange(location: second.location - 1, length: second.length + 2)
+        XCTAssertEqual(Cite(quoting: " ship it ", in: shown, selected: wide, messageId: "a0", threadId: "t1")?.suffix, " again.")
+        // No selection: the first.
+        XCTAssertEqual(Cite(quoting: "ship it", in: shown, messageId: "a0", threadId: "t1")?.prefix, "")
+        // A stale range (off the text): the first, no crash.
+        let off = NSRange(location: 500, length: 3)
+        XCTAssertEqual(Cite(quoting: "ship it", in: shown, selected: off, messageId: "a0", threadId: "t1")?.prefix, "")
+    }
+
+    /// The jump marks the passage itself in its source, at the occurrence
+    /// its context names, in UTF-16 offsets of the text as rendered.
+    func testMarkRangeFindsThePassageItsContextNames() {
+        let shown = "ship it. Then test, and ship it again."
+        let second = (shown as NSString).range(of: "ship it", options: .backwards)
+        let c = Cite(quoting: "ship it", in: shown, selected: second, messageId: "a0", threadId: "t1")!
+        XCTAssertEqual(c.markRange(in: shown), second)
+        let first = Cite(quoting: "ship it", in: shown, messageId: "a0", threadId: "t1")!
+        XCTAssertEqual(first.markRange(in: shown), NSRange(location: 0, length: 7))
+
+        // Whitespace in the paragraph is read as the cite flattened it;
+        // offsets are UTF-16, past an emoji.
+        let para = "🚀 raised the iOS\ndeployment  target to 17.0 and moved"
+        let cite = Cite(messageId: "a0", threadId: "t1", text: "iOS deployment target to 17.0", prefix: "…raised the ")
+        let r = cite.markRange(in: para)!
+        XCTAssertEqual((para as NSString).substring(with: r), "iOS\ndeployment  target to 17.0")
+
+        // A passage over two paragraphs marks its line in each.
+        let two = Cite(messageId: "a0", threadId: "t1", text: "the end.\nNext begins")
+        XCTAssertEqual(two.markRange(in: "This is the end."), NSRange(location: 8, length: 8))
+        XCTAssertEqual(two.markRange(in: "Next begins here."), NSRange(location: 0, length: 11))
+
+        // Not there: nil, and the jump lights the row instead.
+        XCTAssertNil(cite.markRange(in: "something else"))
+        XCTAssertFalse(cite.isMarkable(in: "something else\nentirely"))
+        XCTAssertTrue(cite.isMarkable(in: "intro\n" + para.replacingOccurrences(of: "\n", with: " ")))
+    }
+
     /// ThreadModel holds its app unowned: the test keeps it alive.
     private var app: AppModel?
 
@@ -111,5 +157,26 @@ final class CiteTests: XCTestCase {
         XCTAssertEqual(model.replying?.excerpt, "option B")
         XCTAssertEqual(model.replying?.cite?.prefix, "Pick ")
         XCTAssertEqual(model.replying?.cite?.suffix, ". It is cheaper.")
+
+        // Quoted where it was selected.
+        let twice = "B is fine. Pick B today."
+        model.beginQuote(a0, text: "B", shown: twice, at: (twice as NSString).range(of: "B", options: .backwards))
+        XCTAssertEqual(model.replying?.cite?.prefix, "B is fine. Pick ")
+    }
+
+    /// Tapping a card asks for a jump that carries the cite, so the source
+    /// marks the passage.
+    func testCardJumpCarriesTheCite() {
+        let app = AppModel()
+        self.app = app
+        let model = ThreadModel(threadId: "t1", app: app)
+        let c = Cite(messageId: "a0", threadId: "t1", text: "x")
+        model.jump(to: "a0", cite: c)
+        XCTAssertNil(model.jumpRequest, "not listed: no jump")
+        model.devSeed(thread: ChatThread(["id": "t1", "title": "t"])!, messages: [message("a0", role: .assistant)], generating: false)
+        model.jump(to: "a0", cite: c)
+        XCTAssertEqual(model.jumpRequest?.cite, c)
+        model.jump(to: "a0")
+        XCTAssertNil(model.jumpRequest?.cite, "a reply's jump lights the row")
     }
 }

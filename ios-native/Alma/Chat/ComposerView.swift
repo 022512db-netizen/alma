@@ -1200,18 +1200,36 @@ private struct EditingStrip: View {
 
 /// "Replying to …" banner above the field: whose message, its first line,
 /// and a way out. Same frame as the editing banner.
-private struct ReplyStrip: View {
-    let reply: ReplyTo
+/// The quote a message being written answers, over the composer: Alma's
+/// chats and an agent's alike.
+struct ReplyStrip: View {
+    let title: Text
+    let cite: Cite?
+    var excerpt = ""
     let cancel: () -> Void
+
+    init(reply: ReplyTo, cancel: @escaping () -> Void) {
+        title = reply.role == .user ? Text("Replying to yourself") : Text("Replying to Alma")
+        cite = reply.cite
+        excerpt = reply.excerpt
+        self.cancel = cancel
+    }
+
+    init(title: Text, cite: Cite, cancel: @escaping () -> Void) {
+        self.title = title
+        self.cite = cite
+        self.cancel = cancel
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "arrowshape.turn.up.left").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text(reply.role == .user ? "Replying to yourself" : "Replying to Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                if let cite = reply.cite {
+                title.font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                if let cite {
                     CiteText(cite: cite, lineLimit: 2)
                 } else {
-                    Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(excerpt.isEmpty ? String(localized: "Attachment") : excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -1224,6 +1242,7 @@ private struct ReplyStrip: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Cancel reply")
+            .accessibilityIdentifier("cancelReply")
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)

@@ -33,6 +33,9 @@ struct ChatView: View {
     private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark?.index : nil }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
+    /// The row a cite jumped to, and its passage marked in it for a moment.
+    @State private var markedRow: String?
+    @State private var citeMark: CiteMark?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Last seen top edge of the conversation; a reference so per-frame
     /// bookkeeping does not re-render the view.
@@ -554,6 +557,7 @@ struct ChatView: View {
                                 ForEach(model.messages[historyStart..<split]) { m in
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                         .equatable()
+                                        .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
                                         .id(m.id)
                                 }
@@ -576,6 +580,7 @@ struct ChatView: View {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
                                             MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                                 .equatable()
+                                                .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }
                                                 .id(m.id)
                                                 // Not targets of the lazy stack (they share
@@ -824,6 +829,9 @@ struct ChatView: View {
                     // The reader asked to be up there: no follow pulls them back.
                     pinToBubble = false
                     follow = false
+                    // A mark still showing from the jump before goes now.
+                    markedRow = nil
+                    citeMark = nil
                     Task { @MainActor in
                         // Reduce Motion: there at once, no glide past the rows between.
                         let glide: Animation? = reduceMotion ? nil : Motion.settle
@@ -832,6 +840,17 @@ struct ChatView: View {
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
                         if !dragging { withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: .center) } }
+                        // A cite marks its passage in the source (as the
+                        // desktop does); a reply, or a passage that can't be
+                        // found there, lights the whole row.
+                        if let cite = request.cite, Self.marksPassage(cite, in: model.messages.first(where: { $0.id == request.messageId })) {
+                            markedRow = request.messageId
+                            await CiteMark.play(cite, current: { model.jumpRequest == request }) { mark in
+                                citeMark = mark
+                                if mark == nil { markedRow = nil }
+                            }
+                            return
+                        }
                         flashedRow = request.messageId
                         try? await Task.sleep(for: .milliseconds(1060))
                         if flashedRow == request.messageId { flashedRow = nil }
@@ -1273,10 +1292,19 @@ enum ReadMarks {
 }
 
 
+extension ChatView {
+    /// Whether a cite's passage can be marked in its source row (iOS 18's
+    /// text renderer draws the mark): else the row lights up.
+    static func marksPassage(_ cite: Cite, in m: ChatMessage?) -> Bool {
+        guard let m else { return false }
+        return CiteMark.marks(cite, inMarkdown: m.role == .user ? MessageText.parse(m.plainText).plain : m.plainText)
+    }
+}
+
 /// The light behind a row a reply's quote (or a cite) jumped to: in fast,
 /// held to be read, out fast, so the eye lands on the right message. A
 /// fade only, so Reduce Motion keeps it.
-private struct ReplyFlash: View {
+struct ReplyFlash: View {
     let on: Bool
     var body: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)

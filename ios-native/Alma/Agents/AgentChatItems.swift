@@ -9,7 +9,7 @@ struct AgentChatItemView: View {
     var body: some View {
         switch item.kind {
         case .user: UserBubble(item: item)
-        case .assistant: AssistantText(text: item.text ?? "")
+        case .assistant: AssistantText(id: item.id, text: item.text ?? "")
         case .thinking: ThinkingView(text: item.text ?? "")
         case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
         case .notice: NoticeView(item: item)
@@ -186,8 +186,12 @@ extension HerdrChatItem {
 }
 
 private struct AssistantText: View {
+    /// The chat item it shows; none (a subagent's report) has nothing to quote.
+    var id: String = ""
     let text: String
     @State private var selecting = false
+    @Environment(\.herdrQuote) private var quote
+    @Environment(\.herdrPaneID) private var paneID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -201,13 +205,20 @@ private struct AssistantText: View {
         } preview: {
             MessagePreview(text: text, user: false)
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: (id.isEmpty ? nil : quote).map { quote in { s in
+            // The context from the occurrence selected, in the text as the sheet showed it.
+            let shown = SelectableText.styled(text).string
+            if let cite = Cite(quoting: s.text, in: shown, selected: s.range, messageId: id, threadId: paneID ?? "") {
+                quote(AgentQuote(cite: cite, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+        } }) }
     }
 }
 
 private struct UserBubble: View {
     let item: HerdrChatItem
     @State private var selecting = false
+    @Environment(\.herdrCites) private var cites
 
     var body: some View {
         HStack {
@@ -216,12 +227,16 @@ private struct UserBubble: View {
                 ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
                 ForEach(HerdrMedia.imagePaths(in: item.text ?? ""), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
                 if let text = item.text, !text.isEmpty {
-                    LinkedText(text: text)
+                    // A quote on top reads as its card, the rest below it.
+                    let cite = cites[item.id]
+                    let rest = cite == nil ? text : HerdrQuote.split(text)?.rest ?? text
+                    LinkedText(text: rest)
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
                         // Links in the bubble's own colour, underlined, as
                         // Messages does; the accent is lost on the bubble.
                         .tint(Theme.Bubble.userText)
+                        .citeInset(cite, hasText: !rest.isEmpty)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))

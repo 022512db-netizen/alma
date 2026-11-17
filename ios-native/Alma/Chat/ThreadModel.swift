@@ -66,7 +66,8 @@ final class ThreadModel {
     private(set) var replying: ReplyTo?
     /// A reply's quote was tapped: ChatView scrolls to the original and
     /// flashes it. The token lets the same quote be tapped twice.
-    struct JumpRequest: Equatable { let messageId: String; let token: Int }
+    /// `cite`: the jump is a cite's, which marks its passage at the source.
+    struct JumpRequest: Equatable { let messageId: String; let token: Int; var cite: Cite? = nil }
     private(set) var jumpRequest: JumpRequest?
 
     private var ledger = ThreadLedger()
@@ -698,10 +699,11 @@ final class ThreadModel {
 
     /// Quote a passage the reader selected in `m`, whose text as shown
     /// is `shown`: a reply to `m` with that passage as its excerpt, plus a
-    /// cite carrying the passage and a little of its context.
-    func beginQuote(_ m: ChatMessage, text: String, shown: String) {
+    /// cite carrying the passage and a little of its context, taken where
+    /// it was selected (`at`, UTF-16 in `shown`).
+    func beginQuote(_ m: ChatMessage, text: String, shown: String, at selected: NSRange? = nil) {
         guard editing == nil, var reply = ReplyTo(replyingTo: m, text: text) else { return }
-        reply.cite = Cite(quoting: text, in: shown, messageId: m.id, threadId: m.threadId)
+        reply.cite = Cite(quoting: text, in: shown, selected: selected, messageId: m.id, threadId: m.threadId)
         replying = reply
     }
 
@@ -740,9 +742,9 @@ final class ThreadModel {
     /// is inert: compacted away, on another branch, or not loaded).
     func isListed(_ messageId: String) -> Bool { messages.contains { $0.id == messageId } }
 
-    func jump(to messageId: String) {
+    func jump(to messageId: String, cite: Cite? = nil) {
         guard isListed(messageId) else { return }
-        jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1)
+        jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1, cite: cite)
     }
 
     /// Step to a sibling version (retry or edit) of a message. The server

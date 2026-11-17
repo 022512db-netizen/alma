@@ -316,7 +316,8 @@ extension MarkdownUI.Theme {
             FontSize(.em(0.9))
             BackgroundColor(Theme.Surface.inlineCode)
         }
-        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3) }
+        // A cite that jumped here marks its passage in the paragraph.
+        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() } }
         .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4) }
         .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2) }
         .heading3 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) } }

@@ -493,6 +493,15 @@ private struct AgentChatView: View {
     @State private var planShown = ProcessInfo.processInfo.environment["ALMA_DEV_PLAN_OPEN"] == "1"
     /// Stop was pressed and the agent hasn't stopped yet.
     @State private var stopping = false
+    /// The passage the message being written quotes.
+    @State private var quote: AgentQuote?
+    /// A cite card tapped: the jump to its source, and the source's
+    /// passage marked (or, not found there, the row lit) for a moment.
+    @State private var citeJump: AgentCiteJump?
+    @State private var markedRow: String?
+    @State private var citeMark: CiteMark?
+    @State private var flashedRow: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
@@ -502,6 +511,14 @@ private struct AgentChatView: View {
         self.pane = pane
         self.showScreen = showScreen
         _model = State(initialValue: agents.chatModel(for: pane.id))
+        #if DEBUG
+        // A quote waiting in the composer, for a simulator run: ALMA_DEV_HERDR_QUOTE=1.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUOTE"] == "1" {
+            let passage = "Only a target past 15 needs a slice"
+            _quote = State(initialValue: AgentQuote(cite: Cite(messageId: "c7", threadId: pane.id, text: passage,
+                                                               prefix: "…so nothing was missing there. ", suffix: " the framework didn't have."), text: passage))
+        }
+        #endif
     }
 
     var body: some View {
@@ -596,7 +613,7 @@ private struct AgentChatView: View {
                 }
                 AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                              focusRequest: composerFocus, restoredPrompt: restoredPrompt) { message in
+                              focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote) { message in
                     if pane.commandShowsOnScreen(message) { showScreen() }
                     suggestion = nil
                     sentCount += 1
@@ -830,7 +847,7 @@ private struct AgentChatView: View {
                             .padding(.vertical, 6)
                         }
                         ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
-                            AgentChatGroupView(group: group).id(group.id)
+                            row(group)
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -838,7 +855,7 @@ private struct AgentChatView: View {
                     // Tool calls and thinking between two messages fold into one line.
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
-                            AgentChatGroupView(group: group).id(group.id)
+                            row(group)
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -853,6 +870,14 @@ private struct AgentChatView: View {
                 }
                 .animation(Motion.snappy, value: model.sending)
                 .environment(\.commandRuns, CommandRuns(model.items))
+                .environment(\.herdrCites, HerdrQuote.cites(in: Array(model.items) + model.sending, paneID: model.paneID))
+                .environment(\.herdrQuote, { q in
+                    withAnimation(Motion.snappy) { quote = q }
+                    composerFocus += 1
+                })
+                .environment(\.citeJumper, CiteJumper(isListed: { [model] id in model.items.contains { $0.id == id } }) { cite in
+                    citeJump = AgentCiteJump(cite: cite)
+                })
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
                 .padding(.top, 12)
@@ -918,6 +943,10 @@ private struct AgentChatView: View {
             .onChange(of: model.olderCount) { old, now in
                 if now < old { prependHold.end() }
             }
+            .onChange(of: citeJump) { _, jump in
+                guard let jump else { return }
+                self.jump(jump, proxy)
+            }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.
@@ -949,6 +978,43 @@ private struct AgentChatView: View {
                     }
                 }
                 .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
+            }
+        }
+    }
+
+    private func row(_ group: AgentChatGroup) -> some View {
+        AgentChatGroupView(group: group)
+            .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
+            .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }
+            .id(group.id)
+    }
+
+    /// A cite card's jump, as in Alma's own chats: up to the source, then
+    /// its passage marked; a passage not found there lights the row.
+    private func jump(_ jump: AgentCiteJump, _ proxy: ScrollViewProxy) {
+        let id = jump.cite.messageId
+        following = false
+        markedRow = nil
+        citeMark = nil
+        flashedRow = nil
+        Task { @MainActor in
+            // Reduce Motion: there at once, no glide past the rows between.
+            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .center) }
+            // Rows the lazy stack only estimated are measured on the way:
+            // once more, where they really are.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard citeJump == jump else { return }
+            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .center) }
+            if CiteMark.marks(jump.cite, inMarkdown: model.items.first { $0.id == id }?.text ?? "") {
+                markedRow = id
+                await CiteMark.play(jump.cite, current: { citeJump == jump }) { mark in
+                    citeMark = mark
+                    if mark == nil { markedRow = nil }
+                }
+            } else {
+                flashedRow = id
+                try? await Task.sleep(for: .milliseconds(1060))
+                if flashedRow == id { flashedRow = nil }
             }
         }
     }
@@ -1718,6 +1784,8 @@ private struct AgentComposer: View {
     var suggestion: String? = nil
     var focusRequest = 0
     var restoredPrompt: RestoredPrompt? = nil
+    /// The passage the message quotes; it goes on top as a blockquote.
+    var quote: Binding<AgentQuote?> = .constant(nil)
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -1790,7 +1858,14 @@ private struct AgentComposer: View {
                 }
                     .transition(.floatUp)
             }
-            if let suggestion, text.isEmpty, attachments.isEmpty {
+            if let q = quote.wrappedValue {
+                ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { quote.wrappedValue = nil }
+                }
+                .transition(.floatUp)
+            }
+            if let suggestion, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
                 suggestionChip(suggestion).transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -2137,7 +2212,12 @@ private struct AgentComposer: View {
         let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
-        send(message)
+        guard let q = quote.wrappedValue, !message.isEmpty else {
+            send(message)
+            return
+        }
+        withAnimation(Motion.snappy) { quote.wrappedValue = nil }
+        send(HerdrQuote.compose(q.text, message: message), quoted: q)
     }
 
     /// Claude Code's `/model` and `/effort`, a tap away instead of typed in
@@ -2229,7 +2309,7 @@ private struct AgentComposer: View {
     /// Sent at once: the field clears and the message shows in the chat
     /// before the Mac answers. Only a failure takes it back, into the
     /// field again with the reason.
-    private func send(_ message: String) {
+    private func send(_ message: String, quoted: AgentQuote? = nil) {
         guard !message.isEmpty, !sending else { return }
         sending = true
         error = nil
@@ -2254,6 +2334,7 @@ private struct AgentComposer: View {
                 if text.isEmpty && attachments.isEmpty {
                     text = typed.isEmpty ? message : typed
                     attachments = attached
+                    if quote.wrappedValue == nil, let quoted { quote.wrappedValue = quoted }
                 }
                 Haptics.notify(.error)
                 self.error = error.localizedDescription

@@ -26,9 +26,16 @@ final class CiteShotsUITests: XCTestCase {
         sleep(2)
         shot("cite-1-card")
         card.tap()
-        // Mid-flash: the source row lit up.
+        // Mid-mark: the quoted words lit up in the source, not the row.
         usleep(700_000)
         shot("cite-2-jumped")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "citeMark").firstMatch.exists,
+                      "the passage itself is marked in the source")
+        // Faded out: gone.
+        sleep(2)
+        shot("cite-3-after")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "citeMark").firstMatch.exists,
+                       "the mark goes once it has faded")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Three commits touched it'")).firstMatch.isHittable,
                       "the jump brings the quoted answer into view")
     }

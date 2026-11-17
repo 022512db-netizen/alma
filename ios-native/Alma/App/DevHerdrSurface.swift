@@ -135,6 +135,24 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// A finished chat (p3, ALMA_DEV_HERDR_CITE=1) whose last messages
+    /// quote: one a passage of an answer above, one something the agent
+    /// never wrote (a card with no jump).
+    static var citeChat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "c1", "kind": "user", "time": iso(900), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
+                ["id": "c4", "kind": "assistant", "time": iso(840), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I rebuilt it for every slice and the archive passes again."],
+                ["id": "c5", "kind": "assistant", "time": iso(830), "text": "Three files changed: `project.yml`, the build script, and the framework itself. The other targets were already on 17."],
+                ["id": "c6", "kind": "user", "time": iso(600), "text": "> only has an iOS 15 slice, so the linker skips it\n\nWhy didn't the iOS 15 build catch this?"],
+                ["id": "c7", "kind": "assistant", "time": iso(580), "text": "It linked against the 15 slice it had, so nothing was missing there. Only a target past 15 needs a slice the framework didn't have."],
+                ["id": "c8", "kind": "user", "time": iso(300), "text": "> ld: framework 'SQLite' not found for architecture arm64\n\nSame error on the Mac target?"],
+                ["id": "c9", "kind": "assistant", "time": iso(280), "text": "No: the Mac target links the system SQLite, not the vendored one."],
+            ],
+        ]
+    }
+
     /// The chat of the agent at work (p4): a finished turn, then one under
     /// way with a plan and a test run going.
     static var workingChat: JSONValue {
@@ -257,7 +275,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["error": ["code": "no_agent_session"]]
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
-            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            let cite = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CITE"] == "1"
+            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
