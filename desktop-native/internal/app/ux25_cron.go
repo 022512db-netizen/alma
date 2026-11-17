@@ -399,6 +399,9 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			in.Focus()
 		}
 		targets := a.cronMoveTargets(cur, st.moveQ)
+		if open && in.Submitted() && len(targets) > 0 { // Return takes the first match
+			a.cronMove(st, st.moveID, targets[0].ID)
+		}
 		if len(targets) == 0 {
 			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(6.5, 0)
 			return
