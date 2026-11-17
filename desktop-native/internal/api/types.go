@@ -39,6 +39,12 @@ type Thread struct {
 type ThreadWithMessages struct {
 	Thread
 	Messages []Message `json:"messages"`
+	// A windowed read (ThreadWindow) carries where its messages sit on
+	// the active path: MessagesOffset is the path index of the first,
+	// MessagesTotal the path's length. Nil from a whole read or an older
+	// server, which sends every message.
+	MessagesOffset *int `json:"messagesOffset,omitempty"`
+	MessagesTotal  *int `json:"messagesTotal,omitempty"`
 }
 
 // Message is ChatMessage: one persisted row wrapping a UIMessage.

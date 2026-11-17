@@ -51,6 +51,7 @@ type threadState struct {
 	lastErrKey  string // the provider whose key the last error refused (a1_main.go)
 	list        ui.ListState
 	usedAt      int64
+	lt          ltWindow // lt_window.go: how much of a long thread is held
 }
 
 // App is the whole UI state.
@@ -509,7 +510,7 @@ func (a *App) fetchThread(id string) {
 	ts.fetching++
 	requestedAt := nowMs() // captured BEFORE the request (rule 1)
 	go func() {
-		snap, err := c.Thread(a.ctx, id)
+		snap, err := c.ThreadWindow(a.ctx, id, ltTail, "", 0) // lt_window.go
 		a.update(func() {
 			ts := a.states[id]
 			if ts == nil {
@@ -528,7 +529,7 @@ func (a *App) fetchThread(id string) {
 				return
 			}
 			ts.err, ts.gaveUp = "", false
-			a.applySnapshot(ts, snap, requestedAt)
+			a.applySnapshot(ts, a.ltStitch(ts, snap), requestedAt)
 		})
 	}()
 }

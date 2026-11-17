@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -121,6 +122,25 @@ func (c *Client) Threads(ctx context.Context, showExternal bool) ([]Thread, erro
 func (c *Client) Thread(ctx context.Context, id string) (*ThreadWithMessages, error) {
 	var out ThreadWithMessages
 	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ThreadWindow fetches one page of a thread's active path: the last tail
+// messages, or (before set) the limit messages before that id. A server
+// whose path no longer holds before answers 409 (code window_anchor_gone).
+// An older server ignores the window and sends the whole thread.
+func (c *Client) ThreadWindow(ctx context.Context, id string, tail int, before string, limit int) (*ThreadWithMessages, error) {
+	q := url.Values{}
+	if before != "" {
+		q.Set("before", before)
+		q.Set("limit", strconv.Itoa(limit))
+	} else {
+		q.Set("tail", strconv.Itoa(tail))
+	}
+	var out ThreadWithMessages
+	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(id)+"?"+q.Encode(), nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -200,7 +200,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *threadState) {
 	n := 0
 	if ts != nil && ts.data != nil {
-		n = len(ts.data.Messages)
+		n = len(ts.data.Messages) + ts.lt.earlier // lt_window.go: the whole path
 	}
 	ws := a.cvThreadWorkspace()
 	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Start).Gap(4.875)

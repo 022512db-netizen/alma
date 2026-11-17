@@ -120,6 +120,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 			return
 		}
 		a.cvScrollButton(c, p, ts)
+		a.ltSpinner(c, p, ts)     // lt_window.go
 		a.findBar(c, p, ts, msgs) // ux12_find.go
 		a.cvTimelineView(c, p, ts, pane)
 		if !a.cvTeamPaneBuilding() { // chatview_team_pane.go: the Team private pane never splits
@@ -171,6 +172,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	var list ui.Element
 	// n1: 93e4024b a pending steer is not the live tail
 	tail := n1LiveTailIndex(msgs, generating)
+	a.ltLoadEarlier(c, ts, msgs) // lt_window.go: the top reached pages back
 	list = ui.List(c, &ts.list, len(msgs), func(i int) {
 		last := i == tail
 		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
