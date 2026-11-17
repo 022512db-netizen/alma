@@ -381,8 +381,12 @@ class HerdrService {
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot.
             const kind = !isCoreId(id) && (asks || p.agent_status === 'blocked') ? (claudeAsks ? 'ask' : 'approve') : undefined;
-            // agy reports no session to herdr: Alma names it from its process.
-            const agy = pane.agent === 'agy' && !(pane as unknown as PaneSession).agent_session?.value ? this.agy.get(id) : undefined;
+            // agy reports its session to herdr only through herdr's optional
+            // hook, and that report outlives the conversation (it is kept
+            // across restarts and a /new). The lock its process holds now is
+            // the truth; a guess from the pane's folder only fills a gap.
+            const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
+            const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
             if (!title && !asks && !kind && !agy) return undefined;
             return {
                 ...(title ? { turn_title: title } : {}),
@@ -399,7 +403,11 @@ class HerdrService {
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
                 this.namePiSessions(message.snapshot);
-                this.agy.panes(((message.snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).some(p => p.agent === 'agy'));
+                this.agy.panes(
+                    ((message.snapshot as { panes?: PaneSession[] } | null)?.panes ?? [])
+                        .filter(p => p.agent === 'agy' && !this.remoteAddress(p.pane_id))
+                        .map(p => ({ id: p.pane_id, cwd: p.foreground_cwd || p.cwd, session: p.agent_session?.value }))
+                );
             }
         });
         this.hub.start();

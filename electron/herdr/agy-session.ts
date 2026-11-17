@@ -1,7 +1,9 @@
+import Database from 'better-sqlite3';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 
 import { coreId } from './core-snapshot';
@@ -11,25 +13,57 @@ const run = promisify(execFile);
 /**
  * Names the conversation of each Antigravity (agy) pane.
  *
- * agy has no herdr integration that reports its session, and its session
- * files (~/.gemini/antigravity-cli/implicit/*.pb) are encrypted. What it does
- * leave is a lock file per conversation it has open,
- * `presence/<conversation id>.lock`, which the process keeps open while it
- * runs, and a readable transcript of the conversation under
- * `brain/<conversation id>/.system_generated/logs/`. The pane comes from the
- * process's environment: HERDR_PANE_ID in the old herdr, HC_TERMINAL_ID
- * (the terminal's address) in herdr-core.
+ * herdr only learns an agy pane's conversation from its optional
+ * antigravity-cli hook, and its session files (`implicit/*.pb`) are
+ * encrypted. What agy does leave is a lock file per conversation it has
+ * open, `<app data>/presence/<conversation id>.lock`, which the process
+ * keeps open while it runs, and a readable transcript of the conversation
+ * under `<app data>/brain/<conversation id>/.system_generated/logs/`. The
+ * pane comes from the process's environment: HERDR_PANE_ID in the old
+ * herdr, HC_TERMINAL_ID (the terminal's address) in herdr-core.
+ *
+ * The app data folder is ~/.gemini/antigravity-cli for the CLI, but agy
+ * takes any ~/.gemini/<name> it was pointed at, and it runs under the names
+ * herdr knows it by (agy, antigravity, antigravity-cli; Discord: Sergio).
+ * Where a pane's process can't be read (Windows, or no process in the pane
+ * names it), the newest conversation agy's index has for the pane's folder
+ * since the pane started running agy stands in.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An agy process's command line: its program, by any of the names herdr knows it by, as a word of its own. */
+const AGY_COMMAND = '(^|/)(agy|antigravity|antigravity-cli)( |$)';
 
 export function agyRoot(home = os.homedir()): string {
     return path.join(home, '.gemini', 'antigravity-cli');
 }
 
+/** App data folders seen in the locks agy processes hold, for the ones found nowhere else. */
+const seenRoots = new Set<string>();
+
+/**
+ * The folders agy may keep its app data in: the environment's, the CLI's,
+ * every ~/.gemini/<name> with conversations, and those its processes were
+ * seen using.
+ */
+export function agyDataDirs(home = os.homedir(), env: Record<string, string | undefined> = process.env): string[] {
+    const gemini = env.ANTIGRAVITY_GEMINI_DIR || path.join(home, '.gemini');
+    const dirs = [env.ANTIGRAVITY_APP_DATA_DIR, env.JETSKI_APP_DATA_DIR, path.join(gemini, 'antigravity-cli')];
+    try {
+        for (const e of fs.readdirSync(gemini, { withFileTypes: true })) {
+            const dir = path.join(gemini, e.name);
+            if (e.isDirectory() && (fs.existsSync(path.join(dir, 'brain')) || fs.existsSync(path.join(dir, 'presence')))) dirs.push(dir);
+        }
+    } catch {
+        /* no ~/.gemini */
+    }
+    return [...new Set([...dirs.filter((d): d is string => !!d), ...seenRoots])];
+}
+
 /** The conversation a presence lock names, when the path is one. */
 export function presenceConversation(file: string): string | null {
-    const m = /\/antigravity-cli\/presence\/([^/]+)\.lock$/.exec(file);
+    const m = /[\\/]presence[\\/]([^\\/]+)\.lock$/.exec(file);
     return m && UUID.test(m[1]) ? m[1].toLowerCase() : null;
 }
 
@@ -63,9 +97,11 @@ export function parseLsofPresence(text: string, writtenAt: (file: string) => num
     for (const line of text.split('\n')) {
         if (line.startsWith('p')) pid = line.slice(1);
         else if (line.startsWith('n') && pid) {
-            const id = presenceConversation(line.slice(1));
+            const file = line.slice(1);
+            const id = presenceConversation(file);
             if (!id) continue;
-            const at = writtenAt(line.slice(1));
+            seenRoots.add(path.dirname(path.dirname(file)));
+            const at = writtenAt(file);
             const had = best.get(pid);
             if (!had || at > had.at) best.set(pid, { id, at });
         }
@@ -81,23 +117,54 @@ function mtime(file: string): number {
     }
 }
 
-/** The running agy processes in herdr panes: pane → conversation. macOS and Linux only. */
-export async function agyConversations(): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
-    if (process.platform !== 'darwin' && process.platform !== 'linux') return out;
-    let pids: string[];
-    try {
-        pids = (await run('pgrep', ['-x', 'agy'], { timeout: 2_000 })).stdout.split('\n').filter(Boolean);
-    } catch {
-        return out;
+/** What a look at the running agy processes found. */
+export interface AgyLook {
+    /** Pane → the conversation its agy process has open. */
+    conversations: Map<string, string>;
+    /** The panes an agy process was found in, with a conversation open or not yet. */
+    panes: Set<string>;
+}
+
+/** The presence locks in agy's app data folders, newest first. */
+function presenceLocks(roots: string[]): string[] {
+    const locks: { file: string; at: number }[] = [];
+    for (const root of roots) {
+        const dir = path.join(root, 'presence');
+        try {
+            for (const name of fs.readdirSync(dir)) {
+                const file = path.join(dir, name);
+                if (presenceConversation(file)) locks.push({ file, at: mtime(file) });
+            }
+        } catch {
+            /* none here */
+        }
     }
-    if (pids.length === 0) return out;
+    return locks
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 500)
+        .map(l => l.file);
+}
+
+/** The running agy processes in herdr panes: pane → conversation. macOS and Linux; nothing elsewhere. */
+export async function agyConversations(): Promise<AgyLook> {
+    const out: AgyLook = { conversations: new Map(), panes: new Set() };
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return out;
+    const stdout = async (cmd: string, args: string[]) => {
+        try {
+            return (await run(cmd, args, { timeout: 3_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+        } catch (err) {
+            // ps and lsof exit non-zero when one PID is gone, yet print the rest.
+            return String((err as { stdout?: unknown }).stdout ?? '');
+        }
+    };
+    const pids = new Set((await stdout('pgrep', ['-f', AGY_COMMAND])).split('\n').filter(Boolean));
     if (process.platform === 'linux') {
         for (const pid of pids) {
             try {
                 const env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').join(' ');
                 const pane = agyPaneOf(env);
                 if (!pane) continue;
+                out.panes.add(pane);
                 let best: { id: string; at: number } | null = null;
                 for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
                     let target: string;
@@ -108,41 +175,152 @@ export async function agyConversations(): Promise<Map<string, string>> {
                     }
                     const id = presenceConversation(target);
                     if (!id) continue;
+                    seenRoots.add(path.dirname(path.dirname(target)));
                     const at = mtime(target);
                     if (!best || at > best.at) best = { id, at };
                 }
-                if (best) out.set(pane, best.id);
+                if (best) out.conversations.set(pane, best.id);
             } catch {
                 /* gone, or not ours */
             }
         }
         return out;
     }
-    const stdout = async (cmd: string, args: string[]) => {
-        try {
-            return (await run(cmd, args, { timeout: 3_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
-        } catch (err) {
-            // ps and lsof exit non-zero when one PID is gone, yet print the rest.
-            return String((err as { stdout?: unknown }).stdout ?? '');
-        }
-    };
-    const [ps, lsof] = await Promise.all([
-        stdout('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', pids.join(',')]),
-        stdout('lsof', ['-a', '-p', pids.join(','), '-d', '0-999', '-Fpn']),
-    ]);
-    const panes = parseAgyPs(ps);
-    for (const [pid, id] of parseLsofPresence(lsof)) {
-        const pane = panes.get(pid);
-        if (pane) out.set(pane, id);
+    // Whoever holds a lock is an agy, whatever its process is called.
+    const locks = presenceLocks(agyDataDirs());
+    const lsof = locks.length ? await stdout('lsof', ['-Fpn', '--', ...locks]) : '';
+    const held = parseLsofPresence(lsof);
+    for (const pid of held.keys()) pids.add(pid);
+    if (pids.size === 0) return out;
+    const panes = parseAgyPs(await stdout('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', [...pids].join(',')]));
+    for (const [pid, pane] of panes) {
+        out.panes.add(pane);
+        const id = held.get(pid);
+        if (id) out.conversations.set(pane, id);
     }
     return out;
 }
 
-/** The transcript agy writes for a conversation, once it has one. */
-export function findAgyTranscript(id: string, home = os.homedir()): string | null {
+/** The transcript agy writes for a conversation, once it has one, in whichever app data folder it is. */
+export function findAgyTranscript(id: string, home = os.homedir(), roots = agyDataDirs(home)): string | null {
     if (!UUID.test(id)) return null;
-    const file = path.join(agyRoot(home), 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
-    return fs.existsSync(file) ? file : null;
+    for (const root of roots) {
+        const file = path.join(root, 'brain', id.toLowerCase(), '.system_generated', 'logs', 'transcript.jsonl');
+        if (fs.existsSync(file)) return file;
+    }
+    return null;
+}
+
+/** A conversation in agy's index: the folders it works in and when it last moved. */
+export interface AgyRecent {
+    id: string;
+    workspaces: string[];
+    at: number;
+}
+
+/** agy's timestamps: `2026-11-17 09:19:47.570789+00:00`. */
+export function agyTime(text: string): number {
+    const m = /^(\d{4}-\d\d-\d\dT?\s?\d\d:\d\d:\d\d)(\.\d+)?(.*)$/.exec(text.trim());
+    if (!m) return NaN;
+    return Date.parse(`${m[1].replace(' ', 'T')}${(m[2] ?? '').slice(0, 4)}${m[3] || 'Z'}`);
+}
+
+/** The conversations with any steps in each app data folder's conversation_summaries.db. */
+export function agyRecentConversations(roots = agyDataDirs()): AgyRecent[] {
+    const out: AgyRecent[] = [];
+    for (const root of roots) {
+        const file = path.join(root, 'conversation_summaries.db');
+        if (!fs.existsSync(file)) continue;
+        let db: Database.Database | null = null;
+        try {
+            db = new Database(file, { readonly: true, fileMustExist: true });
+            const rows = db
+                .prepare('SELECT conversation_id AS id, workspace_uris AS uris, last_modified_time AS at FROM conversation_summaries WHERE step_count > 0')
+                .all() as { id: string; uris: string; at: string }[];
+            for (const r of rows) {
+                if (!UUID.test(r.id)) continue;
+                let uris: unknown;
+                try {
+                    uris = JSON.parse(r.uris);
+                } catch {
+                    continue;
+                }
+                const workspaces = (Array.isArray(uris) ? uris : []).flatMap(u => {
+                    try {
+                        return typeof u === 'string' && u.startsWith('file:') ? [fileURLToPath(u)] : [];
+                    } catch {
+                        return [];
+                    }
+                });
+                out.push({ id: r.id.toLowerCase(), workspaces, at: agyTime(r.at) });
+            }
+        } catch {
+            /* locked, or another shape */
+        } finally {
+            db?.close();
+        }
+    }
+    return out;
+}
+
+/** A folder as compared: links resolved, no trailing separator, and case folded where the file system usually does. */
+function folderKey(p: string): string {
+    let r = p;
+    try {
+        r = fs.realpathSync.native(p);
+    } catch {
+        /* gone */
+    }
+    r = path.resolve(r).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r;
+}
+
+/** An agy pane no process names: its folder, and since when it has run agy. */
+export interface AgyGuessPane {
+    id: string;
+    cwd: string;
+    since: number;
+}
+
+/**
+ * Each pane's newest conversation in its folder that moved since the pane
+ * started running agy and no other pane has. Two such panes in one folder
+ * can't be told apart, so neither gets one.
+ */
+export function guessAgyConversations(panes: AgyGuessPane[], recent: AgyRecent[], claimed: (pane: string) => Set<string>): Map<string, string> {
+    const keys = new Map<string, string>();
+    const key = (p: string) => {
+        let k = keys.get(p);
+        if (k === undefined) keys.set(p, (k = folderKey(p)));
+        return k;
+    };
+    const out = new Map<string, string>();
+    for (const p of panes) {
+        const here = key(p.cwd);
+        if (panes.some(o => o !== p && key(o.cwd) === here)) continue;
+        const taken = claimed(p.id);
+        let best: AgyRecent | null = null;
+        for (const r of recent) {
+            if (taken.has(r.id) || !(r.at >= p.since - 5_000)) continue;
+            if (!r.workspaces.some(w => key(w) === here)) continue;
+            if (!best || r.at > best.at) best = r;
+        }
+        if (best) out.set(p.id, best.id);
+    }
+    return out;
+}
+
+/** An agy pane in the snapshot: its folder, and the session it shows now. */
+export interface AgyPane {
+    id: string;
+    cwd?: string | null;
+    session?: string | null;
+}
+
+/** A pane's conversation, and whether its own process said so (sure) or it was guessed from its folder. */
+export interface AgyFound {
+    id: string;
+    sure: boolean;
 }
 
 /**
@@ -152,25 +330,32 @@ export function findAgyTranscript(id: string, home = os.homedir()): string | nul
  * moves.
  */
 export class AgySessions {
-    private map = new Map<string, string>();
+    private map = new Map<string, AgyFound>();
     private running = false;
     private timer: NodeJS.Timeout | null = null;
-    private wanted = false;
+    private wanted: AgyPane[] = [];
+    /** When each pane was first seen running agy. */
+    private since = new Map<string, number>();
 
     constructor(
         private readonly changed: () => void,
-        private readonly look: () => Promise<Map<string, string>> = agyConversations,
-        private readonly everyMs = 4_000
+        private readonly look: () => Promise<AgyLook> = agyConversations,
+        private readonly everyMs = 4_000,
+        private readonly recent: () => AgyRecent[] = () => agyRecentConversations(),
+        private readonly now: () => number = Date.now
     ) {}
 
-    get(paneId: string): string | undefined {
+    get(paneId: string): AgyFound | undefined {
         return this.map.get(paneId);
     }
 
-    /** Called with each snapshot: looks while any pane runs agy, stops when none does. */
-    panes(hasAgy: boolean): void {
-        this.wanted = hasAgy;
-        if (!hasAgy) {
+    /** Called with each snapshot's agy panes: looks while there are any, stops when there are none. */
+    panes(panes: AgyPane[]): void {
+        this.wanted = panes;
+        const now = this.now();
+        for (const p of panes) if (!this.since.has(p.id)) this.since.set(p.id, now);
+        for (const id of this.since.keys()) if (!panes.some(p => p.id === id)) this.since.delete(id);
+        if (panes.length === 0) {
             if (this.timer) clearTimeout(this.timer);
             this.timer = null;
             if (this.map.size) {
@@ -184,22 +369,48 @@ export class AgySessions {
 
     private async tick(): Promise<void> {
         this.timer = null;
-        if (!this.wanted) return;
+        if (this.wanted.length === 0) return;
         this.running = true;
-        let next: Map<string, string>;
+        let next: Map<string, AgyFound>;
         try {
-            next = await this.look();
+            next = this.resolve(await this.look());
         } catch {
             next = this.map;
         } finally {
             this.running = false;
         }
-        const same = next.size === this.map.size && [...next].every(([k, v]) => this.map.get(k) === v);
+        const same = next.size === this.map.size && [...next].every(([k, v]) => this.map.get(k)?.id === v.id && this.map.get(k)?.sure === v.sure);
         this.map = next;
         if (!same) this.changed();
-        if (this.wanted) {
+        if (this.wanted.length) {
             this.timer = setTimeout(() => void this.tick(), this.everyMs);
             this.timer.unref?.();
         }
+    }
+
+    private resolve(look: AgyLook): Map<string, AgyFound> {
+        const next = new Map<string, AgyFound>();
+        for (const [pane, id] of look.conversations) next.set(pane, { id, sure: true });
+        // A pane no agy process names: its folder's newest conversation.
+        const open = this.wanted.filter(p => !look.panes.has(p.id) && !look.conversations.has(p.id) && p.cwd);
+        if (open.length === 0) return next;
+        let recent: AgyRecent[];
+        try {
+            recent = this.recent();
+        } catch {
+            recent = [];
+        }
+        const claimed = (pane: string) =>
+            new Set([
+                ...[...next].filter(([p]) => p !== pane).map(([, f]) => f.id),
+                ...this.wanted.filter(p => p.id !== pane && p.session).map(p => p.session as string),
+            ]);
+        const guesses = guessAgyConversations(
+            open.map(p => ({ id: p.id, cwd: p.cwd as string, since: this.since.get(p.id) ?? this.now() })),
+            recent,
+            claimed
+        );
+        for (const [pane, id] of guesses) next.set(pane, { id, sure: false });
+        return next;
     }
 }

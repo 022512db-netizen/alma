@@ -2,7 +2,18 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AgySessions, agyPaneOf, findAgyTranscript, parseAgyPs, parseLsofPresence, presenceConversation } from './agy-session';
+import {
+    AgySessions,
+    agyDataDirs,
+    agyPaneOf,
+    agyTime,
+    findAgyTranscript,
+    guessAgyConversations,
+    parseAgyPs,
+    parseLsofPresence,
+    presenceConversation,
+    type AgyLook,
+} from './agy-session';
 import { HerdrImageStore, HerdrTranscript, agyTool, agyUserText, type HerdrChatItem } from './transcript';
 
 const dirs: string[] = [];
@@ -174,24 +185,108 @@ describe('agy sessions', () => {
         expect(findAgyTranscript('../etc', home)).toBeNull();
     });
 
+    it('reads a lock in any app data folder, on any platform', () => {
+        expect(presenceConversation(`/Users/u/.gemini/antigravity/presence/${id}.lock`)).toBe(id);
+        expect(presenceConversation(`C:\\Users\\u\\.gemini\\antigravity-cli\\presence\\${id.toUpperCase()}.lock`)).toBe(id);
+    });
+
+    it('finds the transcript in whichever app data folder agy keeps it', () => {
+        const home = tmp();
+        const dir = path.join(home, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'transcript.jsonl'), '');
+        expect(agyDataDirs(home, {})).toContain(path.join(home, '.gemini', 'antigravity'));
+        expect(findAgyTranscript(id, home)).toBe(path.join(dir, 'transcript.jsonl'));
+        const custom = tmp();
+        expect(agyDataDirs(home, { ANTIGRAVITY_APP_DATA_DIR: custom })[0]).toBe(custom);
+    });
+
+    it('reads agy timestamps', () => {
+        expect(agyTime('2026-11-17 09:19:47.570789+00:00')).toBe(Date.parse('2026-11-17T09:19:47.570Z'));
+        expect(agyTime('2026-11-17T09:19:47Z')).toBe(Date.parse('2026-11-17T09:19:47Z'));
+        expect(agyTime('nope')).toBeNaN();
+    });
+
+    it('guesses a pane no process names from its folder', () => {
+        const a = tmp();
+        const b = tmp();
+        const other = '11111111-2222-3333-4444-555555555555';
+        const old = '22222222-2222-3333-4444-555555555555';
+        const recent = [
+            { id, workspaces: [a], at: 2_000_000 },
+            { id: other, workspaces: [a], at: 1_500_000 },
+            { id: old, workspaces: [b], at: 100 },
+        ];
+        const none = () => new Set<string>();
+        // The newest in its folder, since the pane started agy.
+        expect(guessAgyConversations([{ id: 'p1', cwd: a, since: 1_000_000 }], recent, none)).toEqual(new Map([['p1', id]]));
+        // Not one another pane has.
+        expect(guessAgyConversations([{ id: 'p1', cwd: a, since: 1_000_000 }], recent, () => new Set([id]))).toEqual(new Map([['p1', other]]));
+        // Not one from before the pane ran agy.
+        expect(guessAgyConversations([{ id: 'p2', cwd: b, since: 1_000_000 }], recent, none)).toEqual(new Map());
+        // Two panes in one folder can't be told apart.
+        expect(
+            guessAgyConversations(
+                [
+                    { id: 'p1', cwd: a, since: 0 },
+                    { id: 'p3', cwd: a, since: 0 },
+                ],
+                recent,
+                none
+            )
+        ).toEqual(new Map());
+    });
+
+    const look = (conversations: [string, string][], panes: string[] = conversations.map(([p]) => p)): AgyLook => ({
+        conversations: new Map(conversations),
+        panes: new Set(panes),
+    });
+
     it('looks while agy panes exist and says when a pane moves', async () => {
-        let answer = new Map([['p1', id]]);
+        let answer = look([['p1', id]]);
         let changes = 0;
         const s = new AgySessions(
             () => changes++,
             async () => answer,
-            5
+            5,
+            () => []
         );
-        s.panes(true);
+        s.panes([{ id: 'p1' }]);
         await new Promise(r => setTimeout(r, 2));
-        expect(s.get('p1')).toBe(id);
+        expect(s.get('p1')).toEqual({ id, sure: true });
         expect(changes).toBe(1);
-        answer = new Map([['p1', 'other']]);
+        answer = look([['p1', 'other']]);
         await new Promise(r => setTimeout(r, 30));
-        expect(s.get('p1')).toBe('other');
+        expect(s.get('p1')?.id).toBe('other');
         expect(changes).toBe(2);
-        s.panes(false);
+        s.panes([]);
         expect(s.get('p1')).toBeUndefined();
         expect(changes).toBe(3);
+    });
+
+    it("falls back to the folder for a pane whose process wasn't found, and leaves a found one alone", async () => {
+        const a = tmp();
+        const other = '11111111-2222-3333-4444-555555555555';
+        const now = 1_000;
+        const s = new AgySessions(
+            () => {},
+            // p2's agy is running but has no conversation yet; p1's process is unreadable (Windows).
+            async () => look([], ['p2']),
+            1_000,
+            () => [
+                { id, workspaces: [a], at: 5_000 },
+                { id: other, workspaces: [a], at: 4_000 },
+            ],
+            () => now
+        );
+        s.panes([
+            { id: 'p1', cwd: a },
+            { id: 'p2', cwd: tmp() },
+            { id: 'p3', cwd: tmp(), session: other },
+        ]);
+        await new Promise(r => setTimeout(r, 5));
+        expect(s.get('p1')).toEqual({ id, sure: false });
+        expect(s.get('p2')).toBeUndefined();
+        s.panes([]);
     });
 });
