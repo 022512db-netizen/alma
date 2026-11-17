@@ -10413,6 +10413,13 @@ handed back to /turn/tool.
   A zone Go cannot stand in for, years outside 1970-2037 and the first
   read before the chip repair stay in Node. The guidance is pinned by
   testdata/guide-golden.json on both sides.
-- Next in turn/prepare: skills, channels, project context and
-  references; then finish and compact, the Node tool paths and tool
+- turn/prepare, eighth piece: the Telegram, Discord and WeChat channel
+  prompts are assembled in Go (internal/turnprompt channel.go,
+  electron/turn-channel.ts). With ALMA_GO_TURN_CHANNEL_URL set (unless
+  ALMA_NODE_TURN_CHANNEL=1) Node POSTs the turn's source to
+  /__alma_go/turn/channel and gets the system and dynamic parts; Go reads
+  ~/.config/alma/groups (discord_*.log ids, README.md). No home and a
+  file name that is not UTF-8 stay in Node. Pinned by
+  testdata/channel-golden.json, fixtures included, on both sides.
+- Next in turn/prepare: skills, project context and references; then finish and compact, the Node tool paths and tool
   approvals.

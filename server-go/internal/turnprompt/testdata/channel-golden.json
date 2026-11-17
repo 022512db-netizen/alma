@@ -1,0 +1,137 @@
+[
+  {
+    "source": "telegram",
+    "fixture": {},
+    "system": {
+      "length": 6429,
+      "sha256": "bbe05d1443feed214415edc6959d5396a3ff85bebb47296b1ac490ba69a72231"
+    },
+    "dynamic": {
+      "length": 428,
+      "sha256": "b9a9b7db28bfe8d22086ab40854d81170b65794f08726fa2e62e2d85dbed6975"
+    }
+  },
+  {
+    "source": "telegram-group",
+    "fixture": {},
+    "system": {
+      "length": 11885,
+      "sha256": "7ff1f8d90be874d98524a038e000675331f48571d3e2373fdc86d3e731734832"
+    },
+    "dynamic": {
+      "length": 428,
+      "sha256": "b9a9b7db28bfe8d22086ab40854d81170b65794f08726fa2e62e2d85dbed6975"
+    }
+  },
+  {
+    "source": "weixin",
+    "fixture": {},
+    "system": {
+      "length": 1202,
+      "sha256": "3da783bfb8f1ba1503e9a07c1097441949b078e2b708db84f85b42d830da22b0"
+    },
+    "dynamic": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  {
+    "source": "feishu",
+    "fixture": {},
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  {
+    "source": "discord",
+    "fixture": {},
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  {
+    "source": "discord",
+    "fixture": {
+      "dirs": [
+        ""
+      ]
+    },
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  {
+    "source": "discord",
+    "fixture": {
+      "files": {
+        "discord_123_2026-11-17.log": "61",
+        "discord_123_x.log": "62",
+        "discord_9.log": "63",
+        "discord_abc.txt": "64",
+        "notes.log": "65",
+        "README.md": "232047726f7570730a2d20e7bea4204120282d313030312920f09f98800a"
+      },
+      "dirs": [
+        "discord_77_dir.log"
+      ]
+    },
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 671,
+      "sha256": "d7cff8f3f53366327f16f473dd7347d4ee5a1681c1fbbf8fe919e0e0d99cf78b"
+    }
+  },
+  {
+    "source": "discord",
+    "fixture": {
+      "files": {
+        "README.md": "efbbbf686920ff78c3"
+      }
+    },
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 36,
+      "sha256": "974bca11ee520753a67ce15c69a8afc0a9138c2e127b01a94e7dc90d66841af3"
+    }
+  },
+  {
+    "source": "discord",
+    "fixture": {
+      "files": {
+        "discord_5.log": ""
+      },
+      "dirs": [
+        "README.md"
+      ]
+    },
+    "system": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dynamic": {
+      "length": 413,
+      "sha256": "3d7d3914ddb39c04ec4301a9282d98b1bb15180c0c748087b10c14809d8db024"
+    }
+  }
+]
