@@ -138,6 +138,24 @@ final class AlmaAPI: Sendable {
         return (t, messages)
     }
 
+    /// One page of a thread's active path: the last `tail` messages, or
+    /// (`before` set) the `limit` before that message. `offset` is the path
+    /// index of the first message and `total` the path's length; both nil
+    /// from a Mac too old to page, which sends the whole thread. A Mac whose
+    /// path no longer holds `before` answers 409.
+    struct ThreadPage { let thread: ChatThread; let messages: [ChatMessage]; let offset: Int?; let total: Int? }
+    func threadPage(_ id: String, tail: Int = 0, before: String? = nil, limit: Int = 200) async throws -> ThreadPage {
+        let q = before.map { "before=\($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0)&limit=\(limit)" } ?? "tail=\(tail)"
+        let r = try check(await backend.get("/api/threads/\(id)?\(q)"))
+        guard let json = r.json, let t = ChatThread(json) else { throw APIError(status: r.status, message: "Bad thread payload") }
+        let messages = (json["messages"]?.array ?? []).compactMap(ChatMessage.init)
+        let num = { (k: String) -> Int? in json[k]?.double.map { Int($0) } }
+        return ThreadPage(thread: t, messages: messages, offset: num("messagesOffset"), total: num("messagesTotal"))
+    }
+
+    /// Whether the thread is there, without its messages.
+    func threadExists(_ id: String) async -> Bool { (try? await threadPage(id, tail: 1)) != nil }
+
     /// `noProject`: the chat starts outside every project, even when the Mac
     /// has a default project that a chat with no `workspaceId` would join.
     func createThread(title: String, model: String?, reasoningEffort: String? = nil, workspaceId: String? = nil,

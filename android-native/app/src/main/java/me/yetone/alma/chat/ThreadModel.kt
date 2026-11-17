@@ -63,6 +63,11 @@ class ThreadModel private constructor(
     var thread by mutableStateOf<ChatThread?>(null); private set
     val workspace = WorkspaceModel(threadId, app, pairingId)
     var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
+    /** Active-path messages before the first one held: a long thread
+     *  opens with its last [TAIL_PAGE], and reaching the top fetches
+     *  [EARLIER_PAGE] more (`loadEarlier`). */
+    var earlierCount by mutableStateOf(0); private set
+    var loadingEarlier by mutableStateOf(false); private set
     var isGenerating by mutableStateOf(false); private set
     var loaded by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
@@ -111,6 +116,9 @@ class ThreadModel private constructor(
     }
 
     companion object {
+        const val TAIL_PAGE = 300
+        const val EARLIER_PAGE = 200
+
         /** A new chat opens instantly; the server row is created behind it,
          *  or, `lazy`, only when something needs it there (the first send). */
         fun draft(
@@ -312,7 +320,24 @@ class ThreadModel private constructor(
         val ticket = ledger.beginFetch()
         val requestedAt = ticket.requestedAt
         try {
-            val (t, snapshot) = api.thread(threadId)
+            val page = api.threadPage(threadId, tail = TAIL_PAGE)
+            val t = page.thread
+            // A window covers the end of the path only: the held rows before
+            // it come along in front of it, so it never reads as the Mac
+            // removing them (the ledger is merge-only for what it does not cover).
+            var snapshot = page.messages
+            var earlier = 0
+            val offset = page.offset
+            if (offset != null) {
+                var prefix: List<ChatMessage> = emptyList()
+                if (offset > 0 && loaded) {
+                    val inWindow = snapshot.mapTo(HashSet()) { it.id }
+                    val k = messages.indexOfFirst { it.id in inWindow }
+                    if (k > 0) prefix = messages.subList(0, k).filter { !ledger.isTombstoned(it.id) }
+                }
+                earlier = maxOf(0, offset - prefix.size)
+                snapshot = prefix + snapshot
+            }
             // Reconciled against the live list even on the first load: rows
             // the socket wrote while this was in flight are newer than it.
             val r = ledger.applyFetch(ticket, messages, snapshot, t.activePath, activePath)
@@ -323,6 +348,7 @@ class ThreadModel private constructor(
             thread = t
             isGenerating = t.isGenerating || threadId in app.generatingIds
             messages = r.messages
+            earlierCount = earlier
             takeServerPath(t.activePath, r.activePath)
             // A stream written after the request is ahead of this snapshot.
             for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = ledger.snapshotIsCurrent(m.id, requestedAt))
@@ -339,6 +365,36 @@ class ThreadModel private constructor(
         } catch (e: Throwable) {
             Log.chat.error("fetch $threadId failed: ${e.message}")
             if (!loaded) loadError = me.yetone.alma.support.ErrorText.of(e, "Couldn't load")
+        }
+    }
+
+    /** Fetch the page before the first message held and put it above.
+     *  Adding only: nothing held changes. */
+    suspend fun loadEarlier(): Int {
+        val api = liveApi ?: return 0
+        val anchor = messages.firstOrNull()?.id ?: return 0
+        if (earlierCount <= 0 || loadingEarlier) return 0
+        loadingEarlier = true
+        try {
+            val page = api.threadPage(threadId, before = anchor, limit = EARLIER_PAGE)
+            // The list changed under the request: the reader asks again.
+            val offset = page.offset
+            if (messages.firstOrNull()?.id != anchor || offset == null) return 0
+            val held = messages.mapTo(HashSet()) { it.id }
+            val add = page.messages.filter { it.id !in held && !ledger.isTombstoned(it.id) }
+            messages = add + messages
+            earlierCount = offset
+            Log.chat.info("earlier $threadId: +${add.size}, $offset still on the computer")
+            return add.size
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("earlier $threadId failed: ${e.message}")
+            // The anchor left the path (a retry or an edit): the tail again.
+            if (e is ApiError && e.status == 409) resync()
+            return 0
+        } finally {
+            loadingEarlier = false
         }
     }
 

@@ -190,7 +190,7 @@ struct PersonalHomeView: View {
         let pairing = app.pairing?.id
         if let main = overview.threadId, main != id {
             var exists = app.threads.contains(where: { $0.id == main })
-            if !exists { exists = (try? await api.thread(main)) != nil }
+            if !exists { exists = await api.threadExists(main) }
             if exists {
                 PersonalThread.store(main, for: pairing)
                 threadId = main
@@ -237,7 +237,7 @@ struct PersonalHomeView: View {
             // Only the Mac saying "no such thread" means it is gone; any
             // other failure keeps the conversation we have.
             do {
-                _ = try await api.thread(stored)
+                _ = try await api.threadPage(stored, tail: 1) // one message: only whether it is there
                 threadId = stored
                 return
             } catch let e as APIError where e.status == 404 {
@@ -249,7 +249,7 @@ struct PersonalHomeView: View {
         }
         // The Mac may already have a main conversation: use it rather than
         // starting a second one.
-        if let main = try? await api.personalOverview()?.threadId, main != stored, (try? await api.thread(main)) != nil {
+        if let main = try? await api.personalOverview()?.threadId, main != stored, await api.threadExists(main) {
             PersonalThread.store(main, for: pairing)
             failed = nil
             threadId = main

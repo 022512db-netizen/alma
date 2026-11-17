@@ -151,7 +151,7 @@ fun PersonalHomeView(
             // Only the computer saying "no such thread" means it is gone;
             // any other failure keeps the conversation we have.
             try {
-                api.thread(stored)
+                api.threadPage(stored, tail = 1)
                 threadId = stored
                 return
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -167,7 +167,7 @@ fun PersonalHomeView(
         // The computer may already have a main conversation: use it rather
         // than starting a second one.
         val main = runCatching { api.personalOverview()?.threadId }.getOrNull()
-        if (main != null && main != stored && runCatching { api.thread(main) }.isSuccess) {
+        if (main != null && main != stored && api.threadExists(main)) {
             PersonalThread.store(main, pairing)
             failed = null
             threadId = main
@@ -196,7 +196,7 @@ fun PersonalHomeView(
         val main = overview.threadId
         if (main != null && main != id && PersonalThread.devThread == null) {
             var exists = app.threads.any { it.id == main }
-            if (!exists) exists = runCatching { api.thread(main) }.isSuccess
+            if (!exists) exists = api.threadExists(main)
             if (exists) {
                 PersonalThread.store(main, pairing)
                 threadId = main

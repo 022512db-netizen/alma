@@ -117,6 +117,25 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return t to json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
     }
 
+    /** A window onto the thread's active path: its last [tail] messages,
+     *  or the [limit] before [before]. A 10,000-message chat used to come
+     *  over whole, through the relay, before it showed. `offset` is the
+     *  path index of the first message (null from a Mac too old to window:
+     *  then the messages are the whole path). */
+    data class ThreadPage(val thread: ChatThread, val messages: List<ChatMessage>, val offset: Int?, val total: Int?)
+
+    suspend fun threadPage(id: String, tail: Int = 0, before: String? = null, limit: Int = 200): ThreadPage {
+        val q = if (before != null) query("before" to before, "limit" to limit.toString()) else query("tail" to (if (tail > 0) tail.toString() else null))
+        val r = check(backend.get("/api/threads/$id$q"))
+        val json = r.json
+        val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
+        val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+        return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int)
+    }
+
+    /** Whether the thread is there, without fetching all of it. */
+    suspend fun threadExists(id: String): Boolean = runCatching { threadPage(id, tail = 1) }.isSuccess
+
     /** `noProject`: the chat starts outside every project, even when the
      *  computer has a default project a chat with no `workspaceId` would join. */
     suspend fun createThread(title: String, model: String?, reasoningEffort: String? = null, workspaceId: String? = null, noProject: Boolean = false): ChatThread {

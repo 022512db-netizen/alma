@@ -73,6 +73,17 @@ final class ThreadModel {
     /// `cite`: the jump is a cite's, which marks its passage at the source.
     struct JumpRequest: Equatable { let messageId: String; let token: Int; var cite: Cite? = nil }
     private(set) var jumpRequest: JumpRequest?
+    /// A long thread opens with its last `tailPage` messages: active-path
+    /// messages before the first one held, which "Load earlier messages"
+    /// fetches a page at a time. A conversation of 10,000 messages used to
+    /// come over whole, through the relay, before it showed.
+    private(set) var earlierCount = 0
+    private(set) var loadingEarlier = false
+    /// Rows put above the first one held since the page opened, so marks
+    /// kept as indices (ChatView's floor and tail) can move with them.
+    private(set) var prependedCount = 0
+    static let tailPage = 300
+    static let earlierPage = 200
 
     private var ledger = ThreadLedger()
     private var accumulators: [String: DeltaAccumulator] = [:]
@@ -336,7 +347,25 @@ final class ThreadModel {
         }
         let requestedAt = Date()
         do {
-            let (t, snapshot) = try await api.thread(threadId)
+            let page = try await api.threadPage(threadId, tail: Self.tailPage)
+            let t = page.thread
+            // A window covers the end of the path only: the held rows before
+            // it come along in front of it, so it never reads as the Mac
+            // removing them (merge-only for what it does not cover). Not a
+            // cached page's rows: the snapshot replaces those, as before.
+            var snapshot = page.messages
+            var earlier = 0
+            if let offset = page.offset {
+                var prefix: [ChatMessage] = []
+                if offset > 0, loaded {
+                    let inWindow = Set(snapshot.map(\.id))
+                    if let k = messages.firstIndex(where: { inWindow.contains($0.id) }) {
+                        prefix = messages[..<k].filter { !ledger.isTombstoned($0.id) }
+                    }
+                }
+                earlier = max(0, offset - prefix.count)
+                snapshot = prefix + snapshot
+            }
             guard !Task.isCancelled else {
                 Log.chat.info("fetch \(self.threadId) cancelled after \(Date().timeIntervalSince(requestedAt).secs)")
                 return
@@ -350,6 +379,7 @@ final class ThreadModel {
             // anything sent or streamed since the page opened survives.
             let (merged, _) = ledger.reconcile(prev: loaded || fromCache ? messages : nil, snapshot: snapshot, requestedAt: requestedAt)
             messages = merged
+            earlierCount = earlier
             activePath = t.activePath
             for m in merged where accumulators[m.id] != nil {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
@@ -386,6 +416,32 @@ final class ThreadModel {
                 }
             }
             if !loaded { loadError = error.localizedDescription }
+        }
+    }
+
+    /// Fetch the page before the first message held and put it above.
+    /// Returns how many rows came in. Adding only: nothing held changes.
+    @discardableResult
+    func loadEarlier() async -> Int {
+        guard earlierCount > 0, !loadingEarlier, let api, let anchor = messages.first?.id else { return 0 }
+        loadingEarlier = true
+        defer { loadingEarlier = false }
+        do {
+            let page = try await api.threadPage(threadId, before: anchor, limit: Self.earlierPage)
+            // The list changed under the request: the reader asks again.
+            guard messages.first?.id == anchor, let offset = page.offset else { return 0 }
+            let held = Set(messages.map(\.id))
+            let add = page.messages.filter { !held.contains($0.id) && !ledger.isTombstoned($0.id) }
+            messages = add + messages
+            prependedCount += add.count
+            earlierCount = offset
+            Log.chat.info("earlier \(self.threadId): +\(add.count), \(offset) still on the Mac")
+            return add.count
+        } catch {
+            Log.chat.error("earlier \(self.threadId) failed: \(error.localizedDescription)")
+            // The anchor left the path (a retry or an edit): the tail again.
+            if let e = error as? APIError, e.status == 409 { load() }
+            return 0
         }
     }
 

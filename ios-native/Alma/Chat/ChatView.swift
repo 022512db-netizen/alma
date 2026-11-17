@@ -25,12 +25,17 @@ struct ChatView: View {
     /// The first row the lazy stack holds, fixed once the list has loaded;
     /// older ones wait behind "Load earlier messages". Nil until then: the
     /// newest `historyPage` rows before the tail.
+    /// Its index counts from the first row of the first load: rows a page
+    /// of earlier messages puts above (`ThreadModel.prependedCount`) move
+    /// it down with the row it names.
     @State private var floorMark: (thread: String, index: Int)?
-    private var historyFloor: Int? { floorMark?.thread == model.threadId ? floorMark?.index : nil }
+    private var historyFloor: Int? { floorMark?.thread == model.threadId ? floorMark.map { $0.index + model.prependedCount } : nil }
+    private func setFloor(_ index: Int) { floorMark = (model.threadId, index - model.prependedCount) }
     /// Where the personal chat's tail starts, fixed once the page has its
     /// rows (see `heldTailStart`).
     @State private var tailMark: (thread: String, index: Int)?
-    private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark?.index : nil }
+    private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark.map { $0.index + model.prependedCount } : nil }
+    private func setTail(_ index: Int) { tailMark = (model.threadId, index - model.prependedCount) }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
     /// The row a cite jumped to, and its passage marked in it for a moment.
@@ -542,15 +547,33 @@ struct ChatView: View {
                         // overlap anything.
                         VStack(alignment: .leading, spacing: 0) {
                             LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                if historyStart > 0 {
+                                if historyStart > 0 || model.earlierCount > 0 {
                                     Button {
+                                        guard historyStart < model.messages.count else { return }
                                         let first = model.messages[historyStart].id
-                                        floorMark = (model.threadId, max(0, historyStart - Self.historyPage))
-                                        // Keep the reader on the row that was on top.
-                                        DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                        if historyStart > 0 {
+                                            setFloor(max(0, historyStart - Self.historyPage))
+                                            // Keep the reader on the row that was on top.
+                                            DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                            return
+                                        }
+                                        // Every held row is showing: the Mac has the
+                                        // earlier ones (a long thread opens with its
+                                        // last page).
+                                        Task {
+                                            let added = await model.loadEarlier()
+                                            guard added > 0 else { return }
+                                            setFloor(max(0, added - Self.historyPage))
+                                            DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                        }
                                     } label: {
-                                        Text("Load earlier messages").font(.footnote)
+                                        if model.loadingEarlier {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            Text("Load earlier messages").font(.footnote)
+                                        }
                                     }
+                                    .disabled(model.loadingEarlier)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
                                 }
@@ -788,8 +811,8 @@ struct ChatView: View {
                 .task(id: landingKey) {
                     guard model.loaded, !model.messages.isEmpty else { return }
                     // The rows on screen now: from here the start stays put.
-                    if heldTail == nil { tailMark = (model.threadId, Self.tailStart(model.messages)) }
-                    if historyFloor == nil { floorMark = (model.threadId, Self.historyStart(split: Self.tailStart(model.messages), floor: nil)) }
+                    if heldTail == nil { setTail(Self.tailStart(model.messages)) }
+                    if historyFloor == nil { setFloor(Self.historyStart(split: Self.tailStart(model.messages), floor: nil)) }
                     let fromNotification = app.landOnAnswerThreadId == model.threadId
                     // An unread reply decides once per visit, on the first
                     // loaded list; a notification tap always does.
@@ -806,7 +829,7 @@ struct ChatView: View {
                     // A mark the list outgrew moves once, to the tail's own
                     // start, and holds again from there.
                     if let mark = heldTail, Self.heldTailStart(model.messages, mark: mark) != mark {
-                        tailMark = (model.threadId, Self.tailStart(model.messages))
+                        setTail(Self.tailStart(model.messages))
                     }
                     // A new row mid-turn (the reply after a tool call) must
                     // not yank a reader who has scrolled up to re-read.
@@ -825,7 +848,7 @@ struct ChatView: View {
                     // Older than the rows the lazy stack holds: hold enough
                     // to include it, then go there once it is laid out.
                     let split = tailStart
-                    if index < Self.historyStart(split: split, floor: historyFloor) { floorMark = (model.threadId, index) }
+                    if index < Self.historyStart(split: split, floor: historyFloor) { setFloor(index) }
                     // The reader asked to be up there: no follow pulls them back.
                     pinToBubble = false
                     follow = false

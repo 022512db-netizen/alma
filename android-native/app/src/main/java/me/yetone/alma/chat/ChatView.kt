@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.app.AppModel
@@ -264,6 +265,12 @@ fun ChatView(
 
     val listState = key(rescueGeneration) { rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex) }
     val dragging by listState.interactionSource.collectIsDraggedAsState()
+    // A long thread holds its latest page: near the top of the list, the
+    // page before it. Rows come in above with keys, so the list stays put.
+    LaunchedEffect(listState, model) {
+        snapshotFlow { listState.firstVisibleItemIndex <= 3 && model.earlierCount > 0 && model.loaded }
+            .collectLatest { near -> while (near) { if (model.loadEarlier() > 0) break; delay(3000) } }
+    }
 
     fun short(id: String) = id.takeLast(8)
 
@@ -667,6 +674,12 @@ fun ChatView(
                         }
                     }
                     item(BOTTOM_KEY) { Spacer(Modifier.fillMaxWidth().height(1.dp)) }
+                }
+            }
+            // A page of earlier messages on its way.
+            if (model.loadingEarlier) {
+                Box(Modifier.fillMaxWidth().padding(top = topPad + 8.dp), contentAlignment = Alignment.TopCenter) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Theme.Personal.muted)
                 }
             }
 
