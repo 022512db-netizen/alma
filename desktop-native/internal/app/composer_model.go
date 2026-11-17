@@ -56,8 +56,15 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 	q := strings.ToLower(strings.TrimSpace(a.cmp.modelQ))
 	var list []*api.CmpModel
 	var selProvider string
+	// A model a provider reports twice is listed once (after T3Code
+	// #31590): two rows with one key would highlight and step together.
+	seen := map[string]bool{}
 	for i := range a.cmp.models {
 		m := &a.cmp.models[i]
+		if seen[m.Key()] {
+			continue
+		}
+		seen[m.Key()] = true
 		if m.Key() == cur {
 			selProvider = cmpProviderName(m)
 		}
@@ -99,7 +106,12 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 	}
 	var items []cmpModelItem
 	var starred []*api.CmpModel
+	starSeen := map[string]bool{}
 	for _, f := range a.favoriteModel {
+		if starSeen[f] {
+			continue
+		}
+		starSeen[f] = true
 		for _, m := range list {
 			if m.Key() == f {
 				starred = append(starred, m)
