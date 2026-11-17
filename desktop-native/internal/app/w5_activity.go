@@ -39,6 +39,7 @@ type w5ActState struct {
 
 type w5ActSeg struct {
 	dismissed bool // the reader ended the hold by hand
+	opened    bool // the reader opened it by hand (Auto-collapse reasoning)
 	wasHeld   bool
 	top       float32   // the segment's top on screen, last frame
 	orbAt     time.Time // when the gap row mounted, zero when it is not
@@ -90,11 +91,13 @@ func (a *App) w5ActLeave(key string, held, live bool) {
 	if held {
 		a.w5ActSeg(key).dismissed = true
 	}
+	a.w5ActSeg(key).opened = false
 }
 
 // w5ActResume opens a live segment folded by hand again, held as before.
 func (a *App) w5ActResume(key string) {
-	a.w5ActSeg(key).dismissed = false
+	s := a.w5ActSeg(key)
+	s.dismissed, s.opened = false, true
 }
 
 // w5ActToggle is toggleRail's anchorBeforeToggle and leaveHold.

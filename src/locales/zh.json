@@ -5634,6 +5634,8 @@
             "recap": "回顾",
             "teammateMessage": "来自 @{{name}} 的消息",
             "thinking": "思考",
+            "thought": "已思考",
+            "thoughtFor": "已思考 {{seconds}} 秒",
             "event": {
                 "command": "后台命令",
                 "agent": "子代理",

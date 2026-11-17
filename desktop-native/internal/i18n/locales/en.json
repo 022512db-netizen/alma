@@ -5651,6 +5651,8 @@
             "recap": "Recap",
             "teammateMessage": "Message from @{{name}}",
             "thinking": "Thinking",
+            "thought": "Thought",
+            "thoughtFor": "Thought for {{seconds}}s",
             "event": {
                 "command": "Background command",
                 "agent": "Agent",

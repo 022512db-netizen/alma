@@ -5,6 +5,7 @@ package app
 // the folded step runs and the queued stack.
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -349,9 +350,51 @@ func hdcChevron(c *ui.Context, key string, open bool, size float32, col ui.Color
 // hdcToggle flips ps.open[id].
 func hdcToggle(ps *hdcPaneSt, id string) { ps.open[id] = !ps.open[id] }
 
+// hdcItemIndex is where item id is in items, searched from the end; -1
+// when it is not there.
+func hdcItemIndex(items []herdr.ChatItem, id string) int {
+	if id == "" {
+		return -1
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// hdcThinkLive is whether thinking it is what the agent is on now: the
+// last item of the chat while the agent works; secs is how long it took,
+// from the item before it, 0 when that is not known.
+func hdcThinkLive(ps *hdcPaneSt, it *herdr.ChatItem) (live bool, secs int) {
+	items := ps.citeItems
+	i := hdcItemIndex(items, it.ID)
+	if i < 0 {
+		return false, 0
+	}
+	working := ps.sel != nil && ps.sel.Pane.AgentStatus == "working"
+	if i == len(items)-1 {
+		return working, 0
+	}
+	if i > 0 && !items[i-1].Time.IsZero() && !it.Time.IsZero() {
+		if d := it.Time.Sub(items[i-1].Time); d > 0 && d < time.Hour {
+			secs = max(1, int(math.Round(d.Seconds())))
+		}
+	}
+	return false, secs
+}
+
+// hdcThinking is the agent's thinking as T3Code shows it: open while the
+// agent is on it, then folded to one "Thought for Ns" line once anything
+// follows; the line opens and closes it, and a toggle by hand stays.
 func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
 	id := "think:" + it.ID
-	open := ps.open[id]
+	live, secs := hdcThinkLive(ps, it)
+	open := live
+	if v, ok := ps.open[id]; ok {
+		open = v
+	}
 	ui.Column(c.Key("think")).Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.Start)
 		fg := p.MutedForeground
@@ -359,12 +402,20 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 			fg = p.Foreground
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		label := i18n.T("herdr.chat.thinking", "Thinking")
+		switch {
+		case live:
+		case secs > 0:
+			label = i18n.T("herdr.chat.thoughtFor", "Thought for {{seconds}}s", "seconds", secs)
+		default:
+			label = i18n.T("herdr.chat.thought", "Thought")
+		}
 		b.Children(func() {
-			ui.Text(c, i18n.T("herdr.chat.thinking", "Thinking")).FontSize(12.5).TextColor(fg)
+			ui.Text(c, label).FontSize(12.5).TextColor(fg)
 			hdcChevron(c, "chev", open, 9.75, fg)
 		})
 		if b.Clicked() {
-			hdcToggle(ps, id)
+			ps.open[id] = !open
 		}
 		hdcReveal(c, "reveal", open, func() {
 			ui.Column(c).Padding(4.875, 0, 0, 0).Children(func() {

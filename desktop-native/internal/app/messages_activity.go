@@ -599,7 +599,22 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 		return
 	}
 	last := len(phases) - 1
+	allThinking := true
+	for i := range phases {
+		allThinking = allThinking && phases[i].kind == "thinking"
+	}
+	// Thinking alone folds to "Thought for Ns" as soon as the answer starts
+	// under it (T3Code); a run with tools stays laid out until the turn ends.
 	held := a.w5ActHeld(key, st, live, turnStreaming) // w5_activity.go: holdOpen
+	if allThinking && !live {
+		held = false
+	}
+	// Auto-collapse reasoning keeps live thinking closed until it is opened.
+	if seg := a.w5ActSeg(key); !turnStreaming {
+		seg.opened = false
+	} else if live && allThinking && !seg.opened && truthy(a.settingAt("chat.autoCollapseReasoning")) {
+		held = false
+	}
 	liveActive := live && !msgPhaseSettled(m, &phases[last])
 	openIdx := st.selected
 	if live && held {
@@ -617,7 +632,6 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 		openIdx = -1
 	}
 	units := 0
-	allThinking := true
 	thinkingPhases := 0
 	for i := range phases {
 		if phases[i].kind == "thinking" {
@@ -625,7 +639,6 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			thinkingPhases++
 		} else {
 			units += len(phases[i].items)
-			allThinking = false
 		}
 	}
 	// The message-level reasoning duration stands in for a lone thinking

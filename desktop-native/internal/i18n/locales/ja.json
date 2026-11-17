@@ -5518,6 +5518,8 @@
             "recap": "振り返り",
             "teammateMessage": "@{{name}} からのメッセージ",
             "thinking": "思考",
+            "thought": "思考済み",
+            "thoughtFor": "{{seconds}}秒間思考",
             "event": {
                 "command": "バックグラウンドコマンド",
                 "agent": "エージェント",
