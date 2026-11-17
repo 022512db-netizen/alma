@@ -362,6 +362,7 @@ import {
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
+import { useGoToolAnalysis } from './go-tool-analysis';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -3129,6 +3130,10 @@ if (GO_SUBAGENT_URL) {
 const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';
 delete process.env.ALMA_GO_TASKS_URL;
 if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body));
+// go-bridge(tool-analysis): the turns' auto tool selection runs in Go.
+const GO_TOOL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_ANALYSIS_URL) || '';
+delete process.env.ALMA_GO_TOOL_ANALYSIS_URL;
+if (GO_TOOL_ANALYSIS_URL) useGoToolAnalysis(GO_TOOL_ANALYSIS_URL, GO_BRIDGE_SECRET);
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));

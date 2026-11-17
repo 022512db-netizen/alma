@@ -183,9 +183,10 @@ type Server struct {
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
-	goTurns    bool          // Go streams chat turns (turnsChildEnv)
-	subagents  *turns.Runner // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
-	taskMirror *tasks.Mirror // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
+	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
+	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
+	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
+	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -228,6 +229,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
+	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	s.taskMirror = &tasks.Mirror{}
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
@@ -481,15 +483,15 @@ func New(cfg Config) *Server {
 	(&promptapps.Service{DB: s.DB}).Register(r)
 	toolgroupsummary.Register(r, s.DB)
 	toolmodel.Register(r, s.DB)
-	(&toolanalysis.Route{DB: s.DB, // B90
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
-		Relay: func() (bool, bool) {
-			if s.Chrome == nil {
-				return false, false
-			}
-			return s.Chrome.Connected(), true
-		},
-		Pricing: s.Caps.Pricing}).Register(r)
+	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+	analysisRelay := func() (bool, bool) {
+		if s.Chrome == nil {
+			return false, false
+		}
+		return s.Chrome.Connected(), true
+	}
+	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing}).Register(r) // B90
+	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	(&computeruse.Driver{Daemon: s.Bridge.ComputerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
 	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
@@ -897,6 +899,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
 		s.taskMirror.ServeHTTP(w, r)
+		return
+	}
+	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {
+		s.openDB()
+		s.analysis.ServeHTTP(w, r)
 		return
 	}
 	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {

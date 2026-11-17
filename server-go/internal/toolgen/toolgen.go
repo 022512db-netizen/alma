@@ -134,7 +134,7 @@ func (s *Service) Text(ctx context.Context, providerID, modelID, instructions, p
 
 // TextMax is Text with generateText's maxOutputTokens (nil = not given).
 func (s *Service) TextMax(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens *int, u Usage) (text string, ok bool, err error) {
-	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, maxOutputTokens, nil, u)
+	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, maxOutputTokens, nil, u, nil)
 	if err != nil || !ok {
 		return "", ok, err
 	}
@@ -143,7 +143,7 @@ func (s *Service) TextMax(ctx context.Context, providerID, modelID, instructions
 
 // TextRetries is Text with generateText's maxRetries.
 func (s *Service) TextRetries(ctx context.Context, providerID, modelID, instructions, prompt string, maxRetries int, u Usage) (text string, ok bool, err error) {
-	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, nil, &maxRetries, u)
+	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, nil, &maxRetries, u, nil)
 	if err != nil || !ok {
 		return "", ok, err
 	}
@@ -153,7 +153,7 @@ func (s *Service) TextRetries(ctx context.Context, providerID, modelID, instruct
 // TextUsage is Text plus the result's usage (inputTokens / outputTokens,
 // nil when the provider reported none).
 func (s *Service) TextUsage(ctx context.Context, providerID, modelID, instructions, prompt string, u Usage) (text string, in, out *int, ok bool, err error) {
-	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u)
+	res, ok, err := s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u, nil)
 	if err != nil || !ok {
 		return "", nil, nil, ok, err
 	}
@@ -163,13 +163,22 @@ func (s *Service) TextUsage(ctx context.Context, providerID, modelID, instructio
 // Result is Text's whole generateText result (text, content, usage), for
 // callers that read more than the text: tool analysis.
 func (s *Service) Result(ctx context.Context, providerID, modelID, instructions, prompt string, u Usage) (*ai.GenerateTextResult, bool, error) {
-	return s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u)
+	return s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u, nil)
 }
 
-func (s *Service) generate(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, u Usage) (*ai.GenerateTextResult, bool, error) {
+// ResultReady is Result with ready called once the model is built, before
+// the request goes out (tool analysis reports its analyzing stage there).
+func (s *Service) ResultReady(ctx context.Context, providerID, modelID, instructions, prompt string, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
+	return s.generate(ctx, providerID, modelID, instructions, prompt, nil, nil, u, ready)
+}
+
+func (s *Service) generate(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
 	m, err := s.Model(ctx, providerID, modelID, u)
 	if err != nil || m == nil {
 		return nil, false, err
+	}
+	if ready != nil {
+		ready()
 	}
 	res, err := ai.GenerateText(ctx, ai.GenerateTextOptions{
 		Model: m,

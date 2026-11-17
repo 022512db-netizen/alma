@@ -10342,5 +10342,16 @@ handed back to /turn/tool.
   copy's running flag, a finished task sends bashOp consumed; a task not
   in the copy, or a lone surrogate, goes to Node. Contract:
   ct_taskoutput_go_test.go (background Task, GET /api/agents, TaskOutput).
-- Next: turn/prepare, finish and compact; then the Node tool paths and
-  tool approvals.
+- turn/prepare, first piece: a turn's auto tool selection
+  (analyzeToolsForMessage) runs in Go (internal/toolanalysis/bridge.go,
+  electron/go-tool-analysis.ts). With ALMA_GO_TOOL_ANALYSIS_URL set
+  (unless ALMA_NODE_TOOL_ANALYSIS=1) Node resolves the tool model string
+  and POSTs the message, context, MCP tools and Chrome Relay state to
+  /__alma_go/tool-analysis; Go builds the model with toolgen, reports
+  analyzing (once the model is built), selecting and ready as NDJSON
+  progress, and answers the result. A plugin provider stays in Node; a
+  request toolgen does not send comes back as `fallback`, and a transport
+  failure analyzes in Node. Contract: ct_tool_analysis_go_test.go.
+- Next in turn/prepare: memory retrieval and skill analysis, then the
+  rest of prepare; then finish and compact, the Node tool paths and tool
+  approvals.

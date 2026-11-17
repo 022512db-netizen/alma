@@ -90,6 +90,16 @@ type Response struct {
 	InputTokens, OutputTokens        *int
 }
 
+type readyKey struct{}
+
+// Ready is what a Generate calls once it has built the model, before it
+// sends the request (a no-op when ctx carries none).
+func Ready(ctx context.Context) {
+	if f, ok := ctx.Value(readyKey{}).(func()); ok {
+		f()
+	}
+}
+
 // Generate runs generateText({ model, instructions: system, prompt }) for
 // providerID:modelID. ok=false is getAIModelByProviderId's null. An error
 // Analyze's passthrough accepts (a defer: nothing was sent) comes back
@@ -112,6 +122,9 @@ type Input struct {
 	RelayConnected func() bool
 	// Parse is parseModelString: ok=false for an invalid string.
 	Parse func(model string) (providerID, modelID string, ok bool)
+	// Progress is onProgress (stage analyzing, selecting, ready); nil for
+	// none.
+	Progress func(stage, message string, selected []string)
 }
 
 // description is the description the prompt lists for a tool.
@@ -356,8 +369,16 @@ func Analyze(ctx context.Context, gen Generate, in Input, passthrough func(error
 	system := BuildPrompt(in.MCPTools, connected(), in.Darwin)
 	prompt := BuildUserPrompt(in.Message, in.Context)
 
+	progress := func(stage, message string, selected []string) {
+		if in.Progress != nil {
+			in.Progress(stage, message, selected)
+		}
+	}
 	gctx, cancel := context.WithTimeout(ctx, GenerateTimeout)
 	defer cancel()
+	// analyzing goes out once the model is built (Generator calls it), as
+	// Node reports it after getAIModelByProviderId answered.
+	gctx = context.WithValue(gctx, readyKey{}, func() { progress("analyzing", "Analyzing your request...", nil) })
 	resp, ok, err := gen(gctx, pid, mid, system, prompt)
 	if err != nil {
 		if passthrough != nil && passthrough(err) {
@@ -374,6 +395,8 @@ func Analyze(ctx context.Context, gen Generate, in Input, passthrough func(error
 	if !ok {
 		return empty("Tool model provider not available"), nil
 	}
+
+	progress("selecting", "Selecting tools...", nil)
 
 	candidates := []string{resp.Text, resp.ContentText, resp.ReasoningText}
 	parsed, ok := ParsePayload(candidates)
@@ -438,6 +461,14 @@ func Analyze(ctx context.Context, gen Generate, in Input, passthrough func(error
 			}
 		}
 	}
+	n := len(tools) + len(mcp)
+	msg := "No tools needed"
+	if n == 1 {
+		msg = "Selected 1 tool"
+	} else if n > 1 {
+		msg = "Selected " + strconv.Itoa(n) + " tools"
+	}
+	progress("ready", msg, append(append([]string{}, tools...), mcp...))
 	deref := func(p *int) int {
 		if p == nil {
 			return 0

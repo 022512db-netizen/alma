@@ -4,6 +4,7 @@ import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { ANALYSIS_INPUT_MAX_CHARS, excerptText } from './analysis-input';
+import { goToolAnalysisOn, runToolAnalysisInGo } from './go-tool-analysis';
 
 // Check if running on macOS
 const isMacOS = process.platform === 'darwin';
@@ -369,6 +370,26 @@ export async function analyzeToolsForMessage(
     }
 
     const { providerId, modelId } = parsedModel;
+
+    // go-bridge(tool-analysis): Go builds the model and asks it; a plugin
+    // provider, or a request Go does not send, comes back here.
+    if (goToolAnalysisOn() && !providerId.startsWith('plugin:')) {
+        try {
+            const viaGo = await runToolAnalysisInGo(
+                {
+                    message: userMessage,
+                    context: contextMessages ?? [],
+                    mcpTools: mcpTools ?? [],
+                    model: toolModelString,
+                    relayConnected: chromeRelayManager.isConnected(),
+                },
+                onProgress
+            );
+            if (viaGo) return viaGo;
+        } catch (error) {
+            console.warn('[GoToolAnalysis] bridge failed, analyzing here:', error);
+        }
+    }
 
     // Get AI model (handles both database and plugin providers)
     const aiModel = await getAIModelByProviderId(providerId, modelId);
