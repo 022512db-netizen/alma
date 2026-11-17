@@ -454,6 +454,9 @@ type engine struct {
 	tips       tooltips
 	scrollDrag scrollDrag
 	barHold    barHold // alma patch: a classic bar's arrow or track held
+	// latch is the element that took the last scroll, which the events of
+	// the same gesture keep going to (alma patch: scroll latching).
+	latch scrollLatch
 	// wheeling are the elements of the scroll containers that the notches
 	// of a mouse wheel scroll smoothly (glideWheels).
 	wheeling []uint64

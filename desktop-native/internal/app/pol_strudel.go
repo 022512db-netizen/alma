@@ -264,6 +264,9 @@ func (a *App) polStrudelStart() string {
 		URL:         base,
 		Page:        mygo.PageOptions{Autoplay: mygo.AutoplayAllow},
 		Transparent: true,
+		// The 26-DIP strip sits in the conversation: a swipe over it
+		// scrolls the conversation, as the genui widget's does.
+		ScrollToContainer: true,
 	})
 	if err != nil {
 		return err.Error()

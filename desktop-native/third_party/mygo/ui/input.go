@@ -71,7 +71,11 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			rt.requestFrame()
 		}
 	case platform.PointerScroll:
-		rt.pointerMove(x, y)
+		if rt.pressed != nil || !rt.pointerIn || x != rt.pointerX || y != rt.pointerY || !rt.scrolling(rt.now()) {
+			// alma patch: the pointer resting in a gesture leaves the
+			// hover where it was (rehover).
+			rt.pointerMove(x, y)
+		}
 		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum)
 	case platform.PointerZoom:
 		rt.pointerMove(x, y)
@@ -209,6 +213,15 @@ func (rt *engine) rehover() {
 	if rt.pressed != nil || rt.scrollDrag.st != nil {
 		// The hover holds the elements under the pointer as the press
 		// began (Hovered).
+		return
+	}
+	if now := rt.now(); rt.scrolling(now) {
+		// alma patch: while a gesture scrolls the content under the
+		// resting pointer, what passes under it doesn't hover, as in a
+		// browser: no image fading in its buttons, no card lighting up,
+		// no tooltip, a frame at a time. The hover catches up as the
+		// scrolling stops.
+		rt.scheduleAt(rt.latch.at.Add(scrollLatchGap))
 		return
 	}
 	chain := rt.chain[:0]
@@ -506,9 +519,51 @@ func (rt *engine) pointerUp(button, clicks int) {
 	rt.requestFrame()
 }
 
+// scrollLatch is the element that took a gesture's last scroll event
+// (alma patch). A browser latches a scroll gesture, its momentum
+// included, to the container it began in: a card or a code block that
+// scrolls of its own and comes under the resting pointer while the
+// conversation moves doesn't take the rest of the swipe, stopping the
+// conversation under the fingers.
+type scrollLatch struct {
+	id   uint64
+	at   time.Time
+	x, y float32
+}
+
+// scrollLatchGap is how long after the last scroll event the next one
+// still belongs to the same gesture: a touchpad and its momentum send one
+// a frame, a wheel's notches come closer together while it turns.
+const scrollLatchGap = 150 * time.Millisecond
+
+// scrolling reports whether a scroll gesture is going on now, the
+// pointer resting where its last event found it.
+func (rt *engine) scrolling(now time.Time) bool {
+	l := &rt.latch
+	return !l.at.IsZero() && now.Sub(l.at) < scrollLatchGap && abs32(rt.pointerX-l.x) < 4 && abs32(rt.pointerY-l.y) < 4
+}
+
+// latched reports whether a scroll event now goes on with the gesture of
+// the last one, which an element took.
+func (rt *engine) latched(now time.Time) bool { return rt.latch.id != 0 && rt.scrolling(now) }
+
 func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool) {
 	chain := rt.appendHitChain(rt.chain[:0], rt.pointerX, rt.pointerY)
 	rt.chain = chain[:0]
+	now := rt.now()
+	if rt.latched(now) {
+		// The gesture goes on: what is inside the element that took it,
+		// moved under the pointer since, doesn't take it.
+		for i, id := range chain {
+			if id == rt.latch.id {
+				chain = chain[i:]
+				break
+			}
+		}
+	} else {
+		rt.latch.id = 0 // a new gesture: what takes it latches it
+	}
+	rt.latch.at, rt.latch.x, rt.latch.y = now, rt.pointerX, rt.pointerY
 	// From the innermost element out, the first handling its input to
 	// take it: one whose handler leaves it passes it on, as it would
 	// without the handler, to the handlers around it, as an editor
@@ -526,6 +581,7 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 	}
 	for _, id := range chain {
 		if s := rt.states[id]; s != nil && s.input != nil && s.flags&flagDisabled == 0 && rt.deliver(s, ev) {
+			rt.latch.id = id
 			return
 		}
 	}
@@ -560,6 +616,7 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 		}
 		if glide {
 			if wheelMoves(s, sx, sy) {
+				rt.latch.id = id
 				rt.wheelScroll(s, sx, sy)
 				return
 			}
@@ -567,6 +624,7 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 		}
 		s.wheel = nil
 		if scrollBy(s, sx, sy) {
+			rt.latch.id = id
 			rt.requestFrame()
 			return
 		}
