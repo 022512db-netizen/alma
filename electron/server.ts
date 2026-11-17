@@ -146,7 +146,8 @@ import { secretsService } from './services/secretsService';
 import { getVitals } from './services/vitalsService';
 import {
     registerProjectCardRoutes,
-    renderProjectContext,
+    buildProjectContext,
+    useGoTurnProject,
     filterToolsByProjectBoundary,
     checkModelAgainstBoundary,
     getSkillAllowList,
@@ -3160,6 +3161,9 @@ if (GO_TURN_CHANNEL_URL) useGoTurnChannel(GO_TURN_CHANNEL_URL, GO_BRIDGE_SECRET)
 const GO_TURN_SKILLS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_SKILLS_URL) || '';
 delete process.env.ALMA_GO_TURN_SKILLS_URL;
 if (GO_TURN_SKILLS_URL) useGoTurnSkills(GO_TURN_SKILLS_URL, GO_BRIDGE_SECRET);
+const GO_TURN_PROJECT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROJECT_URL) || '';
+delete process.env.ALMA_GO_TURN_PROJECT_URL;
+if (GO_TURN_PROJECT_URL) useGoTurnProject(GO_TURN_PROJECT_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);
@@ -23864,7 +23868,7 @@ ${memoryList}`;
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
         try {
-            const projectContext = renderProjectContext(threadId);
+            const projectContext = await buildProjectContext(threadId);
             if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
         } catch (cardErr) {
             console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);

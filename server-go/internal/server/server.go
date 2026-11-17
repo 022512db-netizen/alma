@@ -182,6 +182,7 @@ type Server struct {
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
 	Personal   *personal.Service        // the personal agent: state.json, its routes and turn hooks (B86)
 	Refs       *refs.Service            // references; the scratch tray's clock runs here (B21)
+	Workspaces *workspaces.Service      // the turn's project card (go-bridge turnproject)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
@@ -242,6 +243,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turnprompt.GuideChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = turnprompt.ChannelChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = skills.TurnChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = workspaces.TurnProjectChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -494,6 +496,7 @@ func New(cfg Config) *Server {
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 	wss.Register(r)
+	s.Workspaces = wss
 	workspaces.RegisterAbs(r)
 	(&promptapps.Service{DB: s.DB}).Register(r)
 	toolgroupsummary.Register(r, s.DB)
@@ -925,6 +928,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Skills != nil && r.Method == http.MethodPost && r.URL.Path == skills.TurnPath && s.fromNode(r) {
 		s.Skills.ServeTurn(w, r)
+		return
+	}
+	if s.Workspaces != nil && r.Method == http.MethodPost && r.URL.Path == workspaces.TurnProjectPath && s.fromNode(r) {
+		s.openDB()
+		s.Workspaces.ServeTurnProject(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnprompt.ChannelPath && s.fromNode(r) {

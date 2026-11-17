@@ -373,6 +373,38 @@ export function checkAgentAgainstBoundary(threadId: string | undefined | null, a
  * or config. Kept compact and stable (cache-friendly): brief/focus/resume,
  * delegation preference, defaults, boundary — plus the update protocol.
  */
+let goTurnProject: { base: string; secret: string } | null = null;
+
+/** go-bridge(turnproject): the Go server renders the block (see buildProjectContext). */
+export function useGoTurnProject(base: string, secret: string): void {
+    goTurnProject = base && secret ? { base, secret } : null;
+}
+
+/**
+ * renderProjectContext through the Go server: POST /__alma_go/turn/project
+ * answers {"result": text} or {"fallback": reason}; on a fallback (or a
+ * failed request) this process renders it.
+ */
+export async function buildProjectContext(threadId: string): Promise<string> {
+    const server = goTurnProject;
+    if (server) {
+        try {
+            const res = await fetch(server.base + '/__alma_go/turn/project', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body: JSON.stringify({ threadId }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const out = (await res.json()) as { result?: string; fallback?: string };
+            if (typeof out.result === 'string') return out.result;
+            console.warn('[GoTurnProject] fallback:', out.fallback);
+        } catch (err) {
+            console.warn('[GoTurnProject] bridge failed:', err instanceof Error ? err.message : err);
+        }
+    }
+    return renderProjectContext(threadId);
+}
+
 export function renderProjectContext(threadId: string): string {
     let ws: ReturnType<typeof databaseService.getWorkspaceById>;
     try {

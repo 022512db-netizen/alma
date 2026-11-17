@@ -10432,5 +10432,12 @@ handed back to /turn/tool.
   activation. A remote workspace, metadata Node's for…of would throw on,
   a string allowed-tools and non-ASCII names under an allow list stay in
   Node. Contract TestTurnSkills runs in both modes.
-- Next in turn/prepare: project context and references; then finish and compact, the Node tool paths and tool
+- turn/prepare, tenth piece: the <project_card> block is rendered in Go
+  (internal/workspaces turnproject.go over B48's parseCard/parseConfig;
+  buildProjectContext in electron/projectCard.ts). With
+  ALMA_GO_TURN_PROJECT_URL set (unless ALMA_NODE_TURN_PROJECT=1) Node POSTs
+  {threadId} to /__alma_go/turn/project. A lone surrogate, a cut through a
+  surrogate pair, a non-text column and a name that is not UTF-8 stay in
+  Node. Contract TestTurnProject runs in both modes.
+- Next in turn/prepare: references; then finish and compact, the Node tool paths and tool
   approvals.
