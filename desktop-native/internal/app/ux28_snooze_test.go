@@ -94,6 +94,29 @@ func TestUx28Wake(t *testing.T) {
 	if a.sb.sz.waking["a"] {
 		t.Fatal("still waking")
 	}
+	// A list fetched before the unsnooze landed still carries the old
+	// wake time: it must not wake (and toast) again, round after round.
+	a.threads[0].Metadata = json.RawMessage(`{"snoozedUntil":"` + past + `","x":1}`)
+	a.ux28Scan(time.Now())
+	if a.sb.sz.waking["a"] {
+		t.Fatalf("a stale copy woke the thread again: woke %v u %v", a.sb.sz.woke, ux28Until(&a.threads[0]))
+	}
+}
+
+// The unsnooze clears the keys with null: the server merges a metadata
+// patch over what it has, so a key merely left out would stay, and the
+// thread would wake from the same snooze on every refetch.
+func TestUx28UnsnoozeSendsNull(t *testing.T) {
+	sent := ux28ClearPatch(map[string]any{"x": 1})
+	if v, ok := sent["snoozedUntil"]; !ok || v != nil {
+		t.Fatalf("snoozedUntil not cleared with null: %v", sent)
+	}
+	if v, ok := sent["snoozedAt"]; !ok || v != nil {
+		t.Fatalf("snoozedAt not cleared with null: %v", sent)
+	}
+	if sent["x"] != 1 {
+		t.Fatalf("other metadata lost: %v", sent)
+	}
 }
 
 // Right-click → Snooze → In 1 hour takes the row out of the list and

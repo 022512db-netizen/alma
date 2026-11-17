@@ -34,7 +34,11 @@ import (
 type ux28Snooze struct {
 	armed  time.Time       // the wake the timer is set for
 	waking map[string]bool // threads being woken
-	open   bool            // the Snoozed pill's list
+	// woke is the wake time each thread was last woken from. A copy of
+	// the thread that still carries that time (the list fetched before
+	// the unsnooze reached the server) must not wake it, and toast, again.
+	woke map[string]time.Time
+	open bool // the Snoozed pill's list
 	// rowMenu is the thread whose row Snooze button has its times open.
 	rowMenu string
 	rowOpen bool
@@ -153,13 +157,26 @@ func (a *App) ux28Unsnooze(id string, bump bool) {
 	delete(m, "snoozedAt")
 	b, _ := json.Marshal(m)
 	t.Metadata = b
-	patch := map[string]any{"metadata": m, "skipUpdatedAt": true}
+	// The server spreads a metadata patch over what it has, so a key left
+	// out stays: it is cleared with null. Leaving it out kept the old wake
+	// time, and every refetch woke the thread and toasted again, forever.
+	patch := map[string]any{"metadata": ux28ClearPatch(m), "skipUpdatedAt": true}
 	if bump {
 		t.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		delete(patch, "skipUpdatedAt")
 	}
 	a.sbTouch()
 	a.sbUpdateThread(id, patch)
+}
+
+// ux28ClearPatch is metadata m to send with the snooze keys cleared.
+func ux28ClearPatch(m map[string]any) map[string]any {
+	sent := make(map[string]any, len(m)+2)
+	for k, v := range m {
+		sent[k] = v
+	}
+	sent["snoozedUntil"], sent["snoozedAt"] = nil, nil
+	return sent
 }
 
 // ux28Scan runs as the sidebar rebuilds its rows: it wakes the threads
@@ -178,6 +195,8 @@ func (a *App) ux28Scan(now time.Time) {
 		u := ux28Until(t)
 		switch {
 		case u.IsZero():
+		case !sz.woke[t.ID].IsZero() && sz.woke[t.ID].Equal(u):
+			// already woken from this snooze; a stale copy
 		case u.After(now):
 			if next.IsZero() || u.Before(next) {
 				next = u
@@ -233,6 +252,13 @@ func (a *App) ux28Wake(ids []string) {
 		if t == nil || ux28Until(t).IsZero() || ux28Snoozed(t, time.Now()) {
 			continue
 		}
+		if w := sz.woke[id]; !w.IsZero() && w.Equal(ux28Until(t)) {
+			continue // woken from this snooze already
+		}
+		if sz.woke == nil {
+			sz.woke = map[string]time.Time{}
+		}
+		sz.woke[id] = ux28Until(t)
 		a.ux28Unsnooze(id, true)
 		back = append(back, id)
 	}
