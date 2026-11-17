@@ -988,6 +988,10 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			} else {
 				a.pushNav(t.ID)
 				a.current = t.ID
+				// The chat a first send creates is already where the user
+				// looks; the sidebar keeps its scroll instead of jumping to
+				// the new row (after T3Code #37557).
+				a.sb.revealed = t.ID
 				a.setHomeIncognito(false)
 			}
 			ts.entryFence = nowMs()

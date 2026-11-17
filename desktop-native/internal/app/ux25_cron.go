@@ -30,6 +30,9 @@ type cronState struct {
 	runs          map[string][]api.CronRunRecord // by job, once fetched
 	del           g4Dlg
 	delID         string
+	move          g4Dlg  // the Move-to-conversation picker (after T3Code #31379)
+	moveID        string // the job being moved
+	moveQ         string // the picker's search
 }
 
 func (a *App) cronLoad(st *cronState) {
@@ -228,6 +231,11 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 							a.d6OpenThread(tid)
 						}
 					}
+					if j.ExecutionMode == "main" && g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
+						iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
+						st.moveID, st.moveQ = j.ID, ""
+						st.move.open = true
+					}
 					if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
 						tip: T("common.delete", "Delete")}).Clicked() {
 						st.delID = j.ID
@@ -244,6 +252,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 		}
 	})
 
+	a.cronMoveDialog(c, p, st)
 	a.g4Modal(c, p, "cron-delete", &st.del, true, func(panel ui.Element) {
 		g4AlertHeader(c, p, T("settings.cron.deleteTitle", "Delete this scheduled task?"), func() {
 			g4Sm(c, T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay."), p.MutedForeground)
@@ -329,4 +338,89 @@ func cronDur(d time.Duration) string {
 		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
 	}
 	return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+// cronMoveTargets are the conversations a job can move into: the sidebar's
+// threads, archived ones and its current one left out, filtered by q.
+func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
+	q = strings.ToLower(strings.TrimSpace(q))
+	var out []*api.Thread
+	vis := a.visibleThreads()
+	for i := range vis {
+		t := &vis[i]
+		if t.ID == cur || ux38Archived(t) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(sbTitle(t)), q) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// cronMove points a main-mode job at another conversation: its next runs
+// post there (after T3Code #31379).
+func (a *App) cronMove(st *cronState, id, tid string) {
+	st.move.open = false
+	for i := range st.jobs {
+		if st.jobs[i].ID == id {
+			st.jobs[i].Payload.ThreadID = tid // at once; the reload settles it
+		}
+	}
+	client, ctx := a.client, a.ctx
+	go func() {
+		err := client.CronUpdate(ctx, id, map[string]any{"payload": map[string]any{"threadId": tid}})
+		a.update(func() {
+			if err != nil {
+				a.showToast(err.Error())
+			} else {
+				a.showToast(g4T("settings.cron.moved", "Moved"))
+			}
+			a.cronLoad(st)
+		})
+	}()
+}
+
+func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
+	T := g4T
+	st.move.maxH = .7
+	var cur string
+	for _, j := range st.jobs {
+		if j.ID == st.moveID {
+			cur = cronThread(j)
+		}
+	}
+	a.g4Modal(c, p, "cron-move", &st.move, true, func(panel ui.Element) {
+		open := st.move.open
+		g4AlertHeader(c, p, T("settings.cron.move", "Move to another conversation"), nil)
+		in := g4Input(c.Key("cron-move-q"), p, &st.moveQ, T("settings.cron.moveSearch", "Search conversations"))
+		if open && st.move.pres.entering {
+			in.Focus()
+		}
+		targets := a.cronMoveTargets(cur, st.moveQ)
+		if len(targets) == 0 {
+			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(6.5, 0)
+			return
+		}
+		ui.Scroll(c.Key("cron-move-list")).MaxHeight(300).Shrink(1).Children(func() {
+			ui.Column(c).Gap(1.625).Children(func() {
+				for _, t := range targets {
+					title := sbTitle(t)
+					it := ui.ButtonBase(c.Key("cron-mvt-"+t.ID)).Padding(6.5, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+					if it.Hovered() {
+						it.Background(p.Muted)
+					}
+					it.Transition(colorFade(hoverDuration))
+					it.Children(func() {
+						ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
+							TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					})
+					if it.Clicked() && open {
+						a.cronMove(st, st.moveID, t.ID)
+					}
+				}
+			})
+		})
+	})
 }

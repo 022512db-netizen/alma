@@ -68,6 +68,9 @@ func TestE2EUx2(t *testing.T) {
 	a.send("first")
 	p.until(t, "streaming", 30*time.Second, tt, func() bool { return a.current != "" && a.generating[a.current] })
 	id := a.current
+	if a.sb.revealed != id { // the first send keeps the sidebar's scroll (T3Code #37557)
+		t.Fatalf("the first send asked the sidebar to reveal the new chat: revealed %q", a.sb.revealed)
+	}
 	a.cmpEnqueue(id, "and then this", nil)
 	a.navigate("") // away to a new chat while the turn runs
 	p.until(t, "queued sent in the background", 40*time.Second, tt, func() bool {

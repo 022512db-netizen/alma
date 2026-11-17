@@ -31,6 +31,12 @@ type CronJobPayload struct {
 	Timezone       string `json:"timezone,omitempty"`
 }
 
+// CronUpdate is PUT /api/cron/jobs/:id; the server merges a payload
+// patch into the job's payload.
+func (c *Client) CronUpdate(ctx context.Context, id string, patch map[string]any) error {
+	return c.do(ctx, "PUT", "/api/cron/jobs/"+url.PathEscape(id), patch, nil)
+}
+
 // CronJobs is GET /api/cron/jobs.
 func (c *Client) CronJobs(ctx context.Context) ([]CronJob, error) {
 	var r []CronJob

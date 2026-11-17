@@ -160,7 +160,7 @@ func TestE2ELongThread(t *testing.T) {
 	done := false
 	for !done {
 		if time.Now().After(deadline) {
-			t.Logf("tail: %s", ltTail(ts))
+			t.Logf("tail: %s", ltTailText(ts))
 			t.Fatalf("reply not streamed (generating=%v)", a.generating[e.id])
 		}
 		e.idle(16 * time.Millisecond)
@@ -175,7 +175,7 @@ func TestE2ELongThread(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("tail: %s", ltTail(ts))
+	t.Logf("tail: %s", ltTailText(ts))
 	e.idle(1000 * time.Millisecond)
 	failed()
 	shot(t, e.tt, "lt-4-streamed")
@@ -189,7 +189,7 @@ func TestE2ELongThread(t *testing.T) {
 	}
 }
 
-func ltTail(ts *threadState) string {
+func ltTailText(ts *threadState) string {
 	var b strings.Builder
 	ms := ts.data.Messages
 	for i := max(0, len(ms)-5); i < len(ms); i++ {
