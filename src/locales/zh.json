@@ -269,6 +269,8 @@
         "loadTimedOut": "Alma 服务没有及时响应。",
         "loadNoServer": "Alma 服务没有响应，可能正在重启。",
         "loadRetry": "重试",
+        "longMessage": "消息过长，仅显示前 {{shown}}（共 {{total}}）。",
+        "openFullText": "打开全文",
         "reply": {
             "action": "回复",
             "replyingTo": "回复 {{name}}",

@@ -269,6 +269,8 @@
         "loadTimedOut": "Alma's server didn't answer in time.",
         "loadNoServer": "Alma's server isn't answering. It may be restarting.",
         "loadRetry": "Retry",
+        "longMessage": "This message is long; showing the first {{shown}} of {{total}}.",
+        "openFullText": "Open full text",
         "reply": {
             "action": "Reply",
             "replyingTo": "Replying to {{name}}",

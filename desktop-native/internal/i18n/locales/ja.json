@@ -269,6 +269,8 @@
         "loadTimedOut": "Alma のサーバーが時間内に応答しませんでした。",
         "loadNoServer": "Alma のサーバーが応答していません。再起動中の可能性があります。",
         "loadRetry": "再試行",
+        "longMessage": "長いメッセージのため、{{total}} のうち最初の {{shown}} を表示しています。",
+        "openFullText": "全文を開く",
         "reply": {
             "action": "返信",
             "replyingTo": "{{name}} に返信",

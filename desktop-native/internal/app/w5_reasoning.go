@@ -160,7 +160,11 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1), Colors: true,
 				Enter: &ui.Motion{Y: -6.5}, Exit: &ui.Motion{Y: -6.5}})
 		body.Children(func() {
-			markdown.View(c, rp.Text, a.w5ReasonOptions(p))
+			shown, cut := msgCapText(rp.Text) // msg_huge.go
+			markdown.View(c, shown, a.w5ReasonOptions(p))
+			if cut {
+				a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text)
+			}
 			ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
 				a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
 			})

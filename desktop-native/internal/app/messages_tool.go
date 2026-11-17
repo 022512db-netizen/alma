@@ -328,7 +328,8 @@ func (a *App) msgArguments(c *ui.Context, p *theme.Palette, pt *api.Part) {
 func (a *App) msgCodeBox(c *ui.Context, p *theme.Palette, key, code, lang string) {
 	s := a.msgMarkdown(p)
 	ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).BorderStyle(ui.BorderDashed).Background(p.Muted.Alpha(.4)).Children(func() {
-		markdown.View(c, msgFence(code, lang), &s.code)
+		shown, _ := msgCapText(code) // msg_huge.go: Copy still copies it all
+		markdown.View(c, msgFence(shown, lang), &s.code)
 		copied := !a.copiedAt[key].IsZero() && c.Now().Sub(a.copiedAt[key]) < 2*time.Second
 		icon := luCopy
 		if copied {
