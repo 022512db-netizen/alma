@@ -33,6 +33,7 @@ struct ChatView: View {
     private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark?.index : nil }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Last seen top edge of the conversation; a reference so per-frame
     /// bookkeeping does not re-render the view.
     @State private var scrollMemo = ScrollMemo()
@@ -824,13 +825,15 @@ struct ChatView: View {
                     pinToBubble = false
                     follow = false
                     Task { @MainActor in
-                        withAnimation(Motion.settle) { proxy.scrollTo(request.messageId, anchor: .center) }
+                        // Reduce Motion: there at once, no glide past the rows between.
+                        let glide: Animation? = reduceMotion ? nil : Motion.settle
+                        withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: .center) }
                         // Again once the rows passed on the way have measured.
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
-                        if !dragging { withAnimation(Motion.settle) { proxy.scrollTo(request.messageId, anchor: .center) } }
+                        if !dragging { withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: .center) } }
                         flashedRow = request.messageId
-                        try? await Task.sleep(for: .milliseconds(1100))
+                        try? await Task.sleep(for: .milliseconds(1060))
                         if flashedRow == request.messageId { flashedRow = nil }
                     }
                 }
@@ -1270,8 +1273,9 @@ enum ReadMarks {
 }
 
 
-/// The light behind a row a reply's quote jumped to: on at once, then
-/// fading out, so the eye lands on the right message.
+/// The light behind a row a reply's quote (or a cite) jumped to: in fast,
+/// held to be read, out fast, so the eye lands on the right message. A
+/// fade only, so Reduce Motion keeps it.
 private struct ReplyFlash: View {
     let on: Bool
     var body: some View {
@@ -1280,7 +1284,7 @@ private struct ReplyFlash: View {
             .padding(.horizontal, 6)
             .padding(.vertical, -4)
             .opacity(on ? 1 : 0)
-            .animation(on ? nil : .easeOut(duration: 0.6), value: on)
+            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.16 : 0.28), value: on)
             .allowsHitTesting(false)
     }
 }

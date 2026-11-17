@@ -197,6 +197,10 @@ struct ReplyTo: Sendable, Equatable {
     var threadId: String
     var role: MessageRole
     var excerpt: String
+    /// A quoted passage (Quote on a selection): sent beside the reply as
+    /// `metadata.cite`, never inside `replyTo`, so older clients still read
+    /// a plain reply.
+    var cite: Cite?
 
     /// Characters of the original kept (the Mac trims to the same length).
     static let excerptMax = 280
@@ -247,6 +251,8 @@ struct MessageMetadata: Sendable, Equatable {
     var compactedTokens: Int?
     var compactionSummary: String?
     var replyTo: ReplyTo?
+    /// `metadata.cite`: the passage a reply quotes, with a little context.
+    var cite: Cite?
     /// Emoji the user put on this message, in the order first added.
     var reactions: [MessageReaction]
     var raw: JSONValue
@@ -268,6 +274,8 @@ struct MessageMetadata: Sendable, Equatable {
         compactedTokens = j["compactedTokens"]?.int
         compactionSummary = j["compactionSummary"]?.string
         replyTo = ReplyTo(j["replyTo"])
+        cite = Cite(j["cite"])
+        if let c = cite, replyTo?.messageId == c.messageId { replyTo?.cite = c }
         reactions = MessageReaction.list(j["reactions"])
     }
 
@@ -308,6 +316,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         parts = ps
         var meta: [String: JSONValue] = [:]
         if let replyTo { meta["replyTo"] = replyTo.json }
+        if let cite = replyTo?.cite { meta["cite"] = cite.json }
         if let voice { meta["voice"] = voice.json }
         metadata = MessageMetadata(.object(meta))
         createdAt = Date()

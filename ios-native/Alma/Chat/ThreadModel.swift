@@ -696,6 +696,15 @@ final class ThreadModel {
         replying = reply
     }
 
+    /// Quote a passage the reader selected in `m`, whose text as shown
+    /// is `shown`: a reply to `m` with that passage as its excerpt, plus a
+    /// cite carrying the passage and a little of its context.
+    func beginQuote(_ m: ChatMessage, text: String, shown: String) {
+        guard editing == nil, var reply = ReplyTo(replyingTo: m, text: text) else { return }
+        reply.cite = Cite(quoting: text, in: shown, messageId: m.id, threadId: m.threadId)
+        replying = reply
+    }
+
     func cancelReply() { replying = nil }
 
     // MARK: Deleting

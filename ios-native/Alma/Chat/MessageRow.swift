@@ -204,10 +204,11 @@ private struct UserRow: View {
 
     var body: some View {
         let parsed = MessageText.parse(message.plainText)
+        let cite = message.metadata.voice == nil && parsed.imageEdit == nil ? message.metadata.userCite : nil
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
-                if let reply = message.metadata.replyTo {
+                if cite == nil, let reply = message.metadata.replyTo {
                     ReplyQuote(reply: reply)
                 }
                 ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
@@ -243,10 +244,11 @@ private struct UserRow: View {
                     .padding(.trailing, 14)
                     .padding(.vertical, 8)
                     .personalGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), .light, shadow: false)
-                } else if !parsed.plain.isEmpty, parsed.imageEdit == nil {
+                } else if !parsed.plain.isEmpty || cite != nil, parsed.imageEdit == nil {
                     MentionText(segments: parsed.segments)
                         .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
+                        .citeInset(cite, hasText: !parsed.plain.isEmpty)
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
@@ -285,7 +287,7 @@ private struct UserRow: View {
             MessagePreview(text: parsed.plain, user: true)
         }
         .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: String) -> Void in thread?.beginReply(message, text: s) } : nil)
+            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: String) -> Void in thread?.beginQuote(message, text: s, shown: SelectableText.styled(parsed.plain).string) } : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -675,7 +677,7 @@ private struct AssistantRow: View {
             MessagePreview(text: message.plainText, user: false)
         }
         .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: String) -> Void in thread?.beginReply(message, text: s) } : nil)
+            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: String) -> Void in thread?.beginQuote(message, text: s, shown: SelectableText.styled(message.plainText).string) } : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -1147,7 +1149,7 @@ struct SelectTextSheet: View {
     }
 }
 
-private struct SelectableText: UIViewRepresentable {
+struct SelectableText: UIViewRepresentable {
     let text: String
     @Binding var selection: String
     var onQuote: ((String) -> Void)?

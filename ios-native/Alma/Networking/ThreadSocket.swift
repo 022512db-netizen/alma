@@ -196,6 +196,7 @@ actor ThreadSocket {
         var meta: [String: JSONValue] = ["sentAtTimeZone": .string(TimeZone.current.identifier)]
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }
         if let reply = r.replyTo { meta["replyTo"] = reply.json }
+        if let cite = r.replyTo?.cite { meta["cite"] = cite.json }
         if let voice = r.voice { meta["voice"] = voice.json }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false

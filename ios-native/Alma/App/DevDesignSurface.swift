@@ -4,7 +4,8 @@ import SwiftUI
 /// The chat page with no pairing (ALMA_DEV_SCREEN=design): a fixed
 /// conversation that is mid-turn, to look over the turn's capsules and
 /// the queue. ALMA_DEV_QUEUED="a|b": messages already waiting;
-/// ALMA_DEV_DESIGN_IDLE=1: the reply has ended.
+/// ALMA_DEV_DESIGN_IDLE=1: the reply has ended. ALMA_DEV_DESIGN_CITE=1:
+/// idle, and the last turn quotes a passage of an earlier answer (a cite).
 struct DevDesignSurface: View {
     @AppEnvironment private var app
     @State private var model: ThreadModel?
@@ -18,8 +19,11 @@ struct DevDesignSurface: View {
         .onAppear {
             guard model == nil else { return }
             let m = ThreadModel(threadId: "design", app: app)
-            let generating = ProcessInfo.processInfo.environment["ALMA_DEV_DESIGN_IDLE"] == nil
-            m.devSeed(thread: ChatThread(Self.thread)!, messages: Self.messages(generating: generating).compactMap(ChatMessage.init), generating: generating)
+            let env = ProcessInfo.processInfo.environment
+            let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
+            let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite
+            let rows = Self.messages(generating: generating) + (cite ? Self.citeTurn : [])
+            m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])
             }
@@ -33,6 +37,21 @@ struct DevDesignSurface: View {
 
     private static func iso(_ secondsAgo: Double) -> JSONValue {
         .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo)))
+    }
+
+    /// A turn that quotes "iOS deployment target to 17.0" out of a0.
+    private static var citeTurn: [JSONValue] {
+        let passage = "iOS deployment target to 17.0"
+        let a0 = "Three commits touched it. The one that matters raised the iOS deployment target to 17.0 and moved archiving to the macOS 15 runner. The other two only renamed jobs."
+        let cite = Cite(quoting: passage, in: a0, messageId: "a0", threadId: "design")!
+        let reply = ReplyTo(messageId: "a0", threadId: "design", role: .assistant, excerpt: passage)
+        return [
+            ["id": "u2", "threadId": "design", "createdAt": iso(40), "metadata": ["replyTo": reply.json, "cite": cite.json],
+             "message": ["role": "user", "parts": [["type": "text", "text": "Is that why the archive fails?"]]]],
+            ["id": "a2", "threadId": "design", "createdAt": iso(30), "message": ["role": "assistant", "parts": [
+                ["type": "text", "text": "Yes. The vendored SQLite framework had no slice for 17.0, so the linker skipped it."],
+            ]]],
+        ]
     }
 
     private static func messages(generating: Bool) -> [JSONValue] {

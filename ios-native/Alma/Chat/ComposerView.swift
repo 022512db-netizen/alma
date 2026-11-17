@@ -1208,7 +1208,11 @@ private struct ReplyStrip: View {
             Image(systemName: "arrowshape.turn.up.left").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(reply.role == .user ? "Replying to yourself" : "Replying to Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let cite = reply.cite {
+                    CiteText(cite: cite, lineLimit: 2)
+                } else {
+                    Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             Button(action: cancel) {
