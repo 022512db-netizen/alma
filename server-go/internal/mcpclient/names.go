@@ -59,6 +59,9 @@ func EncodeURIComponent(s string) string {
 	return b.String()
 }
 
+// ToolDescription is resolveMCPToolMetadata(...).description.
+func ToolDescription(tool *jsonx.Object, server string) string { return toolDescription(tool, server) }
+
 // toolDescription is resolveMCPToolMetadata(...).description.
 func toolDescription(tool *jsonx.Object, server string) string {
 	desc, _ := tool.Val("description").(string)

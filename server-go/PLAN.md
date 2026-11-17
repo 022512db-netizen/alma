@@ -10291,5 +10291,10 @@ handed back to /turn/tool.
   (id, name, path, enabled; the offered names; the project's skill
   allow-list) and Go reads SKILL.md when the tool runs. Not for a remote
   workspace (its project skills are on the host).
-- Next: ToolSearch, SlashCommand, AskUserQuestion, TaskOutput, then
-  turn/prepare, finish and compact.
+- ToolSearch (native_toolsearch.go): only while the Go server owns MCP.
+  Go lists the MCP tools from its own view; Node sends the built-in names
+  and the plugin tools at prepare. The tool model answers through
+  toolgen.Text (Runner.ToolText); a plugin provider (ErrNode) or an
+  unresolvable tool model goes to Node. Go keeps its own 30-minute cache.
+- Next: SlashCommand, AskUserQuestion, TaskOutput, then turn/prepare,
+  finish and compact.

@@ -257,6 +257,15 @@ func New(cfg Config) *Server {
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
 		tr.ToolCookies = cookieJar.HeaderFor
+		// The native ToolSearch asks the tool model through toolgen.
+		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
+			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{})
+			if errors.Is(err, toolgen.ErrNode) {
+				return "", false, turns.ErrToolTextNode
+			}
+			return text, ok, err
+		}
 		// llmRequestHints: network.llmTimeout, no retry, the request log.
 		th := s.Threads
 		// B10: network.proxy type "system" uses the proxy Node's dispatcher

@@ -112,6 +112,26 @@ type TurnNativeTools struct {
 	// for this turn's (local, or absent) workspace, without their content,
 	// which Go reads from each SKILL.md.
 	Skills *TurnNativeSkills `json:"skills,omitempty"`
+	// ToolSearch is set when Go may run ToolSearch: the Go server owns the
+	// MCP connections, and Node lists what only it knows.
+	ToolSearch *TurnNativeToolSearch `json:"toolSearch,omitempty"`
+}
+
+// TurnNativeToolSearch is toolSearch.ts's catalog apart from MCP:
+// Object.keys(builtInTools) without ToolSearch, and getPluginToolsInfo()
+// with each tool's callable name (pluginToolIdToApiName).
+type TurnNativeToolSearch struct {
+	Builtin []string                   `json:"builtin"`
+	Plugin  []TurnNativePluginToolInfo `json:"plugin"`
+}
+
+// TurnNativePluginToolInfo is one plugin tool.
+type TurnNativePluginToolInfo struct {
+	ID          string `json:"id"`
+	APIName     string `json:"apiName"`
+	Name        string `json:"name"`
+	PluginID    string `json:"pluginId"`
+	Description string `json:"description"`
 }
 
 // TurnNativeSkills is skillsManager's cache at prepare: every loaded skill,

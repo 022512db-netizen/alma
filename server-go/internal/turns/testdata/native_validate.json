@@ -88,6 +88,11 @@
     ],
     "Skill": [
       "skill"
+    ],
+    "ToolSearch": [
+      "query",
+      "type",
+      "limit"
     ]
   },
   "cases": [
@@ -1055,6 +1060,70 @@
       "tool": "Skill",
       "input": {
         "skill": 3
+      },
+      "output": null
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "files"
+      },
+      "output": {
+        "query": "files",
+        "type": "all",
+        "limit": 20
+      }
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "x",
+        "type": "mcp",
+        "limit": 50,
+        "z": 1
+      },
+      "output": {
+        "query": "x",
+        "type": "mcp",
+        "limit": 50
+      }
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "x",
+        "limit": 51
+      },
+      "output": null
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "x",
+        "limit": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "x",
+        "limit": 1.5
+      },
+      "output": null
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": "x",
+        "type": "web"
+      },
+      "output": null
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {
+        "query": ""
       },
       "output": null
     }

@@ -125,7 +125,7 @@ import { focusedWindowShowsThread } from './notificationVisibility';
 import { indexMessageTimeClues, readTimeClues } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
-import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
+import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools } from './tools/toolHooks'; // go-bridge(turns) B7: the last three
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { findCutOffToolInput } from './cut-off-tool-input';
@@ -3188,6 +3188,22 @@ function goNativeSkillsConfig(threadId: string): { skills?: Record<string, unkno
             list: skillsManager.getAllSkills().map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
             available: skillsManager.getEnabledSkills().map(s => s.name),
             ...(allow?.length ? { boundary: { workspaceName: boundary!.workspaceName, skills: allow } } : {}),
+        },
+    };
+}
+
+/**
+ * go-bridge(turns): native_toolsearch.go — the part of ToolSearch's catalog
+ * only Node knows: the built-in tool names and the plugin tools. Go lists the
+ * MCP tools from its own connections, so this is sent only while the Go
+ * server owns them.
+ */
+function goNativeToolSearchConfig(): { toolSearch?: Record<string, unknown> } {
+    if (!mcpClientManager.usesGoServer()) return {};
+    return {
+        toolSearch: {
+            builtin: Object.keys(builtInTools).filter(name => name !== 'ToolSearch'),
+            plugin: getPluginToolsInfo().map(t => ({ id: t.id, apiName: pluginToolIdToApiName(t.id), name: t.name, pluginId: t.pluginId, description: t.description })),
         },
     };
 }
@@ -16710,7 +16726,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // The host lookup can find a remote host for a path with no explicit workspaceHostId.
                     !runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId);
                 // Skill needs no root either, but a remote workspace's project skills are on its host.
-                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...(root ? {} : goNativeSkillsConfig(turn.threadId)) };
+                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...(root ? {} : goNativeSkillsConfig(turn.threadId)), ...goNativeToolSearchConfig() };
                 return {
                     root,
                     ...toolTimeoutSettings(),
@@ -16718,6 +16734,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...goNativeBashConfig(turn.threadId),
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId),
+                    ...goNativeToolSearchConfig(),
                 };
             },
             nativeToolAllowed: (kind, cfg) =>
@@ -16727,6 +16744,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                       ? cfg.web !== undefined
                       : kind === 'Skill'
                         ? cfg.skills !== undefined
+                      : kind === 'ToolSearch'
+                        ? cfg.toolSearch !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'

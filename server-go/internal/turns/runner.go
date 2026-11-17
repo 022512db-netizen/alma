@@ -95,6 +95,11 @@ type Runner struct {
 	// WebSearch (protocol, lower-case hostname, pathname); an error leaves
 	// the call to Node. nil: no cookies are sent.
 	ToolCookies func(protocol, host, pathname string) (string, error)
+	// ToolText is generateText on the tool model's provider
+	// (getAIModelByProviderId, default usage) for the native ToolSearch: ok
+	// is false for Node's null model, and ErrToolTextNode means nothing was
+	// sent and the call is Node's. nil: ToolSearch stays in Node.
+	ToolText func(ctx context.Context, providerID, modelID, instructions, prompt string) (text string, ok bool, err error)
 
 	mu    sync.Mutex
 	turns map[string]*turn

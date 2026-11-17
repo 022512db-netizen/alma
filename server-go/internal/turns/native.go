@@ -36,7 +36,7 @@ import (
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
-	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill":
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch":
 		return false
 	}
 	return true
@@ -55,7 +55,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return nil, false, nil
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
-	if webKind && nt.Web == nil || kind == "Skill" && nt.Skills == nil || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
+	if webKind && nt.Web == nil || kind == "Skill" && nt.Skills == nil ||
+		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
@@ -123,6 +124,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "Skill":
 		sk := nt.Skills
 		run = func(c context.Context) (any, error) { return skillRun(sk, in) }
+	case "ToolSearch":
+		run = func(c context.Context) (any, error) { return t.nativeToolSearch(c, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

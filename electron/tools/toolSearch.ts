@@ -8,6 +8,7 @@ import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
 import crypto from 'node:crypto';
 import { getPluginToolsInfo, pluginToolIdToApiName } from './pluginTools';
+import { tagNativeTool } from './nativeTool';
 
 const TOOLSEARCH_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -355,3 +356,6 @@ This tool uses AI to understand your query and find matching tools semantically.
         }
     },
 });
+
+// go-bridge(turns): native_toolsearch.go runs this in a Go turn.
+tagNativeTool(toolSearchTool, 'ToolSearch');

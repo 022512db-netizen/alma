@@ -57,7 +57,7 @@ func nvDef(f nvField, d any) nvField {
 
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
 // glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
-// attemptCompletion.ts, generativeUI.ts and skill.ts's input schemas, keys in their
+// attemptCompletion.ts, generativeUI.ts, skill.ts and toolSearch.ts's input schemas, keys in their
 // order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
@@ -123,6 +123,11 @@ var nativeSchemas = map[string][]nvField{
 		nvOpt(nvField{name: "blocked_domains", kind: nvStrArray}),
 		nvDef(nvField{name: "max_results", kind: nvInt, positive: true, max: 10}, float64(5)),
 		nvDef(nvField{name: "include_markdown", kind: nvPlainBool}, false),
+	},
+	"ToolSearch": {
+		{name: "query", kind: nvString, minLen: 1},
+		nvDef(nvField{name: "type", kind: nvString, enum: []string{"builtin", "mcp", "plugin", "all"}}, "all"),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
 	"Skill": {
 		{name: "skill", kind: nvString, minLen: 1},

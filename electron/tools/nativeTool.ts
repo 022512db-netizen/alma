@@ -25,6 +25,7 @@ export function tagNativeTool<T extends object>(
         | 'pieChart'
         | 'barChart'
         | 'Skill'
+        | 'ToolSearch'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;
