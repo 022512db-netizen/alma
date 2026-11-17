@@ -16,6 +16,8 @@ const (
 	specColor
 	specCurrent
 	specURL
+	specContextFill   // the fill of the shape a marker marks
+	specContextStroke // its stroke
 )
 
 // paintSpec is a fill or stroke as written: none, a color, currentColor,
@@ -46,22 +48,34 @@ type style struct {
 	colorSet    bool
 	visible     bool
 	strokeFirst bool
+	// Text.
+	fontSize      float64
+	fontFamily    []string
+	fontWeight    float64
+	italic        bool
+	anchor        uint8
+	baseline      uint8 // dominant-baseline
+	letterSpacing float64
+	// Markers, the ids of the elements marker-start, marker-mid and
+	// marker-end refer to.
+	markers [3]string
 
 	// Not inherited.
-	opacity     float64
-	display     bool
-	clipPath    string
-	mask        string
-	maskAlpha   bool
-	stopColor   paintSpec
-	stopOpacity float64
+	alignBaseline uint8 // alignment-baseline, or baselineAuto
+	opacity       float64
+	display       bool
+	clipPath      string
+	mask          string
+	maskAlpha     bool
+	stopColor     paintSpec
+	stopOpacity   float64
 }
 
 func initialStyle() style {
 	return style{
 		fill:        paintSpec{kind: specColor, color: black},
 		fillOpacity: 1, strokeOpacity: 1, strokeWidth: 1, miterLimit: 4,
-		visible: true, opacity: 1, display: true,
+		visible: true, opacity: 1, display: true, fontSize: 16, fontWeight: 400,
 		stopColor: paintSpec{kind: specColor, color: black}, stopOpacity: 1,
 	}
 }
@@ -75,7 +89,28 @@ var properties = map[string]bool{
 	"opacity": true, "color": true, "display": true, "visibility": true, "paint-order": true,
 	"clip-path": true, "clip-rule": true, "mask": true, "mask-type": true,
 	"stop-color": true, "stop-opacity": true,
+	"font": true, "font-size": true, "font-family": true, "font-weight": true, "font-style": true,
+	"text-anchor": true, "dominant-baseline": true, "alignment-baseline": true, "letter-spacing": true,
+	"marker": true, "marker-start": true, "marker-mid": true, "marker-end": true,
 }
+
+// Text anchors.
+const (
+	anchorStart uint8 = iota
+	anchorMiddle
+	anchorEnd
+)
+
+// Baselines.
+const (
+	baselineAuto uint8 = iota // alphabetic
+	baselineMiddle
+	baselineCentral
+	baselineHanging
+	baselineTextTop
+	baselineTextBottom
+	baselineIdeographic
+)
 
 // computeStyle computes the style of e, a child of an element of style
 // parent, with lengths in percent of the viewport vw×vh.
@@ -83,6 +118,7 @@ func computeStyle(e *elem, parent *style, vw, vh float64) style {
 	s := *parent
 	s.opacity, s.display, s.clipPath, s.mask, s.maskAlpha = 1, true, "", "", false
 	s.stopColor, s.stopOpacity = paintSpec{kind: specColor, color: black}, 1
+	s.alignBaseline = baselineAuto
 	diag := math.Sqrt((vw*vw + vh*vh) / 2)
 	for _, d := range e.props {
 		v := d.value
@@ -174,9 +210,183 @@ func computeStyle(e *elem, parent *style, vw, vh float64) style {
 			} else if c, ok := parseColor(v); ok {
 				s.stopColor = paintSpec{kind: specColor, color: c}
 			}
+		case "font":
+			s.parseFont(v, parent.fontSize)
+		case "font-size":
+			if f, ok := parseFontSize(v, parent.fontSize); ok {
+				s.fontSize = f
+			}
+		case "font-family":
+			if f := parseFamilies(v); len(f) > 0 {
+				s.fontFamily = f
+			}
+		case "font-weight":
+			if w, ok := parseWeight(v, parent.fontWeight); ok {
+				s.fontWeight = w
+			}
+		case "font-style":
+			if v == "normal" || v == "italic" || strings.HasPrefix(v, "oblique") {
+				s.italic = v != "normal"
+			}
+		case "text-anchor":
+			switch v {
+			case "start":
+				s.anchor = anchorStart
+			case "middle":
+				s.anchor = anchorMiddle
+			case "end":
+				s.anchor = anchorEnd
+			}
+		case "dominant-baseline":
+			if b, ok := parseBaseline(v); ok {
+				s.baseline = b
+			}
+		case "alignment-baseline":
+			if b, ok := parseBaseline(v); ok {
+				s.alignBaseline = b
+			}
+		case "letter-spacing":
+			if v == "normal" {
+				s.letterSpacing = 0
+			} else if l, ok := parseLength(v, s.fontSize); ok {
+				if strings.HasSuffix(v, "em") {
+					l = l / 16 * s.fontSize
+				}
+				s.letterSpacing = l
+			}
+		case "marker":
+			id := urlID(v)
+			s.markers = [3]string{id, id, id}
+		case "marker-start":
+			s.markers[0] = urlID(v)
+		case "marker-mid":
+			s.markers[1] = urlID(v)
+		case "marker-end":
+			s.markers[2] = urlID(v)
 		}
 	}
 	return s
+}
+
+// parseFont parses the font shorthand: a style, a weight, a size (with a
+// line height, which is ignored) and the families.
+func (s *style) parseFont(v string, parentSize float64) {
+	f := strings.Fields(v)
+	for i, t := range f {
+		lt := strings.ToLower(t)
+		switch {
+		case lt == "italic" || lt == "oblique":
+			s.italic = true
+			continue
+		case lt == "normal" || lt == "small-caps" || strings.HasSuffix(lt, "condensed") || strings.HasSuffix(lt, "expanded"):
+			continue
+		}
+		if w, ok := parseWeight(lt, s.fontWeight); ok {
+			s.fontWeight = w
+			continue
+		}
+		size, _, _ := strings.Cut(t, "/")
+		if fs, ok := parseFontSize(size, parentSize); ok {
+			s.fontSize = fs
+			if fam := parseFamilies(strings.Join(f[i+1:], " ")); len(fam) > 0 {
+				s.fontFamily = fam
+			}
+		}
+		return
+	}
+}
+
+// parseFontSize parses a font size, relative to that of the parent.
+func parseFontSize(v string, parent float64) (float64, bool) {
+	switch strings.ToLower(v) {
+	case "xx-small":
+		return 9, true
+	case "x-small":
+		return 10, true
+	case "small":
+		return 13, true
+	case "medium":
+		return 16, true
+	case "large":
+		return 18, true
+	case "x-large":
+		return 24, true
+	case "xx-large":
+		return 32, true
+	case "smaller":
+		return parent / 1.2, true
+	case "larger":
+		return parent * 1.2, true
+	}
+	l, ok := parseLength(v, parent)
+	if !ok || l < 0 {
+		return 0, false
+	}
+	lv := strings.ToLower(v)
+	switch {
+	case strings.HasSuffix(lv, "rem"):
+	case strings.HasSuffix(lv, "em"):
+		l = l / 16 * parent
+	case strings.HasSuffix(lv, "ex"):
+		l = l / 8 * parent / 2
+	}
+	return l, true
+}
+
+// parseFamilies parses a list of font families.
+func parseFamilies(v string) []string {
+	var out []string
+	for _, f := range strings.Split(v, ",") {
+		if f = strings.Trim(strings.TrimSpace(f), `"'`); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// parseWeight parses a font weight, bolder and lighter relative to that
+// of the parent.
+func parseWeight(v string, parent float64) (float64, bool) {
+	switch v {
+	case "normal":
+		return 400, true
+	case "bold":
+		return 700, true
+	case "bolder":
+		if parent < 600 {
+			return 700, true
+		}
+		return 900, true
+	case "lighter":
+		if parent > 500 {
+			return 400, true
+		}
+		return 100, true
+	}
+	if n, ok := parseNumber(v); ok && n >= 1 && n <= 1000 {
+		return n, true
+	}
+	return 0, false
+}
+
+func parseBaseline(v string) (uint8, bool) {
+	switch v {
+	case "auto", "alphabetic", "baseline", "use-script", "no-change", "reset-size":
+		return baselineAuto, true
+	case "middle":
+		return baselineMiddle, true
+	case "central", "mathematical":
+		return baselineCentral, true
+	case "hanging":
+		return baselineHanging, true
+	case "text-top", "text-before-edge", "before-edge", "top":
+		return baselineTextTop, true
+	case "text-bottom", "text-after-edge", "after-edge", "bottom":
+		return baselineTextBottom, true
+	case "ideographic":
+		return baselineIdeographic, true
+	}
+	return 0, false
 }
 
 // inherit takes a property from the parent's style, undoing what an
@@ -227,6 +437,32 @@ func (s *style) inherit(name string, p *style) {
 		s.stopColor = p.stopColor
 	case "stop-opacity":
 		s.stopOpacity = p.stopOpacity
+	case "font":
+		s.fontSize, s.fontFamily, s.fontWeight, s.italic = p.fontSize, p.fontFamily, p.fontWeight, p.italic
+	case "font-size":
+		s.fontSize = p.fontSize
+	case "font-family":
+		s.fontFamily = p.fontFamily
+	case "font-weight":
+		s.fontWeight = p.fontWeight
+	case "font-style":
+		s.italic = p.italic
+	case "text-anchor":
+		s.anchor = p.anchor
+	case "dominant-baseline":
+		s.baseline = p.baseline
+	case "alignment-baseline":
+		s.alignBaseline = p.alignBaseline
+	case "letter-spacing":
+		s.letterSpacing = p.letterSpacing
+	case "marker":
+		s.markers = p.markers
+	case "marker-start":
+		s.markers[0] = p.markers[0]
+	case "marker-mid":
+		s.markers[1] = p.markers[1]
+	case "marker-end":
+		s.markers[2] = p.markers[2]
 	}
 }
 
@@ -267,6 +503,10 @@ func parsePaint(v string) (paintSpec, bool) {
 		return paintSpec{kind: specNone}, true
 	case strings.EqualFold(v, "currentColor"):
 		return paintSpec{kind: specCurrent}, true
+	case v == "context-fill":
+		return paintSpec{kind: specContextFill}, true
+	case v == "context-stroke":
+		return paintSpec{kind: specContextStroke}, true
 	case strings.HasPrefix(v, "url("):
 		id := urlID(v)
 		if id == "" {

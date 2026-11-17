@@ -25,9 +25,9 @@ import (
 //
 // MyGo draws the paths and basic shapes of SVG, with groups, use and
 // symbol elements, transforms, colors, gradients, strokes and their
-// dashes, opacity, clip paths, masks and style sheets of simple
-// selectors. It leaves out text, embedded images, patterns, markers and
-// filters: convert text to paths before.
+// dashes, markers, text in the system's fonts, opacity, clip paths, masks
+// and style sheets. It leaves out embedded images, patterns, text on a
+// path and filters.
 type SVG struct {
 	doc  *svg.Doc
 	id   uint64
@@ -35,6 +35,11 @@ type SVG struct {
 }
 
 var lastSVG atomic.Uint64
+
+// PrepareSVGText finds the system's fonts that SVG text is drawn in,
+// which parsing the first document with text otherwise does: call it in
+// a goroutine at start, for that document not to wait.
+func PrepareSVGText() { svg.PrepareFonts() }
 
 // ParseSVG parses an SVG document.
 func ParseSVG(data []byte) (*SVG, error) {

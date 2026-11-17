@@ -23,7 +23,7 @@ import (
 var (
 	apSvgScriptRe = regexp.MustCompile(`(?is)<script\b[^<]*(?:(?:[^<]+|<)*?)</script>`)
 	apSvgOnRe     = regexp.MustCompile(`(?i)\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
-	apSvgWebRe    = regexp.MustCompile(`(?i)<(text|tspan|textPath|image|foreignObject|pattern|filter|marker|feGaussianBlur|animate\w*)\b`)
+	apSvgWebRe    = regexp.MustCompile(`(?i)<(textPath|image|foreignObject|pattern|filter|fe\w+|animate\w*)\b`)
 )
 
 // apSvgCache is a parsed SVG artifact.

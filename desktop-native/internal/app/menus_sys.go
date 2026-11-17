@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // The window- and app-level behaviour electron/main.ts gives the main
@@ -71,6 +72,9 @@ func (a *App) SetupSystem() {
 	})
 	go a.menusTrayTicker()
 	hbWarm() // hb_probe_darwin.go: compile the Swift probe ahead of Quick Chat
+	// SVG text is drawn in the system's fonts: find them now, not when the
+	// first chat with an SVG diagram opens.
+	go ui.PrepareSVGText()
 }
 
 // menusShowWindow is the tray's Show Alma and activate: restore, show,

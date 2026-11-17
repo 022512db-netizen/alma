@@ -112,6 +112,12 @@ type compiler struct {
 	base   style
 	// current is set once a paint is currentColor.
 	current bool
+	// context is the shape whose markers are being compiled, which
+	// context-fill and context-stroke paint with.
+	context *shape
+	// marking holds the markers being compiled, which may not mark their
+	// own shapes.
+	marking []*elem
 }
 
 func newCompiler(root *elem) *compiler {
@@ -244,7 +250,7 @@ func (c *compiler) finish(n *node, st *style) {
 // elem compiles a graphics element, or returns nil for others.
 func (c *compiler) elem(e *elem, parent *style) *node {
 	switch e.name {
-	case "g", "a", "switch", "svg", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
+	case "g", "a", "switch", "svg", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text":
 	default:
 		return nil
 	}
@@ -283,6 +289,8 @@ func (c *compiler) elem(e *elem, parent *style) *node {
 		if !c.use(n, e, &st) {
 			return nil
 		}
+	case "text":
+		c.text(n, e, &st)
 	default:
 		if !st.visible {
 			return nil
@@ -296,6 +304,9 @@ func (c *compiler) elem(e *elem, parent *style) *node {
 			fillOpacity: st.fillOpacity, strokeOpacity: st.strokeOpacity, evenOdd: st.fillEvenOdd,
 			width: st.strokeWidth, miter: st.miterLimit, cap: st.cap, join: st.join,
 			dashes: st.dashes, dashOffset: st.dashOffset, strokeFirst: st.strokeFirst,
+		}
+		if st.markers != [3]string{} && (e.name == "path" || e.name == "line" || e.name == "polyline" || e.name == "polygon") {
+			c.mark(n, &st)
 		}
 	}
 	if n.shape == nil && len(n.kids) == 0 {
@@ -456,6 +467,14 @@ func (c *compiler) paint(ps paintSpec, st *style) paint {
 		}
 		c.current = true
 		return paint{kind: paintCurrent}
+	case specContextFill, specContextStroke:
+		if c.context == nil {
+			return paint{}
+		}
+		if ps.kind == specContextFill {
+			return c.context.fill
+		}
+		return c.context.stroke
 	case specURL:
 		if el := c.ids[ps.id]; el != nil && (el.name == "linearGradient" || el.name == "radialGradient") {
 			g := c.gradient(el)

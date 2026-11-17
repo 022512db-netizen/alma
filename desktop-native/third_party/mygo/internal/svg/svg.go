@@ -4,9 +4,10 @@
 // It draws paths and the basic shapes, groups, nested svg elements, use
 // and symbol elements, transforms, fills and strokes (with joins, caps
 // and dashes) of colors, currentColor and linear and radial gradients,
-// opacity, clip paths and masks, and style sheets of simple selectors
-// (type, class and id). Text, embedded images, patterns, markers and
-// filters are not drawn.
+// markers, text (with tspans, anchors and baselines, as the outlines of
+// the system's fonts), opacity, clip paths and masks, and style sheets
+// of type, class, id and descendant selectors. Embedded images,
+// patterns, text on a path and filters are not drawn.
 package svg
 
 import (

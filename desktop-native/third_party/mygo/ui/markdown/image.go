@@ -108,3 +108,51 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 		}
 	})
 }
+
+// inlineSVG shows an HTML block that is an svg element, as browsers do,
+// once parsed, or reports false for other blocks and for one that is not
+// yet whole or is in error.
+func (st *viewState) inlineSVG(c *ui.Context, html string) (ui.Element, bool) {
+	src := strings.TrimSpace(html)
+	if len(src) < 11 || !strings.EqualFold(src[:4], "<svg") || !strings.HasSuffix(src, "</svg>") {
+		return ui.Element{}, false
+	}
+	if r := src[4]; r != ' ' && r != '>' && r != '\n' && r != '\t' && r != '\r' {
+		return ui.Element{}, false
+	}
+	// Parsing lays out its text, which may first look for the system's
+	// fonts: off the UI thread, as an image loads. The key is no URL.
+	v, loaded := st.o.images.LoadOrStore("\x00svg\x00"+src, &imageEntry{})
+	e := v.(*imageEntry)
+	if !loaded {
+		services := c.Services()
+		go func() {
+			svg, err := ui.ParseSVG([]byte(src))
+			e.mu.Lock()
+			if err == nil {
+				e.src = svg
+			}
+			e.err, e.done = err, true
+			e.mu.Unlock()
+			services.Invalidate()
+		}()
+	}
+	e.mu.Lock()
+	svg, _ := e.src.(*ui.SVG)
+	done := e.done
+	e.mu.Unlock()
+	th := &st.th
+	if svg == nil {
+		if !done {
+			// A placeholder as tall as a line, so that the block does not
+			// flash as code.
+			return ui.Box(c).Height(th.em(1.5)), true
+		}
+		return ui.Element{}, false
+	}
+	img := ui.Image(c, svg).MaxWidthPercent(100).AlignSelf(ui.Start)
+	if w, h := svg.Size(); w > 0 && h > 0 {
+		img.AspectRatio(w / h)
+	}
+	return img, true
+}

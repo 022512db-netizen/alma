@@ -22,7 +22,7 @@ type elem struct {
 	attrs  map[string]string
 	kids   []*elem
 	parent *elem
-	text   string // of a style element
+	text   string // of a style element, or of a run of character data
 	// props are the declarations of its properties, in the order they
 	// apply: attributes, style sheets, then the style attribute.
 	props []decl
@@ -35,6 +35,7 @@ func parseXML(data []byte) (*elem, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = false
 	d.CharsetReader = charsetReader
+	d.Entity = xml.HTMLEntity
 	var root *elem
 	var stack []*elem
 	count, skip := 0, 0
@@ -86,12 +87,43 @@ func parseXML(data []byte) (*elem, error) {
 				return finishDOM(root)
 			}
 		case xml.CharData:
-			if n := len(stack); skip == 0 && n > 0 && stack[n-1].name == "style" {
-				stack[n-1].text += string(t)
+			n := len(stack)
+			if skip > 0 || n == 0 {
+				continue
+			}
+			switch p := stack[n-1]; p.name {
+			case "style":
+				p.text += string(t)
+			case "text", "tspan", "textPath", "a":
+				// The characters of text, as runs among its children.
+				if p.name == "a" && !inText(p) {
+					continue
+				}
+				if k := len(p.kids); k > 0 && p.kids[k-1].name == textRun {
+					p.kids[k-1].text += string(t)
+					continue
+				}
+				if count++; count > maxElems {
+					return nil, errors.New("svg: too many elements")
+				}
+				p.kids = append(p.kids, &elem{name: textRun, attrs: map[string]string{}, parent: p, text: string(t)})
 			}
 		}
 	}
 	return finishDOM(root)
+}
+
+// textRun names the runs of characters of text elements.
+const textRun = "#text"
+
+// inText reports whether e is within a text element.
+func inText(e *elem) bool {
+	for ; e != nil; e = e.parent {
+		if e.name == "text" {
+			return true
+		}
+	}
+	return false
 }
 
 func finishDOM(root *elem) (*elem, error) {
@@ -201,16 +233,36 @@ type rule struct {
 }
 
 // selector is a compound selector: a type, an id and classes, any of
-// which may be missing. Style sheets with combinators, pseudo-classes or
-// attribute selectors are not matched.
+// which may be missing, with the compound selectors of its ancestors when
+// it has descendant (or child, taken as descendant) combinators. Style
+// sheets with pseudo-classes or attribute selectors are not matched.
 type selector struct {
 	tag     string
 	id      string
 	classes []string
 	spec    int // specificity
+	// anc are the compounds its ancestors match, the nearest last.
+	anc []selector
 }
 
 func (s *selector) match(e *elem) bool {
+	if !s.matchOne(e) {
+		return false
+	}
+	p := e.parent
+	for i := len(s.anc) - 1; i >= 0; i-- {
+		for p != nil && !s.anc[i].matchOne(p) {
+			p = p.parent
+		}
+		if p == nil {
+			return false
+		}
+		p = p.parent
+	}
+	return true
+}
+
+func (s *selector) matchOne(e *elem) bool {
 	if s.tag != "" && s.tag != e.name || s.id != "" && e.attrs["id"] != s.id {
 		return false
 	}
@@ -318,6 +370,29 @@ func nameEnd(s string, i int) int {
 }
 
 func parseSelector(s string) (selector, bool) {
+	parts := strings.Fields(strings.ReplaceAll(s, ">", " "))
+	if len(parts) == 0 {
+		return selector{}, false
+	}
+	var out selector
+	for i, part := range parts {
+		sel, ok := parseCompound(part)
+		if !ok {
+			return selector{}, false
+		}
+		if i == len(parts)-1 {
+			anc, spec := out.anc, out.spec
+			out = sel
+			out.anc, out.spec = anc, spec+sel.spec
+		} else {
+			out.anc = append(out.anc, sel)
+			out.spec += sel.spec
+		}
+	}
+	return out, true
+}
+
+func parseCompound(s string) (selector, bool) {
 	var sel selector
 	if s == "" {
 		return sel, false

@@ -465,6 +465,9 @@ func (st *viewState) defaultBlock(c *ui.Context, i int, tight bool, base spanSty
 			box := ui.Column(c)
 			return box.Children(func() { st.o.HTML(c, html) })
 		}
+		if el, ok := st.inlineSVG(c, html); ok {
+			return el
+		}
 		el := ui.Text(c, html).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).TextColor(th.Muted)
 		st.note(el.ID(), i, 0)
 		return el
