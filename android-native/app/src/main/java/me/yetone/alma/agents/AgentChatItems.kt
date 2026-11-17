@@ -17,6 +17,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -348,8 +351,27 @@ private fun ThinkingView(text: String) {
                     IosFont.footnote.italic,
                     Theme.Text.secondary,
                     Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
-                        .padding(start = 10.dp),
+                        .padding(start = 10.dp)
+                        .onShortTap { open = false },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * A quick tap, watched without taking it: the long press that selects text
+ * and the drag that scrolls the list go on to their own handlers.
+ */
+private fun Modifier.onShortTap(action: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+            if (!change.pressed) {
+                if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) action()
+                break
             }
         }
     }

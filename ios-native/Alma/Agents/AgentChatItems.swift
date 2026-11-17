@@ -319,6 +319,9 @@ private struct ThinkingView: View {
                     .textSelection(.enabled)
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
+                    .contentShape(Rectangle())
+                    // A tap folds it again; a long press still selects.
+                    .onTapGesture { withAnimation(Motion.snappy) { open = false } }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
