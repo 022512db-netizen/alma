@@ -15,7 +15,7 @@ func (a *App) ux25MoveProjectTop(id string) {
 	if a.settingsTree == nil {
 		a.settingsTree = map[string]any{}
 	}
-	if _, ok := a.settingsTree["ui"].(map[string]any); !ok {
+	if _, ok := a.settingsTree["ui"].(map[string]any); !ok && !a.rcRemote() {
 		a.settingsTree["ui"] = map[string]any{}
 	}
 	a.w8ProjSave(next)

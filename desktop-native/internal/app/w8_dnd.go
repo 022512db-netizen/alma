@@ -341,13 +341,17 @@ func (a *App) w8ProjFinalize() {
 
 // w8ProjSave persists next as ui.projectSidebarOrder.
 func (a *App) w8ProjSave(next []string) {
-	ui0, _ := a.settingsTree["ui"].(map[string]any)
-	if ui0 == nil { // persistProjectOrder: if (!settings?.ui) return
-		return
-	}
 	l := make([]any, len(next))
 	for i, id := range next {
 		l[i] = id
+	}
+	if a.rcRemote() { // the host's order (rcSaveHostUI)
+		a.sbSaveUI(map[string]any{"projectSidebarOrder": l})
+		return
+	}
+	ui0, _ := a.settingsTree["ui"].(map[string]any)
+	if ui0 == nil { // persistProjectOrder: if (!settings?.ui) return
+		return
 	}
 	ui0["projectSidebarOrder"] = l
 	patch := make(map[string]any, len(ui0))

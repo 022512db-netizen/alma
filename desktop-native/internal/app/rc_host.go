@@ -17,6 +17,7 @@ package app
 import (
 	"encoding/json"
 	"log"
+	"slices"
 	"strconv"
 	"time"
 
@@ -52,7 +53,20 @@ type rcState struct {
 	// rcPendingMax passes), so a first pick never flashes an empty chat.
 	pending   string
 	pendingAt time.Time
+
+	// On a remote chat: the host's own sidebar settings (rcHostUIKeys of
+	// its settings.ui), read when its chat connects. Its sidebar reads
+	// and saves these, not this computer's.
+	ui map[string]any
 }
+
+// rcHostUIKeys are the settings.ui keys a remote chat's sidebar keeps on
+// its host: the project order and which sections are open. The rest of
+// ui (the sidebar's width, panels) is the window's, this computer's.
+var rcHostUIKeys = []string{"projectSidebarOrder", "projectSidebarSections", "gtdSidebarSections"}
+
+// rcHostUIKey reports whether k is one of rcHostUIKeys.
+func rcHostUIKey(k string) bool { return slices.Contains(rcHostUIKeys, k) }
 
 // rcPendingMax is how long a pick waits for its chat before it shows it
 // anyway (still loading, or with its error).
@@ -318,8 +332,10 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		DefaultModel string `json:"defaultModel"`
 	}
 	var fav []string
+	var hostUI map[string]any
 	_ = json.Unmarshal(s["chat"], &chat)
 	_ = json.Unmarshal(s["favoriteModels"], &fav)
+	_ = json.Unmarshal(s["ui"], &hostUI)
 	tm, tmErr := c.ToolModel(a.ctx)
 	a.update(func() {
 		a.defaultModel = chat.DefaultModel
@@ -327,7 +343,24 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		if tmErr == nil {
 			a.toolModel, a.toolModelKnown = tm, true
 		}
+		a.rcApplyHostUI(hostUI)
 	})
+}
+
+// rcApplyHostUI takes the host's sidebar settings out of its settings.ui
+// (the project order, the open and closed sections) for a remote chat's
+// sidebar.
+func (a *App) rcApplyHostUI(hostUI map[string]any) {
+	u := map[string]any{}
+	for _, k := range rcHostUIKeys {
+		if v, ok := hostUI[k]; ok {
+			u[k] = v
+		}
+	}
+	a.rc.ui = u
+	a.sbApplySettings(map[string]any{"ui": u})
+	a.sb.proj.rev++
+	a.sb.gtdRev++
 }
 
 // rcHostName is the name of the computer a's chat is on.

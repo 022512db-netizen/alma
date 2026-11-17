@@ -213,7 +213,7 @@ func (a *App) sbGtdBuild() {
 func (a *App) sbGtdToggle(sec string) {
 	s := &a.sb
 	cur := map[string]any{}
-	if u, ok := a.settingsTree["ui"].(map[string]any); ok {
+	if u := a.sbUI(); u != nil {
 		if m, ok := u["gtdSidebarSections"].(map[string]any); ok {
 			for k, v := range m {
 				cur[k] = v

@@ -453,10 +453,10 @@ func (a *App) sbProjOrder() []string {
 	if o := a.w8ProjOrder(); o != nil { // w8_dnd.go: the live order while a header drags
 		return o
 	}
-	if a.settingsTree == nil {
+	u := a.sbUI()
+	if u == nil {
 		return nil
 	}
-	u, _ := a.settingsTree["ui"].(map[string]any)
 	l, _ := u["projectSidebarOrder"].([]any)
 	out := make([]string, 0, len(l))
 	for _, v := range l {

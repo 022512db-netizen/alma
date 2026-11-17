@@ -24,11 +24,7 @@ func (a *App) n1SortProjectThreads(th []int, updated []int64) {
 // deep-merges settings, so a key left out keeps its old true and the
 // project comes back collapsed (ProjectSidebar.tsx, 2f32f96a).
 func (a *App) n1SectionsAsFalse(m map[string]any) {
-	if a.settingsTree == nil {
-		return
-	}
-	u, _ := a.settingsTree["ui"].(map[string]any)
-	cur, _ := u["projectSidebarSections"].(map[string]any)
+	cur, _ := a.sbUI()["projectSidebarSections"].(map[string]any)
 	for k := range cur {
 		m[k] = false
 	}

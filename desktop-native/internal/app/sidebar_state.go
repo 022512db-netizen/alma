@@ -286,9 +286,28 @@ func (a *App) sbApplySettings(tree map[string]any) {
 
 func sbClampW(w float32) float32 { return min(max(w, 200), 500) }
 
+// sbUI is the settings.ui the sidebar reads: this computer's, or on a
+// remote chat its host's sidebar keys (rcHostUIKeys; nil until read).
+func (a *App) sbUI() map[string]any {
+	if a.rcRemote() {
+		return a.rc.ui
+	}
+	u, _ := a.settingsTree["ui"].(map[string]any)
+	return u
+}
+
 // sbSaveUI writes keys under settings.ui, over the whole ui object as the
 // renderer's updateSettings({ui: {...settings.ui, k: v}}) does.
+//
+// On a remote chat the host's sidebar keys go to the host, and only
+// those keys: the server deep-merges, and the whole ui sent there was
+// this computer's, laid over the host's own. The window's keys (the
+// sidebar's width) stay this computer's.
 func (a *App) sbSaveUI(kv map[string]any) {
+	if a.rcRemote() {
+		a.rcSaveHostUI(kv)
+		return
+	}
 	u := map[string]any{}
 	if a.settingsTree != nil {
 		if cur, ok := a.settingsTree["ui"].(map[string]any); ok {
@@ -311,6 +330,39 @@ func (a *App) sbSaveUI(kv map[string]any) {
 	}
 	go func() {
 		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": u}); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+}
+
+// rcSaveHostUI is sbSaveUI on a remote chat.
+func (a *App) rcSaveHostUI(kv map[string]any) {
+	host, local := map[string]any{}, map[string]any{}
+	for k, v := range kv {
+		if rcHostUIKey(k) {
+			host[k] = v
+		} else {
+			local[k] = v
+		}
+	}
+	if len(local) > 0 {
+		a.rc.parent.sbSaveUI(local)
+	}
+	if len(host) == 0 {
+		return
+	}
+	if a.rc.ui == nil {
+		a.rc.ui = map[string]any{}
+	}
+	for k, v := range host {
+		a.rc.ui[k] = v
+	}
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": host}); err != nil {
 			a.update(func() { a.showError(err.Error()) })
 		}
 	}()
