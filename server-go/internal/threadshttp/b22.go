@@ -255,6 +255,14 @@ var surrogateEscape = regexp.MustCompile(`(?i)\\ud[89a-f]`)
 // are written by Go (msgtree) and a generating thread is read here too, the
 // settled-prefix audit skipped exactly as Node skips it while isGenerating.
 func readThread(tx dbtx, id string, live ...bool) (*jsonx.Object, error) {
+	return readThreadWindow(tx, id, nil, live...)
+}
+
+// readThreadWindow is readThread with an optional window onto the active
+// path (electron/threadWindow.ts): only the window's messages are read and
+// returned, with messagesOffset and messagesTotal. A window whose before-
+// anchor is not on the path returns errWindowGone.
+func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*jsonx.Object, error) {
 	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 	if err != nil || t == nil {
 		return nil, err
@@ -341,6 +349,13 @@ func readThread(tx dbtx, id string, live ...bool) (*jsonx.Object, error) {
 		}
 	}
 
+	offset, total := 0, len(path)
+	if win != nil {
+		var ok bool
+		if path, offset, ok = win.slice(path); !ok {
+			return nil, errWindowGone
+		}
+	}
 	if bad, err := surrogateCols(tx, path); err != nil || bad {
 		return nil, errDefer
 	}
@@ -388,6 +403,14 @@ func readThread(tx dbtx, id string, live ...bool) (*jsonx.Object, error) {
 		m.Set("metadata", em)
 	}
 
+	if win != nil {
+		// Node's windowed read skips the chronology refresh: a page cannot
+		// tell the whole conversation's chronology.
+		t.Set("messages", messages)
+		t.Set("messagesOffset", float64(offset))
+		t.Set("messagesTotal", float64(total))
+		return t, nil
+	}
 	chron, err := chronology(messages)
 	if err != nil {
 		return nil, err
@@ -530,13 +553,20 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
+	win := parseThreadWindow(r.URL.Query())
 	var t *jsonx.Object
+	gone := false
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		if t, err = readGetThread(tx, id, live); err != nil || t == nil {
+		if t, err = readGetThread(tx, id, live, win); err != nil || t == nil {
+			gone = errors.Is(err, errWindowGone)
 			return err
 		}
 		return nil
 	}); err != nil {
+		if gone {
+			httpx.Send(w, r, 409, "application/json; charset=utf-8", []byte(`{"error":"Message is no longer on the thread path","code":"window_anchor_gone"}`))
+			return nil
+		}
 		return err
 	}
 	if t == nil {
@@ -544,7 +574,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		return nil
 	}
 	body := jsonx.Marshal(t)
-	if live && jsonx.Truthy(t.Val("isGenerating")) {
+	if live && win == nil && jsonx.Truthy(t.Val("isGenerating")) {
 		log.Printf("[threads-http] thread %s: GET while generating served in Go", id)
 		if s.ShadowGet != nil {
 			// At most shadowSlots compares at once: a poller's burst of
@@ -616,8 +646,12 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 
 // readGetThread is getThread's read: readThread plus the checks for what
 // Node's handler would write (errDefer).
-func readGetThread(tx dbtx, id string, live bool) (*jsonx.Object, error) {
-	t, err := readThread(tx, id, live)
+func readGetThread(tx dbtx, id string, live bool, win ...*threadWindowReq) (*jsonx.Object, error) {
+	var w *threadWindowReq
+	if len(win) > 0 {
+		w = win[0]
+	}
+	t, err := readThreadWindow(tx, id, w, live)
 	if err != nil || t == nil {
 		return t, err
 	}
