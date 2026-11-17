@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"sync"
+
+	"github.com/egoist/mygo"
 )
 
 // Origin keeps a main-process crash log (main.ts logMainGuard:
@@ -69,6 +71,25 @@ func (w *fa6LogFile) Write(p []byte) (int, error) {
 }
 
 var fa6Log io.Writer = os.Stderr
+
+// fa6LogDir is userData/logs, where native.log and the server's output go.
+func fa6LogDir() string {
+	if d := fa6UserData(); d != "" {
+		return filepath.Join(d, "logs")
+	}
+	return ""
+}
+
+// fa6OpenPath opens a folder in Finder / Explorer / the file manager.
+var fa6OpenPath = func(p string) error { return mygo.Shell.OpenPath(p) }
+
+// fa6OpenLogs is Settings → General → Advanced "Open Log Folder": the logs
+// folder (made first, so it opens before anything was logged).
+func fa6OpenLogs() {
+	if d := fa6LogDir(); d != "" && os.MkdirAll(d, 0o700) == nil {
+		_ = fa6OpenPath(d)
+	}
+}
 
 // Fa6Logs sends the log to userData/logs/native.log and the console, and
 // fatal runtime errors to userData/main-crash.log; main calls it once, in

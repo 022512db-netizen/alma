@@ -1165,6 +1165,8 @@
         "general": {
             "title": "通用",
             "keepAwake": "智能体工作时保持电脑唤醒",
+            "logs": "日志",
+            "openLogFolder": "打开日志文件夹",
             "permissionRequest": {
                 "title": "权限请求",
                 "autoApprove": "自动批准所有工具请求",

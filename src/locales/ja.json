@@ -1136,6 +1136,8 @@
         "general": {
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
+            "logs": "ログ",
+            "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {
                 "title": "権限リクエスト",
                 "autoApprove": "すべてのツールリクエストを自動承認",

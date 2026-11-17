@@ -40,6 +40,7 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-ambient-mode":       true,
 	"settings-general-title-instructions": true,
 	"settings-general-plugin-badge":       true,
+	"settings-general-logs":               true,
 }
 
 func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
@@ -167,6 +168,12 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				if on := sbPluginBadgeOn(); sSwitch(c, p, badge, on) {
 					artPrefSet(sbPluginBadgePref, !on)
 					a.invalidateAll()
+				}
+			}))
+			logs := T("settings.general.logs", "Logs")
+			a2Mark(c, p, "settings-general-logs", sRow(c.Key("logs"), p, logs, "", func() {
+				if sButton(c.Key("open-logs"), p, btnOutlineSm, T("settings.general.openLogFolder", "Open Log Folder"), false).Shrink(0).Clicked() {
+					fa6OpenLogs() // fa6_logs.go
 				}
 			}))
 		})

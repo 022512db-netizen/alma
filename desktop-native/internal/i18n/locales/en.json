@@ -1167,6 +1167,8 @@
         "general": {
             "title": "General",
             "keepAwake": "Keep the computer awake while agents work",
+            "logs": "Logs",
+            "openLogFolder": "Open Log Folder",
             "permissionRequest": {
                 "title": "Permission Request",
                 "autoApprove": "Auto-approve all tool requests",
