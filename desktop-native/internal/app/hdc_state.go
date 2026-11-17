@@ -96,6 +96,7 @@ type hdcPaneSt struct {
 	echoes      []herdr.LocalCommandEcho
 	suggestion  string
 	statusLine  *herdr.StatusLine
+	failure     *herdr.ScreenFailure // hdc_failure.go: what agy printed only on its screen
 	elapsedFrom time.Time
 	sent        int
 	restartPh   string

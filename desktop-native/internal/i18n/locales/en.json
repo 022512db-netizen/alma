@@ -5619,6 +5619,7 @@
         },
         "chat": {
             "loadEarlier": "Load earlier messages",
+            "errorId": "Error ID: {{id}}",
             "noTranscriptYet": "The agent hasn't written anything in this session yet.",
             "remoteUnavailable": "Alma can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.",
             "transcriptMissing": "Alma can't find this session's transcript on this computer, so the chat can't show it. It keeps looking; until then the screen view shows the conversation. (A Claude running over SSH or in a container keeps its transcript elsewhere.)",

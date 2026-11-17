@@ -97,6 +97,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	a.hdcSuggestionEffect(sel, ps)
 	a.hdcStatusEffect(sel, ps)
 	a.hdcScreenAskEffect(sel, ps)
+	a.hdcFailureEffect(sel, ps, items) // hdc_failure.go
 	showsWorking := pane.AgentStatus == "working" || (ps.statusLine != nil && ps.statusLine.Live)
 	activity := ""
 	if ps.statusLine != nil {
@@ -329,6 +330,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						}
 						renderGroup(g)
 					}
+					hdcFailureRow(c, p, ps.failure) // hdc_failure.go
 					a.hdcQueuedStack(c, p, ps, st.Queued)
 				})
 			})
