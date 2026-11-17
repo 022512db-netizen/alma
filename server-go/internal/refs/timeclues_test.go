@@ -2,6 +2,7 @@ package refs
 
 import (
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,5 +203,37 @@ func TestTimeCluesDefers(t *testing.T) {
 	}
 	if _, _, err := do("GET", p, ""); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatalf("before the chips repair: %v", err)
+	}
+}
+
+func TestTodayCluePrompt(t *testing.T) {
+	s, _ := timeCluesService(t)
+	r := httptest.NewRequest("POST", "/", nil)
+	now := time.Date(2026, 11, 11, 3, 0, 0, 0, time.UTC)
+	got, ok := s.TodayCluePrompt(r, "UTC", now)
+	want := "\n\nTODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): " +
+		`[{"expression":"today","date":"2026-11-11","endDate":null,"id":"c2","threadId":"t1","threadTitle":"Plan","sourceUri":"alma://thread/t1/message/s1","threadUri":"alma://thread/t1","originalSentAt":"2026-11-10T00:00:00.000Z","originalTimeZone":"Asia/Shanghai","seen":false}]` +
+		"\nOriginal-human date-expression candidates only, not proof of incomplete work, overdue status, completion or reminder creation. Inspect original sources and later context before use. Unsupported expressions and unindexed history are not covered; this is not all history. Use only relevant sources within the user's requested scope. More candidates: resolve date 2026-11-11 in UTC."
+	if !ok || got != want {
+		t.Fatalf("%v %q", ok, got)
+	}
+	// No clue today: nothing, from Go.
+	if got, ok := s.TodayCluePrompt(r, "UTC", now.Add(48*time.Hour)); !ok || got != "" {
+		t.Fatalf("empty day: %v %q", ok, got)
+	}
+	// A zone Intl reads by its own rules, and years outside the zone files, are Node's.
+	for _, c := range []struct {
+		zone string
+		at   time.Time
+	}{{"EST", now}, {"", now}, {"UTC", time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)}} {
+		if _, ok := s.TodayCluePrompt(r, c.zone, c.at); ok {
+			t.Errorf("%q %v: want Node", c.zone, c.at)
+		}
+	}
+	if _, err := s.DB().Exec(`DELETE FROM time_clue_repairs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.TodayCluePrompt(r, "UTC", now); ok {
+		t.Fatal("before the chips repair: want Node")
 	}
 }

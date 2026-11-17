@@ -1,0 +1,42 @@
+[
+  {
+    "toolSearch": false,
+    "acp": false,
+    "artifacts": false,
+    "workspacePath": "",
+    "length": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "toolSearch": true,
+    "acp": false,
+    "artifacts": false,
+    "workspacePath": "",
+    "length": 395,
+    "sha256": "17e1825ef3ea199a993db26b6218a284f3e1d011904f3973c35ea535984ffa20"
+  },
+  {
+    "toolSearch": true,
+    "acp": true,
+    "artifacts": true,
+    "workspacePath": "/w",
+    "length": 1540,
+    "sha256": "4d511b0660a478471f421e9d15037371a09c7f0d1fae27a848117bd6eb62d97c"
+  },
+  {
+    "toolSearch": false,
+    "acp": false,
+    "artifacts": true,
+    "workspacePath": "",
+    "length": 9380,
+    "sha256": "da8e677f2f88e7021a454bd28b19bccf404bfd91c2fec176b1ddac22d9a88261"
+  },
+  {
+    "toolSearch": true,
+    "acp": false,
+    "artifacts": true,
+    "workspacePath": "/Users/a b/项目",
+    "length": 9894,
+    "sha256": "dc7f314d475b2b04d1e4325eb90da5719c6f4845358a7c2da0da85ff67761f43"
+  }
+]

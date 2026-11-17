@@ -1,0 +1,79 @@
+package turnprompt
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+)
+
+func TestGuideGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/guide-golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		ToolSearch    bool   `json:"toolSearch"`
+		ACP           bool   `json:"acp"`
+		Artifacts     bool   `json:"artifacts"`
+		WorkspacePath string `json:"workspacePath"`
+		Length        int    `json:"length"`
+		Sha256        string `json:"sha256"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) != 5 {
+		t.Fatal(err, len(cases))
+	}
+	for _, c := range cases {
+		p := Guidance(c.ToolSearch, c.ACP, c.Artifacts, c.WorkspacePath)
+		sum := sha256.Sum256([]byte(p))
+		if n := len(utf16.Encode([]rune(p))); n != c.Length || hex.EncodeToString(sum[:]) != c.Sha256 {
+			t.Errorf("%+v: length %d sha %x", c, n, sum)
+		}
+	}
+}
+
+func TestGuideBridge(t *testing.T) {
+	var gotZone string
+	var gotNow time.Time
+	g := &Guide{Clues: func(_ *http.Request, zone string, now time.Time) (string, bool) {
+		gotZone, gotNow = zone, now
+		if zone == "Mars/Base" {
+			return "", false
+		}
+		return "\n\nCLUES", true
+	}}
+	post := func(body string) string {
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, httptest.NewRequest(http.MethodPost, GuidePath, strings.NewReader(body)))
+		return strings.TrimSpace(w.Body.String())
+	}
+	if got := post(`{"nowMs":1795000000000,"timeZone":"Asia/Tokyo","toolSearch":true}`); got != `{"result":{"prompt":"\n\nCLUES`+strings.ReplaceAll(toolSearchText, "\n", `\n`)+`"}}` {
+		t.Fatal(got)
+	}
+	if gotZone != "Asia/Tokyo" || gotNow.UnixMilli() != 1795000000000 {
+		t.Fatal(gotZone, gotNow)
+	}
+	for _, body := range []string{`{"nowMs":1.5,"timeZone":"UTC"}`, `{"nowMs":1,"timeZone":"Mars/Base"}`} {
+		if got := post(body); got != `{"fallback":"turnguide: node"}` {
+			t.Fatal(body, got)
+		}
+	}
+	g.Clues = nil
+	if got := post(`{"nowMs":1}`); got != `{"fallback":"turnguide: node"}` {
+		t.Fatal(got)
+	}
+	t.Setenv("ALMA_NODE_TURN_GUIDE", "")
+	if got := GuideChildEnv([]string{"A=1", GuideEnv + "=old"}, "u"); strings.Join(got, " ") != "A=1 "+GuideEnv+"=u" {
+		t.Fatalf("%v", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_GUIDE", "1")
+	if got := GuideChildEnv([]string{GuideEnv + "=old"}, "u"); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

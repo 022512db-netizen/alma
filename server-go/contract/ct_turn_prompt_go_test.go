@@ -75,3 +75,54 @@ func TestTurnBasePrompt(t *testing.T) {
 		t.Logf("request: %.6000s", unq)
 	}
 }
+
+// go-bridge(turnguide): today's time-clue references and the Artifacts-mode
+// guidance reach the turn's request (Go's turnprompt.Guide in go mode,
+// buildTurnGuide's own reading in node mode).
+func TestTurnGuide(t *testing.T) {
+	c := newClient(t)
+	ctSandboxHome(t, c)
+	tag := uniq("ct-guide")
+	dir := t.TempDir()
+	w := ctWorkspace(t, c, dir)
+	llm := ctLLM(t)
+	model := b5Provider(t, c, llm, "openai", nil, nil)
+	llm.On(func(r *mockllm.Request) bool { return r.Stream && strings.Contains(r.LastUserText(), tag) }, mockllm.Reply{Text: "done " + tag})
+	ws := wsDial(t, "/ws/threads")
+
+	today := time.Now().Format("2006-01-02")
+	tid := refThread(t, c, ws, model, tag+": let's review the launch plan on "+today+" at 15:00.", map[string]any{"workspaceId": w["id"], "enableArtifacts": true})
+	if th := c.get("/api/threads/" + esc(tid)).Want(200).Obj(); th["enableArtifacts"] != true {
+		c.put("/api/threads/"+esc(tid), map[string]any{"enableArtifacts": true}).Want(200)
+	}
+	span := time.Now().Add(-24*time.Hour).Format("2006-01-02") + ".." + time.Now().Add(48*time.Hour).Format("2006-01-02") + "~UTC"
+	eventually(t, 15*time.Second, "the message's time clues", func() bool {
+		cl, _ := c.get("/api/refs/time-clues?rangeId=" + esc(span)).Want(200).Obj()["clues"].([]any)
+		return len(cl) > 0
+	})
+
+	turnEvents(t, ws, generate(t, ws, tid, model, "again "+tag), tid)
+	var body string
+	for _, k := range []mockllm.Kind{mockllm.KindResponses, mockllm.KindChat} {
+		for _, r := range llm.RequestsOf(k) {
+			if r.Stream && strings.Contains(r.LastUserText(), "again "+tag) {
+				body = string(r.Body)
+			}
+		}
+	}
+	unq := strings.NewReplacer(`\n`, "\n", `\"`, `"`, `<`, "<", `>`, ">", `&`, "&").Replace(body)
+	for _, want := range []string{
+		"TODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): [",
+		"More candidates: resolve date " + today + " in ",
+		"## Artifacts Mode - Workspace-Based Development",
+		// The artifact workspace enabling artifacts gives the thread.
+		"**Workspace Path:** `/",
+	} {
+		if !strings.Contains(unq, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Logf("request: %.3000s", unq)
+	}
+}

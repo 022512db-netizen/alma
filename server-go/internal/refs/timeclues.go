@@ -673,3 +673,39 @@ func (s *Service) timeCluesSeen(w http.ResponseWriter, r *http.Request, body []b
 	httpx.JSON(w, r, 200, obj("ok", true))
 	return nil
 }
+
+// TodayCluePrompt is prepareTurnRequest's TODAY'S TIME-CLUE REFERENCES
+// section (electron/turn-guide.ts timeCluePrompt) for naturalDateRange('today',
+// now, zoneName): "" when today has no clue, ok=false where Node must read.
+func (s *Service) TodayCluePrompt(r *http.Request, zoneName string, now time.Time) (string, bool) {
+	loc := zone(zoneName)
+	if loc == nil {
+		return "", false
+	}
+	start, end, ok := today(now, loc)
+	if !ok {
+		return "", false
+	}
+	rng, valid, deferred := parseRangeID(start + ".." + end + "~" + zoneName)
+	if !valid || deferred {
+		return "", false
+	}
+	db := s.db("message_time_clues", "team_time_clues", "time_clue_seen", "time_clue_repairs")
+	if db == nil {
+		return "", false
+	}
+	res, ok := s.readClues(r, db, rng, "", 0)
+	if !ok {
+		return "", false
+	}
+	clues, _ := res.Val("clues").([]any)
+	if len(clues) == 0 {
+		return "", true
+	}
+	if len(clues) > 8 {
+		clues = clues[:8]
+	}
+	return "\n\nTODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): " + jsonx.MarshalString(clues) +
+		"\nOriginal-human date-expression candidates only, not proof of incomplete work, overdue status, completion or reminder creation. Inspect original sources and later context before use. Unsupported expressions and unindexed history are not covered; this is not all history. Use only relevant sources within the user's requested scope. More candidates: resolve date " +
+		rng.startDate + " in " + rng.timeZone + ".", true
+}

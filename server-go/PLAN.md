@@ -10404,6 +10404,15 @@ handed back to /turn/tool.
   sections plus the dateline. Both sides are pinned to one golden
   (testdata/cases.json, golden.jsonl). A relative workspace, an
   unparseable settings row and any persona/mood fallback stay in Node.
-- Next in turn/prepare: time clues, tools, artifacts, skills, channels,
-  project context and references; then finish and compact, the Node
-  tool paths and tool approvals.
+- turn/prepare, seventh piece: today's time-clue references and the
+  ToolSearch, ACP and Artifacts guidance are assembled in Go
+  (internal/turnprompt guide.go, refs.Service.TodayCluePrompt,
+  electron/turn-guide.ts). With ALMA_GO_TURN_GUIDE_URL set (unless
+  ALMA_NODE_TURN_GUIDE=1) Node POSTs the clock, the sender's zone (or
+  Intl's own), the tool flags and the workspace to /__alma_go/turn/guide.
+  A zone Go cannot stand in for, years outside 1970-2037 and the first
+  read before the chip repair stay in Node. The guidance is pinned by
+  testdata/guide-golden.json on both sides.
+- Next in turn/prepare: skills, channels, project context and
+  references; then finish and compact, the Node tool paths and tool
+  approvals.

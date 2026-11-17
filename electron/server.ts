@@ -90,6 +90,7 @@ import { placeTurnContexts } from './turnContext';
 import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
 import { buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
+import { buildTurnGuide, useGoTurnGuide } from './turn-guide';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -125,9 +126,8 @@ import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { focusedWindowShowsThread } from './notificationVisibility';
-import { indexMessageTimeClues, readTimeClues } from './references/timeClues';
+import { indexMessageTimeClues } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
-import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools } from './tools/toolHooks'; // go-bridge(turns) B7: the last three
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
@@ -250,7 +250,6 @@ async function setAcpSessionConfigOption(acpProvider: unknown, configId: string,
     }
     await connection.setSessionConfigOption({ sessionId, configId, value });
 }
-import { ARTIFACTS_SYSTEM_PROMPT, ACP_WORKSPACE_PREVIEW_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
@@ -3150,6 +3149,9 @@ if (GO_MOOD_URL) useGoMood(GO_MOOD_URL, GO_BRIDGE_SECRET);
 const GO_TURN_PROMPT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PROMPT_URL) || '';
 delete process.env.ALMA_GO_TURN_PROMPT_URL;
 if (GO_TURN_PROMPT_URL) useGoTurnPrompt(GO_TURN_PROMPT_URL, GO_BRIDGE_SECRET);
+const GO_TURN_GUIDE_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_GUIDE_URL) || '';
+delete process.env.ALMA_GO_TURN_GUIDE_URL;
+if (GO_TURN_GUIDE_URL) useGoTurnGuide(GO_TURN_GUIDE_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);
@@ -23755,47 +23757,15 @@ ${memoryList}`;
         let systemPrompt = basePrompt.systemPrompt;
         let dynamicContext = basePrompt.dynamicContext;
         const fileMemoryContext = basePrompt.fileMemoryContext;
-        // Temporary references only, bounded and rebuilt for the current
-        // local day. Never persist them as user statements or reminders.
-        try {
-            const sourceZone = opts?.userMessageMetadata?.sentAtTimeZone;
-            const range = clueDateRange('today', now, typeof sourceZone === 'string' ? sourceZone : undefined);
-            if (range) {
-                const candidates = readTimeClues(databaseService, range).clues;
-                if (candidates.length) {
-                    systemPrompt += `\n\nTODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): ${JSON.stringify(candidates.slice(0, 8))}\nOriginal-human date-expression candidates only, not proof of incomplete work, overdue status, completion or reminder creation. Inspect original sources and later context before use. Unsupported expressions and unindexed history are not covered; this is not all history. Use only relevant sources within the user's requested scope. More candidates: resolve date ${range.startDate} in ${range.timeZone}.`;
-                }
-            }
-        } catch (error) {
-            console.warn('[TimeClues] Temporary reference lookup failed:', error);
-        }
-
-        // Add ToolSearch tool guidance if available
-        if (selectedTools && 'ToolSearch' in selectedTools) {
-            const toolSearchGuidance = `
-TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.`;
-            systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
-        }
-
-        // Add Artifacts mode guidance if enabled (reuse threadForAnalysis from earlier)
-        if (provider?.type === 'acp') {
-            // ACP coding agents (Claude Code, Gemini CLI…) bring their own system
-            // prompt and file tools, but don't know their cwd is an Alma workspace
-            // the user can browse/run/PREVIEW in the Artifact Sidebar — without this
-            // they tell the user to run dev servers manually. Injected for every ACP
-            // turn (not just enableArtifacts) since every ACP session runs in a
-            // sidebar-previewable workspace; replaces the verbose Alma-tool-specific
-            // ARTIFACTS_SYSTEM_PROMPT for these providers.
-            systemPrompt = `${systemPrompt}\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
-            console.log('Injected ACP workspace/preview guidance into system prompt');
-        } else if (threadForAnalysis?.enableArtifacts) {
-            // Include workspace path info in the prompt
-            const artifactWorkspaceInfo = turn.workspacePath
-                ? `\n\n**Workspace Path:** \`${turn.workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`
-                : '';
-            systemPrompt = `${systemPrompt}\n\n${ARTIFACTS_SYSTEM_PROMPT}${artifactWorkspaceInfo}`;
-            console.log('Injected artifacts mode guidance into system prompt');
-        }
+        const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
+        systemPrompt += await buildTurnGuide({
+            now,
+            sourceZone: typeof sentAtTimeZone === 'string' ? sentAtTimeZone : undefined,
+            toolSearch: !!selectedTools && 'ToolSearch' in selectedTools,
+            acp: provider?.type === 'acp',
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            workspacePath: turn.workspacePath,
+        });
 
         // === PROCESS SKILL ANALYSIS RESULT (from parallel analysis) ===
         let effectiveSkillIds: string[] = [];
