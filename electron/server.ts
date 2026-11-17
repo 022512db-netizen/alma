@@ -363,6 +363,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
 import { useGoToolAnalysis } from './go-tool-analysis';
+import { useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
@@ -3135,6 +3136,9 @@ if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma
 const GO_TOOL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_ANALYSIS_URL) || '';
 delete process.env.ALMA_GO_TOOL_ANALYSIS_URL;
 if (GO_TOOL_ANALYSIS_URL) useGoToolAnalysis(GO_TOOL_ANALYSIS_URL, GO_BRIDGE_SECRET);
+const GO_SKILL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SKILL_ANALYSIS_URL) || '';
+delete process.env.ALMA_GO_SKILL_ANALYSIS_URL;
+if (GO_SKILL_ANALYSIS_URL) useGoSkillAnalysis(GO_SKILL_ANALYSIS_URL, GO_BRIDGE_SECRET);
 const GO_MEMORY_RETRIEVAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_RETRIEVAL_URL) || '';
 delete process.env.ALMA_GO_MEMORY_RETRIEVAL_URL;
 if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BRIDGE_SECRET);

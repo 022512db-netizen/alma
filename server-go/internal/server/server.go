@@ -231,6 +231,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
 	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = toolanalysis.SkillChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -909,6 +910,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {
 		s.openDB()
 		s.analysis.ServeHTTP(w, r)
+		return
+	}
+	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.SkillBridgePath && s.fromNode(r) {
+		s.openDB()
+		s.analysis.ServeSkills(w, r)
 		return
 	}
 	if s.memories != nil && r.Method == http.MethodPost && r.URL.Path == memories.RetrievalPath && s.fromNode(r) {

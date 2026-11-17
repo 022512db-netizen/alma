@@ -10363,5 +10363,15 @@ handed back to /turn/tool.
   the context and streams retrieving/ready progress. The local embedding
   model, unusual vectors and inputs Node would answer oddly come back as
   `fallback`. Contract: ct_memory_retrieval_go_test.go.
-- Next in turn/prepare: skill analysis, then the rest of prepare; then finish and compact, the Node tool paths and tool
+- turn/prepare, third piece: a turn's auto skill selection
+  (analyzeSkillsForMessage) runs in Go (internal/toolanalysis/skills.go,
+  electron/go-skill-analysis.ts). With ALMA_GO_SKILL_ANALYSIS_URL set
+  (unless ALMA_NODE_SKILL_ANALYSIS=1) Node resolves the tool model string
+  and POSTs the message, the skills and the context to
+  /__alma_go/skill-analysis; Go builds the model with toolgen, asks it,
+  resolves the ids it names (exact, suffix, then name, case-folded as
+  JS does) and streams analyzing/selecting/ready. A plugin provider, a
+  skill field Node would print as undefined, or a sigma in a skill name
+  stays in Node. Contract: ct_skill_analysis_go_test.go.
+- Next in turn/prepare: the rest of prepare; then finish and compact, the Node tool paths and tool
   approvals.

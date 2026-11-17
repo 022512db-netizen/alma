@@ -3,6 +3,7 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { type Skill } from './skills/skillsManager';
+import { goSkillAnalysisOn, runSkillAnalysisInGo } from './go-skill-analysis';
 
 export interface SkillAnalysisResult {
     skillIds: string[];
@@ -97,6 +98,17 @@ export async function analyzeSkillsForMessage(
     }
 
     const { providerId, modelId } = parsedModel;
+
+    // go-bridge(skill-analysis): Go builds the model and asks it; a plugin
+    // provider, or a request Go does not send, comes back here.
+    if (goSkillAnalysisOn() && !providerId.startsWith('plugin:')) {
+        try {
+            const viaGo = await runSkillAnalysisInGo({ message: userMessage, skills, context: contextMessages ?? [], model: toolModelString }, onProgress);
+            if (viaGo) return viaGo;
+        } catch (error) {
+            console.warn('[GoSkillAnalysis] bridge failed, analyzing here:', error);
+        }
+    }
 
     // Get AI model (handles both database and plugin providers)
     const aiModel = await getAIModelByProviderId(providerId, modelId);
