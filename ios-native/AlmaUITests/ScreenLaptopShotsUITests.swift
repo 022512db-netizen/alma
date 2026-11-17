@@ -59,4 +59,23 @@ final class ScreenLaptopShotsUITests: XCTestCase {
         one.tap()
         XCTAssertEqual(one.label, "1")
     }
+
+    /// Folded while the Screen tab shows in the sheet (not the full page):
+    /// the full page opens by itself, in the laptop layout.
+    func testFoldOnTheScreenTabOpensTheLaptop() throws {
+        let env = ProcessInfo.processInfo.environment
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_LAPTOP": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["laptop.key.1"].waitForExistence(timeout: 30), "folding on the tab did not open the laptop")
+        sleep(2)
+        if let dir = env["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("laptop-4-from-tab\(env["DESIGN_SHOTS_SUFFIX"] ?? "").png"))
+        }
+    }
 }

@@ -133,4 +133,22 @@ final class ScreenLaptopTests: XCTestCase {
         let m = ScreenLaptopMetrics(size: CGSize(width: 1366, height: 500))
         XCTAssertLessThanOrEqual(m.keyboardWidth, ScreenLaptopKeys.rowUnits * 72)
     }
+
+    func testFoldingOnTheScreenTabOpensTheFullPageAndUnfoldingClosesWhatItOpened() {
+        typealias P = ScreenLaptopPosture
+        // Folded on the tab: the full page opens, marked as the fold's.
+        var st = P.fullPage(folded: true, shown: false, byFold: false)
+        XCTAssertTrue(st.shown); XCTAssertTrue(st.byFold)
+        // Unfolded: it closes again.
+        st = P.fullPage(folded: false, shown: st.shown, byFold: st.byFold)
+        XCTAssertFalse(st.shown); XCTAssertFalse(st.byFold)
+        // Already full by hand, then folded and unfolded: it stays.
+        st = P.fullPage(folded: true, shown: true, byFold: false)
+        XCTAssertTrue(st.shown); XCTAssertFalse(st.byFold)
+        st = P.fullPage(folded: false, shown: st.shown, byFold: st.byFold)
+        XCTAssertTrue(st.shown)
+        // Flat and closed stays closed.
+        st = P.fullPage(folded: false, shown: false, byFold: false)
+        XCTAssertFalse(st.shown)
+    }
 }

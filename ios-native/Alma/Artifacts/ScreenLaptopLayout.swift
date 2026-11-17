@@ -30,6 +30,15 @@ enum ScreenLaptopPosture {
         return size.height > size.width
     }
 
+    /// The Screen tab in the sheet, as the phone folds: folding into the
+    /// laptop opens the full page (which then takes the laptop layout);
+    /// unfolding closes it again, but only when the fold opened it. Returns
+    /// whether the full page shows, and whether the fold opened it.
+    static func fullPage(folded: Bool, shown: Bool, byFold: Bool) -> (shown: Bool, byFold: Bool) {
+        if folded { return shown ? (true, byFold) : (true, true) }
+        return byFold ? (false, false) : (shown, false)
+    }
+
     /// The hinge's division regions in the proxy's space (empty before iOS 27.1).
     static func divisions(in g: GeometryProxy) -> [CGRect] {
         #if compiler(>=6.4)

@@ -18,6 +18,9 @@ struct ScreenLiveView: View {
     @State private var zoom = PageZoom()
     /// The same screen filling the phone, free to turn with it.
     @State private var fullScreen = false
+    /// Folding the phone into the laptop opened the full page, so
+    /// unfolding closes it again.
+    @State private var fullByFold = false
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
     /// The desktop-or-window picker is up.
@@ -47,7 +50,13 @@ struct ScreenLiveView: View {
             if live.bound { ScreenKeyboardBar(live: live) }
         }
         .fullScreenCover(isPresented: $fullScreen) {
-            ScreenFullView(live: live) { fullScreen = false }
+            ScreenFullView(live: live) { fullScreen = false; fullByFold = false }
+        }
+        // A Duo folded like a laptop becomes one from here too, not only
+        // from the full page.
+        .onScreenLaptopPosture { now in
+            (fullScreen, fullByFold) = ScreenLaptopPosture.fullPage(
+                folded: now || DevFlags.screenLaptop, shown: fullScreen, byFold: fullByFold)
         }
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
