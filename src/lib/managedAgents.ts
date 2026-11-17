@@ -41,6 +41,12 @@ export interface AgentOrchestrationSettings {
      * it on or off so a Fast chat does not bill every subagent at the fast rate.
      */
     subagentFastMode: SubagentFastMode;
+    /**
+     * Sub-agents in every chat. Off takes the Task tool away from the model
+     * server-side (electron/tools/managedAgents.ts withoutSubagents) and
+     * refuses a Task call that still arrives.
+     */
+    subagents: boolean;
     profiles: ManagedAgentProfile[];
 }
 
@@ -338,6 +344,7 @@ export function createDefaultManagedAgentsSettings(): AgentOrchestrationSettings
         enabled: true,
         allowSubagentDelegation: true,
         subagentFastMode: 'inherit',
+        subagents: true,
         profiles: DEFAULT_MANAGED_AGENT_PROFILES.map(cloneProfile),
     };
 }
@@ -375,8 +382,24 @@ export function normalizeManagedAgentsSettings(
         enabled: typeof input?.enabled === 'boolean' ? input.enabled : true,
         allowSubagentDelegation: typeof input?.allowSubagentDelegation === 'boolean' ? input.allowSubagentDelegation : true,
         subagentFastMode: input?.subagentFastMode === 'on' || input?.subagentFastMode === 'off' ? input.subagentFastMode : 'inherit',
+        subagents: typeof input?.subagents === 'boolean' ? input.subagents : true,
         profiles: sortProfiles(normalizedProfiles),
     };
+}
+
+/** The tools that start a sub-agent. */
+export const SUBAGENT_TOOL_KEYS: readonly string[] = ['Task'];
+
+/**
+ * The tool map without the sub-agent tools when sub-agents are switched off
+ * (settings.agents.subagents). TaskOutput stays: it also reads background
+ * shells.
+ */
+export function dropSubagentTools<T>(tools: Record<string, T>, subagents: boolean): Record<string, T> {
+    if (subagents || !SUBAGENT_TOOL_KEYS.some(key => key in tools)) return tools;
+    const out = { ...tools };
+    for (const key of SUBAGENT_TOOL_KEYS) delete out[key];
+    return out;
 }
 
 export function createCustomManagedAgentProfile(seed?: string): ManagedAgentProfile {

@@ -109,6 +109,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-ambient-mode", "settings.generalUi.ambientMode", "Start in ambient (click-through) mode", "quick chat ambient click-through", ""},
 	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
 	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open Workspaces In", "editor ide workspace open", ""},
+	{"agents", "settings-agents-subagents", "settings.agents.subagents", "Sub-agents", "subagent sub-agent task tool delegate 子代理 サブエージェント", ""},
 	{"general", "settings-general-analytics", "settings.general.analytics.enable", "Enable anonymous analytics", "analytics telemetry privacy", ""},
 	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
 	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},

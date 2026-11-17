@@ -344,6 +344,7 @@ interface AppSettings {
     enabled: boolean;
     allowSubagentDelegation: boolean;
     subagentFastMode: 'inherit' | 'on' | 'off'; // Fast for subagents: follow the chat, or pin on/off
+    subagents: boolean; // false: no chat gets the Task tool (sub-agents off app-wide)
     profiles: Array<{
       id: string;
       name: string;

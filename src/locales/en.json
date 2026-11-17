@@ -1300,7 +1300,9 @@
                 "linksHint": "Explicit handoff paths between specialists.",
                 "custom": "Custom profiles",
                 "customHint": "Additional roles beyond the built-in crew."
-            }
+            },
+            "subagents": "Sub-agents",
+            "subagentsDesc": "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself."
         },
         "channels": {
             "title": "Channels"

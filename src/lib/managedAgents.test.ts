@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, resolveTaskModel } from './managedAgents';
+import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, dropSubagentTools, resolveTaskModel } from './managedAgents';
 
 describe('normalizeAgentId', () => {
     it('keeps the ASCII part of a mixed CJK/ASCII name (the 0.0.990 bug report shape)', () => {
@@ -62,6 +62,21 @@ describe('normalizeManagedAgentsSettings id collisions', () => {
         const ids = settings.profiles.map(p => p.id);
         expect(ids).toContain('report-bot');
         expect(ids).toContain('report-bot-2');
+    });
+});
+
+describe('subagents', () => {
+    it('defaults to on and keeps an explicit off', () => {
+        expect(normalizeManagedAgentsSettings(null).subagents).toBe(true);
+        expect(normalizeManagedAgentsSettings({ subagents: false }).subagents).toBe(false);
+        expect(normalizeManagedAgentsSettings({ subagents: 'no' as never }).subagents).toBe(true);
+    });
+
+    it('takes the Task tool away when off, and only then', () => {
+        const tools = { Task: 1, TaskOutput: 2, Bash: 3 };
+        expect(dropSubagentTools(tools, true)).toBe(tools);
+        expect(Object.keys(dropSubagentTools(tools, false))).toEqual(['TaskOutput', 'Bash']);
+        expect(tools).toHaveProperty('Task');
     });
 });
 

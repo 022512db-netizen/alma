@@ -104,7 +104,7 @@ func TestMergeForUpdate(t *testing.T) {
 func TestManagedAgents(t *testing.T) {
 	merged := mergeForUpdate(jsonx.NewObject(), obj(t, `{"agents":{"enabled":false,"profiles":[{"name":"My Helper"},{"id":"designer","name":"Designer"},{"id":"designer","name":"Dup"}]}}`))
 	a := merged.Val("agents").(*jsonx.Object)
-	if a.Val("enabled") != false || a.Val("allowSubagentDelegation") != true || a.Val("subagentFastMode") != "inherit" {
+	if a.Val("enabled") != false || a.Val("allowSubagentDelegation") != true || a.Val("subagentFastMode") != "inherit" || a.Val("subagents") != true {
 		t.Fatalf("flags: %s", js(a))
 	}
 	profiles := a.Val("profiles").([]any)
@@ -123,6 +123,11 @@ func TestManagedAgents(t *testing.T) {
 	// Defaults rank first, in their own order.
 	if first := profiles[0].(*jsonx.Object).Val("id"); first != "designer" {
 		t.Errorf("first = %v", first)
+	}
+	// Sub-agents switched off stay off.
+	merged = mergeForUpdate(jsonx.NewObject(), obj(t, `{"agents":{"subagents":false}}`))
+	if v := merged.Val("agents").(*jsonx.Object).Val("subagents"); v != false {
+		t.Errorf("subagents off = %v", v)
 	}
 	// A profile the TS would throw on leaves `agents` as sent.
 	merged = mergeForUpdate(jsonx.NewObject(), obj(t, `{"agents":{"profiles":[null]}}`))

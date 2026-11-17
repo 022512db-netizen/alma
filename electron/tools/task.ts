@@ -7,7 +7,7 @@ import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
-import { resolveManagedAgentProfile } from './managedAgents';
+import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
 import { DEFAULT_MANAGED_AGENT_PROFILES, resolveTaskModel } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
@@ -151,6 +151,12 @@ export const taskTool = tool({
     execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
+        // Sub-agents switched off app-wide: the tool is left out of every
+        // chat's tool set, and a call that still arrives (an old transcript,
+        // PTC, /api/tools/invoke) is refused here.
+        if (!subagentsEnabled()) {
+            throw new Error('Sub-agents are turned off in Settings → Agents. Do the work directly in this conversation.');
+        }
         const subagentInfo = getSubagentExecutionInfo();
         const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
         if (agent_id && !managedAgent) {

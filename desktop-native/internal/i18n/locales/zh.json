@@ -1243,6 +1243,8 @@
             "enabledDesc": "把这套 managed crew 暴露给 Alma 与 Task 路由。",
             "allowDelegation": "允许 subagent 继续委派给 agent",
             "allowDelegationDesc": "把 roster 注入 subagent prompt，让它们能继续把工作交给其他 specialist。",
+            "subagents": "子代理",
+            "subagentsDesc": "对话可以用 Task 工具把工作交给子代理。关闭后，所有对话都自己完成工作。",
             "subagentFast": "子 Agent 的 Fast",
             "subagentFastDesc": "仅对支持 Fast 的模型生效，Fast 消耗额度更快。",
             "subagentFastInherit": "跟随会话",

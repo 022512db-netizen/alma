@@ -91,7 +91,27 @@ func (a *App) settingsAgents(c *ui.Context, p *theme.Palette) {
 		if sel != nil {
 			a.agDetail(c.Key("detail"), p, st, o, *sel)
 		}
+		sAdvanced(c, p, "agents", agAdvancedAnchors, func() { a.agAdvanced(c, p, o) })
 	})
+}
+
+// agAdvancedAnchors are the rows inside Agents' Advanced fold.
+var agAdvancedAnchors = map[string]bool{"settings-agents-subagents": true}
+
+// agAdvanced is the rarely changed: sub-agents for every chat, which the
+// server enforces by leaving the Task tool out.
+func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, o agSettings) {
+	T := i18n.T
+	title := T("settings.agents.subagents", "Sub-agents")
+	a2Mark(c, p, "settings-agents-subagents", sRowOf(c.Key("subagents"), p, sRowSpec{
+		title: title,
+		desc:  T("settings.agents.subagentsDesc", "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself."),
+		control: func() {
+			if sSwitch(c, p, title, o.subagents) {
+				o.subagents = !o.subagents
+				a.agCommit(o)
+			}
+		}}))
 }
 
 // agText is a single text run.

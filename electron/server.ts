@@ -560,7 +560,7 @@ import {
     type BackgroundCompletion,
 } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
-import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
+import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
@@ -13205,7 +13205,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
         }
 
-        const finalTools = Object.fromEntries(toolEntries);
+        // Sub-agents switched off app-wide (Settings → Agents): no Task tool.
+        const finalTools = withoutSubagents(Object.fromEntries(toolEntries));
         APIServer.normalizeToolSchemas(finalTools);
         // PTC: expose the run_script executor so any model can call tools programmatically.
         this.injectPtcExecutor(finalTools);
@@ -13260,7 +13261,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // generation, /api/tools/invoke (PTC sandbox + ad-hoc) and everything
         // else that assembles "all tools" for a thread. Subagents flowing
         // through the same invoke path inherit it.
-        return filterToolsByProjectBoundary(allTools, threadId);
+        // Sub-agents switched off app-wide (Settings → Agents) take the Task
+        // tool out of the same choke.
+        return withoutSubagents(filterToolsByProjectBoundary(allTools, threadId));
     }
 
     /**
@@ -24086,7 +24089,7 @@ At the very END of every reply, append a single block wrapped in <alma_notificat
 - Never mention this tag, this protocol, or notifications to the user.
 </notification_protocol>`;
 
-        const managedCrewCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
+        const managedCrewCatalog = subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null;
         if (managedCrewCatalog) {
             systemPrompt += `\n\nMANAGED AGENT CREW — Alma has a configured specialist roster you can route work to with the Task tool using agent_id.
 - Use the managed crew naturally when a request spans multiple disciplines, benefits from specialist ownership, or would be clearer/faster if split into product, research, design, engineering, or operations lanes.

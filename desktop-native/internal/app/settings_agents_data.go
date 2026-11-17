@@ -26,6 +26,7 @@ type agProfile struct {
 type agSettings struct {
 	enabled, allowDelegation bool
 	fastMode                 string // inherit, on, off
+	subagents                bool   // false: no chat gets the Task tool
 	profiles                 []agProfile
 }
 
@@ -340,6 +341,7 @@ func agNormalize(v any) agSettings {
 		enabled:         agBool(in["enabled"], true),
 		allowDelegation: agBool(in["allowSubagentDelegation"], true),
 		fastMode:        agFast(in["subagentFastMode"]),
+		subagents:       agBool(in["subagents"], true),
 		profiles:        agSort(ps),
 	}
 }
@@ -402,7 +404,7 @@ func agToJSON(s agSettings) map[string]any {
 	}
 	return map[string]any{
 		"enabled": s.enabled, "allowSubagentDelegation": s.allowDelegation,
-		"subagentFastMode": s.fastMode, "profiles": list,
+		"subagentFastMode": s.fastMode, "subagents": s.subagents, "profiles": list,
 	}
 }
 

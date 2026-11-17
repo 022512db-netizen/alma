@@ -3,6 +3,7 @@ import {
     buildManagedAgentCatalog,
     buildManagedAgentSystemPrompt,
     createDefaultManagedAgentsSettings,
+    dropSubagentTools,
     getManagedAgentById,
     normalizeManagedAgentsSettings,
     type AgentOrchestrationSettings,
@@ -30,6 +31,16 @@ function getStoredSettings(): StoredSettingsShape | null {
 export function getManagedAgentsSettings(): AgentOrchestrationSettings {
     const storedSettings = getStoredSettings();
     return normalizeManagedAgentsSettings(storedSettings?.agents || createDefaultManagedAgentsSettings());
+}
+
+/** Whether chats may start sub-agents (Settings → Agents → Sub-agents). */
+export function subagentsEnabled(): boolean {
+    return getManagedAgentsSettings().subagents;
+}
+
+/** The tool map with the Task tool removed while sub-agents are off. */
+export function withoutSubagents<T>(tools: Record<string, T>): Record<string, T> {
+    return dropSubagentTools(tools, subagentsEnabled());
 }
 
 export function resolveManagedAgentProfile(agentId?: string): ManagedAgentProfile | null {

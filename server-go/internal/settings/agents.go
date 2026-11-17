@@ -370,6 +370,11 @@ func normalizeManagedAgents(input any) (*jsonx.Object, error) {
 	} else {
 		out.Set("subagentFastMode", "inherit")
 	}
+	if b, ok := prop(input, "subagents").(bool); ok {
+		out.Set("subagents", b)
+	} else {
+		out.Set("subagents", true)
+	}
 	list := make([]any, len(profiles))
 	for i, p := range profiles {
 		list[i] = p

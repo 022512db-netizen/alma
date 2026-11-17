@@ -761,6 +761,10 @@
         }
     },
     "settings": {
+        "agents": {
+            "subagents": "サブエージェント",
+            "subagentsDesc": "チャットは Task ツールでサブエージェントに作業を任せられます。オフにすると、すべてのチャットが自分で作業します。"
+        },
         "personal": {
             "unavailable": "パーソナルエージェントを利用できません。Alma を再起動してください。",
             "kind": {
