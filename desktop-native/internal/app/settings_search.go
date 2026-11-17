@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"sort"
 	"strings"
 
@@ -89,21 +90,29 @@ type settingsHit struct {
 // command palette's deep links (paletteDeep) do not name.
 var settingsExtra = []struct {
 	tab, anchor, key, fallback, keywords string
+	goos                                 string // only on this OS, when set
 }{
-	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model"},
-	{"general", "settings-general-language", "settings.translateTo.title", "Translate To", "translate translation"},
-	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login"},
-	{"general", "settings-general-startup", "settings.startup.startMinimized", "Start minimized", "startup minimized hidden"},
-	{"general", "settings-general-window", "settings.window.minimizeToTray", "Minimize to tray", "window tray minimize"},
-	{"general", "settings-general-window", "settings.window.closeToTray", "Close to tray", "window tray close"},
-	{"general", "settings-general-window", "settings.window.hideDockIcon", "Hide Dock icon", "dock icon hide"},
-	{"general", "settings-general-window", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide"},
-	{"general", "settings-general-herdr-notifications", "herdr.notify.settingTitle", "Notifications", "herdr notification sound agent"},
-	{"general", "settings-general-analytics", "settings.general.analytics.title", "Privacy", "analytics telemetry privacy"},
-	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text"},
-	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox"},
-	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm"},
-	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback"},
+	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model", ""},
+	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate To", "translate translation", ""},
+	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login", ""},
+	{"general", "settings-general-start-minimized", "settings.startup.startMinimized", "Start minimized", "startup minimized hidden", ""},
+	{"general", "settings-general-window", "settings.window.minimizeToTray", "Minimize to tray", "window tray minimize", ""},
+	{"general", "settings-general-close-to-tray", "settings.window.closeToTray", "Close to tray", "window tray close", ""},
+	{"general", "settings-general-hide-dock-icon", "settings.window.hideDockIcon", "Hide Dock icon", "dock icon hide", "darwin"},
+	{"general", "settings-general-hide-tray-icon", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide", ""},
+	{"general", "settings-general-confirm-quit", "settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit", "quit cmd q confirm", "darwin"},
+	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
+	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
+	{"general", "settings-general-notification-sound", "herdr.notify.sound", "Notification sound", "notification sound chime", ""},
+	{"general", "settings-general-screen-context", "settings.generalUi.injectScreenContext", "Inject live screen context", "quick chat screen context ocr", ""},
+	{"general", "settings-general-ambient-mode", "settings.generalUi.ambientMode", "Start in ambient (click-through) mode", "quick chat ambient click-through", ""},
+	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
+	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open Workspaces In", "editor ide workspace open", ""},
+	{"general", "settings-general-analytics", "settings.general.analytics.enable", "Enable anonymous analytics", "analytics telemetry privacy", ""},
+	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
+	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},
+	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm", ""},
+	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", ""},
 }
 
 // settingsIndex is every searchable setting, in the language in use:
@@ -126,6 +135,9 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: it.anchor}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
+		if it.goos != "" && it.goos != runtime.GOOS {
+			continue
+		}
 		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)
 	}
 	for _, k := range kbSConfigs {
@@ -197,13 +209,14 @@ type settingsSearchState struct {
 	hits   []settingsHit // this frame's results
 }
 
-// settingsSearchKeys is / and ⌘F: the search box takes the focus when no
-// text field has it.
+// settingsSearchKeys is / and ⌘F: the search box takes the focus, on /
+// only when no text field has it (it is typed there), on ⌘F from
+// anywhere.
 func (a *App) settingsSearchKeys(c *ui.Context) {
-	if w3On() || c.TextFocused() {
+	if w3On() {
 		return
 	}
-	if c.Shortcut(0, ui.KeySlash) || c.Shortcut(ui.Cmd, ui.KeyF) {
+	if c.Shortcut(ui.Cmd, ui.KeyF) || (!c.TextFocused() && c.Shortcut(0, ui.KeySlash)) {
 		a.sw.srch.focus = true
 	}
 }

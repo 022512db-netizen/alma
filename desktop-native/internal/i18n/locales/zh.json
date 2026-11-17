@@ -866,6 +866,18 @@
             "connect": "连接",
             "code": "代码"
         },
+        "generalGroups": {
+            "models": "模型",
+            "behavior": "行为",
+            "system": "系统"
+        },
+        "generalShort": {
+            "toolModel": "用于标题、记忆等后台任务",
+            "visionModel": "为看不到图片的模型描述图片",
+            "autoApprove": "工具无需确认直接运行",
+            "windowsShell": "Bash 工具运行命令所用的 Shell",
+            "titleInstructions": "工具模型为对话命名的方式"
+        },
         "language": "语言",
         "theme": "主题",
         "save": "保存",

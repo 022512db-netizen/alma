@@ -838,6 +838,18 @@
             "connect": "接続",
             "code": "コード"
         },
+        "generalGroups": {
+            "models": "モデル",
+            "behavior": "動作",
+            "system": "システム"
+        },
+        "generalShort": {
+            "toolModel": "タイトル、メモリなどのバックグラウンド処理に使用",
+            "visionModel": "画像を扱えないモデルのために画像を説明します",
+            "autoApprove": "確認せずにツールを実行します",
+            "windowsShell": "Bash ツールがコマンドを実行するシェル",
+            "titleInstructions": "ツールモデルがスレッド名を付ける方法"
+        },
         "language": "言語",
         "theme": "テーマ",
         "save": "保存",

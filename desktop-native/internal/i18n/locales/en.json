@@ -868,6 +868,18 @@
             "connect": "Connect",
             "code": "Code"
         },
+        "generalGroups": {
+            "models": "Models",
+            "behavior": "Behavior",
+            "system": "System"
+        },
+        "generalShort": {
+            "toolModel": "For titles, memory and other background tasks",
+            "visionModel": "Describes images for models that can't see them",
+            "autoApprove": "Tools run without asking",
+            "windowsShell": "The shell the Bash tool runs commands in",
+            "titleInstructions": "How the tool model names threads"
+        },
         "language": "Language",
         "theme": "Theme",
         "save": "Save",

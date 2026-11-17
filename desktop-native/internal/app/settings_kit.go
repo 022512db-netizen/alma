@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -358,3 +359,127 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 // settingsSelectMenus is a hook for window-level popups; Selects place
 // their own lists with PopoverBase.
 func (a *App) settingsSelectMenus(c *ui.Context, p *theme.Palette) {}
+
+// ---- grouped rows (after T3Code's SettingsSection / SettingsRow) ----
+
+// sGroupRows counts the rows drawn in the group being drawn, so each row
+// after the first draws the hairline above it.
+var sGroupRows *int
+
+// sGroup is a section title above one rounded card whose rows are divided
+// by hairlines; an empty title draws the card alone.
+func sGroup(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Element {
+	return ui.Column(c).Gap(8.125).Children(func() {
+		if title != "" {
+			ui.Text(c, title).Padding(0, 13).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(p.Foreground).
+				TextAlign(ui.Start)
+		}
+		bg := p.Card
+		if !p.Dark {
+			bg = ui.Hex("#f8fafc") // the settings card's --card
+		}
+		card := w3Etched(ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Background(bg).
+			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)))
+		prev, n := sGroupRows, 0
+		sGroupRows = &n
+		card.Children(fn)
+		sGroupRows = prev
+	})
+}
+
+// sRowSpec is one row: the title (with an optional one-line description
+// and "Learn more" link) on the left, the control on the right, and
+// anything full-width (a model picker, a text area) below.
+type sRowSpec struct {
+	title, desc, link string
+	control, below    func()
+}
+
+// sRow is a title on the left and its control on the right.
+func sRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) ui.Element {
+	return sRowOf(c, p, sRowSpec{title: title, desc: desc, control: control})
+}
+
+// sRowOf draws spec as a row of the group being drawn.
+func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
+	if sGroupRows != nil {
+		if *sGroupRows > 0 {
+			ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.6))
+		}
+		*sGroupRows++
+	}
+	row := ui.Column(c).Padding(9.75, 13).Gap(9.75).Radius(swCardRadius)
+	return row.Children(func() {
+		ui.Row(c).Gap(19.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
+				ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+				if spec.desc == "" && spec.link == "" {
+					return
+				}
+				ui.Row(c).Wrap().GapX(6.5).AlignItems(ui.Center).Children(func() {
+					if spec.desc != "" {
+						sDesc(c, p, spec.desc, 0).TextAlign(ui.Start)
+					}
+					if spec.link != "" && sLink(c, p, i18n.T("common.learnMore", "Learn more")).Clicked() {
+						openExternal(spec.link)
+					}
+				})
+			})
+			if spec.control != nil {
+				ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Justify(ui.End).Children(spec.control)
+			}
+		})
+		if spec.below != nil {
+			spec.below()
+		}
+	})
+}
+
+// rowSelect is sSelect as a row's control: at least 160 wide.
+func (s *settingsWindow) rowSelect(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt) (v string, ok bool) {
+	ui.Column(c).MinWidth(160).AlignItems(ui.Stretch).Children(func() {
+		v, ok = s.sSelect(c, p, id, value, opts)
+	})
+	return v, ok
+}
+
+// sAdvOpen is which Advanced folds are open, for this run of the app.
+var sAdvOpen = map[string]bool{}
+
+type advChevKey struct{}
+
+// sAdvanced is the Advanced fold at the bottom of a page, closed until
+// opened: a muted "Advanced" with a chevron that turns down as it opens
+// (150ms, strong ease-out) over a group of its rows, which appear at once.
+// A search jump to one of anchors opens it first.
+func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bool, fn func()) {
+	if a2Anc.reveal && anchors[a2Anc.id] {
+		sAdvOpen[id] = true
+	}
+	open := sAdvOpen[id]
+	label := i18n.T("settings.advanced.title", "Advanced")
+	ui.Column(c.Key("advanced-" + id)).Gap(8.125).Children(func() {
+		b := ui.ButtonBase(c.Key("toggle")).Gap(4.875).Padding(3.25, 13).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
+		fg := p.MutedForeground
+		if b.Hovered() || open {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		deg := float32(-90)
+		if open {
+			deg = 0
+		}
+		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
+		b.Children(func() {
+			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
+			ui.Text(c, label).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(fg)
+		})
+		if b.Clicked() {
+			sAdvOpen[id] = !open
+			open = !open
+		}
+		if open {
+			sGroup(c, p, "", fn)
+		}
+	})
+}

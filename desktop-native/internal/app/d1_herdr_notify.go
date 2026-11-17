@@ -7,19 +7,15 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// d1HerdrNotifyCard is GeneralSettings' "herdr agent notifications" card
-// (ce7e9fa3): a switch bound to general.herdrNotifications, on by default.
-func (s *settingsWindow) d1HerdrNotifyCard(c *ui.Context, p *theme.Palette) {
+// d1HerdrNotifyRows are GeneralSettings' herdr agent notification rows
+// (ce7e9fa3): switches bound to general.herdrNotifications and
+// general.notificationSound, both on by default.
+func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
-	a2Card("settings-general-herdr-notifications", c.Key("herdr-notifications"), p, func() { // a2_anchor.go
-		sH3(c, p, T("herdr.notify.settingTitle", "Notifications"), 13)
-		s.switchRow(c, p, "general.notificationSound",
-			T("herdr.notify.sound", "Notification sound"),
-			T("herdr.notify.soundDesc", "Play a chime when a notification appears."))
-		s.switchRow(c, p, "general.herdrNotifications",
-			T("herdr.notify.setting", "Notify when an agent asks or finishes"),
-			T("herdr.notify.settingDesc", "Show a desktop notification when a herdr agent needs your input or finishes a turn. Turn off if your agent (for example Claude Code) already notifies you."))
-	})
+	s.toggleRow(c, p, "settings-general-herdr-notifications", "general.herdrNotifications",
+		T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
+	s.toggleRow(c, p, "settings-general-notification-sound", "general.notificationSound",
+		T("herdr.notify.sound", "Notification sound"), "", false)
 }
 
 // d1HerdrNotificationsEnabled is herdrNotificationsEnabled: the saved

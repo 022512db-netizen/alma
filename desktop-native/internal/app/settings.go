@@ -29,7 +29,6 @@ type settingsWindow struct {
 	m2SelRadius float32 // m2: sSelect trigger radius when not swCardRadius
 	win         *mygo.Window
 	opening     bool
-	titleOpen   bool // ux25_titleprompt.go: the Title instructions fold is open
 
 	base   uintptr        // the settingsTree local was copied from
 	local  map[string]any // the edited copy of the settings
@@ -322,8 +321,22 @@ func (s *settingsWindow) set(path string, v any) {
 	if s.local == nil {
 		s.local = map[string]any{}
 	}
+	setPath(s.local, path, v)
+}
+
+// seed fills in a default a page needs to bind to in both the local copy
+// and saved, so the window does not take it for an edit and save it.
+func (s *settingsWindow) seed(path string, v any) {
+	s.set(path, v)
+	if s.saved == nil {
+		s.saved = map[string]any{}
+	}
+	setPath(s.saved, path, deepCopy(v))
+}
+
+// setPath writes a dotted path of m, making the maps on the way.
+func setPath(m map[string]any, path string, v any) {
 	keys := strings.Split(path, ".")
-	m := s.local
 	for _, k := range keys[:len(keys)-1] {
 		sub, ok := m[k].(map[string]any)
 		if !ok {

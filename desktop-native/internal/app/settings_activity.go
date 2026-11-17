@@ -333,7 +333,8 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 	cfg := a.activityCfg()
 	if cfg == nil && s.local != nil {
 		// useEffect: ensure defaults exist so the UI has something to bind to.
-		s.set("activityRecorder", activityDefaults())
+		// Seeded as saved too: opening the page is not an edit to save.
+		s.seed("activityRecorder", activityDefaults())
 		cfg = a.activityCfg()
 		c.After(time.Millisecond)
 	}

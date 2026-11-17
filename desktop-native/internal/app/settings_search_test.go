@@ -95,6 +95,18 @@ func (sh *settingsHarness) click(t *testing.T, text string) {
 	sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 }
 
+// clickSwitch clicks the switch of the row titled title: the last element
+// showing or labeled it.
+func (sh *settingsHarness) clickSwitch(t *testing.T, title string) {
+	t.Helper()
+	rs := sh.tt.FindAll(title)
+	if len(rs) < 2 {
+		t.Fatalf("no switch for %q: %q", title, sh.tt.Texts())
+	}
+	r := rs[len(rs)-1]
+	sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+}
+
 // A click on a setting is written without Save, once, and the window has
 // no Save bar or unsaved marker left.
 func TestSettingsAutosave(t *testing.T) {
@@ -105,7 +117,7 @@ func TestSettingsAutosave(t *testing.T) {
 			t.Errorf("%q is still on screen", gone)
 		}
 	}
-	sh.click(t, "Start minimized to system tray")
+	sh.clickSwitch(t, "Close to system tray")
 	sh.waitPut(t, 1)
 	sh.frames(60)
 	sh.mu.Lock()
@@ -115,13 +127,13 @@ func TestSettingsAutosave(t *testing.T) {
 		t.Fatalf("%d saves for one click: %v", len(puts), puts)
 	}
 	g, _ := puts[0]["general"].(map[string]any)
-	if g["startMinimized"] != true {
-		t.Fatalf("saved %v, want general.startMinimized true", puts[0])
+	if g["closeToTray"] != true {
+		t.Fatalf("saved %v, want general.closeToTray true", puts[0])
 	}
 	if sh.a.sw.dirty() {
 		t.Fatal("the window is still dirty after the save")
 	}
-	if v, _ := sh.a.settingsTree["general"].(map[string]any); v["startMinimized"] != true {
+	if v, _ := sh.a.settingsTree["general"].(map[string]any); v["closeToTray"] != true {
 		t.Fatalf("main window's settings = %v", sh.a.settingsTree["general"])
 	}
 
@@ -167,10 +179,10 @@ func TestSettingsSearchJumps(t *testing.T) {
 	}
 
 	// Down moves the selection; a query with no match says so.
-	sh.a.sw.search = "dock"
+	sh.a.sw.search = "tray"
 	sh.frames(3)
-	if !sh.tt.HasText("Hide Dock icon (menu bar only mode)") {
-		t.Fatalf("no Hide Dock icon for dock: %q", sh.tt.Texts())
+	if !sh.tt.HasText("Minimize to system tray") {
+		t.Fatalf("no Minimize to system tray for tray: %q", sh.tt.Texts())
 	}
 	sh.a.sw.search = "zzzqqq"
 	sh.frames(3)

@@ -14,9 +14,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// GeneralSettings.tsx: Tool Model, Vision Model, Coding Agent, Language,
-// App Icon, Windows Shell, Startup, Window Behavior, Quick Chat,
-// Permission Request and Privacy, one Card each, space-y-6 apart.
+// GeneralSettings, regrouped after T3Code's settings: a few titled groups
+// of rows (title left, control right) and an Advanced fold, closed by
+// default, for what is seldom changed.
 
 // translateTargets is TRANSLATE_TARGETS, each named in itself.
 var translateTargets = []selOpt{
@@ -27,127 +27,94 @@ var translateTargets = []selOpt{
 // uiLanguages is getSupportedLanguages().
 var uiLanguages = []selOpt{{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}}
 
+// generalAdvancedAnchors are the rows inside General's Advanced fold; a
+// search jump to one opens the fold.
+var generalAdvancedAnchors = map[string]bool{
+	"settings-general-translate-to":       true,
+	"settings-general-app-icon":           true,
+	"settings-general-windows-shell":      true,
+	"settings-general-start-minimized":    true,
+	"settings-general-hide-dock-icon":     true,
+	"settings-general-hide-tray-icon":     true,
+	"settings-general-screen-context":     true,
+	"settings-general-ambient-mode":       true,
+	"settings-general-title-instructions": true,
+}
+
 func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	s.loadProviders(a)
 	mac := runtime.GOOS == "darwin"
 	T := i18n.T
-	ui.Column(c).Gap(19.5).Children(func() {
-		// Tool Model
-		a2Card("settings-general-tool-model", c.Key("tool-model"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.toolModel.title", "Tool Model"), 6.5)
-			ui.Column(c).Margin(0, 0, 13, 0).Children(func() {
-				sDesc(c, p, T("settings.toolModel.description", ""), 0)
-				if sLink(c, p, T("common.learnMore", "Learn more")).Margin(3.25, 0, 0, 0).Clicked() {
-					openExternal("https://alma.now/docs/settings/general#tool-model")
-				}
-			})
-			a.modelSelector(c, p, &s.toolPick, false)
-			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
+	ui.Column(c).Gap(26).Children(func() {
+		sGroup(c.Key("models"), p, T("settings.generalGroups.models", "Models"), func() {
+			a2Mark(c, p, "settings-general-tool-model", sRowOf(c.Key("tool-model"), p, sRowSpec{
+				title: T("settings.toolModel.title", "Tool Model"),
+				desc:  T("settings.generalShort.toolModel", "For titles, memory and other background tasks"),
+				link:  "https://alma.now/docs/settings/general#tool-model",
+				below: func() { a.modelSelector(c, p, &s.toolPick, false) },
+			}))
+			vision := s.on("visionModel.enabled")
+			spec := sRowSpec{
+				title: T("settings.visionModel.title", "Vision Model"),
+				desc:  T("settings.generalShort.visionModel", "Describes images for models that can't see them"),
+				control: func() {
+					if sSwitch(c, p, T("settings.visionModel.title", "Vision Model"), vision) {
+						s.set("visionModel.enabled", !vision)
+					}
+				},
+			}
+			if vision {
+				spec.below = func() { a.modelSelector(c, p, &s.visionPick, true) }
+			}
+			a2Mark(c, p, "settings-general-vision-model", sRowOf(c.Key("vision-model"), p, spec))
+			a.generalCodingAgent(c, p)
 		})
 
-		// Vision Model
-		a2Card("settings-general-vision-model", c.Key("vision-model"), p, func() { // a2_anchor.go
-			ui.Row(c).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, 6.5, 0).Children(func() {
-				sH3(c, p, T("settings.visionModel.title", "Vision Model"), 0)
-				if sSwitch(c, p, T("settings.visionModel.title", "Vision Model"), s.on("visionModel.enabled")) {
-					s.set("visionModel.enabled", !s.on("visionModel.enabled"))
-				}
-			})
-			sDesc(c, p, T("settings.visionModel.description", ""), 13)
-			if s.on("visionModel.enabled") {
-				a.modelSelector(c, p, &s.visionPick, true)
+		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
+			s.toggleRow(c, p, "settings-general-permissions", "security.autoApproveToolRequests",
+				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),
+				T("settings.generalShort.autoApprove", "Tools run without asking"), false)
+			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
+			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
+				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
+			if mac {
+				label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
+				a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {
+					if sSwitch(c, p, label, a.qhOn()) {
+						a.qhSet(!a.qhOn())
+					}
+				}))
 			}
 		})
 
-		// Coding Agent
-		a2Card("settings-general-coding-agent", c.Key("coding-agent"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.codingAgent.title", "Coding Agent"), 6.5)
-			sDesc(c, p, T("settings.codingAgent.description", ""), 13)
-			sStack(c, 13, func() {
-				var acp []api.Provider
-				for _, pr := range s.providers {
-					if pr.Type == "acp" {
-						acp = append(acp, pr)
-					}
+		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
+			lang := i18n.Language() // a2: getCurrentLanguage(), the live language
+			a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
+				if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
+					i18n.SetLanguage(v) // changeLanguage: live
+					s.set("general.language", v)
+					a.invalidateAll()
 				}
-				opts := []selOpt{
-					{"__auto__", T("settings.codingAgent.auto", "Auto")},
-					{"__claude_code__", T("settings.codingAgent.claudeCode", "Claude Code")},
-					{"__builtin__", T("settings.codingAgent.builtin", "Built-in")},
-				}
-				for _, pr := range acp {
-					opts = append(opts, selOpt{pr.ID, pr.Name})
-				}
-				cur := s.str("chat.coderAgentProviderId")
-				known := false
-				for _, o := range opts {
-					known = known || o.value == cur
-				}
-				if !known {
-					cur = "__auto__"
-				}
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.codingAgent.selectLabel", "Default Coding Agent")).Margin(0, 0, 9.75, 0)
-					if v, ok := s.sSelect(c, p, "coding-agent", cur, opts); ok {
-						s.set("chat.coderAgentProviderId", v)
-					}
-				})
-				ui.Column(c).Gap(3.25).Children(func() {
-					for _, k := range []string{"autoDesc", "claudeCodeDesc", "builtinDesc", "acpProviderDesc"} {
-						sDesc(c, p, T("settings.codingAgent."+k, ""), 0)
-					}
-				})
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(swCardRadius).
-					Border(1, p.Border.Alpha(0.5)).Padding(6.5, 9.75).Children(func() {
-					msg := T("settings.codingAgent.noAcpProviders", "No ACP providers configured yet.")
-					if len(acp) > 0 {
-						msg = fmt.Sprintf("%s: %d", T("settings.codingAgent.acpProviderGroup", "ACP Providers"), len(acp))
-					}
-					sDesc(c, p, msg, 0)
-					if sButton(c.Key("manage"), p, btnOutlineSm, T("settings.codingAgent.manageProviders", "Manage Providers"), false).Clicked() {
-						s.tab, a.settingsTab = "providers", "providers"
-					}
-				})
-				ui.Column(c).Children(func() { // ux17_editor.go
-					sLabel(c, p, T("settings.codingAgent.editor", "Open Workspaces In")).Margin(0, 0, 9.75, 0)
-					cur, _ := a.edFavorite()
-					if v, ok := s.sSelect(c, p, "editor", cur, edOptions()); ok {
-						artPrefSet(edPref, v)
-					}
-				})
-			})
+			}))
+			s.toggleRow(c, p, "settings-general-startup", "general.autoStart",
+				T("settings.startup.autoStart", "Launch at login"), "", false)
+			s.toggleRow(c, p, "settings-general-window", "general.minimizeToTray",
+				T("settings.window.minimizeToTray", "Minimize to tray"), "", false)
+			s.toggleRow(c, p, "settings-general-close-to-tray", "general.closeToTray",
+				T("settings.window.closeToTray", "Close to tray"), "", false)
+			s.toggleRow(c, p, "settings-general-analytics", "general.analyticsEnabled",
+				T("settings.general.analytics.enable", "Enable anonymous analytics"), "", false)
 		})
 
-		// Language
-		a2Card("settings-general-language", c.Key("language"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.language", "Language"), 13)
-			sStack(c, 13, func() {
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.language", "Language")).Margin(0, 0, 9.75, 0)
-					lang := i18n.Language() // a2: getCurrentLanguage(), the live language
-					if v, ok := s.sSelect(c, p, "language", lang, uiLanguages); ok {
-						i18n.SetLanguage(v) // changeLanguage: live, before Save
-						s.set("general.language", v)
-						a.invalidateAll()
-					}
-				})
-				ui.Column(c).Children(func() {
-					sLabel(c, p, T("settings.translateTo.title", "Translate To")).Margin(0, 0, 9.75, 0)
-					sDesc(c, p, T("settings.translateTo.description", ""), 6.5)
-					opts := append([]selOpt{{"auto", T("settings.translateTo.auto", "Auto")}}, translateTargets...)
-					if v, ok := s.sSelect(c, p, "translate-to", s.str("general.translateTo"), opts); ok {
-						s.set("general.translateTo", v)
-					}
-				})
-			})
-		})
-
-		// App Icon
-		a2Card("settings-general-app-icon", c.Key("app-icon"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.appIcon.title", "App Icon"), 13)
-			sDesc(c, p, T("settings.appIcon.description", ""), 13)
-			ui.Row(c).Gap(13).Children(func() {
+		sAdvanced(c, p, "general", generalAdvancedAnchors, func() {
+			opts := append([]selOpt{{"auto", T("settings.translateTo.auto", "Auto")}}, translateTargets...)
+			a2Mark(c, p, "settings-general-translate-to", sRow(c.Key("translate-to"), p, T("settings.translateTo.title", "Translate To"), "", func() {
+				if v, ok := s.rowSelect(c, p, "translate-to", s.str("general.translateTo"), opts); ok {
+					s.set("general.translateTo", v)
+				}
+			}))
+			a2Mark(c, p, "settings-general-app-icon", sRow(c.Key("app-icon"), p, T("settings.appIcon.title", "App Icon"), "", func() {
 				for _, ic := range []struct{ key, label string }{
 					{"default", T("settings.generalUi.iconDefault", "Default")},
 					{"alt1", T("settings.generalUi.iconAlt", "Alternative")},
@@ -157,124 +124,140 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						setAppIcon(ic.key)
 					}
 				}
-			})
-		})
-
-		// Windows shell for the Bash tool
-		if runtime.GOOS == "windows" {
-			sCard(c.Key("windows-shell"), p, func() {
-				sH3(c, p, T("settings.windowsShell.title", "Shell"), 13)
-				sDesc(c, p, T("settings.windowsShell.description", ""), 13)
-				opts := []selOpt{
+			}))
+			if runtime.GOOS == "windows" { // the Bash tool's shell
+				shells := []selOpt{
 					{"auto", T("settings.windowsShell.auto", "Auto")},
 					{"gitbash", T("settings.windowsShell.gitbash", "Git Bash")},
 					{"powershell", T("settings.windowsShell.powershell", "PowerShell")},
 				}
-				if v, ok := s.sSelect(c, p, "windows-shell", s.str("general.windowsShell"), opts); ok {
-					s.set("general.windowsShell", v)
-				}
-			})
-		}
-
-		// Startup
-		a2Card("settings-general-startup", c.Key("startup"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.startup.title", "Startup"), 13)
-			sStack(c, 13, func() {
-				s.checkbox(c, p, "general.autoStart", T("settings.startup.autoStart", "Launch at login"), false)
-				s.checkbox(c, p, "general.startMinimized", T("settings.startup.startMinimized", "Start minimized"), false)
-			})
-		})
-
-		// Window Behavior
-		a2Card("settings-general-window", c.Key("window"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.window.title", "Window Behavior"), 13)
-			hideTray := s.get("general.hideTrayIcon") == true
-			ui.Column(c).Children(func() {
-				sStack(c, 13, func() {
-					s.checkbox(c, p, "general.minimizeToTray", T("settings.window.minimizeToTray", "Minimize to tray"), false)
-					s.checkbox(c, p, "general.closeToTray", T("settings.window.closeToTray", "Close to tray"), false)
-					if mac {
-						if sCheckbox(c.Key("confirm-quit"), p, T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit"), a.qhOn(), false) {
-							a.qhSet(!a.qhOn())
+				a2Mark(c, p, "settings-general-windows-shell", sRow(c.Key("windows-shell"), p, T("settings.windowsShell.title", "Shell"),
+					T("settings.generalShort.windowsShell", "The shell the Bash tool runs commands in"), func() {
+						if v, ok := s.rowSelect(c, p, "windows-shell", s.str("general.windowsShell"), shells); ok {
+							s.set("general.windowsShell", v)
 						}
-						ui.Column(c).Children(func() {
-							s.checkbox(c, p, "general.hideDockIcon", T("settings.window.hideDockIcon", "Hide Dock icon"), hideTray)
-							sHint(c, p, T("settings.window.hideDockIconDesc", ""), 3.25)
-						})
-					}
-					ui.Column(c).Children(func() {
-						key := "settings.window.hideTrayIcon"
-						if mac {
-							key = "settings.window.hideMenuBarIcon"
-						}
-						s.checkbox(c, p, "general.hideTrayIcon", T(key, "Hide tray icon"), mac && s.on("general.hideDockIcon"))
-						sHint(c, p, T(key+"Desc", ""), 3.25)
-					})
-				})
-				sDesc(c, p, T("settings.window.trayDescription", ""), 0).Margin(6.5, 0, 0, 0)
-			})
-		})
-
-		// Quick Chat
-		a2Card("settings-general-quick-chat", c.Key("quick-chat"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.quickChat.title", "Quick Chat"), 13)
-			sStack(c, 13, func() {
-				s.checkbox(c, p, "general.quickChatHideOnBlur", T("settings.quickChat.hideOnBlur", ""), false)
-				sHint(c, p, T("settings.quickChat.hideOnBlurDesc", ""), 0)
-				s.checkbox(c, p, "general.quickChatInjectScreenContext", T("settings.generalUi.injectScreenContext", ""), false)
-				sHint(c, p, T("settings.generalUi.injectScreenContextDesc", ""), 0)
-				s.checkbox(c, p, "general.quickChatClickThroughDefault", T("settings.generalUi.ambientMode", ""), false)
-				sHint(c, p, T("settings.generalUi.ambientModeDesc", ""), 0)
-			})
-		})
-
-		s.d1HerdrNotifyCard(c, p) // d1_herdr_notify.go: herdr agent notifications
-
-		// Permission Request
-		a2Card("settings-general-permissions", c.Key("permissions"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.general.permissionRequest.title", "Permission Request"), 13)
-			s.switchRow(c, p, "security.autoApproveToolRequests",
-				T("settings.general.permissionRequest.autoApprove", ""), T("settings.general.permissionRequest.autoApproveDesc", ""))
-		})
-
-		// Privacy / Analytics
-		a2Card("settings-general-analytics", c.Key("analytics"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.general.analytics.title", "Privacy"), 13)
-			s.switchRow(c, p, "general.analyticsEnabled",
-				T("settings.general.analytics.enable", ""), T("settings.general.analytics.enableDesc", ""))
+					}))
+			}
+			s.toggleRow(c, p, "settings-general-start-minimized", "general.startMinimized",
+				T("settings.startup.startMinimized", "Start minimized"), "", false)
+			hideTray := s.on("general.hideTrayIcon")
+			if mac {
+				s.toggleRow(c, p, "settings-general-hide-dock-icon", "general.hideDockIcon",
+					T("settings.window.hideDockIcon", "Hide Dock icon"), "", hideTray)
+			}
+			key := "settings.window.hideTrayIcon"
+			if mac {
+				key = "settings.window.hideMenuBarIcon"
+			}
+			s.toggleRow(c, p, "settings-general-hide-tray-icon", "general.hideTrayIcon",
+				T(key, "Hide tray icon"), "", mac && s.on("general.hideDockIcon"))
+			quick := T("settings.quickChat.title", "Quick Chat")
+			s.toggleRow(c, p, "settings-general-screen-context", "general.quickChatInjectScreenContext",
+				T("settings.generalUi.injectScreenContext", "Inject live screen context"), quick, false)
+			s.toggleRow(c, p, "settings-general-ambient-mode", "general.quickChatClickThroughDefault",
+				T("settings.generalUi.ambientMode", "Start in ambient (click-through) mode"), quick, false)
+			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
 		})
 	})
+}
+
+// generalCodingAgent is the Coding Agent rows: the default agent (with the
+// chosen option's one-line description), the ACP providers and where
+// workspaces open.
+func (a *App) generalCodingAgent(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	T := i18n.T
+	var acp []api.Provider
+	for _, pr := range s.providers {
+		if pr.Type == "acp" {
+			acp = append(acp, pr)
+		}
+	}
+	opts := []selOpt{
+		{"__auto__", T("settings.codingAgent.auto", "Auto")},
+		{"__claude_code__", T("settings.codingAgent.claudeCode", "Claude Code")},
+		{"__builtin__", T("settings.codingAgent.builtin", "Built-in")},
+	}
+	for _, pr := range acp {
+		opts = append(opts, selOpt{pr.ID, pr.Name})
+	}
+	cur := s.str("chat.coderAgentProviderId")
+	known := false
+	for _, o := range opts {
+		known = known || o.value == cur
+	}
+	if !known {
+		cur = "__auto__"
+	}
+	descKey := map[string]string{"__auto__": "autoDesc", "__claude_code__": "claudeCodeDesc", "__builtin__": "builtinDesc"}[cur]
+	if descKey == "" {
+		descKey = "acpProviderDesc"
+	}
+	a2Mark(c, p, "settings-general-coding-agent", sRow(c.Key("coding-agent"), p, T("settings.codingAgent.title", "Coding Agent"),
+		T("settings.codingAgent."+descKey, ""), func() {
+			if v, ok := s.rowSelect(c, p, "coding-agent", cur, opts); ok {
+				s.set("chat.coderAgentProviderId", v)
+			}
+		}))
+	msg := T("settings.codingAgent.noAcpProviders", "No ACP providers configured yet.")
+	if len(acp) > 0 {
+		names := make([]string, len(acp))
+		for i, pr := range acp {
+			names[i] = pr.Name
+		}
+		msg = strings.Join(names, ", ")
+	}
+	sRow(c.Key("acp"), p, T("settings.codingAgent.acpProviderGroup", "ACP Providers"), msg, func() {
+		if sButton(c.Key("manage"), p, btnOutlineSm, T("settings.codingAgent.manageProviders", "Manage Providers"), false).Clicked() {
+			s.tab, a.settingsTab = "providers", "providers"
+		}
+	})
+	a2Mark(c, p, "settings-general-editor", sRow(c.Key("editor"), p, T("settings.codingAgent.editor", "Open Workspaces In"), "", func() { // ux17_editor.go
+		cur, _ := a.edFavorite()
+		if v, ok := s.rowSelect(c, p, "editor", cur, edOptions()); ok {
+			artPrefSet(edPref, v)
+		}
+	}))
+}
+
+// toggleRow is a row whose control is a Switch bound to path, under the
+// anchor id; dim is opacity-50 and disabled.
+func (s *settingsWindow) toggleRow(c *ui.Context, p *theme.Palette, id, path, title, desc string, dim bool) {
+	a2Mark(c, p, id, sRow(c.Key(path), p, title, desc, func() {
+		on := s.on(path)
+		box := ui.Box(c)
+		if dim {
+			box.Opacity(0.5)
+		}
+		box.Children(func() {
+			if sSwitch(c, p, title, on) && !dim {
+				s.flip(path)
+			}
+		})
+	}))
 }
 
 // checkbox is one labelled Checkbox bound to path; dim is opacity-50 and
 // disabled.
 func (s *settingsWindow) checkbox(c *ui.Context, p *theme.Palette, path, label string, dim bool) {
 	if sCheckbox(c.Key(path), p, label, s.on(path), dim) && !dim {
-		v := !s.on(path)
-		s.set(path, v)
-		switch path {
-		case "general.autoStart":
-			setAutoStart(v)
-		case "general.hideDockIcon":
-			setDockVisible(!v)
-		case "general.hideTrayIcon":
-			setTrayVisible(!v)
-		}
+		s.flip(path)
 	}
 }
 
-// switchRow is the flex justify-between row of a text-sm caption over a
-// text-xs hint (flex-1 mr-4) and a Switch bound to path.
-func (s *settingsWindow) switchRow(c *ui.Context, p *theme.Palette, path, label, desc string) {
-	ui.Row(c.Key(path)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Margin(0, 13, 0, 0).Children(func() {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			sDesc(c, p, desc, 0).Margin(3.25, 0, 0, 0)
-		})
-		if sSwitch(c, p, label, s.on(path)) {
-			s.set(path, !s.on(path))
-		}
-	})
+// flip turns the boolean at path over, and applies the settings the app
+// reflects at once.
+func (s *settingsWindow) flip(path string) {
+	v := !s.on(path)
+	s.set(path, v)
+	switch path {
+	case "general.autoStart":
+		setAutoStart(v)
+	case "general.hideDockIcon":
+		setDockVisible(!v)
+	case "general.hideTrayIcon":
+		setTrayVisible(!v)
+	}
 }
 
 // appIconChoice is one App Icon button: rounded-lg border-2 p-3, a 52px
@@ -464,7 +447,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 			if st.result != nil || st.testErr != "" {
 				toolTestCard(c, p, st)
 			}
-			if value == "" && a.toolModel != "" {
+			if value == "" && a.toolModel != "" && st.path != "" { // General's trigger says "(Auto)" already
 				sDesc(c, p, T("settings.toolModel.autoDetectedDesc", ""), 0)
 			}
 		}

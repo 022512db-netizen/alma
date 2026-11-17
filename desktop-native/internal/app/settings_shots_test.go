@@ -58,6 +58,18 @@ func TestSettingsShots(t *testing.T) {
 		}
 		settle()
 		save("general")
+		// The foot of General: jump to its last setting (inside Advanced,
+		// which the jump opens), and wait out the highlight.
+		for _, q := range []string{"title instructions", "start minimized"} {
+			if hits := a.settingsSearch(q); len(hits) > 0 {
+				a.settingsJump(hits[0])
+				break
+			}
+		}
+		for i := 0; i < 5; i++ {
+			settle()
+		}
+		save("advanced")
 		a.sw.search = "dock"
 		settle()
 		save("search")
