@@ -25,7 +25,7 @@ const (
 
 var (
 	optionRe  = regexp.MustCompile(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)]` + jsS + `+(` + jsDot + `+)$`)
-	closingRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?(Submit|Next)$`)
+	closingRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?(Submit|Next)(` + jsS + `{3,}` + jsDot + `*)?$`)
 	boxRe     = regexp.MustCompile(`^\[([ xX✓✔☒])\]` + jsS + `+`)
 )
 

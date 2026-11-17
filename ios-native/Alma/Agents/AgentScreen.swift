@@ -379,7 +379,7 @@ struct PendingPrompt: Equatable, Sendable {
         if let divider = dividerColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
-        let closing = /^([❯›>]\s*)?(Submit|Next)$/
+        let closing = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/
         var best: (start: Int, options: [Option], submit: Submit?)?
         var current: [Option] = []
         var submit: Submit?

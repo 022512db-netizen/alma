@@ -59,6 +59,11 @@ func TestParsePrompt(t *testing.T) {
 	if p.Submit == nil || p.Submit.Row != 3 || !p.IsFreeText(2) || p.IsFreeText(0) || *p.Options[1].Checked != true {
 		t.Fatalf("multi %+v", p)
 	}
+	// A changes panel beside the question runs into the Submit row.
+	p = mustPrompt(t, "Which can go?\n  1. [ ] Mine                                                         New file not yet staged.\n❯ 2. [✔] Runs                                                         ───────────────────\n  3. [ ] Type something                                               bun (untracked)\n     Submit                                                           ───────────────────\n──────────────────────────────────────────────────────────────────── ───────────────────\n  5. Chat about this                                                  New file not yet staged.")
+	if p.Submit == nil || p.Submit.Row != 3 || p.Cursor != 1 {
+		t.Fatalf("submit beside a panel %+v", p)
+	}
 	p = mustPrompt(t, "Edit file                         │ src/a.ts\n                                  │ - let a = 1\nDo you want to make this edit?    │ + let a = 2\n❯ 1. Yes                          │\n  2. Yes, allow all edits         │ 3. not an option\n  3. No                           │")
 	if *p.Question != "Do you want to make this edit?" || p.Options[2].Label != "No" {
 		t.Fatalf("panel %+v", p.Options)

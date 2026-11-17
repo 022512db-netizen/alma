@@ -148,7 +148,7 @@ func MoveKeys(n int) []string {
 
 var (
 	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$`)
-	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)$`)
+	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
 	rePromptBox     = regexp.MustCompile(`^\[([ xX✓✔☒])\]\s+`)
 	reIndented3     = regexp.MustCompile(`^ {3}`)
 	reHasCommand    = regexp.MustCompile(`(?i)command`)

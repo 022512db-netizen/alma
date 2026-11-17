@@ -74,7 +74,7 @@ export function moveKeys(n: number): string[] {
 
 const FRAME = /^[│┃║\s]+|[│┃║\s]+$/g;
 const OPTION = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/u;
-const CLOSING = /^([❯›>]\s*)?(Submit|Next)$/u;
+const CLOSING = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/u;
 const BOX = /^\[([ xX✓✔☒])\]\s+/u;
 
 /** The last numbered list (1, 2, …) on screen, and the line above it. `screen` has no escapes. */

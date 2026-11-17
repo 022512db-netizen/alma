@@ -480,7 +480,7 @@ data class PendingPrompt(
     companion object {
         private val frameChars = setOf('│', '┃', '║', ' ', '\t')
         private val pattern = Regex("""^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$""")
-        private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)$""")
+        private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$""")
         private val box = Regex("""^\[([ xX✓✔☒])\]\s+""")
         private val bars = setOf("│", "┃", "║")
 

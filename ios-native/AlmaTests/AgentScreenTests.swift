@@ -133,6 +133,23 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertFalse(p.isFreeText(0))
     }
 
+    /// A changes panel beside the question runs into the Submit row.
+    func testSubmitBesidePanel() throws {
+        let screen = """
+        Which can go?
+          1. [ ] Mine                                                         New file not yet staged.
+        ❯ 2. [✔] Runs                                                         ───────────────────
+          3. [ ] Type something                                               bun (untracked)
+             Submit                                                           ───────────────────
+        ──────────────────────────────────────────────────────────────────── ───────────────────
+          5. Chat about this                                                  New file not yet staged.
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.submit?.label, "Submit")
+        XCTAssertEqual(p.submit?.row, 3)
+        XCTAssertEqual(p.cursor, 1)
+    }
+
     func testSidePanelIsCutOff() throws {
         let screen = """
         Edit file                         │ src/a.ts
