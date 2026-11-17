@@ -115,6 +115,13 @@ type TurnNativeTools struct {
 	// ToolSearch is set when Go may run ToolSearch: the Go server owns the
 	// MCP connections, and Node lists what only it knows.
 	ToolSearch *TurnNativeToolSearch `json:"toolSearch,omitempty"`
+	// Slash is set when Go may run SlashCommand (a local workspace).
+	Slash *TurnNativeSlash `json:"slashCommand,omitempty"`
+}
+
+// TurnNativeSlash is what /pwd needs: tools/utils.ts DEFAULT_WORKSPACE_ROOT.
+type TurnNativeSlash struct {
+	DefaultRoot string `json:"defaultRoot"`
 }
 
 // TurnNativeToolSearch is toolSearch.ts's catalog apart from MCP:

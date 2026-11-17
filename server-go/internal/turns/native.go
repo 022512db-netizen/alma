@@ -56,6 +56,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
 	if webKind && nt.Web == nil || kind == "Skill" && nt.Skills == nil ||
+		kind == "SlashCommand" && nt.Slash == nil ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
@@ -126,6 +127,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(c context.Context) (any, error) { return skillRun(sk, in) }
 	case "ToolSearch":
 		run = func(c context.Context) (any, error) { return t.nativeToolSearch(c, in) }
+	case "SlashCommand":
+		sc := nt.Slash
+		run = func(context.Context) (any, error) { return slashRun(nw, sc, in) }
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

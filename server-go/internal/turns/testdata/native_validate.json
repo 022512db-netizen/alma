@@ -93,6 +93,9 @@
       "query",
       "type",
       "limit"
+    ],
+    "SlashCommand": [
+      "command"
     ]
   },
   "cases": [
@@ -1125,6 +1128,28 @@
       "input": {
         "query": ""
       },
+      "output": null
+    },
+    {
+      "tool": "SlashCommand",
+      "input": {
+        "command": "/ls src",
+        "x": 1
+      },
+      "output": {
+        "command": "/ls src"
+      }
+    },
+    {
+      "tool": "SlashCommand",
+      "input": {
+        "command": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "SlashCommand",
+      "input": {},
       "output": null
     }
   ]

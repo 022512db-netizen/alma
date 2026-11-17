@@ -10296,5 +10296,8 @@ handed back to /turn/tool.
   and the plugin tools at prepare. The tool model answers through
   toolgen.Text (Runner.ToolText); a plugin provider (ErrNode) or an
   unresolvable tool model goes to Node. Go keeps its own 30-minute cache.
-- Next: SlashCommand, AskUserQuestion, TaskOutput, then turn/prepare,
-  finish and compact.
+- SlashCommand (native_slash.go): /pwd, /ls and /cat in a local
+  workspace (Node sends DEFAULT_WORKSPACE_ROOT for /pwd); /todo reads
+  Node's todo state and stays there, as do readdir/readFile failures.
+- Next: AskUserQuestion, TaskOutput, then turn/prepare, finish and
+  compact.

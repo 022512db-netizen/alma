@@ -200,7 +200,7 @@ import type {
     SubagentStreamContext,
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
-import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot } from './tools/utils';
+import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
@@ -16735,6 +16735,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId),
                     ...goNativeToolSearchConfig(),
+                    // SlashCommand's /pwd is relative to the default workspace root (slashCommand.ts).
+                    slashCommand: { defaultRoot: DEFAULT_WORKSPACE_ROOT },
                 };
             },
             nativeToolAllowed: (kind, cfg) =>
@@ -16746,6 +16748,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.skills !== undefined
                       : kind === 'ToolSearch'
                         ? cfg.toolSearch !== undefined
+                      : kind === 'SlashCommand'
+                        ? cfg.root !== undefined && cfg.slashCommand !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'

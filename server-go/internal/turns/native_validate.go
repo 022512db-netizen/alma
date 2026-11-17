@@ -57,8 +57,8 @@ func nvDef(f nvField, d any) nvField {
 
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
 // glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
-// attemptCompletion.ts, generativeUI.ts, skill.ts and toolSearch.ts's input schemas, keys in their
-// order.
+// attemptCompletion.ts, generativeUI.ts, skill.ts, toolSearch.ts and
+// slashCommand.ts's input schemas, keys in their order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -129,6 +129,7 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "type", kind: nvString, enum: []string{"builtin", "mcp", "plugin", "all"}}, "all"),
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
+	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
 	"Skill": {
 		{name: "skill", kind: nvString, minLen: 1},
 	},

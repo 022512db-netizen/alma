@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, WORKSPACE_ROOT } from './utils';
 import { getTodos, getTodosForThread, getCurrentThreadId } from './todoState';
 import { toolHooksContext } from './toolHooks';
+import { tagNativeTool } from './nativeTool';
 
 const slashCommandInputSchema = z.object({
     command: z.string().min(1),
@@ -112,3 +113,6 @@ export const slashCommandTool = tool({
         }
     },
 });
+
+// go-bridge(turns): native_slash.go runs /pwd, /ls and /cat in a Go turn.
+tagNativeTool(slashCommandTool, 'SlashCommand');

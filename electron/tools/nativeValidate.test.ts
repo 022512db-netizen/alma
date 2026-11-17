@@ -14,6 +14,7 @@ import { grepTool } from './grep';
 import { killShellTool } from './killShell';
 import { readTool } from './read';
 import { skillTool } from './skill';
+import { slashCommandTool } from './slashCommand';
 import { toolSearchTool } from './toolSearch';
 import { webFetchTool } from './webFetch';
 import { webSearchTool } from './webSearch';
@@ -45,6 +46,7 @@ const tools = {
     barChart: barChartTool,
     Skill: skillTool,
     ToolSearch: toolSearchTool,
+    SlashCommand: slashCommandTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {
