@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -223,7 +224,7 @@ func (a *App) mzUserTextPart(c *ui.Context, p *theme.Palette, m *api.Message, k 
 			cc := c.Key(fmt.Sprint(m.ID, "seg", k, ":", i))
 			switch {
 			case !sg.reminder:
-				if t := strings.TrimSpace(sg.text); t != "" {
+				if t := mzTrimBlank(sg.text); t != "" {
 					ui.Column(cc).Children(func() { a.mzUserMarkdown(c, p, m, k, i, t) })
 					mg = 0
 				}
@@ -310,6 +311,43 @@ func mzBreaks(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// mzTrimBlank trims the blank lines before a user text and the
+// whitespace after it, keeping the indentation typed on its first line
+// unless it is wide enough to read as code.
+func mzTrimBlank(text string) string {
+	text = strings.TrimRight(text, " \t\r\n")
+	for {
+		i := strings.IndexByte(text, '\n')
+		if i < 0 || strings.TrimSpace(text[:i]) != "" {
+			break
+		}
+		text = text[i+1:]
+	}
+	lead := len(text) - len(strings.TrimLeft(text, " \t"))
+	col := 0
+	for _, c := range text[:lead] {
+		if c == '\t' {
+			col += 4 - col%4
+		} else {
+			col++
+		}
+	}
+	if col >= 4 {
+		text = text[lead:]
+	}
+	return text
+}
+
+// mzUserExtensions is the reply's markdown syntax, which keeps the
+// spaces and tabs typed at the start of a line: a sent message shows its
+// indentation as it was typed and the agent received it.
+func mzUserExtensions(ext parser.Extensions) parser.Extensions {
+	if ext == 0 {
+		ext = parser.Default
+	}
+	return ext | parser.ExtLeadingWhitespace
+}
+
 // mzURef parses a chip destination: its hover key, URI and label key.
 func mzURef(dest string) (key, uri string, ok bool) {
 	rest, ok := strings.CutPrefix(dest, mzURefScheme)
@@ -348,7 +386,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	}
 	o := &u.o
 	msgCopyOptions(o, &a.md)
-	o.Extensions = s.prose.Extensions
+	o.Extensions = mzUserExtensions(s.prose.Extensions)
 	o.ShareSelection = s.prose.ShareSelection
 	o.OnLink, o.OnLinkClick = s.prose.OnLink, s.prose.OnLinkClick
 	o.Reveal = nil

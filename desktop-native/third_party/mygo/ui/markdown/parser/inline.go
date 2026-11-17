@@ -165,6 +165,9 @@ type inlineParser struct {
 	leftover []delim
 	probe    bool
 	out      []Inline
+	// keepLead keeps the whitespace starting each line as text
+	// (ExtLeadingWhitespace in a paragraph).
+	keepLead bool
 }
 
 func (ip *inlineParser) reset() {}
@@ -173,9 +176,10 @@ func (ip *inlineParser) reset() {}
 // the block leaves open, as the document streams.
 func (ip *inlineParser) parse(d *Document, i int, heal bool) ([]Inline, []string) {
 	text, _ := d.contentOf(i)
+	ip.keepLead = d.ext&ExtLeadingWhitespace != 0 && d.blocks[i].Kind == Paragraph
 	// Paragraphs and headings are trimmed of spaces and tabs.
 	a, b := 0, len(text)
-	for a < b && (text[a] == ' ' || text[a] == '\t' || text[a] == '\n') {
+	for a < b && (text[a] == '\n' || !ip.keepLead && (text[a] == ' ' || text[a] == '\t')) {
 		a++
 	}
 	for b > a && (text[b-1] == ' ' || text[b-1] == '\t' || text[b-1] == '\n') {
@@ -211,6 +215,7 @@ func (ip *inlineParser) run(s string) {
 	ip.noMath = -1
 	ip.noDollar, ip.noParen, ip.noBracket, ip.openMath, ip.openDollar = -1, -1, -1, -1, -1
 	ip.leftover = ip.leftover[:0]
+	ip.skipLineStart()
 	for ip.pos < len(s) {
 		ip.parseInline()
 	}
@@ -438,9 +443,38 @@ func (ip *inlineParser) parseNewline() {
 	}
 	c := ip.newNode(kind, "", ip.pos-1, ip.pos)
 	ip.appendChild(0, c)
-	for ip.pos < len(ip.s) && (ip.s[ip.pos] == ' ' || ip.s[ip.pos] == '\t') {
-		ip.pos++
+	ip.skipLineStart()
+}
+
+// skipLineStart passes the spaces and tabs starting a line, which
+// keepLead keeps as text when text follows them.
+func (ip *inlineParser) skipLineStart() {
+	s, a := ip.s, ip.pos
+	j, tab := a, false
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		tab = tab || s[j] == '\t'
+		j++
 	}
+	ip.pos = j
+	if !ip.keepLead || j == a || j == len(s) || s[j] == '\n' {
+		return
+	}
+	if !tab {
+		ip.addText(a, j)
+		return
+	}
+	var sb strings.Builder
+	col := 0
+	for _, c := range s[a:j] {
+		n := 1
+		if c == '\t' {
+			n = 4 - col%4
+		}
+		col += n
+		sb.WriteString(strings.Repeat(" ", n))
+	}
+	c := ip.newNode(Text, sb.String(), a, j)
+	ip.appendChild(0, c)
 }
 
 func (ip *inlineParser) parseBackslash() {
@@ -452,9 +486,7 @@ func (ip *inlineParser) parseBackslash() {
 			ip.pos++
 			n := ip.newNode(LineBreak, "", ip.pos-2, ip.pos)
 			ip.appendChild(0, n)
-			for ip.pos < len(s) && (s[ip.pos] == ' ' || s[ip.pos] == '\t') {
-				ip.pos++
-			}
+			ip.skipLineStart()
 			return
 		case (c == '(' || c == '[') && ip.ext&ExtMath != 0:
 			end, none := `\)`, &ip.noParen

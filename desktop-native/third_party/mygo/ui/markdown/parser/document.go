@@ -33,6 +33,11 @@ const (
 	// ExtAlerts are GitHub's alerts: a block quote whose first line is
 	// [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] alone.
 	ExtAlerts
+	// ExtLeadingWhitespace keeps the spaces and tabs written at the start
+	// of a paragraph's lines, past the indentation its list items and
+	// quotes take, as text, tabs as spaces to the next stop of four:
+	// lines show as they were typed. Lazy continuation lines keep none.
+	ExtLeadingWhitespace
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks

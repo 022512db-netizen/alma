@@ -732,12 +732,14 @@ func (p *blockParser) resolveDefinitions(i int) bool {
 	if b.segB == b.segA {
 		return false
 	}
-	if first := d.segs[b.segA]; d.src[first.start] != '[' || first.pad != 0 {
+	first := d.segs[b.segA]
+	lead := p.leadingWhitespace(first)
+	if d.src[first.start+int32(lead)] != '[' || first.pad != 0 {
 		return true
 	}
 	text, _ := d.contentOf(i)
 	m := d.sourceMap(i)
-	pos := 0
+	pos := lead
 	for pos < len(text) && text[pos] == '[' {
 		d.steps++
 		n := d.inp.parseReference(d, text[pos:], m.source(pos))
@@ -746,7 +748,7 @@ func (p *blockParser) resolveDefinitions(i int) bool {
 		}
 		pos += n
 	}
-	if pos == 0 {
+	if pos == lead {
 		return true
 	}
 	// Drop the lines the definitions took.
@@ -1090,10 +1092,24 @@ func (p *blockParser) resolveDefinitionsOpen(i int) bool {
 	if b.segB == b.segA {
 		return false
 	}
-	if p.d.src[p.d.segs[b.segA].start] != '[' {
+	first := p.d.segs[b.segA]
+	if p.d.src[first.start+int32(p.leadingWhitespace(first))] != '[' {
 		return true
 	}
 	return p.resolveDefinitions(i)
+}
+
+// leadingWhitespace returns how many bytes of spaces and tabs start the
+// paragraph line s, which ExtLeadingWhitespace keeps in it, short of
+// its last byte.
+func (p *blockParser) leadingWhitespace(s seg) int {
+	n := 0
+	if p.ext&ExtLeadingWhitespace != 0 {
+		for s.start+int32(n)+1 < s.end && isSpaceOrTab(p.d.src[s.start+int32(n)]) {
+			n++
+		}
+	}
+	return n
 }
 
 // listItemStart opens a list item, and its list unless the container is
@@ -1279,6 +1295,8 @@ func (p *blockParser) tableStart(container *int) bool {
 		return false
 	}
 	h := d.segs[b.segB-1]
+	// The indentation ExtLeadingWhitespace keeps is no cell's.
+	h.start += int32(p.leadingWhitespace(h))
 	header := d.src[h.start:h.end]
 	if h.pad != 0 {
 		return false
@@ -1371,7 +1389,11 @@ func (p *blockParser) addTextToContainer(container int) {
 	}
 
 	if p.current != p.lastMatchedContainer && container == p.lastMatchedContainer && !p.blank && d.blocks[p.current].Kind == Paragraph {
-		// A lazy continuation line.
+		// A lazy continuation line, which no container's indentation
+		// measures: what it starts with is not indentation it keeps.
+		if p.ext&ExtLeadingWhitespace != 0 {
+			p.advanceOffset(p.firstNonspace-p.offset, false)
+		}
 		p.addLine(p.current)
 		return
 	}
@@ -1412,7 +1434,9 @@ func (p *blockParser) addTextToContainer(container int) {
 		if cb.Kind == Heading {
 			p.addHeadingText(container)
 		} else {
-			p.advanceOffset(p.firstNonspace-p.offset, false)
+			if cb.Kind != Paragraph || p.ext&ExtLeadingWhitespace == 0 {
+				p.advanceOffset(p.firstNonspace-p.offset, false)
+			}
 			p.addLine(container)
 		}
 	case p.ext&ExtAlerts != 0 && cb.Kind == Quote && cb.parse.lastChild < 0 && cb.Alert == "" && int(cb.parse.startLine) == p.lineNum && alertMarker(p.ln[p.firstNonspace:]) != "":
@@ -1420,7 +1444,9 @@ func (p *blockParser) addTextToContainer(container int) {
 		cb.End = p.lineStart + len(p.ln)
 	default:
 		container = p.addChild(container, Paragraph, p.lineStart+p.firstNonspace)
-		p.advanceOffset(p.firstNonspace-p.offset, false)
+		if p.ext&ExtLeadingWhitespace == 0 {
+			p.advanceOffset(p.firstNonspace-p.offset, false)
+		}
 		p.addLine(container)
 	}
 	p.current = container
