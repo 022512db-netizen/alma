@@ -71,6 +71,28 @@ export class LarkApiRejectedError extends Error {}
  */
 export type FeishuSendOutcome = { messageId: string | null; delivery: 'sent' | 'failed' | 'unknown' };
 
+/**
+ * The topic (话题 / thread) a group message belongs to: Feishu's `thread_id`,
+ * set on every message of a topic (a topic group's posts, and replies made
+ * "in thread" in a plain group). A quote reply in a plain group has
+ * `root_id`/`parent_id` but no `thread_id`: it stays in the group's
+ * conversation.
+ */
+export function feishuTopicId(message: { thread_id?: unknown } | null | undefined): string | undefined {
+    const id = message?.thread_id;
+    return typeof id === 'string' && id ? id : undefined;
+}
+
+/**
+ * The channel-mapping key for a message: the user in a DM, the topic in a
+ * group topic, and the group as a whole for its plain messages. Each topic
+ * is its own Alma thread, so concurrent topics never share one context.
+ */
+export function feishuMappingUserId(isGroup: boolean, userId: string, topicId?: string): string {
+    if (!isGroup) return userId;
+    return topicId ? `group:topic:${topicId}` : 'group';
+}
+
 export class FeishuBot {
     private readonly brand: FeishuBrand;
     private readonly manager: LarkCliManager;
@@ -109,7 +131,8 @@ export class FeishuBot {
         messageId?: string,
         imagePaths?: string[],
         isGroup?: boolean,
-        replyToMessageId?: string
+        replyToMessageId?: string,
+        topicId?: string
     ) => void;
     private onCommand: (chatId: string, userId: string, command: string, args: string) => void;
 
@@ -124,7 +147,8 @@ export class FeishuBot {
                 messageId?: string,
                 imagePaths?: string[],
                 isGroup?: boolean,
-                replyToMessageId?: string
+                replyToMessageId?: string,
+                topicId?: string
             ) => void;
             onCommand: (chatId: string, userId: string, command: string, args: string) => void;
         }
@@ -231,6 +255,7 @@ export class FeishuBot {
                         })),
                         parent_id: item.parent_id,
                         root_id: item.root_id,
+                        thread_id: item.thread_id || ev.thread_id,
                     },
                 };
             }
@@ -249,6 +274,7 @@ export class FeishuBot {
                     message_type: ev.message_type,
                     content: ev.content ?? '',
                     mentions: [],
+                    thread_id: ev.thread_id,
                 },
             };
         }
@@ -410,7 +436,17 @@ export class FeishuBot {
             }
         }
 
-        this.onMessage(chatId, userId, text, undefined, messageId, imagePaths.length > 0 ? imagePaths : undefined, isGroup, replyToMessageId);
+        this.onMessage(
+            chatId,
+            userId,
+            text,
+            undefined,
+            messageId,
+            imagePaths.length > 0 ? imagePaths : undefined,
+            isGroup,
+            replyToMessageId,
+            isGroup ? feishuTopicId(message) : undefined
+        );
     }
 
     private extractPostContent(content: any): { text: string; imageKeys: string[] } {
@@ -597,19 +633,25 @@ export class FeishuBot {
         return chunks;
     }
 
-    async sendMessage(chatId: string, text: string, replyToMessageId?: string): Promise<string | null> {
-        return (await this.sendMessageWithOutcome(chatId, text, replyToMessageId)).messageId;
+    async sendMessage(chatId: string, text: string, replyToMessageId?: string, inTopic?: boolean): Promise<string | null> {
+        return (await this.sendMessageWithOutcome(chatId, text, replyToMessageId, inTopic)).messageId;
     }
 
-    async sendMessageWithOutcome(chatId: string, text: string, replyToMessageId?: string): Promise<FeishuSendOutcome> {
+    /**
+     * `inTopic`: the reply belongs to a topic (thread), so every chunk is sent
+     * as a reply to `replyToMessageId` — a plain message would land in the
+     * group's main stream, or open a new topic in a topic group.
+     */
+    async sendMessageWithOutcome(chatId: string, text: string, replyToMessageId?: string, inTopic?: boolean): Promise<FeishuSendOutcome> {
         const chunks = this.splitTextForSend(text);
         let sentMessageId: string | null = null;
         let sentChunks = 0;
         try {
             for (let i = 0; i < chunks.length; i++) {
                 let data: any;
-                // Only the first chunk is sent as a reply; the rest follow as plain messages
-                if (replyToMessageId && i === 0) {
+                // Only the first chunk is sent as a reply; the rest follow as plain
+                // messages, except in a topic, where they all stay in it.
+                if (replyToMessageId && (i === 0 || inTopic)) {
                     data = await this.api('POST', `/open-apis/im/v1/messages/${replyToMessageId}/reply`, {
                         data: { msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
                     });

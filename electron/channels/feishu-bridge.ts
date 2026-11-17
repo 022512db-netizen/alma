@@ -13,7 +13,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { FeishuBot, type FeishuSettings } from './feishu-bot';
+import { FeishuBot, feishuMappingUserId, type FeishuSettings } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
@@ -49,6 +49,8 @@ interface ActiveGeneration {
     hadToolCalls?: boolean;
     isCommitmentFollowup?: boolean;
     isGroupChat?: boolean;
+    /** The user wrote in a group topic: every reply stays in that topic. */
+    inTopic?: boolean;
     startTime?: number;
     /** "Typing" emoji reaction on the user's message while generating (Feishu has no typing API) */
     typingReactionId?: string;
@@ -117,8 +119,8 @@ export class FeishuBridge {
         }
 
         this.bot = new FeishuBot(this.settings, {
-            onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId) =>
-                this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId),
+            onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId) =>
+                this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
         });
 
@@ -318,10 +320,11 @@ export class FeishuBridge {
         userMessageId?: string,
         imagePaths?: string[],
         isGroup?: boolean,
-        replyToMessageId?: string
+        replyToMessageId?: string,
+        topicId?: string
     ): Promise<void> {
         const isGroupChat = !!isGroup;
-        this.log('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId, imagePaths: imagePaths || [] });
+        this.log('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId, topicId, imagePaths: imagePaths || [] });
 
         // Log user message
         this.appendChatLog(channelId, username || userId, text, false, Date.now(), userMessageId);
@@ -362,7 +365,8 @@ export class FeishuBridge {
             const feishuDefaultModel = (this.platform === 'lark' ? settings?.lark?.defaultModel : settings?.feishu?.defaultModel) as string | undefined;
             const defaultModel = feishuDefaultModel || settings?.chat?.defaultModel;
 
-            const mappingUserId = isGroupChat ? 'group' : userId;
+            // A group topic is its own conversation (feishuMappingUserId).
+            const mappingUserId = feishuMappingUserId(isGroupChat, userId, topicId);
             const channelWorkspaceId = getWorkspaceIdForChannel(this.platform, channelId);
             // eslint-disable-next-line prefer-const
             let { threadId, isNew } = await channelMappingService.getOrCreateMapping(this.platform, channelId, mappingUserId, defaultModel, channelWorkspaceId);
@@ -466,6 +470,7 @@ export class FeishuBridge {
                 generationTimer,
                 earlySentText: '',
                 isGroupChat,
+                inTopic: isGroupChat && !!topicId,
             });
 
             // Typing indicator: Feishu has no typing API for bots, so react with
@@ -767,7 +772,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (gen.toolStatus.length === 1) {
                     const earlyText = gen.accumulatedText.trim();
                     if (earlyText) {
-                        this.bot?.sendMessage(gen.channelId, earlyText).catch(() => {});
+                        (gen.inTopic
+                            ? this.bot?.sendMessage(gen.channelId, earlyText, gen.userMessageId, true)
+                            : this.bot?.sendMessage(gen.channelId, earlyText)
+                        )?.catch(() => {});
                         gen.earlySentText = earlyText;
                     }
                 }
@@ -961,7 +969,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
                 const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
                 textDeliveryAttempted = true;
-                const outcome = await this.bot?.sendMessageWithOutcome(gen.channelId, cleanedText, replyTo);
+                const outcome = await this.bot?.sendMessageWithOutcome(gen.channelId, cleanedText, replyTo, gen.inTopic);
                 // Only a definite rejection may be retried: after a timeout the
                 // message may already be in the chat, and a resend duplicates it.
                 if (outcome?.delivery === 'failed' && replyTo) {
