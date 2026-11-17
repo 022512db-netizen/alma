@@ -264,6 +264,7 @@
             "emptyHint": "一時保存はまだありません。入力欄に書いて {{key}} を押すと一時保存できます。"
         },
         "continueTurnMessage": "続けて",
+        "enterToContinue": "Enter で続ける、またはメッセージを入力",
         "loadSlow": "会話を読み込んでいます…",
         "loadFailed": "この会話を読み込めませんでした",
         "loadTimedOut": "Alma のサーバーが時間内に応答しませんでした。",

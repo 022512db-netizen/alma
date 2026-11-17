@@ -264,6 +264,7 @@
             "emptyHint": "暂存是空的。输入框里有内容时按 {{key}} 即可暂存。"
         },
         "continueTurnMessage": "继续",
+        "enterToContinue": "按 Enter 继续，或输入新消息",
         "loadSlow": "对话仍在加载…",
         "loadFailed": "无法加载这个对话",
         "loadTimedOut": "Alma 服务没有及时响应。",

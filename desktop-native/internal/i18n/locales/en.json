@@ -264,6 +264,7 @@
             "emptyHint": "Nothing stashed yet. Press {{key}} with a message in the box to stash it."
         },
         "continueTurnMessage": "Continue",
+        "enterToContinue": "Press Enter to continue, or type a message",
         "loadSlow": "Still loading this conversation…",
         "loadFailed": "Couldn't load this conversation",
         "loadTimedOut": "Alma's server didn't answer in time.",
