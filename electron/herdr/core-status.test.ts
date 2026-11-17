@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { claudeTurn, codexTurn, piTurn, tailLines, waitsOnPerson } from './core-status';
+import { claudeTurn, codexTurn, piTurn, showsChoice, tailLines, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -187,5 +187,60 @@ describe('waitsOnPerson', () => {
         expect(waitsOnPerson('1. Yes\n2. No')).toBe(true);
         const old = ['❯ 1. Yes', '  2. No', ...Array.from({ length: 40 }, (_, i) => `line ${i}`)].join('\n');
         expect(waitsOnPerson(old)).toBe(false);
+    });
+});
+
+describe('showsChoice', () => {
+    const rule = '─'.repeat(60);
+    // pi's tool approval (ctx.ui.confirm), as herdr reads pi 1.4's screen.
+    const piApproval = [
+        ' [Extensions]',
+        '  permission-gate.ts',
+        rule,
+        ' Allow bash?',
+        ' rm -rf build/ in /tmp/x',
+        '',
+        ' → Yes',
+        '   No',
+        '',
+        ' ↑↓ navigate  enter select  escape/ctrl+c cancel',
+        '',
+        rule,
+        '~/work/app',
+        '0.0%/1.0M (auto)                                    (magpie) auto/deepseek-flash • max',
+    ].join('\n');
+
+    it("sees pi's unnumbered approval, and waitsOnPerson takes it", () => {
+        expect(showsChoice(piApproval)).toBe(true);
+        expect(waitsOnPerson(piApproval)).toBe(true);
+    });
+
+    it("sees pi's select list and Claude Code's own dialogs", () => {
+        expect(
+            showsChoice(' Which database should I use?\n\n   → Postgres\n     SQLite\n     Let me type my own\n\n ↑↓ navigate • enter select • esc cancel\n')
+        ).toBe(true);
+        const teach = [
+            '  Teach auto mode about your environment?',
+            '',
+            '  ❯ How you use Claude here     ‹ Mixed ›',
+            '    Also scan shell history     true',
+            '',
+            '    Continue',
+            '',
+            '  ←/→ to change · Enter to continue · Esc to cancel',
+        ].join('\n');
+        expect(showsChoice(teach)).toBe(true);
+    });
+
+    it('is not fooled by a composer, a working agent, or a list with no keys under it', () => {
+        expect(showsChoice('⏺ Done.\n\n────────\n❯ Try "refactor the parser"\n────────\n  ? for shortcuts      ⏵⏵ auto mode on (shift+tab to cycle)\n')).toBe(
+            false
+        );
+        expect(showsChoice('✻ Thinking… (12s · esc to interrupt)\n────────\n❯ \n────────\n')).toBe(false);
+        expect(showsChoice(' → Yes\n   No\n')).toBe(false);
+        // pi working: its composer and footer under the talk.
+        expect(showsChoice([' Working... (escape to interrupt)', rule, '> ', rule, '~/work/app', '0.0%/1.0M'].join('\n'))).toBe(false);
+        // A lone cursor row with the keys under it is no choice.
+        expect(showsChoice(' → Yes\n\n enter select · esc cancel\n')).toBe(false);
     });
 });

@@ -1071,6 +1071,20 @@ export class HerdrCoreSource {
             // still unanswered in the transcript waits on the person: hc
             // has called such a turn done, and the phone never asked.
             const reported = t.status?.state;
+            // pi says it is working while a tool waits to be allowed: its
+            // approval is a list on screen ("→ Yes / No", no numbers), and
+            // that waits on the person.
+            if (reported === 'working' && isPiAgent(this.agentOf(t))) {
+                kept.add(t.address);
+                this.readScreen(t.address);
+                if (!this.asking.get(t.address)) this.screenAskedAt.delete(t.address);
+                else {
+                    if (!this.screenAskedAt.has(t.address)) this.screenAskedAt.set(t.address, now);
+                    t.status = { ...t.status, state: 'blocked' };
+                    t.status_ms = this.screenAskedAt.get(t.address)!;
+                }
+                continue;
+            }
             if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;
             const agent = this.agentOf(t);
             const read = agent ? TURN_READERS[agent] : undefined;

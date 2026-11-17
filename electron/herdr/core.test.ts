@@ -852,6 +852,44 @@ describe('HerdrCoreSource', () => {
             core.terminals.set('t1', claude('t1', { labels, status: { app: 'claude-code', state: 'blocked' } }));
             expect(await statusOf()).toBe('blocked');
         });
+
+        it('is blocked when pi says it is working but its screen asks to allow a tool (→ Yes / No)', async () => {
+            const piTerm = () =>
+                term('t1', { labels, status: { app: 'pi', state: 'working' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } });
+            core.terminals.set('t1', piTerm());
+            core.readText = [
+                ' Allow bash?',
+                ' rm -rf build/',
+                '',
+                ' → Yes',
+                '   No',
+                '',
+                ' ↑↓ navigate  enter select  escape/ctrl+c cancel',
+                '',
+                '─'.repeat(40),
+                '~/work/app',
+            ].join('\n');
+            await vi.waitFor(
+                async () => {
+                    core.terminals.set('t1', piTerm());
+                    expect(await statusOf()).toBe('blocked');
+                },
+                { timeout: 2_000, interval: 50 }
+            );
+            expect(((await source.snapshot()).panes as { blocked_kind?: string }[])[0]?.blocked_kind).toBe('approve');
+        });
+
+        it('leaves a working pi working when its screen asks nothing', async () => {
+            core.terminals.set(
+                't1',
+                term('t1', { labels, status: { app: 'pi', state: 'working' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } })
+            );
+            core.readText = ' Working... (escape to interrupt)\n────\n> \n────\n~/work/app\n';
+            expect(await statusOf()).toBe('working');
+            await expect.poll(() => core.calls.filter(c => c.method === 'terminal.read').length).toBeGreaterThan(0);
+            await new Promise(r => setTimeout(r, 20));
+            expect(await statusOf()).toBe('working');
+        });
     });
 
     describe('the status hc keeps after the agent left for its shell (herdrdev/herdr-core#57)', () => {

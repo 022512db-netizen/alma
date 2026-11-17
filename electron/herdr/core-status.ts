@@ -174,6 +174,10 @@ const OPTION = /^\s*(?:[│|]\s*)?(?:[❯›>]\s*)?(\d+)\.\s+(.*?)\s*(?:│.*)?$
  * to run the following command? › 1. Yes, proceed … No, and tell Codex…".
  */
 export function waitsOnPerson(screen: string): boolean {
+    return numberedApproval(screen) || showsChoice(screen);
+}
+
+function numberedApproval(screen: string): boolean {
     const rows = screen
         .split(/\r?\n/)
         .map(l => l.replace(/\s+$/, ''))
@@ -188,4 +192,63 @@ export function waitsOnPerson(screen: string): boolean {
         const m = OPTION.exec(r);
         return !!m && /^(No|Deny|Reject|Cancel)\b/i.test(m[2]);
     });
+}
+
+// The keys under a list drawn without numbers, in Claude Code's words and
+// pi's: "Enter to continue · Esc to cancel", "↑↓ navigate  enter select
+// escape/ctrl+c cancel". As desktop-native's herdr.ScreenDialog reads them.
+const CHOICE_HINT =
+    /(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b/i;
+const CHOICE_CURSOR = /^(\s*)(?:[❯›→▶]|>)\s+\S/;
+const FRAME = /^[\s│┃║]+|[\s│┃║]+$/g;
+
+function stripFrameLeft(s: string): string {
+    const t = s.replace(/^ +/, '');
+    for (const e of ['│', '┃', '║']) if (t.startsWith(e)) return t.slice(e.length);
+    return s;
+}
+
+/**
+ * Whether the bottom of a screen is a choice drawn without numbers, waiting
+ * for a key: pi's select lists (its tool approvals, "→ Yes / No", and the
+ * questions of its extensions) and Claude Code's own dialogs. The keys it
+ * takes are said under it, and the row under the cursor has another level
+ * with it, so an idle composer's "❯" is no choice.
+ */
+export function showsChoice(screen: string): boolean {
+    const raw = screen.split(/\r?\n/);
+    let hint = -1;
+    for (let i = raw.length - 1, seen = 0; i >= 0 && seen < 6; i--) {
+        const t = raw[i].replace(FRAME, '');
+        if (!t) continue;
+        seen++;
+        if (CHOICE_HINT.test(t)) {
+            hint = i;
+            break;
+        }
+    }
+    if (hint < 0) return false;
+    for (let i = hint - 1; i >= 0 && hint - i <= 24; i--) {
+        const line = stripFrameLeft(raw[i]);
+        const m = CHOICE_CURSOR.exec(line);
+        if (!m) continue;
+        // Where the label begins: the rows level with it are the others.
+        const col = m[0].length - 1;
+        const levelWith = (j: number) => {
+            const l = stripFrameLeft(raw[j]).replace(/[\s│┃║]+$/, '');
+            return l.trim() !== '' && (l.match(/^\s*/)?.[0].length ?? 0) === col;
+        };
+        for (let j = i + 1; j < hint; j++) {
+            if (!raw[j].replace(FRAME, '')) continue;
+            if (levelWith(j)) return true;
+            break;
+        }
+        for (let j = i - 1; j >= 0; j--) {
+            if (!raw[j].replace(FRAME, '')) continue;
+            if (levelWith(j)) return true;
+            break;
+        }
+        return false;
+    }
+    return false;
 }

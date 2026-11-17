@@ -19,7 +19,7 @@ import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } fr
 import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
-import { claudeTurn, tailLines } from './core-status';
+import { claudeTurn, tailLines, waitsOnPerson } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
@@ -375,7 +375,9 @@ class HerdrService {
             const title = this.paneTurns.get(id);
             const p = pane as unknown as PaneSession & { agent_status?: string | null };
             const claudeAsks = this.asksPerson(p);
-            const asks = claudeAsks && p.agent_status !== 'blocked';
+            // pi says it is working while its approval ("→ Yes / No") is up.
+            const piAsks = this.piAsksOnScreen(id, p);
+            const asks = (claudeAsks || piAsks) && p.agent_status !== 'blocked';
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot.
             const kind = !isCoreId(id) && (asks || p.agent_status === 'blocked') ? (claudeAsks ? 'ask' : 'approve') : undefined;
@@ -764,6 +766,39 @@ class HerdrService {
     private claudeFiles = new Map<string, { file: string | null; at: number }>();
     /** What each transcript's end said, until the file changes. */
     private claudeTurns = new Map<string, { mtime: number; asks: boolean }>();
+
+    /** What pi panes' screens last said: whether they ask to allow something. */
+    private readonly piScreens = new Map<string, { at: number; asks: boolean }>();
+
+    /**
+     * Whether a pi herdr reports working shows its approval list on screen.
+     * The screen is read in the background, at most every 2 s; a change
+     * sends the snapshot again.
+     */
+    private piAsksOnScreen(id: string, p: PaneSession & { agent_status?: string | null }): boolean {
+        if (isCoreId(id) || !isPiAgent(p.agent) || p.agent_status !== 'working') {
+            this.piScreens.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        const seen = this.piScreens.get(id);
+        if (!seen || seen.at <= now - 2_000) {
+            this.piScreens.set(id, { at: now, asks: seen?.asks ?? false });
+            this.call('pane.read', { pane_id: id, source: 'visible', format: 'text' }, 3_000)
+                .then(r => {
+                    const asks = waitsOnPerson((r as { read?: { text?: string } }).read?.text ?? '');
+                    const e = this.piScreens.get(id);
+                    if (!e) return;
+                    // herdr sends nothing new while pi waits, so look again until it stops working.
+                    setTimeout(() => this.hub.redecorate(), 2_000).unref?.();
+                    if (e.asks === asks) return;
+                    e.asks = asks;
+                    this.hub.redecorate();
+                })
+                .catch(() => {});
+        }
+        return seen?.asks ?? false;
+    }
 
     /**
      * Whether a Claude Code pane waits on an AskUserQuestion still unanswered
