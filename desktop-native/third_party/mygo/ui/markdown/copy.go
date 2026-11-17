@@ -203,6 +203,22 @@ func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
 	if len(parts) == 0 {
 		return d.Source()
 	}
+	// Text no block shows — an alert's title — is no source: a selection
+	// that takes it in starts or ends at the block beside it, and at its
+	// edge, so the alert's marker line comes along.
+	titled := false
+	for len(parts) > 1 {
+		if _, ok := st.elem(parts[0].ID); ok {
+			break
+		}
+		parts, titled = parts[1:], true
+	}
+	for len(parts) > 1 {
+		if _, ok := st.elem(parts[len(parts)-1].ID); ok {
+			break
+		}
+		parts = parts[:len(parts)-1]
+	}
 	first, last := parts[0], parts[len(parts)-1]
 	fi, ok1 := st.elem(first.ID)
 	li, ok2 := st.elem(last.ID)
@@ -212,7 +228,7 @@ func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
 	fb, lb := d.Block(fi.block), d.Block(li.block)
 	a := st.srcAt(fi, first.Start, false)
 	b := st.srcAt(li, last.End, true)
-	atStart := first.Start == 0 && fi.line <= 0
+	atStart := titled || first.Start == 0 && fi.line <= 0
 	atEnd := last.End >= utf8.RuneCountInString(last.Text)
 	if lb.Kind == parser.CodeBlock && atEnd {
 		// Only the last chunk of lines ends the block.
@@ -233,7 +249,7 @@ func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
 			a = lineStartOf(d.Source(), fb.Start)
 		}
 	default:
-		a = lineStartOf(d.Source(), fb.Start)
+		a = lineStartOf(d.Source(), st.alertStart(fi.block))
 	}
 	switch {
 	case !atEnd:
@@ -254,6 +270,24 @@ func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
 	prefix := st.openAt(fi.block, a)
 	suffix := st.closeAt(li.block, b)
 	return prefix + d.Source()[a:b] + suffix
+}
+
+// alertStart returns where block i starts, or, when it opens a GitHub
+// alert (its first block, or the first of that one's), the alert's start:
+// copying an alert from its first word keeps its > [!WARNING] line, as
+// copying it whole does (after T3Code #35932).
+func (st *viewState) alertStart(i int) int {
+	d := st.doc
+	for j := i; ; {
+		p := d.Block(j).Parent
+		if p < 0 || j != p+1 {
+			return d.Block(i).Start
+		}
+		if d.Block(p).Kind == parser.Quote && d.Block(p).Alert != "" {
+			return d.Block(p).Start
+		}
+		j = p
+	}
 }
 
 func lineEndOf(src string, off int) int {
