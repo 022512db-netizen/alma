@@ -125,6 +125,12 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	ps.citeItems = items // hdc_cite.go
+	// Only the end of a long session is built (hdc_window.go); all is
+	// everything loaded, for find, cites and the turns' ends.
+	all := items
+	wStart, wEnd := a.hdcWindow(c, ps, all)
+	items = items[wStart:wEnd]
+	hasOlder := st.HasOlder || wStart > 0
 	groups := hdcStepGroups(items)
 	isStep := hdcIsStep
 	// A new session is another history: it appears, it does not rise.
@@ -177,7 +183,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// Follow the end while the reader is there; keep their place when older
 	// history is put above.
 	sc := &ps.scroll
-	near := sc.MaxY-sc.Y <= hdcBottomSlack
+	// The end of what is built is not the end while the window stops short.
+	near := sc.MaxY-sc.Y <= hdcBottomSlack && wEnd == len(all)
 	if !sc.Scrolling() {
 		ps.following = near
 	}
@@ -196,7 +203,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ps.anchor = nil
 		case first != ps.firstID && ps.firstID != "":
 			an[1] = -an[1] - 1
-		case !st.LoadingOlder && !st.HasOlder:
+		case !st.LoadingOlder && !hasOlder:
 			ps.anchor = nil
 		}
 	}
@@ -212,9 +219,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	ps.d2PinMaxY, ps.d2Pinned = viewH, ps.following && ps.anchor == nil // p2: the viewport height
 	ps.m2Sig = sig
-	if sc.Y < 200 && sc.MaxY > 0 && st.HasOlder && !st.LoadingOlder && ps.anchor == nil {
+	if sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil {
 		ps.anchor = &[2]float32{sc.MaxY, sc.Y}
-		s.store.LoadOlder()
+		if !hdcWinOlder(ps, all) {
+			s.store.LoadOlder()
+		}
 	}
 
 	bar := ""
@@ -233,7 +242,13 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	ps.imgNow = ps.imgNow[:0]
-	ends := ux58Ends(items, showsWorking)
+	// The turns' ends of what is built, from the start of its first turn:
+	// over the whole session they joined every reply each frame.
+	from := wStart
+	for from > 0 && from < len(all) && (all[from].Kind != herdr.KindUser || all[from].Queued) {
+		from--
+	}
+	ends := ux58Ends(all[from:wEnd], showsWorking && wEnd == len(all))
 	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
 	inScroll := false    // the held older page is measured out of sight
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
@@ -280,12 +295,13 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			if cut > 0 {
 				held = groups[:hold+1]
 			}
-			hdcOlderMeasure(c, ps, held, renderGroup, st.HasOlder)
+			hdcOlderMeasure(c, ps, held, renderGroup, hasOlder)
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
 				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), 39, 19.5, 19.5).LineHeight(1.4).Children(func() {
-					if st.HasOlder || hold > 0 || cut > 0 {
+					ps.olderShown = hasOlder || hold > 0 || cut > 0
+					if ps.olderShown {
 						b := ui.ButtonBase(c.Key("hdc-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
 							Label(i18n.T("herdr.chat.loadEarlier", "Load earlier messages"))
 						b.Children(func() {
@@ -301,7 +317,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						})
 						if b.Clicked() && ps.anchor == nil {
 							ps.anchor = &[2]float32{sc.MaxY, sc.Y}
-							s.store.LoadOlder()
+							if !hdcWinOlder(ps, all) {
+								s.store.LoadOlder()
+							}
 						}
 					}
 					if phase.Kind == "loading" && len(items) == 0 {
@@ -336,13 +354,15 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						}
 						renderGroup(g)
 					}
-					hdcFailureRow(c, p, ps.failure) // hdc_failure.go
-					a.hdcQueuedStack(c, p, ps, st.Queued)
+					if wEnd == len(all) {
+						hdcFailureRow(c, p, ps.failure) // hdc_failure.go
+						a.hdcQueuedStack(c, p, ps, st.Queued)
+					}
 				})
 				a.hdcCiteTick(c, ps) // hdc_cite.go
 			})
 			a.hdcToBottom(c, p, ps)
-			a.hdcFindBar(c, p, ps, items) // hdc_find.go
+			a.hdcFindBar(c, p, ps, all) // hdc_find.go
 		})
 		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).PaddingEnd(8.125).Children(func() {

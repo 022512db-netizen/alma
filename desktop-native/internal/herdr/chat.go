@@ -350,7 +350,30 @@ func (s *ChatStore) indexed(list []ChatItem) []ChatItem {
 	return list
 }
 
+// upserted is current with fresh put in. States handed out share current,
+// so an item already there is replaced in a copy; items that are all new
+// are appended in place, past the end any earlier state reads, as copying
+// a long session for each live item made every item cost the whole
+// session.
 func (s *ChatStore) upserted(current, fresh []ChatItem) []ChatItem {
+	replaces := false
+	for _, it := range fresh {
+		if _, ok := s.index[it.ID]; ok {
+			replaces = true
+			break
+		}
+	}
+	if !replaces {
+		for _, it := range fresh {
+			if _, ok := s.index[it.ID]; ok { // twice in fresh
+				current[s.index[it.ID]] = it
+				continue
+			}
+			s.index[it.ID] = len(current)
+			current = append(current, it)
+		}
+		return current
+	}
 	items := make([]ChatItem, len(current), len(current)+len(fresh))
 	copy(items, current)
 	for _, it := range fresh {

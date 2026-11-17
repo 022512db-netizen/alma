@@ -89,6 +89,14 @@ type hdcPaneSt struct {
 	anchor    *[2]float32 // MaxY and Y when older history was asked for
 	oldHold   int         // groups of an older page measured out of sight this frame (hdc_layout.go)
 	oldStandH float32     // the height of the group standing in for one held (hdcOlderHold's cut)
+	// winFirst is the first item the chat builds, winTop that it builds from
+	// the first one loaded (hdc_window.go).
+	winFirst string
+	winTop   bool
+	// winLast is the first item below the window, "" when it builds to the
+	// end; olderShown, that "Load earlier messages" was in the last frame.
+	winLast    string
+	olderShown bool
 
 	known     map[string]bool
 	arrivedAt map[string]time.Time
