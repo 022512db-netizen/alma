@@ -620,7 +620,7 @@ import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson }
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
-import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions } from './user-question';
+import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions, usesGoServer as userQuestionsUseGo } from './user-question';
 import { requestToolApproval, subscribeToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
@@ -16723,13 +16723,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
                 // Without a workspace path the tools' root is whatever context /turn/tool runs in.
                 const root = turn.workspacePath;
+                // AskUserQuestion: the Go server's dispatcher shows the card (askUserQuestion.ts's metadata.source).
+                const ask = userQuestionsUseGo() ? { askUserQuestion: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} } : {};
                 const local =
                     !!root &&
                     path.isAbsolute(root) &&
                     // The host lookup can find a remote host for a path with no explicit workspaceHostId.
                     !runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId);
                 // Skill needs no root either, but a remote workspace's project skills are on its host.
-                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...(root ? {} : goNativeSkillsConfig(turn.threadId)), ...goNativeToolSearchConfig() };
+                if (!local) return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web, ...ask, ...(root ? {} : goNativeSkillsConfig(turn.threadId)), ...goNativeToolSearchConfig() };
                 return {
                     root,
                     ...toolTimeoutSettings(),
@@ -16738,6 +16740,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId),
                     ...goNativeToolSearchConfig(),
+                    ...ask,
                     // SlashCommand's /pwd is relative to the default workspace root (slashCommand.ts).
                     slashCommand: { defaultRoot: DEFAULT_WORKSPACE_ROOT },
                 };
@@ -16753,6 +16756,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ? cfg.toolSearch !== undefined
                       : kind === 'SlashCommand'
                         ? cfg.root !== undefined && cfg.slashCommand !== undefined
+                      : kind === 'AskUserQuestion'
+                        ? cfg.askUserQuestion !== undefined
                       : cfg.root === undefined
                         ? false
                         : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'

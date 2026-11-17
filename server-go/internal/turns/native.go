@@ -36,7 +36,7 @@ import (
 // nativeNeedsRoot: the kinds that work in the turn's local workspace.
 func nativeNeedsRoot(kind string) bool {
 	switch kind {
-	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch":
+	case "AttemptCompletion", "widgetRenderer", "pieChart", "barChart", "widgetReadme", "Skill", "ToolSearch", "AskUserQuestion":
 		return false
 	}
 	return true
@@ -57,6 +57,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	webKind := kind == "WebFetch" || kind == "WebSearch"
 	if webKind && nt.Web == nil || kind == "Skill" && nt.Skills == nil ||
 		kind == "SlashCommand" && nt.Slash == nil ||
+		kind == "AskUserQuestion" && (nt.AskUser == nil || t.r.Questions == nil || t.p.ThreadID == "") ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) || !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
@@ -134,6 +135,15 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			todos = func() []any { return get(tid) }
 		}
 		run = func(context.Context) (any, error) { return slashRun(nw, sc, todos, in) }
+	case "AskUserQuestion":
+		questions, multi, items, ok := askUserItems(in)
+		if !ok {
+			return nil, false, nil
+		}
+		d, cfg, tid := t.r.Questions, nt.AskUser, t.p.ThreadID
+		run = func(c context.Context) (any, error) {
+			return askUserRun(c, d, cfg, tid, opts.ToolCallID, questions, multi, items)
+		}
 	case "WebFetch":
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":

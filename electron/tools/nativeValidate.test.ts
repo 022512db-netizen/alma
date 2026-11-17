@@ -4,6 +4,7 @@ import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', async () => await import('../headless/electron-shim'));
 
+import { askUserQuestionTool } from './askUserQuestion';
 import { attemptCompletionTool } from './attemptCompletion';
 import { bashTool } from './bash';
 import { bashOutputTool } from './bashOutput';
@@ -47,6 +48,7 @@ const tools = {
     Skill: skillTool,
     ToolSearch: toolSearchTool,
     SlashCommand: slashCommandTool,
+    AskUserQuestion: askUserQuestionTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

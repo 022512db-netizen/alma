@@ -45,6 +45,7 @@ type nvField struct {
 	max      float64
 	item     []nvField // nvObjArray's element schema
 	maxItems int       // nvObjArray's .max(n) (0: none)
+	minItems int       // nvObjArray's .min(n)
 }
 
 func nvStr(name string) nvField { return nvField{name: name, kind: nvString} }
@@ -58,7 +59,7 @@ func nvDef(f nvField, d any) nvField {
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
 // glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
 // attemptCompletion.ts, generativeUI.ts, skill.ts, toolSearch.ts and
-// slashCommand.ts's input schemas, keys in their order.
+// slashCommand.ts and askUserQuestion.ts's input schemas, keys in their order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -130,6 +131,12 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
+	"AskUserQuestion": {{name: "questions", kind: nvObjArray, minItems: 1, item: []nvField{
+		nvStr("question"),
+		nvStr("header"),
+		nvOpt(nvField{name: "multiSelect", kind: nvPlainBool}),
+		{name: "options", kind: nvObjArray, item: []nvField{nvStr("label"), nvOpt(nvStr("description"))}},
+	}}},
 	"Skill": {
 		{name: "skill", kind: nvString, minLen: 1},
 	},
@@ -274,7 +281,7 @@ func (f nvField) check(x any) (any, bool) {
 		return out, true
 	case nvObjArray:
 		a, ok := x.([]any)
-		if !ok || (f.maxItems != 0 && len(a) > f.maxItems) {
+		if !ok || (f.maxItems != 0 && len(a) > f.maxItems) || len(a) < f.minItems {
 			return nil, false
 		}
 		out := make([]any, len(a))

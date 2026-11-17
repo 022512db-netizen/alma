@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 // Bridge is the Node side of a Go-driven turn (*nodebridge.Client).
@@ -103,6 +104,9 @@ type Runner struct {
 	// Todos is the Go server's todo store (getTodosForThread) for
 	// SlashCommand /todo. nil: /todo stays in Node.
 	Todos func(threadID string) []any
+	// Questions is the Go server's AskUserQuestion dispatcher. nil:
+	// AskUserQuestion stays in Node.
+	Questions *userquestion.Dispatcher
 
 	mu    sync.Mutex
 	turns map[string]*turn

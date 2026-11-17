@@ -110,6 +110,11 @@ export function useGoServer(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
+/** go-bridge(turns): the Go server holds the dispatcher, so a Go turn may run AskUserQuestion itself. */
+export function usesGoServer(): boolean {
+    return goServer !== null;
+}
+
 async function goQuestionPost(body: unknown, signal?: AbortSignal): Promise<unknown> {
     const server = goServer!;
     const res = await fetch(server.base + '/__alma_go/user-questions-node', {

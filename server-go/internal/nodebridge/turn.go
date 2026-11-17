@@ -117,6 +117,15 @@ type TurnNativeTools struct {
 	ToolSearch *TurnNativeToolSearch `json:"toolSearch,omitempty"`
 	// Slash is set when Go may run SlashCommand (a local workspace).
 	Slash *TurnNativeSlash `json:"slashCommand,omitempty"`
+	// AskUser is set when the Go server holds the AskUserQuestion
+	// dispatcher (user-question.ts in Go mode).
+	AskUser *TurnNativeAskUser `json:"askUserQuestion,omitempty"`
+}
+
+// TurnNativeAskUser is the turn's tool context for askUserQuestion.ts:
+// its source (turn.opts.source), nil when undefined.
+type TurnNativeAskUser struct {
+	Source *string `json:"source,omitempty"`
 }
 
 // TurnNativeSlash is what /pwd needs: tools/utils.ts DEFAULT_WORKSPACE_ROOT.

@@ -96,6 +96,9 @@
     ],
     "SlashCommand": [
       "command"
+    ],
+    "AskUserQuestion": [
+      "questions"
     ]
   },
   "cases": [
@@ -1150,6 +1153,119 @@
     {
       "tool": "SlashCommand",
       "input": {},
+      "output": null
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "Which?",
+            "header": "Pick",
+            "options": [
+              {
+                "label": "A",
+                "description": "first",
+                "x": 1
+              },
+              {
+                "label": "B"
+              }
+            ],
+            "extra": true
+          }
+        ],
+        "y": 2
+      },
+      "output": {
+        "questions": [
+          {
+            "question": "Which?",
+            "header": "Pick",
+            "options": [
+              {
+                "label": "A",
+                "description": "first"
+              },
+              {
+                "label": "B"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "options": [],
+            "multiSelect": true,
+            "header": "",
+            "question": "Q"
+          }
+        ]
+      },
+      "output": {
+        "questions": [
+          {
+            "question": "Q",
+            "header": "",
+            "multiSelect": true,
+            "options": []
+          }
+        ]
+      }
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": []
+      },
+      "output": null
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "Q",
+            "header": "h",
+            "multiSelect": "true",
+            "options": []
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "Q",
+            "header": "h"
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "Q",
+            "header": "h",
+            "options": [
+              {
+                "description": "d"
+              }
+            ]
+          }
+        ]
+      },
       "output": null
     }
   ]

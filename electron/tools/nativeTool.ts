@@ -27,6 +27,7 @@ export function tagNativeTool<T extends object>(
         | 'Skill'
         | 'ToolSearch'
         | 'SlashCommand'
+        | 'AskUserQuestion'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
     return tool;

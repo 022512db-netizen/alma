@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import type { AskUserQuestionItem } from '../acp-ask-user-question';
 import { requestUserQuestion } from '../user-question';
+import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
 
 const optionSchema = z.object({
@@ -94,3 +95,6 @@ export const askUserQuestionTool = tool({
         };
     },
 });
+
+// go-bridge(turns): server-go/internal/turns/native_askuser.go
+tagNativeTool(askUserQuestionTool, 'AskUserQuestion');

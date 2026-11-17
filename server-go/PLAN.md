@@ -10314,6 +10314,9 @@ handed back to /turn/tool.
   /__alma_go/user-questions-node, held open with keepalive spaces; the
   abort signal cancels the card); Go's ACP agents ask in process. The
   phone push for a card goes back to Node (mobile-push op question).
-- Next: the AskUserQuestion tool itself in Go turns; TaskOutput reads
-  Node's task manager and running subagents and moves with Task; then
-  turn/prepare, finish and compact.
+- A Go turn runs AskUserQuestion itself (turns/native_askuser.go) on the
+  Go dispatcher: Node tags the tool native and sends nativeTools
+  .askUserQuestion {source} when user-question.ts is in Go mode; Go's zod
+  copy validates it (native_validate.json pins it to the real schema).
+- Next: TaskOutput reads Node's task manager and running subagents and
+  moves with Task; then turn/prepare, finish and compact.
