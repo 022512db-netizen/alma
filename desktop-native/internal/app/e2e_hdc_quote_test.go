@@ -39,16 +39,18 @@ func testE2EHdcQuote(t *testing.T, dark bool) {
 	e.idle(500 * time.Millisecond)
 	s := e.a.hdcSt()
 	d := s.draft(s.key)
-	if !strings.HasPrefix(d.text, "> Found it.") || !strings.HasSuffix(d.text, "\n\n") || strings.Count(d.text, "\n") != 2 {
-		t.Errorf("draft %q, want the first line's selection quoted", d.text)
+	// A passage of the agent's reply is a cite card over the composer
+	// (hdc_cite.go), sent as a Markdown quote in front of the text.
+	if d.cite == nil || !strings.HasPrefix(d.cite.ct.Text, "Found it.") || d.text != "" {
+		t.Errorf("draft cite %+v text %q, want the first line's selection cited", d.cite, d.text)
 	}
-	if tt.HasText("Quote") {
+	if s.quote.open { // (the card's label reads "Quote: …")
 		t.Error("the pill stayed after quoting")
 	}
 	tt.Type("why?")
 	e.idle(300 * time.Millisecond)
-	if !strings.HasSuffix(d.text, "\n\nwhy?") {
-		t.Errorf("typed after quoting: %q (composer not focused at the end?)", d.text)
+	if d.text != "why?" {
+		t.Errorf("typed after quoting: %q (composer not focused?)", d.text)
 	}
 	shot(t, tt, "quote-composer-"+scheme)
 }

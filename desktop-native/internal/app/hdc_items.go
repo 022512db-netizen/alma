@@ -278,9 +278,23 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 		}
 		if it.Text != "" {
 			md := a.hdcMarkdown(p)
+			shown := hdcDisplayQueued(it.Text)
+			quote, rest, cited := hdcCiteSplit(shown) // hdc_cite.go: a quote it opens with is a cite
+			if !cited {
+				rest = shown
+			}
 			ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable().Children(func() {
+				if cited {
+					card := a.hdcCiteCard(c, p, ps, it, quote)
+					if rest != "" {
+						card.Margin(0, 0, 6.5, 0)
+					}
+				}
+				if rest == "" {
+					return
+				}
 				defer a.findMD(&md.user, it.ID, "u")() // hdc_find.go
-				markdown.View(c, hdcLinkedMarkdown(hdcDisplayQueued(it.Text)), &md.user)
+				markdown.View(c, hdcLinkedMarkdown(rest), &md.user)
 			})
 		}
 		if it.Queued {
@@ -298,14 +312,24 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 // hdcAssistant is a reply; id is its item's, for find to mark ("" for none).
 func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string) {
 	md := a.hdcMarkdown(p)
-	ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5).Children(func() {
+	col := ui.Column(c.Key("reply")).FillWidth().MinWidth(0).Gap(6.5)
+	if id != "" { // hdc_cite.go: a selection's reply is the one under it
+		if ps.citeRects == nil {
+			ps.citeRects = map[string]ui.Rect{}
+		}
+		ps.citeRects[id] = col.Bounds()
+	}
+	col.Children(func() {
 		shown := text
 		if ps.sel != nil && !ps.sel.Remote {
 			shown = hdcReplyLinked(text, ps.sel.Pane.Cwd, hdcHome()) // hdc_filelinks.go
 		}
 		if id != "" {
 			end := a.findMD(&md.reply, id, "a") // hdc_find.go
+			// hdc_cite.go: a cite's jump marks its passage.
+			endCite := a.hdcCiteMarkMD(c, p, ps, &md.reply, id)
 			markdown.View(c, shown, &md.reply)
+			endCite()
 			end()
 		} else {
 			markdown.View(c, shown, &md.reply)

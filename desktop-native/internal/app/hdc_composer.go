@@ -65,6 +65,10 @@ type hdcDraft struct {
 
 	caret int // set the caret here next frame; -1: leave it
 	focus bool
+
+	// cite: the passage Quote or Reply put over the text (hdc_cite.go);
+	// citeShown, the last one, while its card folds away.
+	cite, citeShown *hdcCite
 }
 
 var hdcAttSeq int
@@ -288,9 +292,13 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		return
 	}
 	typed, box := d.text, ps.key
+	cite := d.cite
 	sent := onSent
 	onSent = func(msg string) {
 		hdcHistory.Add(box, typed) // Up brings it back (composer_history.go)
+		if cite != nil && d.cite == cite {
+			d.cite = nil
+		}
 		sent(msg)
 	}
 	var parts []string
@@ -307,7 +315,12 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if t := strings.TrimSpace(d.text); t != "" {
 		parts = append(parts, t)
 	}
-	a.hdcSend(ps, d, strings.Join(parts, " "), onSent)
+	msg := strings.Join(parts, " ")
+	if cite != nil { // hdc_cite.go: the passage as a Markdown quote in front
+		msg = hdcCiteSend(cite.ct.Text, msg)
+		hdcCiteSent(ps, cite)
+	}
+	a.hdcSend(ps, d, msg, onSent)
 }
 
 func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, st herdr.ChatState, showScreen func()) {
@@ -389,7 +402,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		}
 		// AnimatePresence: a chip going away fades out over LEAVE.
 		var sugs []string
-		if suggestion != "" && d.text == "" && len(d.atts) == 0 {
+		if suggestion != "" && d.text == "" && len(d.atts) == 0 && d.cite == nil {
 			sugs = []string{suggestion}
 		}
 		for _, k := range hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD) {
@@ -421,6 +434,14 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		card.Children(func() {
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
 			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, pick)
+			if d.cite != nil {
+				d.citeShown = d.cite
+			}
+			hdcReveal(c, "cite", d.cite != nil, func() { // hdc_cite.go
+				if cs := d.citeShown; cs != nil {
+					a.hdcCitePending(c, p, ps, d, cs)
+				}
+			})
 			hdcReveal(c, "atts", len(d.atts) > 0, func() {
 				ui.ScrollHorizontal(c.Key("atts-scroll")).FillWidth().Children(func() {
 					row := ui.Row(c.Key("atts-row")).Gap(6.5).Padding(9.75, 9.75, 0, 9.75)

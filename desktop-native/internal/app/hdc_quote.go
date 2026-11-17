@@ -11,9 +11,11 @@ import (
 )
 
 // The herdr chat's selection pill, after T3Code's AssistantSelectionToolbar:
-// text selected in the conversation and let go offers Quote, which puts it
-// in the composer as a Markdown quote, with the caret under it for the
-// question about it. The pill is Alma's own chat's (msgSelPill).
+// text selected in the conversation and let go offers Quote. A passage of
+// the agent's reply goes over the composer as a cite card (hdc_cite.go);
+// anything else goes in the composer as a Markdown quote, with the caret
+// under it for the question about it. The pill is Alma's own chat's
+// (msgSelPill).
 
 // hdcQuoteSel is the pill's state.
 type hdcQuoteSel struct {
@@ -21,6 +23,7 @@ type hdcQuoteSel struct {
 	sig, evaluated, dismissed string
 	text                      string
 	rect                      ui.Rect
+	parts                     []ui.SelectedText
 	w                         float32
 }
 
@@ -64,7 +67,8 @@ func (a *App) hdcQuoteBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		r := sel.Rect
 		in := r.X < area.X+area.W && r.X+r.W > area.X && r.Y < area.Y+area.H && r.Y+r.H > area.Y
 		if n := utf8.RuneCountInString(text); in && n >= msgSelMin && n <= msgSelMax {
-			*st = hdcQuoteSel{open: true, sig: sig, evaluated: sig, text: text, rect: r, w: st.w}
+			*st = hdcQuoteSel{open: true, sig: sig, evaluated: sig, text: text, rect: r, w: st.w,
+				parts: append([]ui.SelectedText(nil), sel.Parts...)}
 		}
 	}
 	if !st.open {
@@ -95,8 +99,12 @@ func (a *App) hdcQuoteBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			})
 			if b.Clicked() {
 				d := s.draft(ps.key)
-				d.text = hdcQuoteInto(d.text, st.text)
-				d.caret, d.focus = utf8.RuneCountInString(d.text), true
+				if cs := a.hdcCiteFromSel(ps, st.text, st.parts, st.rect); cs != nil {
+					d.cite, d.focus = cs, true // hdc_cite.go: a reply's passage, as a card
+				} else {
+					d.text = hdcQuoteInto(d.text, st.text)
+					d.caret, d.focus = utf8.RuneCountInString(d.text), true
+				}
 				st.open, st.dismissed = false, st.sig
 				c.ClearTextSelection()
 			}

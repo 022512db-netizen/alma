@@ -235,12 +235,26 @@ func ctCardBg(p *theme.Palette, hovered bool) ui.Color {
 // listed; the element is returned for its caller's margins.
 func (a *App) ctCard(c *ui.Context, p *theme.Palette, ts *threadState, key string, ct *msgCite, fg ui.Color) ui.Element {
 	listed := ts != nil && ts.data != nil && indexOf(ts.data.Messages, ct.MessageID) >= 0
+	card := ctCardView(c, p, key, ct, fg, listed, i18n.T("chat.reply.unavailable", "The original message is no longer in this conversation"))
+	if listed && card.Clicked() {
+		a.ctJump(c, ts, ct)
+	}
+	return card
+}
+
+// ctCardView is the card itself, for Alma's chat and an agent's
+// (hdc_cite.go): a button when listed (its Clicked jumps), else a block
+// with tip, when there is one, as its tooltip.
+func ctCardView(c *ui.Context, p *theme.Palette, key string, ct *msgCite, fg ui.Color, listed bool, tip string) ui.Element {
 	var card ui.Element
 	if listed {
 		card = ui.ButtonBase(c.Key(key)).Label(i18n.T("chat.reply.quote", "Quote") + ": " + ctFlat(ct.Text)).
 			Tooltip(i18n.T("chat.reply.jump", "Jump to the original message"))
 	} else {
-		card = ui.Column(c.Key(key)).Tooltip(i18n.T("chat.reply.unavailable", "The original message is no longer in this conversation"))
+		card = ui.Column(c.Key(key))
+		if tip != "" {
+			card.Tooltip(tip)
+		}
 	}
 	card.Column().FillWidth().AlignItems(ui.Start).Radius(8.125).Padding(4.875, 8.125).
 		Background(ctCardBg(p, listed && card.Hovered())).Transition(colorFade(hoverDuration))
@@ -248,9 +262,6 @@ func (a *App) ctCard(c *ui.Context, p *theme.Palette, ts *threadState, key strin
 		ui.RichText(c, ctSpans(ct, fg, p.Dark)...).FontSize(textSm).LineHeight(lhSm).MaxLines(2).
 			FillWidth().TextAlign(ui.Start)
 	})
-	if listed && card.Clicked() {
-		a.ctJump(c, ts, ct)
-	}
 	return card
 }
 
@@ -262,14 +273,20 @@ func (a *App) ctComposerBar(c *ui.Context, p *theme.Palette, key string, rt *n3a
 	if key != "" {
 		ts = a.states[key]
 	}
+	ctPendingBar(c, p, func() {
+		a.ctCard(c, p, ts, "ct-cite-pending", rt.cite, p.Foreground)
+	}, func() { delete(s.pending, key) })
+}
+
+// ctPendingBar lays a pending cite's card out beside the button that
+// drops it (cancel).
+func ctPendingBar(c *ui.Context, p *theme.Palette, card func(), cancel func()) {
 	ui.Row(c.Key("ct-cite-bar")).Margin(6.5, 6.5, 0, 6.5).Gap(3.25).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			a.ctCard(c, p, ts, "ct-cite-pending", rt.cite, p.Foreground)
-		})
-		cancel := i18n.T("chat.reply.cancelQuote", "Remove quote")
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(card)
+		label := i18n.T("chat.reply.cancelQuote", "Remove quote")
 		btn := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5)}
-		if btn.build(c.Key("ct-cite-cancel"), p, luX, cancel).Margin(3.25, 0, 0, 0).Clicked() {
-			delete(s.pending, key)
+		if btn.build(c.Key("ct-cite-cancel"), p, luX, label).Margin(3.25, 0, 0, 0).Clicked() {
+			cancel()
 		}
 	})
 }
@@ -321,16 +338,21 @@ func (a *App) ctMarkMD(c *ui.Context, p *theme.Palette, o *markdown.Options, id 
 	if done || k <= 0 {
 		return func() {}
 	}
-	bg := p.Primary.Alpha(.22 * k)
-	if p.Dark {
-		bg = p.Primary.Alpha(.3 * k)
-	}
+	bg := ctMarkBg(p, k)
 	lines := ctMarkLines(f.cite)
 	pre := strings.TrimPrefix(f.cite.Prefix, "…")
 	o.Highlight = func(_ *parser.Document, _ int, text string) []markdown.Highlight {
 		return ctMarkRanges(text, lines, pre, bg)
 	}
 	return func() { o.Highlight = nil }
+}
+
+// ctMarkBg is the mark's colour at strength k.
+func ctMarkBg(p *theme.Palette, k float32) ui.Color {
+	if p.Dark {
+		return p.Primary.Alpha(.3 * k)
+	}
+	return p.Primary.Alpha(.22 * k)
 }
 
 // ctMarkLines are the passage's lines, as the paragraphs it spans read.

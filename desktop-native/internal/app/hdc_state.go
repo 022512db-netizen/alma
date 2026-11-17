@@ -129,6 +129,15 @@ type hdcPaneSt struct {
 	imgNow, imgList []string
 
 	effects map[string]*hdcEffect
+
+	// hdc_cite.go: the chat's items and where each reply was on screen
+	// (last frame), where quotes sent from here came from, the cites
+	// found for sent messages, and a cite's jump while it plays.
+	citeItems []herdr.ChatItem
+	citeRects map[string]ui.Rect
+	citeRefs  map[string]hdcCiteRef
+	citeHits  map[string]*hdcCiteHit
+	citeFlash *hdcCiteFlash
 }
 
 func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {

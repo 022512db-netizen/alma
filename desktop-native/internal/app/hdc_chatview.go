@@ -124,6 +124,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		turnStart = ps.elapsedFrom
 	}
 
+	ps.citeItems = items // hdc_cite.go
 	groups := hdcStepGroups(items)
 	isStep := hdcIsStep
 	// A new session is another history: it appears, it does not rise.
@@ -244,6 +245,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		return hdcRise(c, "g-"+id, 10, 320*time.Millisecond, arrived, func() {
 			col := ui.Column(c).FillWidth().Gap(13)
 			hov := col.Hovered()
+			hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
 			col.Children(func() {
 				if isStep(g[0]) {
 					a.hdcStepsGroup(c.Key("steps"), p, ps, g)
@@ -252,7 +254,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				if e, ok := ends[id]; ok {
 					a.hdcChangedCard(c, p, ps, id, e.files) // hdc_changed.go
-					a.ux58Footer(c, p, id, e, hov)          // ux58_hdc_turn_footer.go
+					var reply func()
+					if it := &g[0]; it.Kind == herdr.KindAssistant {
+						reply = func() { a.hdcCiteReply(s, ps, it) } // hdc_cite.go
+					}
+					a.ux58Footer(c, p, id, e, hov, reply) // ux58_hdc_turn_footer.go
 				}
 				if anchored != nil {
 					for _, it := range g {
@@ -333,6 +339,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					hdcFailureRow(c, p, ps.failure) // hdc_failure.go
 					a.hdcQueuedStack(c, p, ps, st.Queued)
 				})
+				a.hdcCiteTick(c, ps) // hdc_cite.go
 			})
 			a.hdcToBottom(c, p, ps)
 			a.hdcFindBar(c, p, ps, items) // hdc_find.go

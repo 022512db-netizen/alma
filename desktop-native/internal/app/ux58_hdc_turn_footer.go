@@ -97,7 +97,8 @@ func ux58Time(c *ui.Context, p *theme.Palette, t time.Time) {
 }
 
 // ux58Footer is the line under a finished turn's last reply.
-func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, hovered bool) {
+// reply, when set, is Reply among the hover actions (hdc_cite.go).
+func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, hovered bool, reply func()) {
 	// The lasting part, Worked for, comes first: Copy and the time fade in
 	// after it on hover, so nothing sits behind an empty gap or moves.
 	ui.Row(c.Key("ux58-foot")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
@@ -116,6 +117,12 @@ func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, 
 		acts.Children(func() {
 			ux58Time(c, p, e.at)
 			a.ux58Copy(c, p, "ux58:"+id, e.text)
+			if reply != nil {
+				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+				if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
+					reply()
+				}
+			}
 		})
 	})
 }
