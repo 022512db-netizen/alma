@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import { parseThreadWindow } from './threadWindow';
-import time)
+// Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
+import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import './ws-proxy-patch';
 import { unquoteTitle } from './title-quotes';
