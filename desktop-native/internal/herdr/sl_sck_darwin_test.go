@@ -7,7 +7,31 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ebitengine/purego/objc"
 )
+
+// TestSlSCKConfigCursor: the stream's configuration draws the Mac's
+// cursor unless the capture leaves it out for a viewer that draws its own
+// pointer. Making a configuration needs no Screen Recording permission.
+func TestSlSCKConfigCursor(t *testing.T) {
+	if err := slLoadSCK(); err != nil {
+		t.Skipf("ScreenCaptureKit unavailable: %v", err)
+	}
+	for _, hide := range []bool{false, true} {
+		c := &slSCKCapture{o: SlCaptureOptions{HideCursor: hide}}
+		var shows bool
+		slPool(func() {
+			cfg := c.config(640, 360, 30)
+			shows = objc.Send[bool](cfg, slSCK.sel("showsCursor"))
+			cfg.Send(slSCK.sRelease)
+		})
+		if shows == hide {
+			t.Fatalf("HideCursor %v: showsCursor %v", hide, shows)
+		}
+	}
+	var _ SlCursorHider = (*slSCKCapture)(nil)
+}
 
 // TestSlSCKCaptures captures the main display for a second through
 // ScreenCaptureKit. Without the Screen Recording permission (an ssh session

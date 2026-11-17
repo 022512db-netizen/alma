@@ -71,6 +71,14 @@ type slFakeCap struct {
 	stopped bool
 	reconf  [][3]int
 	src     [2]int
+	// cursor is each SetCursorHidden call's hidden.
+	cursor []bool
+}
+
+func (c *slFakeCap) SetCursorHidden(hidden bool) error {
+	c.cursor = append(c.cursor, hidden)
+	c.o.HideCursor = hidden
+	return nil
 }
 
 // Reconfigure fits the box like slFit would for a 2560x1662 display, or
@@ -443,5 +451,51 @@ func TestSlBridgeUpdateWindowResized(t *testing.T) {
 	out := h.sent()
 	if last := out[len(out)-1]; last["t"] != "source" || last["width"] != float64(1200) || last["height"] != float64(1400) {
 		t.Fatalf("source after resize %v", last)
+	}
+}
+
+// TestSlBridgeCursor: the Mac's cursor is in a display capture's picture
+// unless the server says the phone draws its own (cursor:false, at create
+// or later in an update), and the source tells the server it can be left
+// out; a cursor-only update leaves the picture's limits alone.
+func TestSlBridgeCursor(t *testing.T) {
+	// No cursor field (an older server): the cursor stays in.
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	c, r := h.caps[0], h.rtcs[0]
+	if c.o.HideCursor {
+		t.Fatal("cursor left out without being asked")
+	}
+	if src := h.sent()[0]; src["hidesCursor"] != true {
+		t.Fatalf("source does not offer to leave the cursor out: %v", src)
+	}
+	// Mouse mode on the phone: out; touch again: back in.
+	h.in(map[string]any{"t": "update", "id": "s1", "cursor": false})
+	h.in(map[string]any{"t": "update", "id": "s1", "cursor": true})
+	if len(c.cursor) != 2 || !c.cursor[0] || c.cursor[1] {
+		t.Fatalf("cursor calls %v", c.cursor)
+	}
+	if len(c.reconf) != 0 || len(r.limits) != 0 || h.types() != "source,offer" {
+		t.Fatalf("a cursor-only update touched the limits: reconf %v limits %v sent %s", c.reconf, r.limits, h.types())
+	}
+	// Along with new limits: both.
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1280, "maxHeight": 1280, "cursor": false})
+	if len(c.cursor) != 3 || !c.cursor[2] || len(c.reconf) != 1 {
+		t.Fatalf("cursor %v reconf %v", c.cursor, c.reconf)
+	}
+	// Created in mouse mode: out from the first frame.
+	h = newSlHarness()
+	m := slCreateMsg("s2", map[string]any{"kind": "display", "id": "screen:1:0"}, false)
+	m["cursor"] = false
+	h.in(m)
+	if !h.caps[0].o.HideCursor {
+		t.Fatal("created in mouse mode with the cursor in the picture")
+	}
+	// A canvas session (capture refused) cannot leave it out.
+	h = newSlHarness()
+	h.capFn = func(herdr.SlCaptureOptions) (herdr.SlCapture, error) { return nil, errors.New("TCC denied") }
+	h.in(slCreateMsg("s3", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+	if src := h.sent()[1]; src["kind"] != "canvas" || src["hidesCursor"] != nil {
+		t.Fatalf("canvas source %v", src)
 	}
 }

@@ -71,6 +71,15 @@ func TestSlParseSource(t *testing.T) {
 	}
 }
 
+// TestSlShowsCursor: only an explicit false leaves the Mac's cursor out
+// of the picture; a server that never sends the field keeps it in.
+func TestSlShowsCursor(t *testing.T) {
+	no, yes := false, true
+	if !SlShowsCursor(nil) || !SlShowsCursor(&yes) || SlShowsCursor(&no) {
+		t.Fatal("SlShowsCursor")
+	}
+}
+
 func TestSlFitEven(t *testing.T) {
 	for _, c := range []struct {
 		w, h   float64

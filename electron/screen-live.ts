@@ -58,6 +58,7 @@ import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
+import { screenCursorPlan } from './screen-cursor';
 import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
@@ -125,9 +126,10 @@ let relockTimer: NodeJS.Timeout | null = null;
 // ---- the Mac's own cursor ----
 // In mouse mode the phone draws the pointer itself, at the finger, at once.
 // The Mac's cursor in the picture would be a second one, trailing behind by
-// the video's delay — and it is the one people end up aiming with. So it
-// is hidden while any phone is in mouse mode. The helper lets a hide lapse
-// unless renewed, so a crash never leaves the Mac without a cursor.
+// the video's delay — and it is the one people end up aiming with. The
+// picture leaves it out (screen-cursor.ts); only a picture that cannot has
+// it hidden on the Mac, here. The helper lets a hide lapse unless renewed,
+// so a crash never leaves the Mac without a cursor.
 const CURSOR_RENEW_MS = 2_000;
 const cursorHiders = new Set<symbol>();
 let cursorRenewTimer: NodeJS.Timeout | null = null;
@@ -160,7 +162,7 @@ const setCursorHiddenBy = (who: symbol, hidden: boolean) => {
 const CURSOR_SHAPE_POLL_MS = 100;
 /** Failed reads in a row (an older helper without the command) before polling stops. */
 const CURSOR_SHAPE_MAX_FAILURES = 5;
-type CursorShapeMsg = { type: 'cursor'; id: string; png: string; width: number; height: number; hot_x: number; hot_y: number };
+type CursorShapeMsg = { type: 'cursor'; id: string; png: string; width: number; height: number; hot_x: number; hot_y: number; scale: number };
 const cursorShapeWatchers = new Map<symbol, (msg: CursorShapeMsg) => void>();
 let cursorShape: CursorShapeMsg | null = null;
 let cursorShapeTimer: NodeJS.Timeout | null = null;
@@ -182,6 +184,8 @@ const readCursorShape = async () => {
             height: Number(r.height) || 0,
             hot_x: Number(r.hot_x) || 0,
             hot_y: Number(r.hot_y) || 0,
+            // Accessibility's pointer size: the phone draws it as big as the Mac does.
+            scale: Number(r.scale) || 1,
         };
         for (const deliver of cursorShapeWatchers.values()) deliver(cursorShape);
     } catch {
@@ -359,6 +363,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let lockChecking = false;
     // This socket's claim on hiding the Mac's cursor (mouse mode on the phone).
     const cursorClaim = Symbol('screen-cursor');
+    // The phone draws its own pointer (mouse mode): the Mac's stays out of
+    // the picture (screen-cursor.ts). Whether the video capture and the
+    // helper's screenshots can leave it out, as they said, and the cursor
+    // last asked of the video.
+    let phonePointer = false;
+    let videoHidesCursor = false;
+    let shotsHideCursor = false;
+    let rtcCursorSent: boolean | undefined;
     // Where the keyboard focus is: the phone raises its keyboard when a
     // click (or a key) lands in something that takes text, and puts it away
     // when the focus leaves — no separate input box to tap first.
@@ -507,6 +519,24 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         sendFrame(frame);
     };
 
+    // ---- one pointer (screen-cursor.ts) ----
+    const cursorPlan = () =>
+        screenCursorPlan({ phonePointer, videoNative: rtcConnected && rtcNative, videoHidesCursor, shotsHideCursor });
+    const applyCursorPlan = () => {
+        const plan = cursorPlan();
+        setCursorHiddenBy(cursorClaim, plan.hideMacCursor);
+        if (rtc && rtcCaptures && rtcCursorSent !== plan.videoCursor) {
+            rtcCursorSent = plan.videoCursor;
+            rtc.update({ cursor: plan.videoCursor });
+        }
+    };
+    /** What a screenshot said: whether such pictures can leave the cursor out. */
+    const noteShotCursor = (canHide: boolean) => {
+        if (canHide === shotsHideCursor) return;
+        shotsHideCursor = canHide;
+        applyCursorPlan();
+    };
+
     // ---- helper screenshot pump (modes 2 and 3) ----
     const schedule = (ms: number) => {
         if (closed || pumpTimer) return;
@@ -556,15 +586,19 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
                 noteWindow(r.window);
+                // A window's shot never has the cursor in it.
+                noteShotCursor(true);
             } else if (linuxScreen) {
                 frame = await linuxScreen.shot({ maxWidth, quality, displayId });
             } else {
                 const r = await computerUseManager.shotDisplay(
-                    { out: tmpPath, max_width: maxWidth, quality, display_id: displayId },
+                    { out: tmpPath, max_width: maxWidth, quality, display_id: displayId, shows_cursor: cursorPlan().shotCursor },
                     { signal: session.signal }
                 );
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
+                // An older helper (or the lock screen's capture) never says: the cursor is in.
+                noteShotCursor(typeof r.shows_cursor === 'boolean');
             }
             captureFailures = 0;
             onFrame(frame);
@@ -814,8 +848,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 break;
             }
             case 'mouse_mode': {
-                // The phone draws its own pointer: hide the Mac's (see above).
-                setCursorHiddenBy(cursorClaim, msg.on === true);
+                // The phone draws its own pointer: the Mac's stays out of the picture.
+                phonePointer = msg.on === true;
+                applyCursorPlan();
                 // …and draws it in the Mac's current shape.
                 watchCursorShape(cursorClaim, msg.on === true ? send : null);
                 break;
@@ -900,6 +935,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         rtc = null;
         rtcConnected = false;
         rtcNative = false;
+        videoHidesCursor = false;
+        rtcCursorSent = undefined;
         rtcGeneration += 1;
         try {
             session?.close();
@@ -907,6 +944,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // already gone
         }
         if (session) send({ type: 'rtc', state });
+        // The screenshots carry the picture again.
+        applyCursorPlan();
         if (wasConnected) {
             sendStatus();
             if (latestFrame) sendFrame(latestFrame);
@@ -955,6 +994,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
               : await displaySource(display, limits.edge);
         rtcCaptures = !!source;
         if (closed || generation !== rtcGeneration) return;
+        // The video leaves the Mac's cursor out while the phone draws its own.
+        const createCursor = cursorPlan().videoCursor;
         try {
             const session = await iabRtcBridge.createSession({
                 iceServers,
@@ -967,6 +1008,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 startBitrate: limits.startBitrate,
                 minBitrate: limits.minBitrate,
                 fps: limits.fps,
+                cursor: createCursor,
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;
@@ -976,9 +1018,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         if (rtc !== session) return;
                         send({ type: 'rtc_ice', candidate });
                     },
-                    onSource: (kind, _w, _h, withSound) => {
+                    onSource: (kind, _w, _h, withSound, hidesCursor) => {
                         if (rtc !== session) return;
                         rtcNative = kind === 'display';
+                        videoHidesCursor = rtcNative && hidesCursor === true;
+                        applyCursorPlan();
                         console.log(`[screen-live] video source: ${kind}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
                     },
                     onStats: stats => {
@@ -990,6 +1034,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         console.log(`[screen-live] rtc ${state}`);
                         if (state === 'connected') {
                             rtcConnected = true;
+                            applyCursorPlan();
                             send({ type: 'rtc', state });
                             sendStatus();
                             if (latestFrame && !rtcNative) {
@@ -1003,6 +1048,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                             return;
                         }
                         rtcConnected = false;
+                        applyCursorPlan();
                         send({ type: 'rtc', state });
                         if (state === 'disconnected' && latestFrame) sendFrame(latestFrame);
                     },
@@ -1022,6 +1068,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 return;
             }
             rtc = session;
+            rtcCursorSent = createCursor;
+            // Mouse mode may have changed while the session was being made.
+            applyCursorPlan();
             if (latestFrame && !rtcNative) session.sendFrame(latestFrame);
         } catch (e) {
             send({ type: 'rtc', state: 'failed' });

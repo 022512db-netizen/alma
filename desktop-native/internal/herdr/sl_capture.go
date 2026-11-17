@@ -23,6 +23,11 @@ type SlCaptureOptions struct {
 	FPS        int
 	// Audio captures the system's sound too (PCM gets it).
 	Audio bool
+	// HideCursor leaves the Mac's cursor out of the picture: the viewer
+	// draws its own pointer (the phone's mouse mode), and a cursor baked
+	// into the video would be a second one, trailing it by the video's
+	// delay. Zero (the default, and every older server) keeps it in.
+	HideCursor bool
 	// Video gets each new picture (it retains what it keeps).
 	Video func(Z4NativeFrame)
 	// PCM gets the sound as interleaved 48 kHz stereo float32.
@@ -47,6 +52,21 @@ type SlCapture interface {
 // shape is otherwise drawn into the old size, top-left, black beside it.
 type SlReconfigurer interface {
 	Reconfigure(maxW, maxH, fps, srcW, srcH int) error
+}
+
+// SlCursorHider is a capture that takes the Mac's cursor out of its
+// picture, or back in, while it runs (a viewer switching between touch
+// and mouse mode).
+type SlCursorHider interface {
+	SetCursorHidden(hidden bool) error
+}
+
+// SlShowsCursor is whether a capture draws the Mac's cursor into the
+// picture for a create's or update's cursor field: only an explicit false
+// (the viewer draws its own pointer) leaves it out; absent keeps it, as
+// before the field existed.
+func SlShowsCursor(cursor *bool) bool {
+	return cursor == nil || *cursor
 }
 
 // SlSource is one capturable thing, as desktopCapturer lists it.

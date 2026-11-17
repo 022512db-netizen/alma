@@ -174,6 +174,8 @@ export interface RemoteCursorShape {
     height?: number;
     hot_x?: number;
     hot_y?: number;
+    /** Accessibility's pointer size: the Mac draws the cursor this many times its point size (1 when absent). */
+    scale?: number;
 }
 
 export interface ScreenWindowRow {
@@ -522,14 +524,18 @@ class ComputerUseManager {
             max_width?: number;
             display_id?: number;
             quality?: number;
+            /** false leaves the Mac's cursor out of the picture (the phone draws its own pointer). */
+            shows_cursor?: boolean;
         },
         opts: { signal?: AbortSignal } = {}
-    ): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }> {
+    ): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number }; shows_cursor?: boolean }> {
         return this.call('shot_display', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<{
             path: string;
             width: number;
             height: number;
             cursor?: { x: number; y: number };
+            /** Whether the picture has the Mac's cursor in it; absent from a helper that cannot leave it out. */
+            shows_cursor?: boolean;
         }>;
     }
 

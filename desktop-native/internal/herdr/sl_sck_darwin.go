@@ -397,7 +397,9 @@ func (c *slSCKCapture) config(w, h, fps int) objc.ID {
 	cfg.Send(sel("setHeight:"), uintptr(h))
 	cfg.Send(sel("setMinimumFrameInterval:"), z4CMTime{Value: 1, Timescale: int32(max(fps, 1)), Flags: 1})
 	cfg.Send(sel("setPixelFormat:"), uint32(slPix420v))
-	cfg.Send(sel("setShowsCursor:"), true)
+	// The viewer that draws its own pointer gets the picture without the
+	// Mac's: one pointer, the one under its finger (SlCaptureOptions).
+	cfg.Send(sel("setShowsCursor:"), !c.o.HideCursor)
 	cfg.Send(sel("setQueueDepth:"), 5)
 	if slResponds(cfg, "setScalesToFit:") {
 		cfg.Send(sel("setScalesToFit:"), true)
@@ -435,6 +437,37 @@ func (c *slSCKCapture) Reconfigure(maxW, maxH, fps, srcW, srcH int) error {
 		c.pw, c.ph = pw, ph
 		return nil
 	}
+	if err := c.apply(w, h, fps); err != nil {
+		return err
+	}
+	c.w, c.h = w, h
+	c.pw, c.ph = pw, ph
+	c.o.MaxW, c.o.MaxH, c.o.FPS = maxW, maxH, fps
+	return nil
+}
+
+// SetCursorHidden takes the Mac's cursor out of the picture (the viewer
+// draws its own pointer) or puts it back, while the stream runs.
+func (c *slSCKCapture) SetCursorHidden(hidden bool) error {
+	if c.stopped.Load() || c.stream == 0 {
+		return errors.New("capture stopped")
+	}
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	if c.o.HideCursor == hidden {
+		return nil
+	}
+	was := c.o.HideCursor
+	c.o.HideCursor = hidden
+	if err := c.apply(c.w, c.h, c.o.FPS); err != nil {
+		c.o.HideCursor = was
+		return err
+	}
+	return nil
+}
+
+// apply hands the running stream a new configuration (cfgMu held).
+func (c *slSCKCapture) apply(w, h, fps int) error {
 	var cfg objc.ID
 	slPool(func() { cfg = c.config(w, h, fps) })
 	defer slPool(func() { cfg.Send(slSCK.sRelease) })
@@ -450,9 +483,6 @@ func (c *slSCKCapture) Reconfigure(maxW, maxH, fps, srcW, srcH int) error {
 	case <-time.After(10 * time.Second):
 		return errors.New("ScreenCaptureKit: updateConfiguration timed out")
 	}
-	c.w, c.h = w, h
-	c.pw, c.ph = pw, ph
-	c.o.MaxW, c.o.MaxH, c.o.FPS = maxW, maxH, fps
 	return nil
 }
 

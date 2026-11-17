@@ -1,0 +1,118 @@
+import XCTest
+
+/// Mouse mode shows one pointer on the Mac's picture, never two: the
+/// phone's, in the Mac's cursor shape and at the Mac's size in the
+/// picture's scale (the Mac leaves its own out of the video). On the
+/// full page and in the laptop layout alike. Shots go to DESIGN_SHOTS_DIR
+/// when it is set.
+@MainActor
+final class ScreenOneCursorUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    /// The stand-in Mac is 1512 points wide; its I-beam is 9×18 points.
+    private let macWidth: CGFloat = 1512
+
+    private func launch(_ env: [String: String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment = env.merging([
+            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_CURSOR_SHAPE": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
+        ]) { a, _ in a }
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
+    private func save(_ name: String) {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["DESIGN_SHOTS_DIR"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation
+            .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
+    /// The picture in front: the page under a cover has a stage too, out of
+    /// sight; the front one takes a touch at its middle.
+    private func frontStage(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
+        let stages = app.otherElements.matching(identifier: "screen.stage")
+        XCTAssertTrue(stages.firstMatch.waitForExistence(timeout: 30), "no stage", file: file, line: line)
+        sleep(2)
+        let all = stages.allElementsBoundByIndex
+        return all.last { $0.isHittable } ?? all.last
+    }
+
+    /// The pointers drawn over `stage`'s picture. The page under a cover
+    /// keeps its own stage and pointer in the accessibility tree, out of
+    /// sight: a pointer belongs to the stage nearest it (each starts at its
+    /// stage's middle).
+    private func pointers(_ app: XCUIApplication, on stage: XCUIElement) -> [XCUIElement] {
+        let s = stage.frame
+        let others = app.otherElements.matching(identifier: "screen.stage").allElementsBoundByIndex
+            .map(\.frame).filter { $0 != s }
+        func dist(_ r: CGRect, _ p: CGPoint) -> CGFloat { hypot(r.midX - p.x, r.midY - p.y) }
+        return (app.images.matching(identifier: "screen.cursorShape").allElementsBoundByIndex
+            + app.otherElements.matching(identifier: "screen.cursorArrow").allElementsBoundByIndex)
+            .filter { el in
+                guard el.exists else { return false }
+                let p = CGPoint(x: el.frame.midX, y: el.frame.midY)
+                return s.contains(p) && !others.contains { dist($0, p) < dist(s, p) }
+            }
+    }
+
+    /// The one pointer on `stage`, sized as the Mac draws its cursor.
+    @discardableResult
+    private func onePointer(_ app: XCUIApplication, on stage: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        XCTAssertTrue(app.images.matching(identifier: "screen.cursorShape").firstMatch.waitForExistence(timeout: 10),
+                      "the pointer is not the Mac's shape", file: file, line: line)
+        sleep(1)
+        let s = stage.frame
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        let on = pointers(app, on: stage)
+        XCTAssertEqual(on.count, 1, "pointers on the picture \(s): \(on.map(\.frame))", file: file, line: line)
+        guard let shape = on.first, shape.elementType == .image else {
+            XCTFail("the pointer is not the Mac's shape", file: file, line: line)
+            return .zero
+        }
+        // The Mac's 9×18 pt I-beam in the picture's scale.
+        let k = s.width / macWidth
+        let f = shape.frame
+        XCTAssertEqual(f.height, max(18 * k, 18), accuracy: 1, "pointer \(f) on stage \(s)", file: file, line: line)
+        XCTAssertEqual(f.width, max(18 * k, 18) / 2, accuracy: 1, "pointer \(f) on stage \(s)", file: file, line: line)
+        // It starts in the middle of the picture: the hotspot is there.
+        XCTAssertEqual(f.midX, s.midX, accuracy: 3, "pointer \(f) on stage \(s)", file: file, line: line)
+        XCTAssertEqual(f.midY, s.midY, accuracy: 3, "pointer \(f) on stage \(s)", file: file, line: line)
+        return f
+    }
+
+    func testMouseModeShowsOnePointer() {
+        let app = launch(["ALMA_DEV_SCREEN_FULL": "1"])
+        guard let stage = frontStage(app) else { return }
+        save("one-cursor-mouse")
+        onePointer(app, on: stage)
+    }
+
+    /// Zoomed in, the pointer grows with the picture (the Computer page).
+    func testPointerGrowsWithZoom() {
+        let app = launch([:])
+        guard let stage = frontStage(app) else { return }
+        let before = onePointer(app, on: stage)
+        stage.pinch(withScale: 2.5, velocity: 2)
+        XCTAssertTrue(app.buttons.matching(identifier: "screen.zoomReset").firstMatch.waitForExistence(timeout: 3), "the pinch did not zoom")
+        sleep(1)
+        let on = pointers(app, on: stage)
+        XCTAssertEqual(on.count, 1, "pointers on the zoomed picture: \(on.map(\.frame))")
+        let after = on.first?.frame ?? .zero
+        XCTAssertGreaterThan(after.height, before.height * 1.5, "the pointer did not grow with the zoom (\(before) → \(after))")
+        save("one-cursor-mouse-zoomed")
+    }
+
+    func testLaptopLayoutShowsOnePointer() throws {
+        let app = launch(["ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_LAPTOP": "1"])
+        XCTAssertTrue(app.buttons["laptop.key.1"].waitForExistence(timeout: 30), "no laptop keyboard")
+        sleep(2)
+        // The page under the cover has a stage too: the laptop's is the top one.
+        let stages = app.otherElements.matching(identifier: "screen.stage").allElementsBoundByIndex
+        let stage = try XCTUnwrap(stages.min { $0.frame.minY < $1.frame.minY }, "no stage")
+        save("one-cursor-laptop")
+        onePointer(app, on: stage)
+    }
+}

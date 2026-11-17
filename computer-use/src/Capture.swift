@@ -144,6 +144,9 @@ enum Capture {
         let path: String
         let width: Int
         let height: Int
+        /// Whether the Mac's cursor is drawn in the picture, when the
+        /// capture decided it (nil: as it always was).
+        var showsCursor: Bool? = nil
     }
 
     /// Synchronous one-shot capture via `CGWindowListCreateImage`. Returns
@@ -249,7 +252,10 @@ enum Capture {
     /// `desktopCapturer.getSources()` + `nativeImage.toJPEG()` were causing UI
     /// jank). Captures the whole display; downscales the long edge to `maxWidth`
     /// and encodes at the given JPEG `quality` (0.0–1.0).
-    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
+    /// `showsCursor` false leaves the Mac's cursor out of the picture: the
+    /// phone draws its own pointer (mouse mode), and the Mac's, baked in,
+    /// would be a second one trailing it.
+    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true) async throws -> Result {
         // A locked Mac lists no displays to ScreenCaptureKit; the legacy
         // display capture still sees the lock screen, so the phone keeps
         // a picture to unlock from.
@@ -257,7 +263,7 @@ enum Capture {
             return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
         }
         do {
-            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor)
         } catch {
             // The session can lock between the check and the capture.
             if LockScreen.isLocked {
@@ -273,7 +279,7 @@ enum Capture {
         return Result(path: outputPath, width: image.width, height: image.height)
     }
 
-    private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
+    private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool) async throws -> Result {
         let display = try await ShareableContentCache.shared.display(id: displayID)
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
@@ -290,7 +296,7 @@ enum Capture {
         }
         config.width = targetW
         config.height = targetH
-        config.showsCursor = true
+        config.showsCursor = showsCursor
         config.capturesAudio = false
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
 
@@ -309,7 +315,7 @@ enum Capture {
         }
 
         try writeJPEG(image, to: outputPath, quality: quality)
-        return Result(path: outputPath, width: image.width, height: image.height)
+        return Result(path: outputPath, width: image.width, height: image.height, showsCursor: showsCursor)
     }
 
     @available(macOS, deprecated: 14.0, message: "Use SCScreenshotManager.captureImage")

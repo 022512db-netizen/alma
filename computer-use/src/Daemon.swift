@@ -1172,10 +1172,15 @@ final class Daemon {
             let maxW = req.args.int("max_width")
             let displayId = req.args.int("display_id").map { CGDirectDisplayID($0) }
             let quality = req.args.double("quality") ?? 0.6
+            // The phone's mouse mode draws its own pointer: the Mac's stays out.
+            let showsCursor = req.args.bool("shows_cursor") ?? true
             let result = try runAsync {
-                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality)
+                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality, showsCursor: showsCursor)
             }
             var reply: [String: Any] = ["path": result.path, "width": result.width, "height": result.height]
+            // Said only when honoured, so the server knows this helper can
+            // leave the cursor out (an older one never says).
+            if let shown = result.showsCursor { reply["shows_cursor"] = shown }
             let screenRect = CGDisplayBounds(displayId ?? CGMainDisplayID())
             if let c = ActionCursor.normalized(in: screenRect) {
                 reply["cursor"] = ["x": c.x, "y": c.y]
@@ -1250,7 +1255,7 @@ final class Daemon {
             }
             var out: [String: Any] = [
                 "ok": true, "id": shape.id, "width": shape.width, "height": shape.height,
-                "hot_x": shape.hotX, "hot_y": shape.hotY,
+                "hot_x": shape.hotX, "hot_y": shape.hotY, "scale": shape.scale,
             ]
             if let png = shape.png { out["png"] = png.base64EncodedString() }
             return out

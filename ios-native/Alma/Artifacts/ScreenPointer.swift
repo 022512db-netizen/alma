@@ -8,6 +8,11 @@ import SwiftUI
 /// The pointer: a macOS arrow, its tip on the spot the next click hits.
 /// It reads the model's position itself, so a moving pointer redraws only
 /// this, not the stage and its video.
+///
+/// It is the only pointer on the picture: while the phone draws it, the
+/// Mac leaves its own out of the video (showsCursor), so the two never
+/// trail each other. It is drawn as big as the Mac draws its cursor, in the
+/// picture's scale, so it grows and shrinks with the zoom like the picture.
 struct ScreenCursor: View {
     let live: ScreenLiveModel
     /// The picture at 1× and how it is zoomed, as the stage lays it out.
@@ -17,14 +22,11 @@ struct ScreenCursor: View {
     var body: some View {
         let size = live.displaySize
         let k = size.width > 0 ? fit.width / size.width * zoom.scale : 0
-        // A steady size on the phone, not the Mac's: it would be a speck at
-        // 1× and a slab at 4×. It grows only a little as the picture does.
-        let height = 18 + 4 * (zoom.scale - 1) / (PageTouchSurface.maxScale - 1)
         let x = live.cursor.x * k + zoom.offset.width, y = live.cursor.y * k + zoom.offset.height
         Group {
             if let shape = live.cursorShape {
-                // The Mac's own cursor, its 17pt arrow as tall as the drawn one.
-                let s = height / 17.3
+                // The Mac's own cursor at the Mac's size, in the picture's scale.
+                let s = Self.size(k: k, zoom: zoom.scale, scale: shape.scale, height: shape.size.height)
                 Image(uiImage: shape.image)
                     .resizable()
                     .interpolation(.high)
@@ -32,13 +34,31 @@ struct ScreenCursor: View {
                     .offset(x: x - shape.hotSpot.x * s, y: y - shape.hotSpot.y * s)
                     .accessibilityIdentifier("screen.cursorShape")
             } else {
-                ArrowCursor(height: height)
+                // Before the Mac says, its standard arrow.
+                ArrowCursor(height: ArrowShape.height * Self.size(k: k, zoom: zoom.scale, scale: 1, height: ArrowShape.height))
                     .offset(x: x, y: y)
+                    .accessibilityIdentifier("screen.cursorArrow")
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(!Self.exposed)
     }
+
+    /// Phone points per Mac point of the cursor: the picture's (`k`, its
+    /// fit times the zoom) times Accessibility's pointer size on the Mac.
+    ///
+    /// A whole Mac shrunk onto a phone would leave its cursor a few points
+    /// tall, too small to find, so at 1× it is never shorter than
+    /// `minHeight`; zoomed, it grows with the picture from there.
+    static func size(k: CGFloat, zoom: CGFloat, scale: CGFloat, height: CGFloat) -> CGFloat {
+        let z = max(zoom, 1)
+        let fit = max(k, 0) / z * max(scale, 1)
+        let floor = height > 0 ? minHeight / height : 0
+        return max(fit, floor) * z
+    }
+
+    /// The pointer's least height on the picture at 1×, in phone points.
+    static let minHeight: CGFloat = 18
 
     /// UI tests find the drawn pointer (ALMA_DEV_SCREEN_CURSOR_SHAPE).
     #if DEBUG
@@ -55,6 +75,9 @@ struct ScreenCursorShape {
     let image: UIImage
     let size: CGSize
     let hotSpot: CGPoint
+    /// Accessibility's pointer size: the Mac draws it this many times its
+    /// points (1 from a Mac that does not say).
+    let scale: CGFloat
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string,
@@ -66,6 +89,7 @@ struct ScreenCursorShape {
         self.image = image
         size = CGSize(width: w, height: h)
         hotSpot = CGPoint(x: json["hot_x"]?.double ?? 0, y: json["hot_y"]?.double ?? 0)
+        scale = max(1, json["scale"]?.double ?? 1)
     }
 }
 
@@ -89,6 +113,8 @@ private struct ArrowCursor: View {
 private struct ArrowShape: Shape {
     /// Width over height.
     static let aspect: CGFloat = 10.8 / 17.3
+    /// The Mac's arrow is this many points tall.
+    static let height: CGFloat = 17.3
 
     func path(in rect: CGRect) -> Path {
         let s = rect.height / 17.3

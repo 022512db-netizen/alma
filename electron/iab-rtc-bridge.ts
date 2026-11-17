@@ -14,7 +14,9 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?, cursor?}
+ *                    cursor: false leaves the Mac's cursor out of a display capture (the phone draws its
+ *                    own pointer); {t:'update', id, cursor} changes it while the session runs
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
  *                    source as the video track directly (no canvas); frames are then ignored
  *                    audio: with a display source, the computer's own sound goes along as
@@ -22,7 +24,8 @@
  *                    {t:'frame', id, data, width, height}
  *                    {t:'answer', id, sdp} | {t:'ice', id, candidate} | {t:'close', id}
  *   bridge -> main : {t:'ready', codecs}
- *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?}
+ *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?}
+ *                    hidesCursor: the capture honours `cursor` (the native bridge; Chromium's always draws it)
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
  *                    {t:'state', id, state} | {t:'input', id, msg} | {t:'log', id?, message} | {t:'stats', id, message}
  *
@@ -51,8 +54,12 @@ export interface RtcSessionHandlers {
     onState(state: string): void;
     /** A message the phone sent on the input data channel (JSON text). */
     onInput(msg: string): void;
-    /** Which picture source the track ended up on (a display capture may fall back to the canvas), and whether the computer's sound goes along. */
-    onSource?(kind: 'display' | 'canvas', width?: number, height?: number, audio?: boolean): void;
+    /**
+     * Which picture source the track ended up on (a display capture may fall back to the canvas), and whether the computer's sound goes along.
+     * hidesCursor: the capture leaves the Mac's cursor out of the picture when asked (`cursor: false`); the native
+     * bridge's display capture does, Chromium's does not.
+     */
+    onSource?(kind: 'display' | 'canvas', width?: number, height?: number, audio?: boolean, hidesCursor?: boolean): void;
     /** Encoder and link numbers every couple of seconds while the picture streams. */
     onStats?(stats: RtcLiveStats): void;
 }
@@ -109,6 +116,8 @@ export interface RtcSessionLimits {
     /** The captured window's new size in pixels, after it was resized: the capture refits to it. */
     sourceWidth?: number;
     sourceHeight?: number;
+    /** false leaves the Mac's cursor out of a display capture (the phone draws its own pointer); true puts it back. */
+    cursor?: boolean;
 }
 
 // Frames still queued on the loopback socket past this are stale: the
@@ -602,6 +611,8 @@ class IabRtcBridgeHost {
         minBitrate?: number;
         /** Frame-rate cap (30 when omitted). */
         fps?: number;
+        /** false: the Mac's cursor is left out of a display capture from the start (the phone draws its own). */
+        cursor?: boolean;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -628,6 +639,7 @@ class IabRtcBridgeHost {
             startBitrate: opts.startBitrate,
             minBitrate: opts.minBitrate,
             ...(opts.fps ? { fps: opts.fps } : {}),
+            ...(opts.cursor === false ? { cursor: false } : {}),
         });
         return {
             id,
@@ -748,7 +760,8 @@ class IabRtcBridgeHost {
                         m.kind === 'display' ? 'display' : 'canvas',
                         typeof m.width === 'number' ? m.width : undefined,
                         typeof m.height === 'number' ? m.height : undefined,
-                        m.audio === true
+                        m.audio === true,
+                        m.hidesCursor === true
                     );
                     break;
                 default:

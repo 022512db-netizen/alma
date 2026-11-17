@@ -72,6 +72,16 @@ enum RemoteSession {
         var height: Double
         var hotX: Double
         var hotY: Double
+        /// Accessibility's pointer size (Display → Pointer size, 1–4): the
+        /// window server draws the cursor this many times its image.
+        var scale: Double
+    }
+
+    /// Accessibility's pointer size, 1 when unset.
+    private static func pointerSizeScale() -> Double {
+        let v = CFPreferencesCopyAppValue("mouseDriverCursorSize" as CFString, "com.apple.universalaccess" as CFString)
+        guard let n = v as? NSNumber, n.doubleValue >= 1, n.doubleValue <= 16 else { return 1 }
+        return n.doubleValue
     }
 
     private static let shapeLock = NSLock()
@@ -106,6 +116,8 @@ enum RemoteSession {
             hasher.combine(bytes: UnsafeRawBufferPointer(start: bytes, count: pw * ph * 4))
             hasher.combine(cursor.hotSpot.x)
             hasher.combine(cursor.hotSpot.y)
+            let pointerScale = pointerSizeScale()
+            hasher.combine(pointerScale)
             let id = String(UInt64(bitPattern: Int64(hasher.finalize())), radix: 36)
             shapeLock.lock(); defer { shapeLock.unlock() }
             if let last = lastShape, last.id == id {
@@ -113,7 +125,7 @@ enum RemoteSession {
             } else {
                 guard let png = rep.representation(using: .png, properties: [:]) else { return }
                 out = CursorShape(id: id, png: png, width: size.width, height: size.height,
-                                  hotX: cursor.hotSpot.x, hotY: cursor.hotSpot.y)
+                                  hotX: cursor.hotSpot.x, hotY: cursor.hotSpot.y, scale: pointerScale)
                 lastShape = out
             }
         }

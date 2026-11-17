@@ -78,6 +78,9 @@ type slCreate struct {
 	MinBitrate   int  `json:"minBitrate"`
 	// FPS caps the frame rate (slSourceFPS when 0).
 	FPS int `json:"fps"`
+	// Cursor false leaves the Mac's cursor out of a display capture: the
+	// phone draws its own pointer (mouse mode). Absent keeps it in.
+	Cursor *bool `json:"cursor"`
 }
 
 // slUpdate is an update message (RtcSession.update): a viewer's new
@@ -92,6 +95,9 @@ type slUpdate struct {
 	// after it was resized (0: unchanged).
 	SourceWidth  int `json:"sourceWidth"`
 	SourceHeight int `json:"sourceHeight"`
+	// Cursor puts the Mac's cursor into the picture (true) or takes it
+	// out (false: the phone went to mouse mode); absent leaves it.
+	Cursor *bool `json:"cursor"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
@@ -202,13 +208,27 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 	s.mu.Lock()
 	rtc, cp := s.rtc, s.cap
 	s.mu.Unlock()
+	if u.Cursor != nil {
+		if hc, ok := cp.(herdr.SlCursorHider); ok {
+			if err := hc.SetCursorHidden(!herdr.SlShowsCursor(u.Cursor)); err != nil {
+				b.log(s.id, "display capture cursor: "+err.Error())
+			}
+		}
+		if u == (slUpdate{Cursor: u.Cursor}) {
+			return // the cursor alone: the picture's limits stay
+		}
+	}
 	l := herdr.Z4RTCLimits{MaxBitrate: u.MaxBitrate, FPS: u.FPS}
 	if r, ok := cp.(herdr.SlReconfigurer); ok {
 		if err := r.Reconfigure(u.MaxWidth, u.MaxHeight, u.FPS, u.SourceWidth, u.SourceHeight); err != nil {
 			b.log(s.id, "display capture update: "+err.Error())
 		} else if w, h := cp.Size(); w > 0 && h > 0 {
 			l.MaxW, l.MaxH = w, h
-			b.send(map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": w, "height": h})
+			src := map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": w, "height": h}
+			if _, ok := cp.(herdr.SlCursorHider); ok {
+				src["hidesCursor"] = true
+			}
+			b.send(src)
 		}
 	} else if u.MaxWidth > 0 && u.MaxHeight > 0 {
 		l.MaxW, l.MaxH = u.MaxWidth, u.MaxHeight
@@ -238,7 +258,7 @@ func (b *slBridge) create(c slCreate) {
 		fps = slSourceFPS
 	}
 	kind, w, h := "canvas", c.Width, c.Height
-	audio := false
+	audio, hidesCursor := false, false
 	if src := c.Source; src != nil && src.Kind == "display" && src.ID != "" {
 		if disp, win, ok := herdr.SlParseSource(src.ID); ok {
 			mw, mh := src.MaxWidth, src.MaxHeight
@@ -258,9 +278,10 @@ func (b *slBridge) create(c slCreate) {
 			}
 			cp, err := b.capture(herdr.SlCaptureOptions{
 				DisplayID: disp, WindowID: win, MaxW: mw, MaxH: mh, FPS: fps, Audio: enc != nil,
-				Video:   s.video,
-				PCM:     s.pcm,
-				Stopped: func(err error) { b.log(id, "display capture ended: "+err.Error()) },
+				HideCursor: !herdr.SlShowsCursor(c.Cursor),
+				Video:      s.video,
+				PCM:        s.pcm,
+				Stopped:    func(err error) { b.log(id, "display capture ended: "+err.Error()) },
 			})
 			if err != nil {
 				b.log(id, "display capture: "+err.Error())
@@ -270,6 +291,7 @@ func (b *slBridge) create(c slCreate) {
 			} else {
 				kind = "display"
 				w, h = cp.Size()
+				_, hidesCursor = cp.(herdr.SlCursorHider)
 				audio = enc != nil && cp.Audio()
 				if !audio && enc != nil {
 					enc.Close()
@@ -284,6 +306,11 @@ func (b *slBridge) create(c slCreate) {
 		}
 	}
 	src := map[string]any{"t": "source", "id": id, "kind": kind, "audio": audio}
+	if hidesCursor {
+		// The server may leave the Mac's cursor out of this picture (the
+		// cursor field) instead of hiding it on the Mac itself.
+		src["hidesCursor"] = true
+	}
 	if w > 0 && h > 0 {
 		src["width"], src["height"] = w, h
 	}
