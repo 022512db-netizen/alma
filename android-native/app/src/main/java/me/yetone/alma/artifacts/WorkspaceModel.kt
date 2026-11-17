@@ -270,6 +270,21 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
         try { socket.send(msg.text) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
     }
 
+    /**
+     * The file's size and modification time from the tree, which name its
+     * bytes for the disk cache. Null once the computer said it changed since
+     * the tree came (the tree may not have caught up) or when it didn't say:
+     * then it is fetched.
+     */
+    fun cacheVersion(path: String): String? {
+        if (fileVersions[path] != null) return null
+        val node = FileNode.find(path, files) ?: return null
+        if (node.isDirectory) return null
+        val size = node.size ?: return null
+        val modified = node.modifiedAt ?: return null
+        return "$size@${modified.toEpochMilli()}"
+    }
+
     private fun handle(json: JsonValue) {
         when (json["type"]?.string) {
             "file_tree_sync" -> {

@@ -341,7 +341,7 @@ class AppModel {
                 b.tunnel.observeRoute { r -> scope.launch { if (backend === b) applyRoute(r) } }
             }
         }
-        val api = AlmaApi(b)
+        val api = AlmaApi(b, pairing.id)
         this.api = api
         val socket = ThreadSocket(b)
         this.socket = socket

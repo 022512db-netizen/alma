@@ -42,8 +42,9 @@ suspend fun AlmaApi.fileContent(workspaceId: String, path: String, maxBytes: Int
     return FileContent.from(j)
 }
 
-suspend fun AlmaApi.fileBytes(workspaceId: String, path: String): ByteArray =
-    check(backend.get("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}")).body
+/** [version] (the file's size and modification time, when known) lets the disk cache answer for a file that hasn't changed since. */
+suspend fun AlmaApi.fileBytes(workspaceId: String, path: String, version: String? = null): ByteArray =
+    cachedBody("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}", version)
 
 suspend fun AlmaApi.threadFileWrites(threadId: String): List<FileWrite> {
     val r = check(backend.get("/api/threads/$threadId/file-writes"))

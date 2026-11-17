@@ -1,5 +1,6 @@
 // Images that live on the Mac: fetched through the backend so gallery-cache
-// URLs resolve over the tunnel, with a small in-memory cache.
+// URLs resolve over the tunnel, with a small in-memory cache of decoded
+// pictures over the bytes AlmaApi keeps on disk (DiskCache).
 // Port of Support/RemoteImage.swift.
 
 package me.yetone.alma.support
@@ -91,7 +92,7 @@ object ImageCache {
         return img
     }
 
-    /** The picture as sent, for the full-screen viewer and saving. Not kept. */
+    /** The picture as sent, for the full-screen viewer and saving. Not kept decoded; its bytes come from the disk cache when the chat showed it. */
     suspend fun fullImage(url: String, api: AlmaApi?): Bitmap? {
         if (api == null) return null
         return try {

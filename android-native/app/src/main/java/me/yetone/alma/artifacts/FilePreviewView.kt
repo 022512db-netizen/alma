@@ -145,14 +145,14 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
         try {
             when {
                 isImage -> {
-                    val data = api.fileBytes(wid, path)
+                    val data = api.fileBytes(wid, path, ws.cacheVersion(path))
                     val img = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size) }
                         ?: throw ApiError(0, "Not a readable image.")
                     image = img
                     imageFile = withContext(Dispatchers.IO) { runCatching { tempCopy(context, "share", name, data) }.getOrNull() }
                 }
                 isDocument -> {
-                    val data = api.fileBytes(wid, path)
+                    val data = api.fileBytes(wid, path, ws.cacheVersion(path))
                     val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
                     document = file
                     documentRevision += 1

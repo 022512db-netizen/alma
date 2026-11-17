@@ -14,6 +14,7 @@ import me.yetone.alma.chat.ReferenceKindInfo
 import me.yetone.alma.chat.SkillInfo
 import me.yetone.alma.chat.SubagentTaskStatus
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.support.DiskCache
 import me.yetone.alma.support.JsonValue
 import java.net.URI
 import java.net.URL
@@ -45,10 +46,31 @@ class ApiError(val status: Int, message: String) : Exception(message)
 
 data class SubagentRow(val toolCallId: String, val taskId: String?, val message: ChatMessage)
 
-class AlmaApi(val backend: Backend) {
+/**
+ * [scope] is the paired computer this talks to, so the disk cache keeps each
+ * one's files apart. Null (tests, dev surfaces): nothing is kept on disk.
+ */
+class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? = null) {
+    val disk: DiskCache? = disk ?: if (scope == null) null else DiskCache.shared
+
     fun check(r: HttpResponse): HttpResponse {
         if (!r.isOK) throw ApiError(r.status, r.json?.get("error")?.string ?: "HTTP ${r.status}")
         return r
+    }
+
+    /**
+     * GET [path]'s body, from the disk cache when [version] says the bytes
+     * under it can't have changed (null: always from the computer). Read
+     * once, an attachment no longer comes down the relay again.
+     */
+    suspend fun cachedBody(path: String, version: String?): ByteArray {
+        val d = disk
+        if (version == null || scope == null || d == null) return check(backend.get(path)).body
+        val key = DiskCache.key(scope, path, version)
+        withContext(Dispatchers.IO) { d.data(key) }?.let { return it }
+        val body = check(backend.get(path)).body
+        withContext(Dispatchers.IO) { d.store(body, key) }
+        return body
     }
 
     suspend fun health(): Boolean {
@@ -215,7 +237,7 @@ class AlmaApi(val backend: Backend) {
                 throw ApiError(0, "Bad data URL")
             }
         }
-        backendImagePath(url)?.let { return check(backend.get(it)).body }
+        backendImagePath(url)?.let { return cachedBody(it, if (isImmutable(it)) "" else null) }
         return withContext(Dispatchers.IO) { URL(url).readBytes() }
     }
 
@@ -252,6 +274,15 @@ class AlmaApi(val backend: Backend) {
             }
             return sb.toString()
         }
+
+        /**
+         * Gallery-cache files never change under their name: it is the
+         * content's hash (`upload-`, `inline-`, `attachment-<sha256>`) or a
+         * message id and index written once (electron/server.ts). Any other
+         * path, such as a file on the computer an agent may write again, is
+         * fetched every time.
+         */
+        fun isImmutable(path: String): Boolean = path.startsWith("/api/gallery/cache/") && !path.contains('?')
 
         /** `http://localhost:23001/api/gallery/cache/x.png` → `/api/gallery/cache/x.png` */
         /**
