@@ -378,7 +378,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         })
                     }
                     disabled={!enabled}
-                    placeholder={'com.apple.keychainaccess\ncom.1password.1password\norg.bitwarden.desktop'}
+                    placeholder={'com.apple.keychainaccess\ncom.apple.Passwords\ncom.bitwarden.desktop'}
                 />
             </Card>
 
@@ -569,7 +569,15 @@ function defaultActivitySettings(): NonNullable<AppSettings['activityRecorder']>
         enableOcr: true,
         ocrLanguages: ['en-US', 'zh-Hans', 'zh-Hant', 'ja'],
         enableInputMonitor: true,
-        sensitiveApps: ['com.apple.keychainaccess', 'com.1password.1password', 'org.bitwarden.desktop', 'com.lastpass.LastPass'],
+        sensitiveApps: [
+            'com.apple.keychainaccess',
+            'com.apple.Passwords',
+            'com.1password.1password',
+            'com.agilebits.onepassword7',
+            'com.bitwarden.desktop',
+            'com.lastpass.LastPass',
+            'com.dashlane.dashlanephonefinal',
+        ],
         maxStorageBytes: 10 * 1024 * 1024 * 1024,
         captureFormat: 'jpg',
         jpegQuality: 55,

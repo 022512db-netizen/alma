@@ -69,11 +69,26 @@ func activityDefaults() map[string]any {
 		"enableOcr":                true,
 		"ocrLanguages":             []any{"en-US", "zh-Hans", "zh-Hant", "ja"},
 		"enableInputMonitor":       true,
-		"sensitiveApps":            []any{"com.apple.keychainaccess", "com.1password.1password", "org.bitwarden.desktop", "com.lastpass.LastPass"},
+		"sensitiveApps":            activitySensitiveAppsDefault(),
 		"maxStorageBytes":          float64(10 * 1024 * 1024 * 1024),
 		"captureFormat":            "jpg",
 		"jpegQuality":              float64(55),
 		"ocrEveryN":                float64(3),
+	}
+}
+
+// activitySensitiveAppsDefault is the server's DEFAULT_SENSITIVE_APPS
+// (electron/services/activityRecorderPolicy.ts): Bitwarden is
+// com.bitwarden.desktop, and the Passwords app is never captured either.
+func activitySensitiveAppsDefault() []any {
+	return []any{
+		"com.apple.keychainaccess",
+		"com.apple.Passwords",
+		"com.1password.1password",
+		"com.agilebits.onepassword7",
+		"com.bitwarden.desktop",
+		"com.lastpass.LastPass",
+		"com.dashlane.dashlanephonefinal",
 	}
 }
 
@@ -554,7 +569,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				st.apps = apps
 			}
 			ta := x2TaGrip(c.Key("apps"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
-			g3Field(ta, p, "com.apple.keychainaccess\ncom.1password.1password\norg.bitwarden.desktop").Radius(swCardRadius).
+			g3Field(ta, p, "com.apple.keychainaccess\ncom.apple.Passwords\ncom.bitwarden.desktop").Radius(swCardRadius).
 				Font(theme.FontMono).Margin(6.5, 0, 0, 0).Disabled(!enabled)
 			st.appsFocus = ta.Focused()
 			if ta.Changed() {

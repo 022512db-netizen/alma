@@ -510,7 +510,7 @@ import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
-import { shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
+import { mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
 import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer, pushActivityMemory } from './services/activityAnalyzer';
 import { goAnalyzeSession } from './services/activityGoBridge';
@@ -8328,10 +8328,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             this.ensureActivityServices();
             res.json(this.activityRecorderService!.getConfig());
         });
-        this.app.put('/api/activity-recorder/config', (req, res) => {
-            this.ensureActivityServices();
-            this.activityRecorderService!.updateConfig(req.body);
-            res.json(this.activityRecorderService!.getConfig());
+        this.app.put('/api/activity-recorder/config', async (req, res) => {
+            if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+                return res.status(400).json({ error: 'config must be an object' });
+            }
+            try {
+                this.ensureActivityServices();
+                await this.saveActivityRecorderConfig(req.body);
+                res.json(this.activityRecorderService!.getConfig());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
         });
         this.app.post('/api/activity-recorder/start', (_req, res) => {
             this.ensureActivityServices();
@@ -16213,6 +16220,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             });
         }
 
+        // The recorder follows settings.activityRecorder, its one stored config.
+        const recorderSection = mergedSettings.activityRecorder;
+        if (
+            this.activityRecorderService &&
+            recorderSection &&
+            typeof recorderSection === 'object' &&
+            JSON.stringify(existingData.activityRecorder) !== JSON.stringify(recorderSection)
+        ) {
+            this.activityRecorderService.updateConfig(recorderSection as Record<string, unknown>);
+        }
+
         // The "Device name" setting: /api/health answers with it at once,
         // and the relay syncs below re-register under it when it changed.
         setCustomDeviceName(mergedSettings.deviceName);
@@ -17083,7 +17101,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             ensure: () => this.ensureActivityServices(),
             hasStore: () => this.activityStore !== null,
             recorderStatus: () => (this.activityRecorderService ? { ...this.activityRecorderService.getStatus() } : null),
-            updateConfig: config => this.activityRecorderService!.updateConfig(config),
+            updateConfig: config => this.saveActivityRecorderConfig(config),
             start: () => {
                 this.activityRecorderService!.start();
                 this.activityAnalyzer!.start();
@@ -38025,11 +38043,40 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
+    /**
+     * settings.activityRecorder is the recorder's one stored config — the
+     * settings pages write it, and so does this (PUT /api/activity-recorder/
+     * config, Go's update-config). It used to change only the running
+     * recorder, so a config set through the API was gone at the next launch
+     * and the settings pages never showed it.
+     */
+    private async saveActivityRecorderConfig(partial: Record<string, unknown>): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
+        let section: unknown;
+        try {
+            const row = databaseService.getSettings();
+            const settings = row?.settingsData ? JSON.parse(row.settingsData) : {};
+            const next = mergeActivityRecorderSettings(settings, partial);
+            if (next) {
+                const saved = databaseService.saveSettings(JSON.stringify(next));
+                this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
+            }
+            section = (next ?? settings).activityRecorder;
+        } finally {
+            releaseLock();
+        }
+        if (section && typeof section === 'object') this.activityRecorderService?.updateConfig(section as Record<string, unknown>);
+    }
+
     private initializeActivityRecorder(): void {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
             const arConfig = settings?.activityRecorder;
+            // An untouched old sensitive-apps default (or Bitwarden's wrong id) is upgraded in place.
+            if (arConfig) {
+                this.saveActivityRecorderConfig({}).catch(err => console.warn('[ActivityRecorder] settings upgrade failed:', err));
+            }
             // macOS/Windows default on (only explicit enabled=false opts out);
             // Linux is opt-in — screen grabs there either spam the Wayland
             // portal "Share screen" dialog or silently record the desktop.

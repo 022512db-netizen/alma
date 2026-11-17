@@ -14,7 +14,7 @@ export interface GoActivityHost {
     /** getStatus() of the recorder service, or null when none exists. */
     recorderStatus: () => Record<string, unknown> | null;
     /** B87a: the recorder's native half (after ensure()). */
-    updateConfig: (config: Record<string, unknown>) => void;
+    updateConfig: (config: Record<string, unknown>) => void | Promise<void>;
     start: () => void;
     /** `?.stop()` of the recorder, analyzer and embedder; no ensure. */
     stop: () => void;
@@ -87,7 +87,7 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
         }
         try {
             if (op === 'update-config') {
-                activity.updateConfig(req.body.config ?? {});
+                await activity.updateConfig(req.body.config ?? {});
             } else if (op === 'start') {
                 activity.start();
             } else if (op === 'stop') {

@@ -32,7 +32,7 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
-import { screenCaptureWouldPrompt } from './activityRecorderPolicy';
+import { DEFAULT_SENSITIVE_APPS, screenCaptureWouldPrompt, upgradeSensitiveApps } from './activityRecorderPolicy';
 import {
     AppleScriptHelper,
     AppleScriptTimeoutError,
@@ -129,14 +129,7 @@ const DEFAULT_CONFIG: ActivityRecorderConfig = {
     ocrLanguages: ['en-US', 'zh-Hans', 'zh-Hant', 'ja'],
     ocrEveryN: 3,
     enableInputMonitor: true,
-    sensitiveApps: [
-        'com.apple.keychainaccess',
-        'com.1password.1password',
-        'com.agilebits.onepassword7',
-        'org.bitwarden.desktop',
-        'com.lastpass.LastPass',
-        'com.dashlane.dashlanephonefinal',
-    ],
+    sensitiveApps: [...DEFAULT_SENSITIVE_APPS],
     maxStorageBytes: DEFAULT_ROTATOR_CONFIG.maxTotalBytes,
     captureFormat: 'jpg',
     jpegQuality: 55,
@@ -447,10 +440,13 @@ export class ActivityRecorderService {
         return { ...this.config };
     }
 
+    /** Merge `partial` in; a running recorder restarts only when the config actually changed. */
     updateConfig(partial: Partial<ActivityRecorderConfig>): void {
+        const next = normalizeConfig({ ...this.config, ...partial });
+        if (JSON.stringify(next) === JSON.stringify(this.config)) return;
         const wasRunning = this.isRunning;
         if (wasRunning) this.stop();
-        this.config = normalizeConfig({ ...this.config, ...partial });
+        this.config = next;
         if (wasRunning && this.config.enabled) this.start();
     }
 
@@ -1600,6 +1596,7 @@ function normalizeConfig(config: ActivityRecorderConfig): ActivityRecorderConfig
         browserPollIntervalMs: minOrZero(config.browserPollIntervalMs, 10_000),
         ocrEveryN: Math.max(1, Math.round(config.ocrEveryN || DEFAULT_CONFIG.ocrEveryN)),
         jpegQuality: Math.max(30, Math.min(95, Math.round(config.jpegQuality || DEFAULT_CONFIG.jpegQuality))),
+        sensitiveApps: Array.isArray(config.sensitiveApps) ? [...upgradeSensitiveApps(config.sensitiveApps)] : [...DEFAULT_SENSITIVE_APPS],
     };
 }
 

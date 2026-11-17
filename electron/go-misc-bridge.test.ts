@@ -22,7 +22,9 @@ describe('POST /__alma_go/activity/state', () => {
             ensure,
             hasStore: () => store,
             recorderStatus: () => (status ? { ...status } : null),
-            updateConfig: cfg => calls.push(['update-config', cfg]),
+            updateConfig: cfg => {
+                calls.push(['update-config', cfg]);
+            },
             start: () => {
                 if (failStart) throw new Error('screen capture unavailable');
                 calls.push(['start']);
