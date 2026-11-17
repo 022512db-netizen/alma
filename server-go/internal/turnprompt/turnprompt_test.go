@@ -1,0 +1,170 @@
+package turnprompt
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/persona"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+type golden struct {
+	Name               string `json:"name"`
+	SystemPromptLength int    `json:"systemPromptLength"`
+	SystemPromptSha256 string `json:"systemPromptSha256"`
+	DynamicContext     string `json:"dynamicContext"`
+	FileMemoryContext  string `json:"fileMemoryContext"`
+}
+
+// TestGolden: electron/turn-prompt.golden.test.ts writes golden.jsonl from
+// the same cases.
+func TestGolden(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name  string `json:"name"`
+		Facts Facts  `json:"facts"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	gf, err := os.Open(filepath.Join("testdata", "golden.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gf.Close()
+	sc := bufio.NewScanner(gf)
+	sc.Buffer(nil, 1<<20)
+	i := 0
+	for sc.Scan() {
+		var g golden
+		if err := json.Unmarshal(sc.Bytes(), &g); err != nil {
+			t.Fatal(err)
+		}
+		if i >= len(cases) || cases[i].Name != g.Name {
+			t.Fatalf("case %d: golden %q", i, g.Name)
+		}
+		p := Assemble(&cases[i].Facts)
+		sum := sha256.Sum256([]byte(p.SystemPrompt))
+		got := golden{g.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hex.EncodeToString(sum[:]), p.DynamicContext, p.FileMemoryContext}
+		if got != g {
+			t.Errorf("%s:\n got %+v\nwant %+v", g.Name, got, g)
+		}
+		i++
+	}
+	if i != len(cases) {
+		t.Fatalf("golden has %d of %d cases", i, len(cases))
+	}
+}
+
+func TestPieces(t *testing.T) {
+	f := &Facts{ThreadID: "t", WorkspacePath: "/w", Platform: "darwin", Clock: Clock{Year: 2026, Month: 11, Date: 24, Day: 4, Hours: 18, Minutes: 30, Time: "18:30:00", TimezoneOffset: -330},
+		RemoteHost: &Host{"box", "me@box"}, SessionScaffold: true, CrewCatalog: "CREW"}
+	f.Persona.UserMdMissing = true
+	p := Assemble(f)
+	for _, s := range []string{"You are Alma", `REMOTE host "box" (ssh me@box)`, "OUTPUTS CONVENTION", "CHRISTMAS EASTER EGG", "CREW", "SETUP NEEDED", "2026-12-24", "UTC+5:30"} {
+		if !strings.Contains(p.SystemPrompt, s) && !strings.Contains(p.DynamicContext, s) {
+			t.Errorf("missing %q", s)
+		}
+	}
+	if !strings.HasPrefix(p.DynamicContext, "<reminder>Authoritative Local DateTime: 2026-12-24 18:30:00 (Thursday, UTC+5:30).") {
+		t.Fatalf("%q", p.DynamicContext[:120])
+	}
+	if !strings.HasSuffix(p.SystemPrompt, readOnlyText) || strings.Contains(p.SystemPrompt, "INFOGRAPHIC VISUALIZATION") {
+		t.Fatal("tail")
+	}
+	f.Persona.SoulContext = "\n\nSOUL"
+	if p = Assemble(f); !strings.HasPrefix(p.SystemPrompt, "LANGUAGE RULE") {
+		t.Fatal(p.SystemPrompt[:40])
+	}
+	c := ClockAt(time.Date(2026, 3, 9, 7, 5, 3, 0, time.FixedZone("x", -5*3600-1800)))
+	if c != (Clock{2026, 2, 9, 1, 7, 5, "07:05:03", 330}) {
+		t.Fatalf("%+v", c)
+	}
+}
+
+const schema = `
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, parent_thread_id TEXT);
+CREATE TABLE channel_mappings (thread_id TEXT, external_chat_id TEXT, is_active INTEGER);
+CREATE TABLE remote_hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, ssh_target TEXT NOT NULL);
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
+INSERT INTO chat_threads VALUES ('t', 'T', NULL);
+INSERT INTO remote_hosts VALUES ('h', 'box', 'me@box');
+INSERT INTO app_settings VALUES ('default', '{"chat":{"infographicEnabled":1}}');
+`
+
+func TestGather(t *testing.T) {
+	home := t.TempDir()
+	db := routetest.DB(t, schema)
+	var got persona.Request
+	b := &Bridge{DB: func() *sql.DB { return db }, Home: func() string { return home },
+		Persona: func(r persona.Request) (*persona.Context, error) {
+			got = r
+			return &persona.Context{OwnerName: "Ann"}, nil
+		}}
+	ws := t.TempDir()
+	for _, d := range []string{"outputs", "work", "tmp"} {
+		os.Mkdir(filepath.Join(ws, d), 0o755)
+	}
+	crew := "CREW"
+	now := time.Date(2026, 11, 18, 0, 30, 0, 0, time.Local)
+	f, err := b.Gather(Request{ThreadID: "t", WorkspacePath: ws, WorkspaceHostID: "h", NowMs: float64(now.UnixMilli()), CrewCatalog: &crew})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.SessionScaffold || f.RemoteHost == nil || f.RemoteHost.SSHTarget != "me@box" || !f.InfographicEnabled || f.CrewCatalog != "CREW" ||
+		f.Persona.OwnerName != "Ann" || got.Today != "2026-11-18" || got.Yesterday != "2026-11-17" || got.WorkspacePath != ws ||
+		!strings.Contains(f.Mood.EmotionPrompt, "EMOTION SYSTEM") || f.Clock.Time != "00:30:00" {
+		t.Fatalf("%+v %+v", f, got)
+	}
+	// A missing host, no scaffold, settings without the flag.
+	db.Exec(`UPDATE app_settings SET settings_data = '"str"'`)
+	if f, err = b.Gather(Request{ThreadID: "t", WorkspaceHostID: "gone", NowMs: 1}); err != nil || f.RemoteHost != nil || f.SessionScaffold || f.InfographicEnabled {
+		t.Fatalf("%v %+v", err, f)
+	}
+	for name, r := range map[string]Request{"relative": {WorkspacePath: "rel", NowMs: 1}, "fraction": {NowMs: 1.5}} {
+		if _, err := b.Gather(r); err != errNode {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	db.Exec(`UPDATE app_settings SET settings_data = '{bad'`)
+	if _, err := b.Gather(Request{ThreadID: "t", NowMs: 1}); err != errNode {
+		t.Fatalf("bad json: %v", err)
+	}
+	db.Exec(`DELETE FROM app_settings`)
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, httptest.NewRequest(http.MethodPost, BridgePath, strings.NewReader(`{"threadId":"t","nowMs":1}`)))
+	if !strings.HasPrefix(w.Body.String(), `{"result":{"systemPrompt":"You are Alma — not an assistant`) {
+		t.Fatal(w.Body.String()[:100])
+	}
+	b.DB = func() *sql.DB { return nil }
+	w = httptest.NewRecorder()
+	b.ServeHTTP(w, httptest.NewRequest(http.MethodPost, BridgePath, strings.NewReader(`{"threadId":"t","nowMs":1}`)))
+	if strings.TrimSpace(w.Body.String()) != `{"fallback":"turnprompt: node"}` {
+		t.Fatal(w.Body.String())
+	}
+}
+
+func TestChildEnv(t *testing.T) {
+	t.Setenv("ALMA_NODE_TURN_PROMPT", "")
+	if got := ChildEnv([]string{"A=1", Env + "=old"}, "u"); strings.Join(got, " ") != "A=1 "+Env+"=u" {
+		t.Fatalf("%v", got)
+	}
+	t.Setenv("ALMA_NODE_TURN_PROMPT", "1")
+	if got := ChildEnv([]string{Env + "=old"}, "u"); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

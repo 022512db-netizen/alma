@@ -10392,5 +10392,18 @@ handed back to /turn/tool.
   rules, fatigueService's auto-wake write, an odd fatigue.json and a
   Windows or HOME-less run come back as `fallback`. Contract:
   ct_mood_go_test.go.
-- Next in turn/prepare: the rest of prepare; then finish and compact, the Node tool paths and tool
-  approvals.
+- turn/prepare, sixth piece: the head of the system prompt and the
+  dynamic context are assembled in Go (internal/turnprompt,
+  electron/turn-prompt.ts). With ALMA_GO_TURN_PROMPT_URL set (unless
+  ALMA_NODE_TURN_PROMPT=1) Node POSTs the thread, workspace, host, clock,
+  crew catalog and shell to /__alma_go/turn/prompt; Go gathers the
+  persona and mood contexts, the session scaffold, the remote host and
+  the infographic setting, and assembles identity (full or minimal),
+  system info, persona files, skills-first, deep links, notification,
+  crew, setup, infographic, live-coding, context-recall and read-only
+  sections plus the dateline. Both sides are pinned to one golden
+  (testdata/cases.json, golden.jsonl). A relative workspace, an
+  unparseable settings row and any persona/mood fallback stay in Node.
+- Next in turn/prepare: time clues, tools, artifacts, skills, channels,
+  project context and references; then finish and compact, the Node
+  tool paths and tool approvals.

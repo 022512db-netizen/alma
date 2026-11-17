@@ -1,0 +1,289 @@
+[
+ {
+  "name": "darwin-plain",
+  "facts": {
+   "threadId": "t1",
+   "workspacePath": null,
+   "clock": {
+    "year": 2026,
+    "month": 10,
+    "date": 18,
+    "day": 3,
+    "hours": 10,
+    "minutes": 5,
+    "time": "10:05:09",
+    "timezoneOffset": -480
+   },
+   "platform": "darwin",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "",
+    "travelPrompt": ""
+   },
+   "mood": {
+    "parentThreadPrompt": "",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": null,
+   "infographicEnabled": false
+  }
+ },
+ {
+  "name": "darwin-soul-everything",
+  "facts": {
+   "threadId": "t2",
+   "workspacePath": "/w/s",
+   "clock": {
+    "year": 2026,
+    "month": 11,
+    "date": 24,
+    "day": 4,
+    "hours": 18,
+    "minutes": 30,
+    "time": "18:30:00",
+    "timezoneOffset": -330
+   },
+   "platform": "darwin",
+   "shell": null,
+   "sessionScaffold": true,
+   "remoteHost": {
+    "name": "box",
+    "sshTarget": "me@box"
+   },
+   "persona": {
+    "userContext": "\n\nUSER PROFILE: Ann",
+    "ownerName": "Ann",
+    "userMdMissing": false,
+    "soulContext": "\n\nSOUL: me",
+    "securityContext": "\n\nSECURITY RULES: r",
+    "fileMemoryContext": "\n\nFILE-BASED MEMORY — m",
+    "selfiePrompt": "\n\nS1",
+    "activeTasksPrompt": "\n\nACTIVE TASKS — t",
+    "travelPrompt": "\n\n✈️ TRAVEL"
+   },
+   "mood": {
+    "parentThreadPrompt": "\n\nPARENT THREAD p",
+    "emotionPrompt": "",
+    "fatiguePrompt": ""
+   },
+   "crewCatalog": "- a: A\n- b: B",
+   "infographicEnabled": true
+  }
+ },
+ {
+  "name": "win-gitbash-christmas",
+  "facts": {
+   "threadId": "t3",
+   "workspacePath": "C:\\w",
+   "clock": {
+    "year": 2026,
+    "month": 11,
+    "date": 25,
+    "day": 5,
+    "hours": 0,
+    "minutes": 0,
+    "time": "00:00:00",
+    "timezoneOffset": 300
+   },
+   "platform": "win32",
+   "shell": {
+    "type": "bash",
+    "path": "C:\\Git\\bin\\bash.exe",
+    "pwsh": false
+   },
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "",
+    "travelPrompt": ""
+   },
+   "mood": {
+    "parentThreadPrompt": "",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": "",
+   "infographicEnabled": false
+  }
+ },
+ {
+  "name": "win-pwsh7",
+  "facts": {
+   "threadId": "t4",
+   "workspacePath": "",
+   "clock": {
+    "year": 2027,
+    "month": 0,
+    "date": 1,
+    "day": 5,
+    "hours": 9,
+    "minutes": 7,
+    "time": "09:07:03",
+    "timezoneOffset": 0
+   },
+   "platform": "win32",
+   "shell": {
+    "type": "powershell",
+    "path": "C:\\pwsh.exe",
+    "pwsh": true
+   },
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "\n\nUSER PROFILE: Ann",
+    "ownerName": "Ann",
+    "userMdMissing": false,
+    "soulContext": "\n\nSOUL: me",
+    "securityContext": "\n\nSECURITY RULES: r",
+    "fileMemoryContext": "\n\nFILE-BASED MEMORY — m",
+    "selfiePrompt": "\n\nS1",
+    "activeTasksPrompt": "\n\nACTIVE TASKS — t",
+    "travelPrompt": "\n\n✈️ TRAVEL"
+   },
+   "mood": {
+    "parentThreadPrompt": "",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": null,
+   "infographicEnabled": true
+  }
+ },
+ {
+  "name": "win-pwsh5-noshell",
+  "facts": {
+   "threadId": "t5",
+   "workspacePath": null,
+   "clock": {
+    "year": 2026,
+    "month": 5,
+    "date": 1,
+    "day": 1,
+    "hours": 23,
+    "minutes": 59,
+    "time": "23:59:59",
+    "timezoneOffset": 570
+   },
+   "platform": "win32",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "",
+    "travelPrompt": ""
+   },
+   "mood": {
+    "parentThreadPrompt": "\n\nPARENT THREAD p",
+    "emotionPrompt": "",
+    "fatiguePrompt": ""
+   },
+   "crewCatalog": null,
+   "infographicEnabled": false
+  }
+ },
+ {
+  "name": "linux-eve",
+  "facts": {
+   "threadId": "t6",
+   "workspacePath": "/home/u/p",
+   "clock": {
+    "year": 2026,
+    "month": 11,
+    "date": 24,
+    "day": 4,
+    "hours": 18,
+    "minutes": 29,
+    "time": "18:29:59",
+    "timezoneOffset": -345
+   },
+   "platform": "linux",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "",
+    "travelPrompt": ""
+   },
+   "mood": {
+    "parentThreadPrompt": "",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": null,
+   "infographicEnabled": false
+  }
+ },
+ {
+  "name": "freebsd",
+  "facts": {
+   "threadId": "t7",
+   "workspacePath": "/x",
+   "clock": {
+    "year": 2026,
+    "month": 2,
+    "date": 9,
+    "day": 1,
+    "hours": 7,
+    "minutes": 0,
+    "time": "07:00:00",
+    "timezoneOffset": 60
+   },
+   "platform": "freebsd",
+   "shell": null,
+   "sessionScaffold": true,
+   "remoteHost": {
+    "name": "n",
+    "sshTarget": "t"
+   },
+   "persona": {
+    "userContext": "\n\nUSER PROFILE: Ann",
+    "ownerName": "Ann",
+    "userMdMissing": false,
+    "soulContext": "\n\nSOUL: me",
+    "securityContext": "\n\nSECURITY RULES: r",
+    "fileMemoryContext": "\n\nFILE-BASED MEMORY — m",
+    "selfiePrompt": "\n\nS1",
+    "activeTasksPrompt": "\n\nACTIVE TASKS — t",
+    "travelPrompt": "\n\n✈️ TRAVEL"
+   },
+   "mood": {
+    "parentThreadPrompt": "\n\nPARENT THREAD p",
+    "emotionPrompt": "",
+    "fatiguePrompt": ""
+   },
+   "crewCatalog": "c",
+   "infographicEnabled": false
+  }
+ }
+]

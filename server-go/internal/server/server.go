@@ -121,6 +121,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/updatehost"
 	"github.com/yetone/alma/server-go/internal/usage"
@@ -236,6 +237,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = toolanalysis.SkillChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = persona.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = mood.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
+	cfg.Child.Env = turnprompt.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	if s.Registry.Enabled(memories.Group) {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
@@ -914,6 +916,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.analysis != nil && r.Method == http.MethodPost && r.URL.Path == toolanalysis.NodeBridgePath && s.fromNode(r) {
 		s.openDB()
 		s.analysis.ServeHTTP(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turnprompt.BridgePath && s.fromNode(r) {
+		s.openDB()
+		(&turnprompt.Bridge{DB: s.DB}).ServeHTTP(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == mood.BridgePath && s.fromNode(r) {
