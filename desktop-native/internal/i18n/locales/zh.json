@@ -4507,6 +4507,8 @@
         "remote": "远程",
         "noUncommitted": "没有未提交的变更",
         "failedCommitDetails": "加载提交详情失败",
+        "largeDiff": "差异较大，默认不显示。",
+        "loadDiff": "加载差异",
         "stageToCommit": "暂存变更以提交",
         "failedDiff": "加载差异失败",
         "noChanges": "无变更",

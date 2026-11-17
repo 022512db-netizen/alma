@@ -50,14 +50,18 @@ func artGParseFileLines(f *artGDiffFile, lines []string) {
 	}
 	for _, l := range lines {
 		switch {
-		case strings.HasPrefix(l, "diff --git"), strings.HasPrefix(l, "index "), strings.HasPrefix(l, "---"),
-			strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "new file"), strings.HasPrefix(l, "deleted file"):
+		case strings.HasPrefix(l, "diff --git"):
+			flush()
+			cur = nil
 			continue
 		case strings.HasPrefix(l, "@@"):
 			flush()
 			cur = &artGChunk{header: l}
 			continue
 		}
+		// A file's "index", "---" and "+++" lines come before its first
+		// hunk; inside one every line is content: a deleted "-- note"
+		// reads "--- note" and an added "++i" "+++i".
 		if cur == nil {
 			continue
 		}
@@ -103,6 +107,37 @@ func artGParseDiff(diff string) []artGDiffFile {
 		files = append(files, f)
 	}
 	return files
+}
+
+// Every diff line is a row built each frame, so a commit with a lockfile
+// or a generated bundle (tens of thousands of lines) stalled the app
+// for seconds a frame, its memory growing with the diff (35µs and 27KB
+// a line a frame). A file over artGFileMax lines, and any file once the
+// commit has shown artGDetailBudget lines, waits behind Load diff, as
+// GitHub's "Large diffs are not rendered by default".
+const (
+	artGFileMax      = 500
+	artGDetailBudget = 2000
+)
+
+// lineCount is how many rows the file's diff takes: lines and headers.
+func (f *artGDiffFile) lineCount() int {
+	n := len(f.chunks)
+	for _, ch := range f.chunks {
+		n += len(ch.lines)
+	}
+	return n
+}
+
+// artGLargeDiff is a large file's place in a diff: what it is and Load
+// diff, which it reports clicked.
+func artGLargeDiff(c *ui.Context, p *theme.Palette) bool {
+	clicked := false
+	ui.Column(c.Key("large")).FillWidth().Padding(13).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("artifactsUi.largeDiff", "Large diffs are not rendered by default.")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		clicked = artGBtn(c.Key("load"), p, artGOutline, 26, 8.45, false, nil, false, i18n.T("artifactsUi.loadDiff", "Load diff"), false).Clicked()
+	})
+	return clicked
 }
 
 // artGStatBar is generateStatBar: git's +++-- bar, at most 20 wide.
@@ -157,7 +192,11 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 				}
 				row.Children(func() {
 					ui.Text(lc, sign).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(sfg).Width(5.85).Margin(0, 6.5, 0, 0).Shrink(0)
-					ui.RichText(lc, hl[li]...).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).NoWrap()
+					sp := []ui.Span{{Text: artDiffTabs(artGClipLine(l.text))}}
+					if li < len(hl) {
+						sp = hl[li]
+					}
+					ui.RichText(lc, sp...).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).NoWrap()
 				})
 			}
 			if !stick {
@@ -240,7 +279,7 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	if st.fileFor != key {
 		st.fileFor = key
-		st.fileDiff, st.fileDiffErr, st.fileBusy2 = "", false, true
+		st.fileDiff, st.fileDiffErr, st.fileBusy2, st.fileLoad = "", false, true, false
 		path, staged := f.Path, f.Staged
 		a.artGGo(s, func(cl *api.Client, ws string) func() {
 			d, err := cl.ArtGitDiff(a.ctx, ws, path, &staged)
@@ -263,7 +302,10 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 		artGCloseState(c, p, i18n.T("artifactsUi.failedDiff", "Failed to load diff"), close)
 		return
 	}
-	d := artGParseSingle(st.fileDiff)
+	if st.fileOf != st.fileDiff || st.fileParsed.chunks == nil {
+		st.fileOf, st.fileParsed = st.fileDiff, artGParseSingle(st.fileDiff)
+	}
+	d := st.fileParsed
 	if len(d.chunks) == 0 {
 		artGCloseState(c, p, i18n.T("artifactsUi.noChanges", "No changes"), close)
 		return
@@ -282,6 +324,14 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Text(c, "-"+itoa(d.del)).FontSize(textXs).LineHeight(lhXs).TextColor(artGRed500)
 		})
 	}, close)
+	if !st.fileLoad && d.lineCount() > artGDetailBudget {
+		ui.Column(c.Key("art-git-filediff-large")).Grow(1).FillWidth().Justify(ui.Center).Children(func() {
+			if artGLargeDiff(c, p) {
+				st.fileLoad = true
+			}
+		})
+		return
+	}
 	sc := ui.ScrollBoth(c.Key("art-git-filediff")).Grow(1).Shrink(1).MinHeight(0).FillWidth()
 	if b := sc.Bounds(); b.W > 0 {
 		st.fileVW = b.W
@@ -322,7 +372,14 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 	d := st.detail
-	files := artGParseDiff(d.Diff)
+	if d == nil {
+		artGCloseState(c, p, i18n.T("artifactsUi.failedCommitDetails", "Failed to load commit details"), close)
+		return
+	}
+	if st.detailOf != d {
+		st.detailOf, st.detailFiles, st.detailLoad = d, artGParseDiff(d.Diff), nil
+	}
+	files := st.detailFiles
 	add, del := 0, 0
 	for _, f := range files {
 		add += f.add
@@ -349,8 +406,14 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 				a.artGStatList(c, p, s, files, add, del)
 			}
 			ui.Column(c).FillWidth().Gap(13).MinWidth(0).Children(func() {
+				budget := artGDetailBudget
 				for i, f := range files {
 					fc := c.Key("file-" + itoa(i))
+					n := f.lineCount()
+					show := st.detailLoad[f.path] || n <= min(artGFileMax, budget)
+					if show && !st.detailLoad[f.path] {
+						budget -= n
+					}
 					box := ui.Column(fc).FillWidth().Radius(radiusMd).Border(1, p.Border).Clip().MinWidth(0)
 					if st.detailJump == f.path {
 						st.detailJump = ""
@@ -365,6 +428,15 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 								ui.Text(fc, "-"+itoa(f.del)).FontSize(textXs).LineHeight(lhXs).TextColor(artGRed500)
 							})
 						})
+						if !show {
+							if artGLargeDiff(fc, p) {
+								if st.detailLoad == nil {
+									st.detailLoad = map[string]bool{}
+								}
+								st.detailLoad[f.path] = true
+							}
+							return
+						}
 						xs := ui.ScrollHorizontal(fc.Key("x")).FillWidth()
 						if b := xs.Bounds(); b.W > 0 {
 							st.detailVW = b.W

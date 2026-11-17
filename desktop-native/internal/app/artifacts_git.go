@@ -91,6 +91,13 @@ type artGitState struct {
 	detailFor  string
 	detailSc   ui.ScrollState
 	detailJump string  // the file block to scroll to
+	// detailFiles is detail's diff parsed, once per detail (detailOf).
+	detailFiles []artGDiffFile
+	detailOf    *api.ArtGitCommitDetail
+	detailLoad  map[string]bool // large files whose diff was asked for
+	fileOf      string          // fileParsed's source: the diff text
+	fileParsed  artGDiffFile
+	fileLoad    bool // a large file diff was asked for
 	detailVW   float32 // a file box's width, last frame
 	fileVW     float32 // the file diff's viewport width, last frame
 

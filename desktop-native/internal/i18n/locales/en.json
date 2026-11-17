@@ -4517,6 +4517,8 @@
         "remote": "Remote",
         "noUncommitted": "No uncommitted changes",
         "failedCommitDetails": "Failed to load commit details",
+        "largeDiff": "Large diffs are not rendered by default.",
+        "loadDiff": "Load diff",
         "stageToCommit": "Stage changes to commit",
         "failedDiff": "Failed to load diff",
         "noChanges": "No changes",

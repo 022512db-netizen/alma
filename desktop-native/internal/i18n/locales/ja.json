@@ -4361,6 +4361,8 @@
         "remote": "リモート",
         "noUncommitted": "未コミットの変更はありません",
         "failedCommitDetails": "コミット詳細の読み込みに失敗",
+        "largeDiff": "大きな差分は既定では表示されません。",
+        "loadDiff": "差分を読み込む",
         "stageToCommit": "変更をステージしてコミット",
         "failedDiff": "差分の読み込みに失敗",
         "noChanges": "変更なし",
