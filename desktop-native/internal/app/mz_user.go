@@ -342,12 +342,13 @@ func mzTrimBlank(text string) string {
 // spaces and tabs typed at the start of a line: a sent message shows its
 // indentation as it was typed and the agent received it. A rule of
 // dashes typed under a line stays a rule rather than making the line a
-// heading.
+// heading. Only two tildes strike through (after T3Code #35859): a
+// single one is how people write a home path, as ~/a or (~/b).
 func mzUserExtensions(ext parser.Extensions) parser.Extensions {
 	if ext == 0 {
 		ext = parser.Default
 	}
-	return ext | parser.ExtLeadingWhitespace | parser.ExtDashRules
+	return ext | parser.ExtLeadingWhitespace | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 }
 
 // mzURef parses a chip destination: its hover key, URI and label key.

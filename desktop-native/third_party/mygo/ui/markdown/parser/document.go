@@ -43,6 +43,10 @@ const (
 	// heading: a rule typed under a line stays a rule. A line of = still
 	// makes the line above a heading.
 	ExtDashRules
+	// ExtDoubleTildeStrike strikes through only between two tildes, as
+	// ~~this~~: a single tilde stays a tilde, so "as ~/a, then (~/b)"
+	// reads as typed. It needs ExtStrikethrough.
+	ExtDoubleTildeStrike
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks
