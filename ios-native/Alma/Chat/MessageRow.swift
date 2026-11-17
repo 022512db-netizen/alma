@@ -1259,9 +1259,42 @@ struct SelectableText: UIViewRepresentable {
         return out
     }
 
+    /// A lone tilde escaped, outside code spans: Foundation's parser reads
+    /// `~a~` as strikethrough, which nothing here draws, so the tildes of
+    /// "as ~/a, then (~/b)" just vanished (after T3Code #35859).
+    nonisolated static func keepLoneTildes(_ text: String) -> String {
+        guard text.contains("~") else { return text }
+        let cs = Array(text)
+        var out = ""
+        out.reserveCapacity(cs.count + 4)
+        var tick = 0 // the open code span's backtick run, 0 outside one
+        var i = 0
+        while i < cs.count {
+            let c = cs[i]
+            if c == "`" {
+                var n = 0
+                while i < cs.count, cs[i] == "`" { n += 1; i += 1 }
+                if tick == 0 { tick = n } else if tick == n { tick = 0 }
+                out += String(repeating: "`", count: n)
+                continue
+            }
+            if c == "\\", i + 1 < cs.count {
+                out.append(c); out.append(cs[i + 1]); i += 2
+                continue
+            }
+            if c == "~", tick == 0, (i == 0 || cs[i - 1] != "~"), (i + 1 == cs.count || cs[i + 1] != "~") {
+                out += "\\~"
+            } else {
+                out.append(c)
+            }
+            i += 1
+        }
+        return out
+    }
+
     private static func inline(_ text: String, font: UIFont, mono: UIFont, base: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard let parsed = try? AttributedString(markdown: text, options: opts) else {
+        guard let parsed = try? AttributedString(markdown: keepLoneTildes(text), options: opts) else {
             return NSAttributedString(string: text, attributes: base.merging([.font: font]) { $1 })
         }
         let out = NSMutableAttributedString()
