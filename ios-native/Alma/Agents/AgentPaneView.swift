@@ -1837,7 +1837,7 @@ private struct AgentComposer: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
                 .floatingChrome(Circle())
@@ -1850,7 +1850,7 @@ private struct AgentComposer: View {
                     Image(systemName: "command")
                         .font(.body.weight(.medium))
                         .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 30, height: 30)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
@@ -1873,7 +1873,7 @@ private struct AgentComposer: View {
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 10)
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
                         .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
@@ -1891,7 +1891,7 @@ private struct AgentComposer: View {
                         Image(systemName: "mic.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: 26, height: 26)
+                            .frame(width: 30, height: 30)
                     }
                     .glassButton(.circle, tint: Theme.accent)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -1901,7 +1901,7 @@ private struct AgentComposer: View {
                         Image(systemName: "arrow.up")
                             .font(.body.weight(.bold))
                             .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                            .frame(width: 26, height: 26)
+                            .frame(width: 30, height: 30)
                             .symbolEffect(.pulse, isActive: sending)
                     }
                     .glassButton(.circle, tint: canSend ? Theme.accent : nil)
@@ -2179,7 +2179,7 @@ private struct AgentComposer: View {
             Image(systemName: "brain")
                 .font(.body.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 40, height: 40)
                 .contentShape(Circle())
         }
         .menuOrder(.fixed)
