@@ -35,6 +35,9 @@ type TurnACP struct {
 	AcpCommand string        `json:"acpCommand,omitempty"`
 	// Source is the turn's opts.source (toolHooksContext's source).
 	Source string `json:"source,omitempty"`
+	// ReasoningEffort is Alma's reasoning level for an agent that advertised
+	// a thinking-depth option for the model ("" leaves the agent's own).
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 }
 
 // TurnACPContinueResponse is the continuation row Node saved: the next

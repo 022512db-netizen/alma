@@ -63,6 +63,13 @@ type Host struct {
 	resets        map[string]func()
 	sources       map[string]string
 	pins          map[*acp.Model]*acpsession.ModelPin
+	// targets keep one ModelTarget per agent model, so the session
+	// response's config options stay as the agent last answered across turns
+	// (a fresh view would re-read session/new's and misjudge the current
+	// effort as unchanged).
+	targets map[*acp.Model]acpsession.ModelTarget
+	// effortLevels is what was last reported to Node per provider/model.
+	effortLevels map[string]string
 }
 
 const hookTimeout = 30 * time.Second
@@ -74,7 +81,8 @@ func New(d Deps) *Host {
 	}
 	h := &Host{d: d, side: acpsession.NewSideChannel(),
 		deniedThreads: map[string]bool{}, deniedIDs: map[string]map[string]bool{},
-		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{}}
+		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{},
+		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{}}
 	md := d.Manager
 	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
@@ -118,7 +126,13 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	if normalized != p.ModelID {
 		h.d.Log("[ACP] Normalized model ID: %q -> %q", p.ModelID, normalized)
 	}
-	target := acpsession.ModelTargetOf(m)
+	h.mu.Lock()
+	target := h.targets[m]
+	if target == nil {
+		target = acpsession.ModelTargetOf(m)
+		h.targets[m] = target
+	}
+	h.mu.Unlock()
 	if p.ACP.AcpCommand == "agy-acp" {
 		if normalized != "default" {
 			if err := acpsession.SetConfigOption(ctx, target, "model", normalized); err != nil {
@@ -145,7 +159,42 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		}
 		h.d.Log("[ACP] Session model: requested %q via %s; agent reports %q", normalized, method, cur)
 	}
+	// Thinking depth, after the model whose own effort option the agent
+	// advertises (Claude Code "effort", codex-acp "reasoning_effort").
+	if res, err := pin.SyncEffort(ctx, target, p.ACP.ReasoningEffort); err != nil {
+		h.d.Log("[ACP] Could not set session effort %q: %v", p.ACP.ReasoningEffort, err)
+	} else if res == acpsession.EffortApplied {
+		h.d.Log("[ACP] Session effort: applied %q", p.ACP.ReasoningEffort)
+	}
+	if target.SessionResponse() != nil {
+		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(target.SessionResponse()))
+	}
 	return m, nil
+}
+
+// reportEffortLevels hands Node (recordAcpEffortLevels) the thinking-depth
+// levels the agent advertises for the model, when they changed since the
+// last report: Node stores them so the composer offers them.
+func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID string, levels []string) {
+	if levels == nil {
+		levels = []string{}
+	}
+	b, _ := json.Marshal(levels)
+	key := providerID + "\x00" + modelID
+	h.mu.Lock()
+	last, seen := h.effortLevels[key]
+	h.effortLevels[key] = string(b)
+	h.mu.Unlock()
+	if seen && last == string(b) {
+		return
+	}
+	body := map[string]any{"providerId": providerID, "modelId": modelID, "levels": levels}
+	if err := h.d.Hooks.ACPHook(ctx, "effort-levels", body, nil); err != nil {
+		h.d.Log("[ACP] Could not report effort levels for %q: %v", modelID, err)
+		h.mu.Lock()
+		delete(h.effortLevels, key)
+		h.mu.Unlock()
+	}
 }
 
 // session is getOrCreateSession + cleanupOtherProvidersForThread +

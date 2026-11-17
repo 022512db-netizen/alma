@@ -18,6 +18,9 @@
  * So: prefer the advertised model config option, fall back to `session/set_model` only for
  * agents that still advertise the legacy `models` block, and re-apply the pinned model each
  * time the provider opens a new session.
+ *
+ * The agent's thinking depth (a "thought_level" config option) is applied the same way,
+ * right after the model.
  */
 
 interface AcpSelectValue {
@@ -27,6 +30,7 @@ interface AcpSelectValue {
 
 export interface AcpConfigOption {
     id?: unknown;
+    name?: unknown;
     category?: unknown;
     type?: unknown;
     currentValue?: unknown;
@@ -119,12 +123,142 @@ export async function applyAcpSessionModel(model: AcpLanguageModelLike, modelId:
     return 'set_model';
 }
 
+// ---------------------------------------------------------------------------
+// Thinking depth (reasoning effort)
+//
+// Agents that let the client pick how hard the model thinks advertise it as a
+// select whose category is "thought_level":
+//   - Claude Code adapters: id "effort", values "default" + the current model's
+//     supported levels (low, medium, high, xhigh, max); absent for models without
+//     effort support (e.g. haiku).
+//   - codex-acp (Zed's Rust adapter and @agentclientprotocol/codex-acp): id
+//     "reasoning_effort", values like none/minimal/low/medium/high/xhigh.
+// The option belongs to the current model: the agent rebuilds it when the model
+// changes, so the effort is always applied after the model.
+// ---------------------------------------------------------------------------
+
+/** Alma's reasoning levels besides Off, lowest first. */
+export const ACP_ALMA_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+
+const THOUGHT_LEVEL_IDS = ['reasoning_effort', 'effort', 'thought_level'];
+
+/** The agent's thinking-depth selector (category "thought_level", or a known id), if advertised. */
+export function findThoughtLevelConfigOption(sessionResponse: AcpSessionResponseLike | null | undefined): AcpConfigOption | undefined {
+    const options = sessionResponse?.configOptions;
+    if (!Array.isArray(options)) return undefined;
+    const isSelect = (o: AcpConfigOption) => o && typeof o.id === 'string' && (o.type === undefined || o.type === 'select');
+    return options.find(o => isSelect(o) && o.category === 'thought_level') ?? options.find(o => isSelect(o) && THOUGHT_LEVEL_IDS.includes(o.id as string));
+}
+
+/** The raw values of the agent's thinking-depth selector ([] when it advertises none). */
+export function getAcpEffortValues(sessionResponse: AcpSessionResponseLike | null | undefined): string[] {
+    const option = findThoughtLevelConfigOption(sessionResponse);
+    return option ? optionValues(option) : [];
+}
+
+/** The agent's values that are also Alma levels, in Alma's order — what the Reasoning picker offers. */
+export function acpAlmaEffortLevels(values: readonly string[]): string[] {
+    return ACP_ALMA_EFFORT_ORDER.filter(level => values.includes(level));
+}
+
+/**
+ * The agent value for Alma's `effort`, or undefined when nothing should be sent.
+ * Off is the agent's "none" (Codex) or "default" (Claude Code: let the model decide).
+ * A level the agent lacks becomes the nearest one above it, else the highest it has.
+ */
+export function resolveAcpEffortValue(effort: string, values: readonly string[]): string | undefined {
+    if (effort === 'off') {
+        if (values.includes('none')) return 'none';
+        if (values.includes('default')) return 'default';
+        return undefined;
+    }
+    if (values.includes(effort)) return effort;
+    const levels = acpAlmaEffortLevels(values);
+    if (levels.length === 0) return undefined;
+    const rank = (ACP_ALMA_EFFORT_ORDER as readonly string[]).indexOf(effort);
+    if (rank < 0) return undefined;
+    const above = levels.find(level => (ACP_ALMA_EFFORT_ORDER as readonly string[]).indexOf(level) > rank);
+    return above ?? levels[levels.length - 1];
+}
+
+export type AcpEffortApplyResult = 'config_option' | 'unchanged' | 'unsupported';
+
+/**
+ * Push Alma's reasoning `effort` to the agent's live session through its thought-level
+ * config option. Nothing is sent when the agent advertises no such option, when the
+ * level has no counterpart, or when the session already runs that value (a reused session).
+ * Throws when the agent rejects it.
+ */
+export async function applyAcpSessionEffort(model: AcpLanguageModelLike, effort: string): Promise<AcpEffortApplyResult> {
+    const option = findThoughtLevelConfigOption(model.sessionResponse);
+    if (!option) return 'unsupported';
+    const value = resolveAcpEffortValue(effort, optionValues(option));
+    if (value === undefined) return 'unsupported';
+    if (option.currentValue === value) return 'unchanged';
+    const connection = model.connection;
+    const sessionId = model.sessionId;
+    if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) {
+        throw new Error('ACP session/set_config_option unavailable: no live session connection');
+    }
+    const result = (await connection.setSessionConfigOption({ sessionId, configId: option.id as string, value })) as
+        | { configOptions?: AcpConfigOption[] }
+        | null
+        | undefined;
+    if (model.sessionResponse) {
+        if (Array.isArray(result?.configOptions)) {
+            model.sessionResponse.configOptions = result.configOptions;
+        } else {
+            option.currentValue = value;
+        }
+    }
+    return 'config_option';
+}
+
 interface PinState {
     modelId?: string;
+    effort?: string;
     appliedSessionId?: string | null;
 }
 
 const pins = new WeakMap<object, PinState>();
+
+/** The pin for `model`, hooking the provider's `startSession()` on first use. */
+function pinFor(model: AcpLanguageModelLike): PinState {
+    let state = pins.get(model);
+    if (state) return state;
+    state = {};
+    pins.set(model, state);
+    const original = model.startSession;
+    if (typeof original === 'function') {
+        model.startSession = async (...args: unknown[]) => {
+            await original.apply(model, args);
+            const pin = pins.get(model);
+            if (!pin || !model.sessionId || model.sessionId === pin.appliedSessionId) return;
+            if (pin.modelId) {
+                // The provider's own fresh-session path already applied a legacy set_model.
+                if (!(!usesModelConfigOption(model) && model.currentModelId === pin.modelId)) {
+                    try {
+                        await applyAcpSessionModel(model, pin.modelId);
+                    } catch (error) {
+                        // Left unmarked: the next session start tries again.
+                        console.warn(`[ACP] Could not re-apply model "${pin.modelId}" to new session ${model.sessionId}:`, error);
+                        return;
+                    }
+                }
+            }
+            // After the model: the agent rebuilds its effort option for the model it runs.
+            if (pin.effort) {
+                try {
+                    await applyAcpSessionEffort(model, pin.effort);
+                } catch (error) {
+                    console.warn(`[ACP] Could not re-apply effort "${pin.effort}" to new session ${model.sessionId}:`, error);
+                }
+            }
+            pin.appliedSessionId = model.sessionId;
+        };
+    }
+    return state;
+}
 
 /**
  * Remember `modelId` as this language model's model and apply it to the live session now.
@@ -133,30 +267,7 @@ const pins = new WeakMap<object, PinState>();
  * same model before its first prompt instead of silently falling back to the agent default.
  */
 export async function syncAcpSessionModel(model: AcpLanguageModelLike, modelId: string): Promise<AcpModelApplyMethod> {
-    let state = pins.get(model);
-    if (!state) {
-        state = {};
-        pins.set(model, state);
-        const original = model.startSession;
-        if (typeof original === 'function') {
-            model.startSession = async (...args: unknown[]) => {
-                await original.apply(model, args);
-                const pin = pins.get(model);
-                if (!pin?.modelId || !model.sessionId || model.sessionId === pin.appliedSessionId) return;
-                // The provider's own fresh-session path already applied a legacy set_model.
-                if (!usesModelConfigOption(model) && model.currentModelId === pin.modelId) {
-                    pin.appliedSessionId = model.sessionId;
-                    return;
-                }
-                try {
-                    await applyAcpSessionModel(model, pin.modelId);
-                    pin.appliedSessionId = model.sessionId;
-                } catch (error) {
-                    console.warn(`[ACP] Could not re-apply model "${pin.modelId}" to new session ${model.sessionId}:`, error);
-                }
-            };
-        }
-    }
+    const state = pinFor(model);
     state.modelId = modelId;
     try {
         return await applyAcpSessionModel(model, modelId);
@@ -164,4 +275,30 @@ export async function syncAcpSessionModel(model: AcpLanguageModelLike, modelId: 
         // Also on rejection: retrying the same id on every prompt cannot succeed.
         state.appliedSessionId = model.sessionId ?? null;
     }
+}
+
+/**
+ * Remember Alma's reasoning `effort` for this language model (undefined: leave the agent's
+ * own) and apply it to the live session now. Call after `syncAcpSessionModel`: the effort
+ * option depends on the model. A session the provider opens later gets the model, then the
+ * effort, through the same `startSession()` hook.
+ */
+export async function syncAcpSessionEffort(model: AcpLanguageModelLike, effort: string | undefined): Promise<AcpEffortApplyResult> {
+    const state = pinFor(model);
+    state.effort = effort;
+    if (!effort || !model.sessionId) return 'unsupported';
+    return applyAcpSessionEffort(model, effort);
+}
+
+/** Capabilities to store on an ACP model whose agent advertises these effort values ({} when none map to Alma levels). */
+export function acpEffortCapabilities(values: readonly string[]): { reasoning?: true; reasoningLevels?: string[]; acpEffortLevels?: string[] } {
+    const levels = acpAlmaEffortLevels(values);
+    if (levels.length === 0) return {};
+    return { reasoning: true, reasoningLevels: levels, acpEffortLevels: [...values] };
+}
+
+/** Whether stored capabilities already record exactly these agent effort values. */
+export function sameAcpEffortLevels(stored: readonly string[] | null | undefined, values: readonly string[]): boolean {
+    const a = Array.isArray(stored) ? stored : [];
+    return a.length === values.length && a.every((v, i) => v === values[i]);
 }

@@ -206,7 +206,16 @@ import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
-import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } from './acp-session-model';
+import {
+    syncAcpSessionModel,
+    syncAcpSessionEffort,
+    getAcpCurrentModel,
+    getAcpEffortValues,
+    acpEffortCapabilities,
+    sameAcpEffortLevels,
+    type AcpLanguageModelLike,
+    type AcpSessionResponseLike,
+} from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId } from './acp-launch';
@@ -11143,6 +11152,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             const modelConfigOption = Array.isArray(sessionAny.configOptions)
                                 ? sessionAny.configOptions.find(opt => opt?.category === 'model')
                                 : undefined;
+                            // The session's thinking-depth option belongs to the model it runs now.
+                            const currentAcpModel = (modelConfigOption as { currentValue?: unknown } | undefined)?.currentValue;
+                            const currentAcpEffortCaps = acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike));
                             const modelsFromConfigOptions = (modelConfigOption?.options ?? [])
                                 .filter(opt => typeof opt?.value === 'string')
                                 .map(opt => ({
@@ -11196,7 +11208,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     id: modelId,
                                     name: modelName,
                                     ...(modelDescription ? { description: modelDescription } : {}),
-                                    capabilities: { ...acpCatalogCapabilities(modelId, modelDescription), streaming: true, functionCalling: true },
+                                    capabilities: {
+                                        ...acpCatalogCapabilities(modelId, modelDescription),
+                                        streaming: true,
+                                        functionCalling: true,
+                                        ...(modelId === currentAcpModel ? currentAcpEffortCaps : {}),
+                                    },
                                 };
                             });
 
@@ -11275,8 +11292,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         name: m.name,
                         // Description/subtitle from the fetch (e.g. ACP model descriptions)
                         ...(m.description ? { description: m.description } : {}),
-                        // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models)
-                        capabilities: m.capabilities,
+                        // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models).
+                        // ACP: keep the thinking-depth levels the agent advertised on an earlier turn
+                        // when this fetch could not see them (only the session's current model shows its own).
+                        capabilities:
+                            provider.type === 'acp' && existing?.capabilities?.acpEffortLevels && !m.capabilities?.acpEffortLevels
+                                ? {
+                                      ...m.capabilities,
+                                      reasoning: true,
+                                      reasoningLevels: existing.capabilities.reasoningLevels,
+                                      acpEffortLevels: existing.capabilities.acpEffortLevels,
+                                  }
+                                : m.capabilities,
                         apiFormat: m.apiFormat,
                         // Preserve user-customized capability overrides (e.g., embedding: true)
                         capabilityOverrides: existing?.capabilityOverrides,
@@ -11674,6 +11701,33 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         };
     }
 
+    /**
+     * Store the thinking-depth levels an ACP agent advertises for `modelId`, so /api/models
+     * gives the composer the agent's levels (and only then shows the Reasoning picker for it).
+     * Writes and broadcasts only when they changed.
+     */
+    recordAcpEffortLevels(providerId: string, modelId: string, values: string[]): void {
+        try {
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+            const models = (provider?.availableModels || []) as StoredProviderModel[];
+            const index = models.findIndex(m => m?.id === modelId);
+            if (index < 0) return;
+            const stored = models[index];
+            const next = acpEffortCapabilities(values);
+            if (sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? [])) return;
+            const capabilities = { ...(stored.capabilities || {}) };
+            delete capabilities.acpEffortLevels;
+            if (stored.capabilities?.acpEffortLevels) delete capabilities.reasoningLevels;
+            Object.assign(capabilities, next);
+            const updated = models.map((m, i) => (i === index ? { ...m, capabilities } : m));
+            const updatedProvider = databaseService.updateProviderAvailableModels(providerId, updated);
+            if (updatedProvider) this.broadcastProviderSync('provider_updated', updatedProvider);
+            console.log(`[ACP] Model "${modelId}" effort levels: ${next.acpEffortLevels?.join(', ') || 'none'}`);
+        } catch (error) {
+            console.warn(`[ACP] Could not record effort levels for "${modelId}":`, error);
+        }
+    }
+
     private async getAIModel(
         provider: Provider,
         modelId: string,
@@ -11683,6 +11737,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // ACP-specific options
             threadId?: string;
             workspacePath?: string;
+            /** Alma's reasoning level to push to an agent that advertises a thinking-depth option (undefined: leave the agent's own). */
+            reasoningEffort?: string;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -12164,6 +12220,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     } catch (setModelError) {
                         console.warn(`[ACP] Could not set session model "${normalizedModelId}":`, setModelError);
                     }
+                }
+
+                // Thinking depth: after the model, whose own effort option the agent advertises
+                // (Claude Code "effort", codex-acp "reasoning_effort"). Re-applied, like the model,
+                // to any session the provider opens later; a reused session already on that value
+                // is left alone.
+                {
+                    const rawModel = acpModel as unknown as AcpLanguageModelLike;
+                    try {
+                        const applied = await syncAcpSessionEffort(rawModel, options.reasoningEffort);
+                        if (applied === 'config_option') console.log(`[ACP] Session effort: applied "${options.reasoningEffort}"`);
+                    } catch (effortError) {
+                        console.warn(`[ACP] Could not set session effort "${options.reasoningEffort}":`, effortError);
+                    }
+                    if (rawModel.sessionResponse) this.recordAcpEffortLevels(provider.id, modelId, getAcpEffortValues(rawModel.sessionResponse));
                 }
 
                 model = acpModel;
@@ -16404,6 +16475,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return true;
             case 'cancel-questions':
                 if (typeof b.threadId === 'string') cancelPendingQuestionsForThread(b.threadId);
+                return true;
+            case 'effort-levels':
+                // The thinking-depth levels a Go-run agent advertises for the model (B102).
+                if (typeof b.providerId === 'string' && typeof b.modelId === 'string' && Array.isArray(b.levels)) {
+                    this.recordAcpEffortLevels(
+                        b.providerId,
+                        b.modelId,
+                        b.levels.filter((v: unknown): v is string => typeof v === 'string')
+                    );
+                }
                 return true;
             default:
                 throw new Error(`unknown ACP hook ${op}`);
@@ -25846,12 +25927,24 @@ Never:
         // go-bridge(turns) B102: the Go server runs this attempt's agent.
         let acp: PreparedTurnRequest['acp'];
         let plugin: PreparedTurnRequest['plugin'];
+        // ACP: the level goes to the agent only once it has advertised its own levels for this
+        // model (recorded by recordAcpEffortLevels) — the picker shows from then on too.
+        const acpReasoningEffort =
+            provider?.type === 'acp' &&
+            ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels?.length
+                ? effectiveReasoningEffort
+                : undefined;
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined);
             acpSessionManager.recordLinkedProviderModels(config);
             // A session Node opened for the thread (one of its retries) gives way.
             await acpSessionManager.cleanupLocalSessions(threadId);
-            acp = { config: config as unknown as Record<string, unknown>, acpCommand: provider.acpCommand ?? undefined, source: turn.opts?.source };
+            acp = {
+                config: config as unknown as Record<string, unknown>,
+                acpCommand: provider.acpCommand ?? undefined,
+                source: turn.opts?.source,
+                reasoningEffort: acpReasoningEffort,
+            };
             aiModel = undefined as unknown as LanguageModel;
         } else if (isPluginProvider) {
             // usage:false — this is a main-chat turn, accounted per message.
@@ -25881,6 +25974,7 @@ Never:
                 // ACP-specific options
                 threadId,
                 workspacePath: turn.workspacePath || undefined,
+                reasoningEffort: acpReasoningEffort,
             });
         }
 

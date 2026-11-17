@@ -241,7 +241,7 @@ export interface PreparedTurnRequest {
      * config getAIModel would have spawned it with. `aiModel` is then unset —
      * the agent runs in the Go server.
      */
-    acp?: { config: Record<string, unknown>; acpCommand?: string; source?: string };
+    acp?: { config: Record<string, unknown>; acpCommand?: string; source?: string; reasoningEffort?: string };
     /**
      * go-bridge(turns) B103: a plugin provider's SDK config for a Go-driven
      * attempt (Go builds the model; `fetch`: the plugin's own fetch runs here,

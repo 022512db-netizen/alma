@@ -182,11 +182,142 @@ func ApplySessionModel(ctx context.Context, m ModelTarget, modelID string) (Appl
 	return AppliedSetModel, nil
 }
 
-// ModelPin is syncAcpSessionModel's pin: the model a language model keeps
-// across the sessions its provider opens.
+// ---- thinking depth (acp-session-model.ts: syncAcpSessionEffort) ----
+//
+// Agents that take a thinking depth advertise a select whose category is
+// "thought_level": Claude Code's "effort" (default + the model's levels) and
+// codex-acp's "reasoning_effort" (none/minimal/low/medium/high/xhigh). The
+// option belongs to the current model, so it is applied after the model.
+
+// AlmaEffortOrder is ACP_ALMA_EFFORT_ORDER: Alma's levels besides Off.
+var AlmaEffortOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+
+var thoughtLevelIDs = []string{"reasoning_effort", "effort", "thought_level"}
+
+// FindThoughtLevelConfigOption is findThoughtLevelConfigOption: category
+// "thought_level" first, then a known id.
+func FindThoughtLevelConfigOption(r *SessionResponse) *ConfigOption {
+	if r == nil {
+		return nil
+	}
+	for i := range r.ConfigOptions {
+		if o := &r.ConfigOptions[i]; isSelect(o) && o.Category == "thought_level" {
+			return o
+		}
+	}
+	for i := range r.ConfigOptions {
+		if o := &r.ConfigOptions[i]; isSelect(o) && contains(thoughtLevelIDs, o.ID.(string)) {
+			return o
+		}
+	}
+	return nil
+}
+
+// EffortValues is getAcpEffortValues: the thinking-depth option's values,
+// nil when the agent advertises none.
+func EffortValues(r *SessionResponse) []string {
+	if o := FindThoughtLevelConfigOption(r); o != nil {
+		return optionValues(o)
+	}
+	return nil
+}
+
+// AlmaEffortLevels is acpAlmaEffortLevels: the values that are Alma levels,
+// in Alma's order.
+func AlmaEffortLevels(values []string) []string {
+	var out []string
+	for _, l := range AlmaEffortOrder {
+		if contains(values, l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func effortRank(e string) int {
+	for i, l := range AlmaEffortOrder {
+		if l == e {
+			return i
+		}
+	}
+	return -1
+}
+
+// ResolveEffortValue is resolveAcpEffortValue: the agent value for Alma's
+// effort, "" when nothing should be sent. Off is "none", else "default".
+func ResolveEffortValue(effort string, values []string) string {
+	if effort == "off" {
+		switch {
+		case contains(values, "none"):
+			return "none"
+		case contains(values, "default"):
+			return "default"
+		}
+		return ""
+	}
+	if contains(values, effort) {
+		return effort
+	}
+	levels := AlmaEffortLevels(values)
+	r := effortRank(effort)
+	if len(levels) == 0 || r < 0 {
+		return ""
+	}
+	for _, l := range levels {
+		if effortRank(l) > r {
+			return l
+		}
+	}
+	return levels[len(levels)-1]
+}
+
+// EffortResult is AcpEffortApplyResult.
+type EffortResult string
+
+const (
+	EffortApplied     EffortResult = "config_option"
+	EffortUnchanged   EffortResult = "unchanged"
+	EffortUnsupported EffortResult = "unsupported"
+)
+
+// ApplySessionEffort is applyAcpSessionEffort: send Alma's effort through the
+// agent's thought-level option, unless it has none, the level has no
+// counterpart, or the session already runs that value.
+func ApplySessionEffort(ctx context.Context, m ModelTarget, effort string) (EffortResult, error) {
+	r := m.SessionResponse()
+	o := FindThoughtLevelConfigOption(r)
+	if o == nil {
+		return EffortUnsupported, nil
+	}
+	value := ResolveEffortValue(effort, optionValues(o))
+	if value == "" {
+		return EffortUnsupported, nil
+	}
+	if o.CurrentValue == value {
+		return EffortUnchanged, nil
+	}
+	sid := m.SessionID()
+	if sid == "" {
+		return "", ErrNoConnection
+	}
+	opts, err := m.SetSessionConfigOption(ctx, sid, o.ID.(string), value)
+	if err != nil {
+		return "", err
+	}
+	if opts != nil {
+		r.ConfigOptions = opts
+	} else {
+		o.CurrentValue = value
+	}
+	return EffortApplied, nil
+}
+
+// ModelPin is syncAcpSessionModel's pin: the model (and thinking depth) a
+// language model keeps across the sessions its provider opens.
 type ModelPin struct {
 	mu        sync.Mutex
 	modelID   string
+	effort    string
 	appliedID string
 }
 
@@ -204,25 +335,40 @@ func (p *ModelPin) Sync(ctx context.Context, m ModelTarget, modelID string) (App
 	return method, err
 }
 
+// SyncEffort is syncAcpSessionEffort: pin Alma's effort ("" leaves the
+// agent's own) and apply it now. Call after Sync: the option depends on the
+// model.
+func (p *ModelPin) SyncEffort(ctx context.Context, m ModelTarget, effort string) (EffortResult, error) {
+	p.mu.Lock()
+	p.effort = effort
+	p.mu.Unlock()
+	if effort == "" || m.SessionID() == "" {
+		return EffortUnsupported, nil
+	}
+	return ApplySessionEffort(ctx, m, effort)
+}
+
 // AfterStartSession is the startSession hook: a session opened since the
-// last apply gets the pinned model before its first prompt.
+// last apply gets the pinned model, then the pinned effort, before its first
+// prompt.
 func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	p.mu.Lock()
-	pinned, applied := p.modelID, p.appliedID
+	pinned, effort, applied := p.modelID, p.effort, p.appliedID
 	p.mu.Unlock()
 	sid := m.SessionID()
-	if pinned == "" || sid == "" || sid == applied {
+	if (pinned == "" && effort == "") || sid == "" || sid == applied {
 		return
 	}
-	if !UsesModelConfigOption(m) && m.CurrentModelID() == pinned {
-		p.mu.Lock()
-		p.appliedID = sid
-		p.mu.Unlock()
-		return
+	if pinned != "" && (UsesModelConfigOption(m) || m.CurrentModelID() != pinned) {
+		if _, err := ApplySessionModel(ctx, m, pinned); err != nil {
+			log.Printf("[ACP] Could not re-apply model %q to new session %s: %v", pinned, sid, err)
+			return
+		}
 	}
-	if _, err := ApplySessionModel(ctx, m, pinned); err != nil {
-		log.Printf("[ACP] Could not re-apply model %q to new session %s: %v", pinned, sid, err)
-		return
+	if effort != "" {
+		if _, err := ApplySessionEffort(ctx, m, effort); err != nil {
+			log.Printf("[ACP] Could not re-apply effort %q to new session %s: %v", effort, sid, err)
+		}
 	}
 	p.mu.Lock()
 	p.appliedID = sid

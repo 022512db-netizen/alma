@@ -145,3 +145,115 @@ func TestPinBeforeConnect(t *testing.T) {
 	f.start(false, pin)
 	f.lastSet(t, setCall{"s1", "model", "haiku"})
 }
+
+// effortModel is a Claude Code session whose "effort" option follows the
+// model: haiku has none, as on the real adapter.
+type effortModel struct {
+	fakeModel
+	model, effort string
+}
+
+func (f *effortModel) options() []ConfigOption {
+	opts := claudeOptions(f.model)
+	if f.model != "haiku" {
+		opts = append(opts, ConfigOption{ID: "effort", Name: "Effort", Category: "thought_level", Type: "select", CurrentValue: f.effort,
+			Options: []SelectValue{{Value: "default"}, {Value: "low"}, {Value: "medium"}, {Value: "high"}, {Value: "xhigh"}, {Value: "max"}}})
+	}
+	return opts
+}
+
+func (f *effortModel) SetSessionConfigOption(_ context.Context, sid, cfg, v string) ([]ConfigOption, error) {
+	f.sets = append(f.sets, setCall{sid, cfg, v})
+	if cfg == "model" {
+		f.model = v
+	} else {
+		f.effort = v
+	}
+	return f.options(), nil
+}
+
+func (f *effortModel) start(toolsAdded bool, pin *ModelPin) {
+	if f.sid == "" || toolsAdded {
+		f.counter++
+		f.sid = fmt.Sprintf("s%d", f.counter)
+		f.model, f.effort = "default", "default"
+		f.resp = &SessionResponse{SessionID: f.sid, ConfigOptions: f.options()}
+	}
+	if pin != nil {
+		pin.AfterStartSession(context.Background(), f)
+	}
+}
+
+func TestFindThoughtLevelConfigOption(t *testing.T) {
+	codex := &SessionResponse{ConfigOptions: []ConfigOption{{ID: "reasoning_effort", Category: "thought_level", Type: "select",
+		Options: []SelectValue{{Value: "none"}, {Value: "minimal"}, {Value: "low"}, {Value: "medium"}, {Value: "high"}, {Value: "xhigh"}}}}}
+	if o := FindThoughtLevelConfigOption(codex); o == nil || o.ID != "reasoning_effort" {
+		t.Fatal("codex by category")
+	}
+	if got := fmt.Sprint(AlmaEffortLevels(EffortValues(codex))); got != "[low medium high xhigh]" {
+		t.Fatal(got)
+	}
+	if FindThoughtLevelConfigOption(&SessionResponse{ConfigOptions: []ConfigOption{{ID: "effort"}}}) == nil {
+		t.Fatal("by id")
+	}
+	if FindThoughtLevelConfigOption(&SessionResponse{ConfigOptions: claudeOptions("default")}) != nil || EffortValues(nil) != nil {
+		t.Fatal("none advertised")
+	}
+}
+
+func TestResolveEffortValue(t *testing.T) {
+	claude := []string{"default", "low", "medium", "high", "xhigh", "max"}
+	codex := []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+	for _, c := range []struct {
+		effort string
+		values []string
+		want   string
+	}{
+		{"high", claude, "high"},
+		{"off", claude, "default"},
+		{"off", codex, "none"},
+		{"max", codex, "xhigh"},
+		{"ultra", claude, "max"},
+		{"low", []string{"medium", "high"}, "medium"},
+		{"off", []string{"low", "high"}, ""},
+		{"high", []string{"fast", "slow"}, ""},
+	} {
+		if got := ResolveEffortValue(c.effort, c.values); got != c.want {
+			t.Errorf("%s over %v = %q, want %q", c.effort, c.values, got, c.want)
+		}
+	}
+}
+
+func TestEffortPinFollowsTheModelAndNewSessions(t *testing.T) {
+	ctx := context.Background()
+	f := &effortModel{}
+	pin := &ModelPin{}
+	f.start(false, pin)
+	if _, err := pin.Sync(ctx, f, "opus[1m]"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := pin.SyncEffort(ctx, f, "high"); r != EffortApplied || err != nil {
+		t.Fatal(r, err)
+	}
+	f.lastSet(t, setCall{"s1", "effort", "high"})
+	// The reused session already runs it.
+	if r, _ := pin.SyncEffort(ctx, f, "high"); r != EffortUnchanged || len(f.sets) != 2 {
+		t.Fatal(r, f.sets)
+	}
+	// A new session gets the model, then the effort.
+	f.start(true, pin)
+	if len(f.sets) != 4 || f.sets[2] != (setCall{"s2", "model", "opus[1m]"}) || f.sets[3] != (setCall{"s2", "effort", "high"}) {
+		t.Fatalf("new session sets %v", f.sets)
+	}
+	// A model without an effort option: nothing sent.
+	_, _ = pin.Sync(ctx, f, "haiku")
+	if r, err := pin.SyncEffort(ctx, f, "high"); r != EffortUnsupported || err != nil {
+		t.Fatal(r, err)
+	}
+	// No level from Alma: the agent's own stays.
+	_, _ = pin.Sync(ctx, f, "sonnet")
+	n := len(f.sets)
+	if r, _ := pin.SyncEffort(ctx, f, ""); r != EffortUnsupported || len(f.sets) != n {
+		t.Fatal(r, f.sets)
+	}
+}

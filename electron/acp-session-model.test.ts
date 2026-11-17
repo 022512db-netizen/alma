@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyAcpSessionModel, findModelConfigOption, getAcpCurrentModel, syncAcpSessionModel, type AcpLanguageModelLike } from './acp-session-model';
+import {
+    acpAlmaEffortLevels,
+    acpEffortCapabilities,
+    applyAcpSessionEffort,
+    applyAcpSessionModel,
+    findModelConfigOption,
+    findThoughtLevelConfigOption,
+    getAcpCurrentModel,
+    getAcpEffortValues,
+    resolveAcpEffortValue,
+    sameAcpEffortLevels,
+    syncAcpSessionEffort,
+    syncAcpSessionModel,
+    type AcpConfigOption,
+    type AcpLanguageModelLike,
+} from './acp-session-model';
 
 /** session/new response of current Claude Code adapters: configOptions only, no `models`. */
 function claudeConfigOptions(currentValue = 'default') {
@@ -116,5 +131,140 @@ describe('acp-session-model', () => {
         await expect(syncAcpSessionModel(model, 'haiku')).rejects.toThrow();
         await model.startSession!();
         expect(setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 's1', configId: 'model', value: 'haiku' });
+    });
+
+    describe('thinking depth', () => {
+        const CLAUDE_EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+        const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+
+        /** Claude Code's options: the "effort" select belongs to the model (haiku has none). */
+        function claudeEffortOptions(model: string, effort: string) {
+            const options: AcpConfigOption[] = claudeConfigOptions(model);
+            if (model !== 'haiku') {
+                options.push({
+                    id: 'effort',
+                    name: 'Effort',
+                    category: 'thought_level',
+                    type: 'select',
+                    currentValue: effort,
+                    options: CLAUDE_EFFORTS.map(value => ({ value, name: value })),
+                });
+            }
+            return options;
+        }
+
+        function fakeClaudeEffortModel() {
+            let sessionCounter = 0;
+            const state = { model: 'default', effort: 'default' };
+            const setSessionConfigOption = vi.fn(async ({ configId, value }: { sessionId: string; configId: string; value: string }) => {
+                if (configId === 'model') state.model = value;
+                else state.effort = value;
+                return { configOptions: claudeEffortOptions(state.model, state.effort) };
+            });
+            const model: AcpLanguageModelLike = {
+                sessionId: null,
+                sessionResponse: null,
+                currentModelId: null,
+                connection: { setSessionConfigOption },
+                async startSession(...args: unknown[]) {
+                    if (!this.sessionId || args[0] === 'tools-added') {
+                        sessionCounter++;
+                        state.model = 'default';
+                        state.effort = 'default';
+                        this.sessionId = `s${sessionCounter}`;
+                        this.sessionResponse = { sessionId: this.sessionId, configOptions: claudeEffortOptions('default', 'default') };
+                    }
+                },
+            };
+            return { model, setSessionConfigOption, state };
+        }
+
+        it('finds the Claude Code and codex-acp selectors', () => {
+            const claude = { configOptions: claudeEffortOptions('opus[1m]', 'default') };
+            expect(findThoughtLevelConfigOption(claude)?.id).toBe('effort');
+            expect(getAcpEffortValues(claude)).toEqual(CLAUDE_EFFORTS);
+            const codex = {
+                configOptions: [
+                    {
+                        id: 'reasoning_effort',
+                        name: 'Reasoning Effort',
+                        category: 'thought_level',
+                        type: 'select',
+                        currentValue: 'medium',
+                        options: CODEX_EFFORTS.map(value => ({ value })),
+                    },
+                ],
+            };
+            expect(findThoughtLevelConfigOption(codex)?.id).toBe('reasoning_effort');
+            expect(acpAlmaEffortLevels(getAcpEffortValues(codex))).toEqual(['low', 'medium', 'high', 'xhigh']);
+            expect(findThoughtLevelConfigOption({ configOptions: claudeConfigOptions() })).toBeUndefined();
+            expect(getAcpEffortValues({ configOptions: claudeEffortOptions('haiku', 'default') })).toEqual([]);
+        });
+
+        it("maps Alma's levels onto the agent's values", () => {
+            expect(resolveAcpEffortValue('high', CLAUDE_EFFORTS)).toBe('high');
+            expect(resolveAcpEffortValue('off', CLAUDE_EFFORTS)).toBe('default');
+            expect(resolveAcpEffortValue('off', CODEX_EFFORTS)).toBe('none');
+            expect(resolveAcpEffortValue('max', CODEX_EFFORTS)).toBe('xhigh');
+            expect(resolveAcpEffortValue('ultra', CLAUDE_EFFORTS)).toBe('max');
+            expect(resolveAcpEffortValue('low', ['medium', 'high'])).toBe('medium');
+            expect(resolveAcpEffortValue('off', ['low', 'high'])).toBeUndefined();
+            expect(resolveAcpEffortValue('high', ['fast', 'slow'])).toBeUndefined();
+        });
+
+        it('stores the levels the picker offers', () => {
+            expect(acpEffortCapabilities(CLAUDE_EFFORTS)).toEqual({
+                reasoning: true,
+                reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+                acpEffortLevels: CLAUDE_EFFORTS,
+            });
+            expect(acpEffortCapabilities([])).toEqual({});
+            expect(sameAcpEffortLevels(undefined, [])).toBe(true);
+            expect(sameAcpEffortLevels(['low'], ['low', 'high'])).toBe(false);
+        });
+
+        it('applies the effort after the model and skips a reused session already on it', async () => {
+            const { model, setSessionConfigOption } = fakeClaudeEffortModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'opus[1m]');
+            expect(await syncAcpSessionEffort(model, 'high')).toBe('config_option');
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'effort', value: 'high' });
+            expect(setSessionConfigOption).toHaveBeenCalledTimes(2);
+
+            // The next turn on the same session: the model is re-sent, the effort is not.
+            await syncAcpSessionModel(model, 'opus[1m]');
+            expect(await syncAcpSessionEffort(model, 'high')).toBe('unchanged');
+            expect(setSessionConfigOption).toHaveBeenCalledTimes(3);
+
+            // Off: the agent's own default.
+            await syncAcpSessionEffort(model, 'off');
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'effort', value: 'default' });
+        });
+
+        it('re-applies the model, then the effort, to a session the provider opens later', async () => {
+            const { model, setSessionConfigOption, state } = fakeClaudeEffortModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'opus[1m]');
+            await syncAcpSessionEffort(model, 'xhigh');
+            setSessionConfigOption.mockClear();
+
+            await model.startSession!('tools-added');
+            expect(setSessionConfigOption.mock.calls.map(([p]) => `${p.sessionId}:${p.configId}=${p.value}`)).toEqual(['s2:model=opus[1m]', 's2:effort=xhigh']);
+            expect(state).toEqual({ model: 'opus[1m]', effort: 'xhigh' });
+        });
+
+        it('sends nothing to a model without an effort option, or when Alma gives no level', async () => {
+            const { model, setSessionConfigOption } = fakeClaudeEffortModel();
+            await model.startSession!();
+            await syncAcpSessionModel(model, 'haiku');
+            expect(await syncAcpSessionEffort(model, 'high')).toBe('unsupported');
+            await syncAcpSessionModel(model, 'sonnet');
+            expect(await syncAcpSessionEffort(model, undefined)).toBe('unsupported');
+            expect(setSessionConfigOption.mock.calls.every(([p]) => p.configId === 'model')).toBe(true);
+            // Without a live session it throws, like the model apply.
+            const { model: idle } = fakeClaudeEffortModel();
+            idle.sessionResponse = { configOptions: claudeEffortOptions('opus[1m]', 'default') };
+            await expect(applyAcpSessionEffort(idle, 'high')).rejects.toThrow();
+        });
     });
 });

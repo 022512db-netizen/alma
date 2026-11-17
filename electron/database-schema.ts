@@ -680,6 +680,8 @@ export interface StoredModelCapabilities {
     reasoning?: boolean;
     /** Thinking levels the model offers (gateway hints); absent = the standard scale */
     reasoningLevels?: string[];
+    /** ACP: the values of the agent's thinking-depth config option, as it advertised them */
+    acpEffortLevels?: string[];
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;
