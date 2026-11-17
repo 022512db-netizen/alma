@@ -147,6 +147,10 @@ func (a *App) sbHasDraft(id string) bool {
 // sbDraftPen is the row's draft mark; the open thread shows its draft in
 // the composer already.
 func (a *App) sbDraftPen(c *ui.Context, p *theme.Palette, id string, size float32) {
+	if a.spRecordingIn(id) { // speech.go: dictation records into this thread, wherever you are
+		spRowMic(c, p, size)
+		return
+	}
 	if a.current == id || !a.sbHasDraft(id) {
 		return
 	}

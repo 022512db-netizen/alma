@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -71,13 +72,46 @@ func (a *App) spBusy(key string) bool {
 	return (key != "" && a.generating[key]) || a.cmp.submitting
 }
 
-// spShortcut is the app:toggleWhisper listener.
+// spShortcut is the app:toggleWhisper listener. A recording that runs,
+// in this thread or one left behind, stops whatever this thread is doing.
 func (a *App) spShortcut() {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) || a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
+	if !truthy(a.settingAt("whisper.enabled")) || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
 		return
 	}
 	a.spToggle(a.current)
+}
+
+// spAway reports whether a recording (or its start or transcription)
+// runs for a composer other than key's.
+func (a *App) spAway(key string) bool {
+	st := &a.sp
+	return (st.phase != spIdle || st.pending) && st.key != key
+}
+
+// spRecordingIn reports whether the dictation running belongs to thread
+// id: the sidebar marks its row while it records or transcribes.
+func (a *App) spRecordingIn(id string) bool {
+	st := &a.sp
+	return id != "" && st.key == id && (st.phase == spRecording || st.phase == spProcessing)
+}
+
+// spRowMic is the sidebar row's mark for spRecordingIn: the mic in the
+// destructive red the composer's recording mic has.
+func spRowMic(c *ui.Context, p *theme.Palette, size float32) {
+	ui.Box(c.Key("dictating")).Shrink(0).Tooltip(i18n.T("sidebar.dictating", "Dictating into this thread")).Children(func() {
+		ui.Icon(c, cmpMic).Size(size, size).TextColor(p.Destructive)
+	})
+}
+
+// spOwnerTitle names the thread a recording runs for.
+func (a *App) spOwnerTitle() string {
+	if k := a.sp.key; k != "" {
+		if t := a.threadByID(k); t != nil && strings.TrimSpace(t.Title) != "" {
+			return t.Title
+		}
+	}
+	return i18n.T("chat.newChat", "New Chat")
 }
 
 // spTextKey takes keybindings.toggleWhisper in the composer's text area:
@@ -264,6 +298,11 @@ func (a *App) spInsert(key, text string) {
 	}
 	a.draft[key] = cur
 	a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(cur), key
+	if key != a.current {
+		// Its composer is off screen and saves nothing this frame: the
+		// text is that thread's draft now (T3Code #35761).
+		a.n1NewChatDraftSave(key, cur)
+	}
 }
 
 // spCancel is the unmount cleanup: whatever runs is dropped.
@@ -302,9 +341,14 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 		a.spCancel()
 		return
 	}
-	rec := st.phase == spRecording
-	loading := st.phase == spInitializing || st.phase == spProcessing
-	disabled := busy || loading
+	// T3Code #35761: a recording belongs to the composer it started in and
+	// keeps going when another thread opens; its text lands there. Here,
+	// in another composer, the mic only offers to stop it.
+	away := a.spAway(key)
+	rec := st.phase == spRecording && !away
+	loading := (st.phase == spInitializing || st.phase == spProcessing) && !away
+	elsewhere := away && st.phase == spRecording
+	disabled := busy && !elsewhere || loading || away && !elsewhere
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		// SoundWave: five bars, redrawn every frame from the level.
 		wave := ui.Row(c).AlignItems(ui.Center).Gap(2)
@@ -320,6 +364,8 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 		}
 		base := i18n.T("speech.startRecording", "Click to start voice input")
 		switch {
+		case elsewhere:
+			base = i18n.T("speech.recordingElsewhere", "Recording into {{title}}. Click to stop", "title", a.spOwnerTitle())
 		case rec:
 			base = i18n.T("speech.stopRecording", "Click to stop recording")
 		case st.phase == spProcessing:
@@ -342,7 +388,7 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 		hovered := b.Hovered() && !disabled
 		fg := p.MutedForeground
 		switch {
-		case rec:
+		case rec, elsewhere:
 			fg = p.Destructive
 		case st.err != "" && !hovered:
 			fg = p.Destructive
@@ -356,7 +402,7 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 			case loading:
 				ic := ui.Icon(c, cmpLoader2).Size(13, 13).TextColor(fg)
 				ic.Rotate(ic.Loop(spSpin{}, time.Second, ui.Linear) * 360)
-			case rec:
+			case rec, elsewhere:
 				ui.Icon(c, spMicOff).Size(13, 13).TextColor(fg)
 			default:
 				ui.Icon(c, cmpMic).Size(13, 13).TextColor(fg)

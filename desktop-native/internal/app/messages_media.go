@@ -388,8 +388,11 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		card := ui.Row(key).Margin(6.5, 0, 0, 0).Padding(9.75).Gap(9.75).AlignItems(ui.Center).Radius(radiusXl).
 			Border(1, p.Border).MaxWidth(312)
 		bg := p.Muted.Alpha(.3)
-		if w4IsGalleryAttachment(pt.URL) && a.w4AttachmentCard(pt.URL, card) { // w4_open.go
-			bg = p.Muted.Alpha(.6)
+		if w4IsGalleryAttachment(pt.URL) {
+			if a.w4AttachmentCard(pt.URL, card) { // w4_open.go
+				bg = p.Muted.Alpha(.6)
+			}
+			a.ux59DragAttachment(card, pt.URL) // ux59_dragout.go: into Finder / Explorer as the file
 		}
 		card.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
 			ui.Box(c).Padding(6.5).Radius(3.25).Background(p.Background.Alpha(.5)).Children(func() {

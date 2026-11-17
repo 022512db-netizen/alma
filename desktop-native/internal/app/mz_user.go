@@ -156,6 +156,7 @@ func (a *App) mzUserPathChip(c *ui.Context, p *theme.Palette, path string) {
 	if card.Clicked() {
 		a.w4OpenDocChip(path) // w4_open.go
 	}
+	a.ux59DragFile(card, path) // ux59_dragout.go: into Finder / Explorer as the file
 	bg := p.Muted.Alpha(.3)
 	if card.Hovered() {
 		bg = p.Muted.Alpha(.6)

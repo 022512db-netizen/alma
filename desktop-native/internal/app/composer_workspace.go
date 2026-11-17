@@ -284,6 +284,22 @@ func cmpWsName(ws *api.CmpWorkspace) string {
 	return n
 }
 
+// cmpWsChip is what the chip names (T3Code #28459): a worktree by its
+// folder, the one the thread works in ("alma-feat-x"), not the project
+// it came from, with a branch glyph; the tooltip still has the project
+// and the full path. Anything else by cmpWsName.
+func cmpWsChip(ws *api.CmpWorkspace, icon *ui.SVG) (string, *ui.SVG, float32) {
+	if ws.IsWorktree {
+		if b := msgBasename(ws.Path); b != "" {
+			if ws.RemoteHostID == nil { // a remote one keeps its server glyph
+				icon = luGitBranch
+			}
+			return b, icon, 160
+		}
+	}
+	return cmpWsName(ws), icon, 78
+}
+
 // cmpWorkspace is the trigger and its card.
 func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
 	w := a.cmpWs()
@@ -325,10 +341,14 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
+	name, chipIcon, maxW := "", icon, float32(78)
+	if hasWs {
+		name, chipIcon, maxW = cmpWsChip(cur, icon)
+	}
 	b.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Icon(c, chipIcon).Size(13, 13).TextColor(fg)
 		if hasWs && !isDefault {
-			ui.Text(c, cmpWsName(cur)).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(78).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
@@ -369,10 +389,11 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	b := cmpAction(c, p, i18n.T("workspace.locked", "Project locked"), true)
 	a.mrTooltip(c, p, b, "ws-locked", mrTop, 300, true, func() { mrWsLockedTip(c, p, cur, sel.artifacts, hostDown, w.hostErr[hostID]) }) // mr_tips.go
 	fg := p.Foreground.Alpha(0.85)
+	name, chipIcon, maxW := cmpWsChip(cur, icon)
 	b.Opacity(0.6).Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Icon(c, chipIcon).Size(13, 13).TextColor(fg)
 		if !isDefault {
-			ui.Text(c, cmpWsName(cur)).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(78).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)

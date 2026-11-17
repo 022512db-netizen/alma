@@ -86,11 +86,12 @@ type App struct {
 
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
-	n1    n1State  // origin/main renderer catch-up (n1_*.go)
-	ux2   ux2State // persistent drafts (ux2_*.go)
-	ux7   ux7State // undoable deletes (ux7_undo.go)
-	ux3   ux3State // ⌘1–9 thread jumps (ux3_jump.go)
-	ux4   ux4State // the Reconnecting… pill (ux4_conn.go)
+	n1    n1State   // origin/main renderer catch-up (n1_*.go)
+	ux2   ux2State  // persistent drafts (ux2_*.go)
+	ux7   ux7State  // undoable deletes (ux7_undo.go)
+	ux3   ux3State  // ⌘1–9 thread jumps (ux3_jump.go)
+	ux4   ux4State  // the Reconnecting… pill (ux4_conn.go)
+	ux59  ux59State // attachment paths for drag-out (ux59_dragout.go)
 	ux30G ux30Guard
 	ux33  map[string]*ux33Limit // ux33_usage_limit.go  // approvals held while typing (ux30_redirect.go)
 	stash stashState            // the prompt stash (composer_stash.go)
