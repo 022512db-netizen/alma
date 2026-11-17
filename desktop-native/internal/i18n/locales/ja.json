@@ -278,7 +278,9 @@
             "noText": "添付ファイル",
             "jump": "元のメッセージへ移動",
             "unavailable": "元のメッセージはこの会話にもうありません",
-            "copyFailed": "コピーできませんでした"
+            "copyFailed": "コピーできませんでした",
+            "quote": "引用",
+            "cancelQuote": "引用を外す"
         },
         "workedFor": "作業時間 {{duration}}",
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",

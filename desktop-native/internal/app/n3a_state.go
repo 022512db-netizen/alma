@@ -26,6 +26,9 @@ type n3aReplyTo struct {
 	ThreadID  string `json:"threadId"`
 	Role      string `json:"role"`
 	Excerpt   string `json:"excerpt"`
+	// cite is the passage a Quote picked (ct_cite.go): sent beside the
+	// reply as metadata.cite, not inside it.
+	cite *msgCite
 }
 
 // n3aState is everything n3a keeps; App.n3a.
@@ -142,7 +145,11 @@ func n3aMsgReplyTo(m *api.Message) *n3aReplyTo {
 	if str("role") == "user" {
 		role = "user"
 	}
-	return &n3aReplyTo{MessageID: id, ThreadID: th, Role: role, Excerpt: n3aReplyExcerpt(str("excerpt"))}
+	rt := &n3aReplyTo{MessageID: id, ThreadID: th, Role: role, Excerpt: n3aReplyExcerpt(str("excerpt"))}
+	if ct := msgCiteOf(m); ct != nil && ct.MessageID == id {
+		rt.cite = ct
+	}
+	return rt
 }
 
 // n3aPlainText is ChatMessageCard's plainText: the text parts and the
@@ -229,6 +236,11 @@ func (a *App) n3aReplyAttach(key string, meta map[string]any, opt *api.Message) 
 		opt.Metadata.Extra = map[string]json.RawMessage{}
 	}
 	opt.Metadata.Extra["replyTo"] = b
+	if rt.cite != nil {
+		meta["cite"] = rt.cite
+		cb, _ := json.Marshal(rt.cite)
+		opt.Metadata.Extra["cite"] = cb
+	}
 }
 
 // n3aReplyEdit is the edit's replyToSnapshot: the pending reply, else the
@@ -245,9 +257,13 @@ func (a *App) n3aReplyEdit(threadID string, orig, edited *api.Message) *n3aReply
 		extra[k] = v
 	}
 	delete(extra, "replyTo")
+	delete(extra, "cite")
 	if rt != nil {
 		b, _ := json.Marshal(rt)
 		extra["replyTo"] = b
+		if rt.cite != nil {
+			extra["cite"], _ = json.Marshal(rt.cite)
+		}
 	}
 	edited.Metadata.Extra = extra
 	return rt
@@ -261,6 +277,9 @@ func n3aReplyPut(payload map[string]any, rt *n3aReplyTo) {
 	}
 	if meta, ok := payload["userMessageMetadata"].(map[string]any); ok {
 		meta["replyTo"] = rt
+		if rt.cite != nil {
+			meta["cite"] = rt.cite
+		}
 	}
 }
 

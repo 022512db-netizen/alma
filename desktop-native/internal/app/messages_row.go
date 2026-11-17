@@ -341,6 +341,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					pt := &m.Message.Parts[g.start]
 					ui.Column(c).Padding(6.5, 0).Children(func() {
 						defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
+						defer a.ctMarkMD(c, p, &s.prose, m.ID)()                    // ct_cite.go: a cite's jump marks its passage
 						if streaming && last && pt.State != "done" {
 							markdown.Stream(c, a.srcCiteText(c, m, g.start, pt.Text), &s.prose)
 						} else {

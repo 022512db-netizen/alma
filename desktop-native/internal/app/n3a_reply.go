@@ -42,6 +42,7 @@ type n3aFlash struct {
 	lastY      float32
 	haveY      bool
 	start      time.Time
+	cite       *msgCite // a cite's jump (ct_cite.go): a short pulse, the passage marked
 }
 
 type n3aMenuKey struct{}
@@ -223,6 +224,18 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		}
 	}
 	t := now.Sub(f.start)
+	if f.cite != nil {
+		k, done := ctMarkLevel(t)
+		if done {
+			s.flash = nil
+			return
+		}
+		if k > 0 {
+			row.Background(p.Primary.Alpha(.08 * k)).Radius(9.75)
+		}
+		c.AnimationFrame()
+		return
+	}
 	const total = 1600 * time.Millisecond
 	if t >= 1700*time.Millisecond {
 		s.flash = nil
@@ -245,7 +258,7 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 // px-2`, end-aligned for the user's, start for the assistant's.
 func (a *App) n3aReplyQuote(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, m *api.Message) {
 	rt := n3aMsgReplyTo(m)
-	if rt == nil {
+	if rt == nil || ctUserCite(m) != nil { // a cite shows in the bubble (ct_cite.go)
 		return
 	}
 	listed := indexOf(msgs, rt.MessageID) >= 0
@@ -311,6 +324,10 @@ func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
 	s := a.n3aS()
 	rt := s.pending[key]
 	if rt == nil {
+		return
+	}
+	if rt.cite != nil {
+		a.ctComposerBar(c, p, key, rt) // ct_cite.go
 		return
 	}
 	name := i18n.T("chat.reply.assistant", "Assistant")

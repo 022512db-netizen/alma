@@ -57,7 +57,8 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 		return txt
 	}
 	// ux24_filecards.go: attachments alone stand without a bubble.
-	bare := !hasVoice && q == nil && ux24AttachOnly(m)
+	cite := ctUserCite(m) // ct_cite.go
+	bare := !hasVoice && q == nil && cite == nil && ux24AttachOnly(m)
 	var bubble ui.Element
 	if bare {
 		bubble = a.mpUserBubble(c, m, ui.Column(c).AlignItems(ui.End).TextColor(p.Foreground).MaxWidthPercent(80))
@@ -67,6 +68,12 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 		w3Bubble(bubble, p) // w3_retro.go
 	}
 	bubble.Children(func() {
+		if cite != nil {
+			card := a.ctCard(c, p, ts, "ct-cite", cite, w3UserFg(p))
+			if strings.TrimSpace(txt) != "" || hasVoice {
+				card.Margin(0, 0, 6.5, 0)
+			}
+		}
 		if hasVoice {
 			// The voice note: its capsule, the transcript under it in
 			// smaller, secondary text.

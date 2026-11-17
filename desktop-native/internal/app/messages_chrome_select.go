@@ -286,6 +286,16 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 			return b.Clicked()
 		}
 		pill.Children(func() {
+			if button("cite", tkQuoteIcon, i18n.T("chat.reply.quote", "Quote")) { // ct_cite.go
+				rt := ctBuild(ts, st.msgID, st.text, st.parts)
+				threadID := st.threadID
+				done()
+				if rt != nil {
+					s := a.n3aS()
+					s.pending[threadID] = rt
+					s.focus[threadID] = true
+				}
+			}
 			if button("ref", luAtSign, i18n.T("references.actions.referenceSelection", "Mention selection")) {
 				text, threadID, msgID := st.text, st.threadID, st.msgID
 				done()
