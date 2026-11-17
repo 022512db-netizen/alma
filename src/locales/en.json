@@ -879,7 +879,7 @@
             "system": "System"
         },
         "generalShort": {
-            "toolModel": "For titles, memory and other background tasks",
+            "toolModel": "For titles, memory, activity summaries and other background tasks",
             "visionModel": "Describes images for models that can't see them",
             "autoApprove": "Tools run without asking",
             "windowsShell": "The shell the Bash tool runs commands in",
@@ -1180,7 +1180,7 @@
         },
         "toolModel": {
             "title": "Tool Model",
-            "description": "A fast model that maintains quality, used for thread title generation, memory operations, and other automated tasks.",
+            "description": "A fast model that maintains quality, used for thread titles, memory, activity summaries and other automated tasks.",
             "selectModel": "Select Tool Model",
             "titleInstructions": "Title instructions",
             "titleInstructionsPlaceholder": "e.g. Always in English, under five words, no emoji",
@@ -2447,7 +2447,7 @@
             "title": "Activity Recorder",
             "recording": "recording",
             "screenLocked": "screen locked",
-            "desc": "Silently captures screenshots, OCRs them, and tracks input events so Chat can answer “what was I just doing?”. Nothing leaves your machine.",
+            "desc": "Takes screenshots and reads them with on-device OCR, so Chat can answer “what was I just doing?”. Screenshots stay on this computer; each session’s text, window titles and URLs go to the Tool Model to be summarized into memory.",
             "statSessions": "Sessions",
             "statSnapshots": "Snapshots",
             "statCurrentSession": "Current session",
