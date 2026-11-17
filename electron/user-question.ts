@@ -102,6 +102,41 @@ function notifyTransports(event: UserQuestionEvent): void {
 }
 let handlerRegistered = false;
 
+// Go mode (go-bridge user-questions): the Go server holds the pending cards and
+// serves /api/handoff/user-questions and its WebSocket; a Node turn asks there.
+let goServer: { base: string; secret: string } | null = null;
+
+export function useGoServer(base: string, secret: string): void {
+    goServer = base && secret ? { base, secret } : null;
+}
+
+async function goQuestionPost(body: unknown, signal?: AbortSignal): Promise<unknown> {
+    const server = goServer!;
+    const res = await fetch(server.base + '/__alma_go/user-questions-node', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+        body: JSON.stringify(body),
+        signal,
+    });
+    if (!res.ok) throw new Error(`Go bridge user-questions: HTTP ${res.status}`);
+    // The answer follows the spaces written while the card waits.
+    const out = JSON.parse(await res.text()) as { value?: unknown; error?: unknown };
+    if (out.error !== undefined) throw new Error(String(out.error));
+    return out.value;
+}
+
+async function requestFromGo(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
+    const { signal, ...rest } = input;
+    if (signal?.aborted) return { requestId: createRequestId(), action: 'cancel', answers: [], reason: 'cancelled' };
+    try {
+        return (await goQuestionPost({ op: 'request', input: rest }, signal)) as UserQuestionResult;
+    } catch (error) {
+        if (signal?.aborted) return { requestId: createRequestId(), action: 'cancel', answers: [], reason: 'cancelled' };
+        console.warn('[UserQuestion] Go dispatcher failed:', error);
+        return declined('no-window');
+    }
+}
+
 function createRequestId(): string {
     return `user-question-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -231,6 +266,7 @@ function declined(reason: UserQuestionReason): UserQuestionResult {
  * dismisses, times out, or no window is available to render the card.
  */
 export async function requestUserQuestion(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
+    if (goServer) return requestFromGo(input);
     ensureHandler();
 
     if (input.metadata?.isSubagent === true) {
@@ -278,6 +314,10 @@ export async function requestUserQuestion(input: UserQuestionRequestInput): Prom
 
 /** Cancel any pending question for a thread (e.g. when its ACP session is torn down). */
 export function cancelPendingQuestionsForThread(threadId: string): void {
+    if (goServer) {
+        goQuestionPost({ op: 'cancel-thread', threadId }).catch(error => console.warn('[UserQuestion] Go cancel-thread failed:', error));
+        return;
+    }
     for (const [requestId, entry] of pending) {
         if (entry.request.threadId === threadId) {
             finalize(requestId, 'cancel', [], 'cancelled');

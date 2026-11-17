@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 type call struct{ op, id, resp string }
@@ -36,7 +37,7 @@ func reg(t *testing.T, fail bool) (*router.Registry, *[]call) {
 			return &nodebridge.Answer{Status: 200, Body: `{"ok":true}`}, nil
 		}
 		return &nodebridge.Answer{Status: 409, Body: `{"ok":false}`}, nil
-	})
+	}, nil)
 	return r, &calls
 }
 
@@ -118,5 +119,42 @@ func TestNodeDownDefers(t *testing.T) {
 	}
 	if _, err := routetest.Do(t, r, "POST", questionPath, `{"requestId":"x","response":{"action":"cancel"}}`); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatal(err)
+	}
+}
+
+// With the Go dispatcher the question routes are answered here, not by Node.
+func TestQuestionsGo(t *testing.T) {
+	r := router.New("")
+	called := false
+	q := &userquestion.Dispatcher{}
+	Register(r, func(_ context.Context, op, id string, resp *jsonx.Object) (*nodebridge.Answer, error) {
+		called = true
+		return &nodebridge.Answer{Status: 200, Body: `[]`}, nil
+	}, q)
+	q.Subscribe(func([]byte) {})
+	done := make(chan userquestion.Result, 1)
+	go func() {
+		v, _ := jsonx.Parse([]byte(`{"source":"claude","questions":[{"question":"Q"}]}`))
+		o, _ := jsonx.AsObject(v)
+		done <- q.Request(context.Background(), userquestion.InputFrom(o))
+	}()
+	var id string
+	for id == "" {
+		if p := q.Pending(); len(p) == 1 {
+			id = p[0].(*jsonx.Object).Val("requestId").(string)
+		}
+	}
+	if list := jsonx.MarshalString(routetest.Want(t, r, "GET", questionPath, "", 200)); !strings.Contains(list, id) {
+		t.Fatalf("pending %s", list)
+	}
+	if got := jsonx.MarshalString(routetest.Obj(t, r, "POST", questionPath, `{"requestId":"x","response":{"action":"decline"}}`, 409)); got != `{"ok":false}` {
+		t.Fatalf("unknown id: %s", got)
+	}
+	routetest.Want(t, r, "POST", questionPath, `{"requestId":"`+id+`","response":{"action":"accept","answers":[{"selected":["a"]}]}}`, 200)
+	if res := <-done; res.Action != "accept" {
+		t.Fatalf("%+v", res)
+	}
+	if called {
+		t.Fatal("a question op reached Node")
 	}
 }

@@ -10306,10 +10306,14 @@ handed back to /turn/tool.
   and a list Node stores (a POST Go defers) reaches Go's store through the
   same broadcast (threads.Service.OnBroadcast → Store.Observe). The
   /__alma_go/todos bridge is gone.
-- Not worth porting alone: AskUserQuestion asks through
-  user-question.ts's dispatcher (windows, mobile relay, channels), which
-  Go's ACP path also reaches by a Node hook; port the dispatcher, then
-  the tool. TaskOutput reads Node's task manager and running subagents;
-  it moves with Task.
-- Next: turn/prepare, finish and compact; then the user-question
-  dispatcher, then Task + TaskOutput.
+- The user-question dispatcher moved to Go (internal/userquestion, group
+  user-questions): the pending cards, their timeouts and the cron/channel
+  decline, GET/POST /api/handoff/user-questions, WS
+  /ws/handoff/user-questions and the relay tunnel's in-process path. A
+  Node turn's AskUserQuestion asks through ALMA_GO_QUESTIONS_URL (POST
+  /__alma_go/user-questions-node, held open with keepalive spaces; the
+  abort signal cancels the card); Go's ACP agents ask in process. The
+  phone push for a card goes back to Node (mobile-push op question).
+- Next: the AskUserQuestion tool itself in Go turns; TaskOutput reads
+  Node's task manager and running subagents and moves with Task; then
+  turn/prepare, finish and compact.

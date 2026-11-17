@@ -478,15 +478,23 @@ export function registerMobilePushGoBridge(
     app: Express,
     authorized: (req: Request) => boolean,
     status: () => MobilePushGoStatus,
-    phoneRemoved: () => void = () => {}
+    phoneRemoved: () => void = () => {},
+    question: (threadId: string, requestId: string, header: string, question: string) => void = () => {}
 ): void {
     app.post('/__alma_go/mobile-push', (req, res) => {
         if (!authorized(req)) return res.status(403).end();
         try {
             // B82: {op:'phone-removed'} after the Go server revoked a paired
             // phone (DELETE /api/mobile-relay/phones/:id).
-            if ((req.body as { op?: unknown } | undefined)?.op === 'phone-removed') {
+            const body = req.body as { op?: unknown; threadId?: unknown; requestId?: unknown; header?: unknown; question?: unknown } | undefined;
+            if (body?.op === 'phone-removed') {
                 phoneRemoved();
+                return res.json({ ok: true });
+            }
+            // A question card the Go dispatcher (user-question) just showed.
+            if (body?.op === 'question') {
+                const str = (v: unknown) => (typeof v === 'string' ? v : '');
+                question(str(body.threadId), str(body.requestId), str(body.header), str(body.question));
                 return res.json({ ok: true });
             }
             res.json(status());

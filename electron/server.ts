@@ -620,7 +620,7 @@ import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson }
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
-import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions } from './user-question';
+import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions } from './user-question';
 import { requestToolApproval, subscribeToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
@@ -3098,6 +3098,10 @@ if (GO_CLAUDE_SUB_URL) claudeSubscriptionService.useGoServer(body => goBridgePos
 if (GO_COPILOT_URL) copilotService.useGoServer(body => goBridgePost(GO_COPILOT_URL, '/__alma_go/copilot-node', body));
 // go-bridge(turns) B102: the Go server runs the chat turns' ACP agents when it
 // says so; a thread's cleanup and the slash-commands endpoint reach them there.
+// go-bridge(user-questions): the AskUserQuestion dispatcher runs in Go.
+const GO_QUESTIONS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_QUESTIONS_URL) || '';
+delete process.env.ALMA_GO_QUESTIONS_URL;
+if (GO_QUESTIONS_URL) useGoUserQuestions(GO_QUESTIONS_URL, GO_BRIDGE_SECRET);
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));
@@ -17175,6 +17179,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 mobilePush?.dropRevokedCache();
                 console.info('[MobilePush] Paired phone removed (Go)');
                 this.closePhoneSockets();
+            },
+            (threadId, requestId, header, question) => {
+                if (!threadId) return;
+                try {
+                    firePhoneQuestionNotification(threadId, requestId, header, question);
+                } catch (err) {
+                    console.warn('[QuestionNotification] phone push failed', err);
+                }
             }
         );
         // go-bridge(providers): plugin providers live in this process.

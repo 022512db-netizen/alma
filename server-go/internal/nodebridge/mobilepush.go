@@ -41,3 +41,22 @@ func (c *Client) MobilePhoneRemoved(ctx context.Context) error {
 	}
 	return nil
 }
+
+// MobileQuestion asks Node to push a question card the Go dispatcher
+// (userquestion) just showed to the paired phones (firePhoneQuestionNotification).
+func (c *Client) MobileQuestion(ctx context.Context, threadID, requestID, header, question string) error {
+	body := jsonx.NewObject()
+	body.Set("op", "question")
+	body.Set("threadId", threadID)
+	body.Set("requestId", requestID)
+	body.Set("header", header)
+	body.Set("question", question)
+	v, err := c.call(ctx, "/__alma_go/mobile-push", body)
+	if err != nil {
+		return err
+	}
+	if o, _ := jsonx.AsObject(v); o == nil || o.Val("ok") != true {
+		return fmt.Errorf("nodebridge: mobile-push question: bad answer")
+	}
+	return nil
+}

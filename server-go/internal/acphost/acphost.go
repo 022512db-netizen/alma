@@ -21,7 +21,9 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 // Hooks is the part of Node an ACP turn still needs (nodebridge.Client).
@@ -49,6 +51,9 @@ type Deps struct {
 	// APIPort are always the host's.
 	Manager acpsession.ManagerDeps
 	Log     func(format string, a ...any)
+	// Questions is the Go dispatcher for AskUserQuestion cards; nil asks
+	// Node's (the "question" and "cancel-questions" hooks).
+	Questions *userquestion.Dispatcher
 }
 
 // Host is the server's ACP host; one per server.
@@ -88,6 +93,10 @@ func New(d Deps) *Host {
 	md.TurnContext = acpsession.TurnFromContext
 	md.APIPort = d.APIPort
 	md.OnPendingCleanup = func(threadID string) {
+		if d.Questions != nil {
+			d.Questions.CancelThread(threadID)
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 		defer cancel()
 		if err := d.Hooks.ACPHook(ctx, "cancel-questions", map[string]string{"threadId": threadID}, nil); err != nil {
@@ -321,6 +330,20 @@ func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest
 
 func (h *Host) requestQuestion(ctx context.Context, r acpsession.QuestionRequest) (acpsession.QuestionResult, error) {
 	var out acpsession.QuestionResult
+	if q := h.d.Questions; q != nil {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return out, err
+		}
+		v, err := jsonx.Parse(b)
+		if err != nil {
+			return out, err
+		}
+		o, _ := jsonx.AsObject(v)
+		res := q.Request(ctx, userquestion.InputFrom(o))
+		err = json.Unmarshal(jsonx.Marshal(res.JSON()), &out)
+		return out, err
+	}
 	err := h.d.Hooks.ACPHook(ctx, "question", r, &out)
 	return out, err
 }

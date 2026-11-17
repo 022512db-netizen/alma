@@ -121,6 +121,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/updatehost"
 	"github.com/yetone/alma/server-go/internal/usage"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 	"github.com/yetone/alma/server-go/internal/vitals"
 	"github.com/yetone/alma/server-go/internal/voicesend"
 	"github.com/yetone/alma/server-go/internal/weixin"
@@ -159,26 +160,27 @@ type Server struct {
 	Caps       *modelcaps.Catalog
 	MCP        *mcpclient.Manager // nil while Node owns the MCP connections
 	Poppy      *poppy.Service
-	Cron       *cron.Service         // nil while Node runs its own CronService
-	Heartbeat  *heartbeat.Service    // nil while Node runs its own heartbeat timer
-	Email      *email.Manager        // nil while Node runs the IMAP runners
-	Terminal   *terminal.Manager     // nil while Node owns the terminal sessions
-	ClaudeSub  *claudesub.Service    // nil while Node owns the Claude subscription tokens
-	Copilot    *copilot.Service      // nil while Node owns the Copilot accounts
-	ACP        *acphost.Host         // nil while Node owns the ACP agents (B102)
-	Relay      *mobilerelay.Runtime  // nil while Node owns the mobile relay connection
-	RelayOAuth *mobilerelay.OAuth    // the relay sign-in flow (B80); nil while Node owns it
-	TeamHost   *teamhost.Runtime     // nil while Node owns the team listener and relay
-	Telegram   *telegram.Runtime     // the Telegram wire, poll and settings routes (B19)
-	Discord    *discord.Runtime      // the Discord gateway shards and REST wire (B20)
-	Crystal    *crystal.Service      // 结晶 routes and turn-end extractor (B21)
-	Briefs     *threadbriefs.Service // the brief pipeline (B85)
-	Activity   *activity.Service     // the activity-recorder routes (B34, B87a)
-	Personal   *personal.Service     // the personal agent: state.json, its routes and turn hooks (B86)
-	Refs       *refs.Service         // references; the scratch tray's clock runs here (B21)
-	Bun        *bun.Sandbox          // the bun executions started through /api/bun/execute (B33)
-	Chrome     *chromerelay.Hub      // the Chrome extension's socket and token (B37); nil while Node owns them
-	Iab        *iabhost.Hub          // the native app's in-app browser host (B66); nil while Node owns it
+	Cron       *cron.Service            // nil while Node runs its own CronService
+	Heartbeat  *heartbeat.Service       // nil while Node runs its own heartbeat timer
+	Email      *email.Manager           // nil while Node runs the IMAP runners
+	Terminal   *terminal.Manager        // nil while Node owns the terminal sessions
+	ClaudeSub  *claudesub.Service       // nil while Node owns the Claude subscription tokens
+	Copilot    *copilot.Service         // nil while Node owns the Copilot accounts
+	ACP        *acphost.Host            // nil while Node owns the ACP agents (B102)
+	Relay      *mobilerelay.Runtime     // nil while Node owns the mobile relay connection
+	RelayOAuth *mobilerelay.OAuth       // the relay sign-in flow (B80); nil while Node owns it
+	TeamHost   *teamhost.Runtime        // nil while Node owns the team listener and relay
+	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
+	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
+	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
+	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
+	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
+	Personal   *personal.Service        // the personal agent: state.json, its routes and turn hooks (B86)
+	Refs       *refs.Service            // references; the scratch tray's clock runs here (B21)
+	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
+	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
+	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
+	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
 	goTurns    bool // Go streams chat turns (turnsChildEnv)
 
@@ -213,11 +215,12 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
-	cfg.Child.Env = archiveChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)                                       // B54
-	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION")        // B55
-	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")                 // B76
-	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")                // B94
-	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")                      // Node's page cache shrinks
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
+	cfg.Child.Env = archiveChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)                                // B54
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION") // B55
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")          // B76
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")         // B94
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	userReady := cfg.Child.OnReady
@@ -256,6 +259,18 @@ func New(cfg Config) *Server {
 	// lists Node broadcasts.
 	todoStore := &todos.Store{}
 	s.Threads.OnBroadcast = todoStore.Observe
+	// The AskUserQuestion dispatcher: every turn's question cards, the
+	// handoff routes and their WebSocket.
+	if r.Enabled(userquestion.Group) {
+		q := &userquestion.Dispatcher{NonInteractive: userquestion.NonInteractiveFromDB(s.DB)}
+		// The phone push for a card (firePhoneQuestionNotification); like
+		// Node's, this subscriber is always there.
+		q.Subscribe(func(ev []byte) {
+			go s.pushQuestion(ev)
+		})
+		s.Questions = q
+		r.HandleWS(mobilerelay.HandoffQuestionWSPath, userquestion.Group, http.HandlerFunc(s.serveQuestionsWS))
+	}
 	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch
 	// a Go turn runs itself (headerFor).
 	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
@@ -306,7 +321,7 @@ func New(cfg Config) *Server {
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: s.Bridge, Threads: s.Threads, DB: s.DB,
-				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr})
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -469,7 +484,7 @@ func New(cfg Config) *Server {
 	remotehosts.Register(r, &remotehosts.Service{DB: s.DB, Status: s.Bridge.RemoteHostStatuses, Dispose: s.Bridge.RemoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.Bridge.RemoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r)
-	handoff.Register(r, s.Bridge.Handoff) // B78
+	handoff.Register(r, s.Bridge.Handoff, s.Questions) // B78
 	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB}).Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
@@ -495,6 +510,7 @@ func New(cfg Config) *Server {
 			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
 			RT:        s.Bridge.MobileRelayRT,
 			DialNode:  s.dialNodeWS,
+			Questions: s.Questions,
 		})
 	}
 	// B19: Node's TelegramBot keeps its brain; its Bot API requests and its
@@ -857,6 +873,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {
 		s.openDB() // the network settings
 		s.ClaudeSub.ServeNode(w, r)
+		return
+	}
+	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {
+		s.Questions.ServeNode(w, r)
 		return
 	}
 	if s.ACP != nil && r.Method == http.MethodPost && r.URL.Path == acphost.NodeBridgePath && s.fromNode(r) {

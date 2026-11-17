@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 // NodeBridgePath is where Node drives the runtime (X-Alma-Go-Secret).
@@ -38,7 +39,10 @@ type RuntimeConfig struct {
 	// RT reaches Node; DialNode opens a WebSocket on Node with the secret.
 	RT       RTFunc
 	DialNode func(ctx context.Context, path string) (*websocket.Conn, *http.Response, error)
-	timing   *timing
+	// Questions is the Go dispatcher: the question handoff paths are
+	// answered here, not by Node.
+	Questions *userquestion.Dispatcher
+	timing    *timing
 }
 
 // Runtime is the set of relay clients.
@@ -61,7 +65,7 @@ type Runtime struct {
 // NewRuntime makes an idle runtime.
 func NewRuntime(cfg RuntimeConfig) *Runtime {
 	rt := &Runtime{cfg: cfg}
-	rt.host = &bridgeHost{rt: cfg.RT, dial: cfg.DialNode}
+	rt.host = &bridgeHost{rt: cfg.RT, dial: cfg.DialNode, questions: cfg.Questions, local: cfg.LocalAddr}
 	return rt
 }
 
@@ -282,8 +286,10 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 
 // bridgeHost answers the tunnels' in-process paths from Node.
 type bridgeHost struct {
-	rt   RTFunc
-	dial func(ctx context.Context, path string) (*websocket.Conn, *http.Response, error)
+	rt        RTFunc
+	dial      func(ctx context.Context, path string) (*websocket.Conn, *http.Response, error)
+	questions *userquestion.Dispatcher
+	local     string
 }
 
 func (h *bridgeHost) LAN(ctx context.Context) (string, error) {
@@ -301,6 +307,10 @@ func (h *bridgeHost) LAN(ctx context.Context) (string, error) {
 }
 
 func (h *bridgeHost) Handoff(ctx context.Context, path, method string, body []byte) (int, string, error) {
+	if h.questions != nil && path == HandoffQuestionPath {
+		status, text := h.questions.HandleRaw(method, body)
+		return status, text, nil
+	}
 	if h.rt == nil {
 		return 0, "", errNoNode
 	}
@@ -322,6 +332,10 @@ func (h *bridgeHost) Handoff(ctx context.Context, path, method string, body []by
 }
 
 func (h *bridgeHost) HandoffWS(ctx context.Context, path string) (*websocket.Conn, *http.Response, error) {
+	if h.questions != nil && path == HandoffQuestionWSPath {
+		// This server serves the subscription itself.
+		return websocket.Dial(ctx, "ws://"+h.local+path, nil)
+	}
 	if h.dial == nil {
 		return nil, nil, errNoNode
 	}

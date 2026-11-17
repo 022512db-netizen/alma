@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 // Group is the route group's kill-switch name.
@@ -38,19 +39,23 @@ const (
 // The answer is the status and the exact body Node's Response.json sends.
 type Bridge func(ctx context.Context, op, requestID string, response *jsonx.Object) (*nodebridge.Answer, error)
 
-// Register adds the routes; a nil bridge leaves them to Node.
-func Register(r *router.Registry, b Bridge) {
+// Register adds the routes; a nil bridge leaves them to Node. With q the
+// questions are the Go dispatcher's (userquestion), not Node's.
+func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher) {
 	if b == nil {
 		return
 	}
-	s := &service{b}
+	s := &service{b, q}
 	r.Handle(http.MethodGet, questionPath, Group, false, s.list("questions"))
 	r.Handle(http.MethodPost, questionPath, Group, true, s.question)
 	r.Handle(http.MethodGet, approvalPath, Group, false, s.list("approvals"))
 	r.Handle(http.MethodPost, approvalPath, Group, true, s.approval)
 }
 
-type service struct{ bridge Bridge }
+type service struct {
+	bridge    Bridge
+	questions *userquestion.Dispatcher
+}
 
 func errJSON(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	o := jsonx.NewObject()
@@ -59,6 +64,18 @@ func errJSON(w http.ResponseWriter, r *http.Request, status int, msg string) {
 }
 
 func (s *service) send(w http.ResponseWriter, r *http.Request, op, id string, resp *jsonx.Object) error {
+	if q := s.questions; q != nil && (op == "questions" || op == "answer-question") {
+		status, text := 200, ""
+		if op == "questions" {
+			text = q.PendingText()
+		} else if q.Respond(id, resp) {
+			text = userquestion.OKText(true)
+		} else {
+			status, text = 409, userquestion.OKText(false)
+		}
+		httpx.Send(w, r, status, "application/json; charset=utf-8", []byte(text))
+		return nil
+	}
 	a, err := s.bridge(r.Context(), op, id, resp)
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -142,7 +159,7 @@ func (s *service) question(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return nil
 	}
 	// Do not normalize malformed network answers into a successful empty answer.
-	if has && (!isList || !validAnswers(list)) {
+	if has && (!isList || !userquestion.ValidAnswers(list)) {
 		errJSON(w, r, 400, "Invalid answers")
 		return nil
 	}
@@ -152,30 +169,6 @@ func (s *service) question(w http.ResponseWriter, r *http.Request, raw []byte, o
 		out.Set("answers", answers)
 	}
 	return s.send(w, r, "answer-question", id, out)
-}
-
-func validAnswers(list []any) bool {
-	for _, a := range list {
-		o, ok := jsonx.AsObject(a)
-		if !ok {
-			return false
-		}
-		sel, ok := o.Val("selected").([]any)
-		if !ok {
-			return false
-		}
-		for _, l := range sel {
-			if _, ok := l.(string); !ok {
-				return false
-			}
-		}
-		if c, has := o.Get("custom"); has {
-			if _, ok := c.(string); !ok {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 var approvalActions = map[string]bool{"allow_once": true, "allow_always": true, "deny": true, "deny_with_reason": true}
