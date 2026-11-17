@@ -365,6 +365,7 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
+import { steeringModelMessages } from './steeringModelMessages';
 import { registerGoCompletionsBridge } from './go-completions-bridge';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
@@ -16821,6 +16822,25 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return {};
     }
 
+    /**
+     * Steering messages folded into a running turn, as model messages — through
+     * the same attachment pipeline as the turn's first request, so a pasted
+     * image goes out inlined, never as a localhost URL (steeringModelMessages.ts).
+     */
+    private steeringModelMessages(threadId: string, steers: UIMessage[], prepared: PreparedTurnRequest): Promise<ModelMessage[]> {
+        const { selectedTools, turnVisionInput, effectiveProviderType } = prepared;
+        return steeringModelMessages(steers, turnVisionInput, {
+            prepare: messages => this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages)),
+            convert: messages =>
+                runWithVisionInput(turnVisionInput, () => convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined)),
+            processFileParts: messages =>
+                this.processFilePartsToText(messages, {
+                    pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
+                }),
+            recordAttachments: () => this.recordTurnAttachments(threadId),
+        });
+    }
+
     /** go-bridge(turns): streamTurn's steering fold, the Node half (POST /__alma_go/turn/steering take). */
     private async goTurnTakeSteering(
         turn: TurnContext,
@@ -16846,10 +16866,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const how = fold.mismatch || fold.fromGo === 0 ? '' : fold.checked ? ' (bodies compared)' : ' (bodies unchecked)';
             console.log(`[SteerMirror] take thread ${threadId}: ${fold.mismatch ? 0 : fold.fromGo} bodies from Go, ${fold.mismatch ? nodeSteers.length : fold.fromNode} from Node${how}`);
         }
-        const steerModelMessages = await convertToModelMessages(
-            await this.rehydrateToolImagesForModel(steers),
-            prepared.selectedTools ? { tools: prepared.selectedTools } : undefined
-        );
+        const steerModelMessages = await this.steeringModelMessages(threadId, steers, prepared);
         turn.messages.push(...steers);
         if (attempt.messageStorageId) {
             this.settleSteeredBubble(attempt.messageStorageId);
@@ -28193,10 +28210,7 @@ Never:
                     if (responseMessages?.messages) {
                         const steers = this.pendingSteeringMessages.get(threadId) ?? [];
                         this.pendingSteeringMessages.delete(threadId);
-                        const steerModelMessages = await convertToModelMessages(
-                            await this.rehydrateToolImagesForModel(steers),
-                            selectedTools ? { tools: selectedTools } : undefined
-                        );
+                        const steerModelMessages = await this.steeringModelMessages(threadId, steers, prepared);
                         // Also extend the base UIMessage snapshot: an outer retryable-error
                         // retry rebuilds the prompt from `messages` (captured before this
                         // turn started), so without this the folded steers would silently
