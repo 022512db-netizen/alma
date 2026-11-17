@@ -554,6 +554,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (!isActive) return@launch
                 connected = false
                 bound = false
+                phoneDrawsPointer = DevFlags.screenMouse
                 // An unlock in flight was answered on the socket that just
                 // dropped, if at all: the next socket's status says whether
                 // the computer is still locked, and the card starts over.
@@ -585,6 +586,7 @@ class ScreenLiveModel(private val app: AppModel) {
         socket = null
         connected = false
         bound = false
+        phoneDrawsPointer = DevFlags.screenMouse
         frame = null
         locked = false
         windowsRequest?.cancel()
@@ -690,6 +692,7 @@ class ScreenLiveModel(private val app: AppModel) {
             }
             "unlock_result" -> finishUnlock(json)
             "focus" -> noteFocus(json)
+            "pointer" -> phoneDrawsPointer = json["phone"]?.bool ?: false
             "cursor" -> {
                 if (json["id"]?.string != cursorShape?.id) ScreenCursorShape.from(json)?.let { cursorShape = it }
             }
@@ -1034,6 +1037,12 @@ class ScreenLiveModel(private val app: AppModel) {
     /** What the Mac's cursor looks like now (an I-beam over text, a hand
      *  over a link…), drawn as the pointer; null until the Mac says. */
     var cursorShape: ScreenCursorShape? by mutableStateOf(null)
+        private set
+
+    /** The Mac says its picture has no cursor of its own (`pointer`
+     *  {phone: true}): only then is the pointer drawn here, so there is
+     *  never a second one. A Mac that never says keeps its own. */
+    var phoneDrawsPointer by mutableStateOf(DevFlags.screenMouse)
         private set
     private var moveJob: Job? = null
     private var moveSentAt = 0L

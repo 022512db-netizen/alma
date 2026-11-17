@@ -965,7 +965,7 @@ struct ScreenStage: View {
                     // The touch view covers the box, not the magnified page:
                     // its origin is the box's, so finger and picture agree.
                     .frame(width: viewport.width, height: viewport.height)
-                    if live.mouseMode {
+                    if live.mouseMode, live.phoneDrawsPointer {
                         ScreenCursor(live: live, fit: fit, zoom: zoom)
                     }
                 }

@@ -792,7 +792,7 @@ fun ScreenStage(
                 Box(Modifier.placedLayer(fit.width * zoom.scale, fit.height * zoom.scale, zoom.offset)) {
                     ScreenLayers(live)
                 }
-                if (ScreenPointerMode.mouse) {
+                if (ScreenPointerMode.mouse && live.phoneDrawsPointer) {
                     // The phone as a trackpad: the pointer drawn where the
                     // Mac's is, in the box's own points.
                     val page = live.displaySize

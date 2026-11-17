@@ -9,10 +9,13 @@
  * Mac's cursor baked into the picture would be a second one, trailing it by
  * the video's delay. So the picture leaves it out — ScreenCaptureKit's
  * showsCursor, in the native bridge's display capture and in the helper's
- * screenshots. Only when the picture on the phone comes from a capture that
- * cannot leave it out (Chromium's bridge page, an older helper) is the Mac's
- * cursor hidden on the Mac itself, as before; that hide does not hold on
- * every macOS, and it takes the cursor from whoever sits at the Mac.
+ * screenshots. When the picture on the phone comes from a capture that
+ * cannot leave it out (Chromium's bridge page, an older helper), the phone
+ * draws nothing and the Mac's cursor in the picture is the pointer: hiding
+ * it on the Mac instead did not hold on every macOS, and left two.
+ *
+ * The phone draws its pointer only when told `pointer` {phone: true}: a
+ * Mac that never says (an older one) keeps its own cursor as the one.
  */
 
 export interface ScreenCursorState {
@@ -31,12 +34,12 @@ export interface ScreenCursorPlan {
     videoCursor: boolean;
     /** The helper screenshots' `shows_cursor`. */
     shotCursor: boolean;
-    /** Hide the Mac's cursor on the Mac (the last resort). */
-    hideMacCursor: boolean;
+    /** The phone draws the pointer: the picture has none of its own. */
+    phoneDraws: boolean;
 }
 
 export function screenCursorPlan(s: ScreenCursorState): ScreenCursorPlan {
-    if (!s.phonePointer) return { videoCursor: true, shotCursor: true, hideMacCursor: false };
+    if (!s.phonePointer) return { videoCursor: true, shotCursor: true, phoneDraws: false };
     const pictureLeavesItOut = s.videoNative ? s.videoHidesCursor : s.shotsHideCursor;
-    return { videoCursor: false, shotCursor: false, hideMacCursor: !pictureLeavesItOut };
+    return { videoCursor: false, shotCursor: false, phoneDraws: pictureLeavesItOut };
 }

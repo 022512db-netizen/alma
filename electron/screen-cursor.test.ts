@@ -8,7 +8,7 @@ describe('screenCursorPlan', () => {
         for (const videoNative of [false, true]) {
             for (const videoHidesCursor of [false, true]) {
                 const plan = screenCursorPlan({ ...base, videoNative, videoHidesCursor, shotsHideCursor: true });
-                expect(plan).toEqual({ videoCursor: true, shotCursor: true, hideMacCursor: false });
+                expect(plan).toEqual({ videoCursor: true, shotCursor: true, phoneDraws: false });
             }
         }
     });
@@ -17,18 +17,18 @@ describe('screenCursorPlan', () => {
         expect(screenCursorPlan({ ...base, phonePointer: true, videoNative: true, videoHidesCursor: true })).toEqual({
             videoCursor: false,
             shotCursor: false,
-            hideMacCursor: false,
+            phoneDraws: true,
         });
     });
 
     it('leaves it out of the helper screenshots before the video is up', () => {
-        expect(screenCursorPlan({ ...base, phonePointer: true, shotsHideCursor: true }).hideMacCursor).toBe(false);
+        expect(screenCursorPlan({ ...base, phonePointer: true, shotsHideCursor: true }).phoneDraws).toBe(true);
     });
 
-    it('falls back to hiding the Mac cursor when the picture cannot leave it out', () => {
+    it('leaves the pointer to the Mac when the picture cannot leave its cursor out', () => {
         // Chromium's bridge page draws the cursor into the video.
-        expect(screenCursorPlan({ ...base, phonePointer: true, videoNative: true, shotsHideCursor: true }).hideMacCursor).toBe(true);
+        expect(screenCursorPlan({ ...base, phonePointer: true, videoNative: true, shotsHideCursor: true }).phoneDraws).toBe(false);
         // An older helper never says it left the cursor out.
-        expect(screenCursorPlan({ ...base, phonePointer: true }).hideMacCursor).toBe(true);
+        expect(screenCursorPlan({ ...base, phonePointer: true }).phoneDraws).toBe(false);
     });
 });

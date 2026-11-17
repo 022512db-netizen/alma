@@ -322,6 +322,12 @@ final class ScreenLiveModel: Identifiable {
     /// What the Mac's cursor looks like now (an I-beam over text, a hand
     /// over a link…), drawn as the pointer; nil until the Mac says.
     private(set) var cursorShape: ScreenCursorShape?
+    /// The Mac says its picture has no cursor of its own (`pointer`
+    /// {phone: true}): only then is the pointer drawn here, so there is
+    /// never a second one. A Mac that never says (an older one, or a
+    /// capture that can't leave it out) keeps its own as the pointer.
+    /// The stand-in Mac of the UI tests leaves it out.
+    private(set) var phoneDrawsPointer = DevFlags.screenMouse != ""
     /// The gestures card, the first time mouse mode comes on.
     private(set) var mouseHintShown = false
     @ObservationIgnored private var mouseHintTask: Task<Void, Never>?
@@ -607,6 +613,7 @@ final class ScreenLiveModel: Identifiable {
         socket = nil
         connected = false
         bound = false
+        phoneDrawsPointer = DevFlags.screenMouse != ""
         frame = nil
         locked = false
         abandonUnlock()
@@ -905,6 +912,8 @@ final class ScreenLiveModel: Identifiable {
             finishUnlock(json)
         case "focus":
             noteFocus(json)
+        case "pointer":
+            phoneDrawsPointer = json["phone"]?.bool ?? false
         case "cursor":
             if let shape = ScreenCursorShape(json), shape.id != cursorShape?.id { cursorShape = shape }
         case "error":

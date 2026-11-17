@@ -127,9 +127,10 @@ let relockTimer: NodeJS.Timeout | null = null;
 // In mouse mode the phone draws the pointer itself, at the finger, at once.
 // The Mac's cursor in the picture would be a second one, trailing behind by
 // the video's delay — and it is the one people end up aiming with. The
-// picture leaves it out (screen-cursor.ts); only a picture that cannot has
-// it hidden on the Mac, here. The helper lets a hide lapse unless renewed,
-// so a crash never leaves the Mac without a cursor.
+// picture leaves it out (screen-cursor.ts); a picture that cannot keeps it,
+// and the phone draws none. Nothing hides it on the Mac any more; the hide
+// below only lifts one an older build left. The helper lets a hide lapse
+// unless renewed, so a crash never leaves the Mac without a cursor.
 const CURSOR_RENEW_MS = 2_000;
 const cursorHiders = new Set<symbol>();
 let cursorRenewTimer: NodeJS.Timeout | null = null;
@@ -371,6 +372,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let videoHidesCursor = false;
     let shotsHideCursor = false;
     let rtcCursorSent: boolean | undefined;
+    let phoneDrawsSent: boolean | undefined;
     // Where the keyboard focus is: the phone raises its keyboard when a
     // click (or a key) lands in something that takes text, and puts it away
     // when the focus leaves — no separate input box to tap first.
@@ -524,7 +526,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         screenCursorPlan({ phonePointer, videoNative: rtcConnected && rtcNative, videoHidesCursor, shotsHideCursor });
     const applyCursorPlan = () => {
         const plan = cursorPlan();
-        setCursorHiddenBy(cursorClaim, plan.hideMacCursor);
+        // Exactly one pointer: the phone's only while the picture has none.
+        if (phoneDrawsSent !== plan.phoneDraws) {
+            phoneDrawsSent = plan.phoneDraws;
+            send({ type: 'pointer', phone: plan.phoneDraws });
+        }
         if (rtc && rtcCaptures && rtcCursorSent !== plan.videoCursor) {
             rtcCursorSent = plan.videoCursor;
             rtc.update({ cursor: plan.videoCursor });
