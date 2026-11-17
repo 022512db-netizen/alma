@@ -251,8 +251,12 @@ func New(cfg Config) *Server {
 
 	s.Threads = threads.New(func() string { return "ws://" + s.Child.Addr() + "/ws/threads" }, s.Secret, s.waitReady, s.admitWS,
 		func(r *http.Request) bool { return isPhoneRequest(r.Header) })
+	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch
+	// a Go turn runs itself (headerFor).
+	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
+		tr.ToolCookies = cookieJar.HeaderFor
 		// llmRequestHints: network.llmTimeout, no retry, the request log.
 		th := s.Threads
 		// B10: network.proxy type "system" uses the proxy Node's dispatcher
@@ -558,7 +562,7 @@ func New(cfg Config) *Server {
 	feishu.New(s.DB, s.Bridge.Feishu, nodeUp, &feishu.CLI{}).Register(r)
 	(&weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}).Register(r)
 	ptcstats.Register(r)
-	(&toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}).Register(r)
+	cookieJar.Register(r)
 	pushSvc.Register(r)
 	rv := &rearview.Service{Sync: func(ctx context.Context) (rearview.State, error) {
 		enabled, dir, count, last, err := s.Bridge.RearviewSync(ctx)

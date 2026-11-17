@@ -258,6 +258,7 @@ import {
     isSSEDebugActive,
     onSSEDebugActiveChange,
     resolveSystemProxyFor,
+    TOOL_BROWSER_USER_AGENT,
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
 import { useGoTelegram, telegramFetch, telegramBareFetch, handleGoTelegramRT } from './channels/telegram-wire';
@@ -16523,15 +16524,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             nativeTools: turn => {
                 if (process.env.ALMA_GO_NATIVE_TOOLS === '0' || process.platform === 'win32') return null;
                 if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
+                // WebFetch/WebSearch fetch over HTTP only headless (webFetch.ts, webSearch.ts searchesOverHttp); they need no workspace.
+                const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT } } : {};
                 // Without a workspace path the tools' root is whatever context /turn/tool runs in.
                 const root = turn.workspacePath;
-                if (!root || !path.isAbsolute(root)) return null;
-                // The host lookup can find a remote host for a path with no explicit workspaceHostId.
-                if (runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId)) return null;
-                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId) };
+                const local =
+                    !!root &&
+                    path.isAbsolute(root) &&
+                    // The host lookup can find a remote host for a path with no explicit workspaceHostId.
+                    !runWithWorkspace(root, () => getWorkspaceHostId(), turn.workspaceHostId);
+                if (!local) return 'web' in web ? { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...web } : null;
+                return { root, ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED, ...goNativeBashConfig(turn.threadId), ...web };
             },
             nativeToolAllowed: (kind, cfg) =>
-                kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell' ? cfg.bash !== undefined : kind !== 'Read' || !isHashlineEnabled(),
+                kind === 'WebFetch' || kind === 'WebSearch'
+                    ? cfg.web !== undefined
+                    : cfg.root === undefined
+                      ? false
+                      : kind === 'Bash' || kind === 'BashOutput' || kind === 'KillShell'
+                        ? cfg.bash !== undefined
+                        : kind !== 'Read' || !isHashlineEnabled(),
             // go-bridge(turns): native_bash.go
             bashGate: (command, cwd, toolCallId) => bashApprovalGate(command, cwd, toolCallId),
             bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),

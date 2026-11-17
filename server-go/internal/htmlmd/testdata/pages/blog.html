@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>  Understanding   Rust Lifetimes
+  | Dev Blog </title>
+  <link rel="stylesheet" href="/style.css">
+  <script>window.dataLayer = [];</script>
+  <style>body { font-family: sans-serif; }</style>
+</head>
+<body class="post">
+  <header><nav><a href="/">Home</a> | <a href="/about">About</a></nav></header>
+  <main>
+    <article>
+      <h1>Understanding Rust Lifetimes</h1>
+      <p class="meta">Posted on <time datetime="2026-01-02">Jan 2, 2026</time> by <a href="/u/ana">Ana</a></p>
+      <p>Lifetimes are Rust's way of tracking how long <em>references</em> are valid. They're a compile-time
+      concept: the borrow checker uses them to make sure no reference outlives the data it points to.</p>
+      <h2 id="basics">The basics</h2>
+      <p>Consider the following function:</p>
+      <pre><code class="language-rust">fn longest&lt;'a&gt;(x: &amp;'a str, y: &amp;'a str) -&gt; &amp;'a str {
+    if x.len() &gt; y.len() { x } else { y }
+}
+</code></pre>
+      <p>The annotation <code>'a</code> says that the returned reference lives as long as <strong>both</strong> inputs.</p>
+      <blockquote><p>Lifetimes don't change how long values live — they describe it.</p></blockquote>
+      <h3>Common errors</h3>
+      <ol>
+        <li><code>E0106</code>: missing lifetime specifier</li>
+        <li><code>E0597</code>: borrowed value does not live long enough</li>
+        <li>Dangling references in <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html">the book</a></li>
+      </ol>
+      <figure><img src="/img/diagram.png" alt="Borrow diagram"><figcaption>Figure 1: scopes</figcaption></figure>
+      <table>
+        <thead><tr><th>Rule</th><th align="right">Applies to</th></tr></thead>
+        <tbody>
+          <tr><td>Each input gets its own lifetime</td><td>params</td></tr>
+          <tr><td>One input ⇒ output gets it</td><td>return</td></tr>
+          <tr><td><code>&amp;self</code> wins</td><td>methods</td></tr>
+        </tbody>
+      </table>
+      <p>That's it&nbsp;— happy hacking! 🦀</p>
+    </article>
+  </main>
+  <aside><h4>Related</h4><ul><li><a href="/p/1">Ownership</a></li><li><a href="/p/2">Traits</a></li></ul></aside>
+  <footer><p>&copy; 2026 Dev Blog. <a href="/rss.xml">RSS</a></p></footer>
+  <script src="/app.js"></script>
+</body>
+</html>

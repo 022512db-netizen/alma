@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
 import { toolCookieJar } from '../toolCookieJar';
+import { tagNativeTool } from './nativeTool';
 import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 
 const _require = createRequire(import.meta.url);
@@ -483,3 +484,5 @@ export const webFetchTool = tool({
         };
     },
 });
+
+tagNativeTool(webFetchTool, 'WebFetch'); // go-bridge(turns): native_webfetch.go (headless)

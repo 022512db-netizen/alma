@@ -51,6 +51,18 @@
     ],
     "KillShell": [
       "shell_id"
+    ],
+    "WebFetch": [
+      "url",
+      "prompt",
+      "max_bytes"
+    ],
+    "WebSearch": [
+      "query",
+      "allowed_domains",
+      "blocked_domains",
+      "max_results",
+      "include_markdown"
     ]
   },
   "cases": [
@@ -534,6 +546,200 @@
       "tool": "KillShell",
       "input": {
         "shell_id": 1
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com/a?b=1",
+        "prompt": "x"
+      },
+      "output": {
+        "url": "https://example.com/a?b=1",
+        "prompt": "x",
+        "max_bytes": 200000
+      }
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "prompt": "p",
+        "url": "http://localhost:8080/",
+        "max_bytes": 5,
+        "extra": 1
+      },
+      "output": {
+        "url": "http://localhost:8080/",
+        "prompt": "p",
+        "max_bytes": 5
+      }
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "not a url",
+        "prompt": "x"
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com",
+        "prompt": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com",
+        "prompt": "x",
+        "max_bytes": 2000001
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com",
+        "prompt": "x",
+        "max_bytes": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com",
+        "prompt": "x",
+        "max_bytes": 1.5
+      },
+      "output": null
+    },
+    {
+      "tool": "WebFetch",
+      "input": {
+        "url": "https://example.com",
+        "prompt": "x",
+        "max_bytes": 2000000
+      },
+      "output": {
+        "url": "https://example.com",
+        "prompt": "x",
+        "max_bytes": 2000000
+      }
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "go"
+      },
+      "output": {
+        "query": "go",
+        "max_results": 5,
+        "include_markdown": false
+      }
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "中文"
+      },
+      "output": {
+        "query": "中文",
+        "max_results": 5,
+        "include_markdown": false
+      }
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "中"
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "g"
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "golang",
+        "allowed_domains": [
+          "go.dev"
+        ],
+        "blocked_domains": [],
+        "max_results": 10,
+        "include_markdown": true
+      },
+      "output": {
+        "query": "golang",
+        "allowed_domains": [
+          "go.dev"
+        ],
+        "blocked_domains": [],
+        "max_results": 10,
+        "include_markdown": true
+      }
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "include_markdown": false,
+        "max_results": 3,
+        "query": "abc"
+      },
+      "output": {
+        "query": "abc",
+        "max_results": 3,
+        "include_markdown": false
+      }
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "abc",
+        "max_results": 11
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "abc",
+        "max_results": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "abc",
+        "allowed_domains": "go.dev"
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "abc",
+        "allowed_domains": [
+          1
+        ]
+      },
+      "output": null
+    },
+    {
+      "tool": "WebSearch",
+      "input": {
+        "query": "abc",
+        "include_markdown": "true"
       },
       "output": null
     }

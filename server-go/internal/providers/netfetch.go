@@ -515,6 +515,9 @@ type fetchResult struct {
 	StatusText string
 	Header     http.Header
 	Body       []byte
+	// FinalURL is the URL of the last request when redirects were
+	// followed (response.url), as Go serialized it; "" without a redirect.
+	FinalURL string
 }
 
 func (r *fetchResult) ok() bool { return r.Status >= 200 && r.Status <= 299 }
@@ -907,7 +910,15 @@ func (f *netFetcher) attempt(ctx context.Context, client *http.Client, method st
 	if err != nil {
 		return nil, err
 	}
-	return &fetchResult{Status: resp.StatusCode, StatusText: statusText(resp.Status, resp.StatusCode), Header: resp.Header, Body: data}, nil
+	return &fetchResult{Status: resp.StatusCode, StatusText: statusText(resp.Status, resp.StatusCode), Header: resp.Header, Body: data, FinalURL: finalURL(req, resp)}, nil
+}
+
+// finalURL is the redirected-to URL, or "" when resp answers req itself.
+func finalURL(req *http.Request, resp *http.Response) string {
+	if resp.Request == nil || resp.Request == req || resp.Request.URL == nil {
+		return ""
+	}
+	return resp.Request.URL.String()
 }
 
 // readBody reads and decodes the body as undici does for Content-Encoding.

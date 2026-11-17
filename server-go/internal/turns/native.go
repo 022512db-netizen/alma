@@ -38,11 +38,15 @@ var errNativeFallback = errors.New("native tool: fall back to Node")
 
 func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecutionOptions) (out any, handled bool, err error) {
 	nt := t.p.NativeTools
-	if nt == nil || def.Native == nil || !filepath.IsAbs(nt.Root) {
+	if nt == nil || def.Native == nil {
 		return nil, false, nil
 	}
 	kind := def.Native.Kind
 	if kind != def.Name {
+		return nil, false, nil
+	}
+	webKind := kind == "WebFetch" || kind == "WebSearch"
+	if webKind && nt.Web == nil || !webKind && !filepath.IsAbs(nt.Root) {
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
@@ -105,6 +109,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			}
 			run = func(context.Context) (any, error) { return nativeKillShell(in) }
 		}
+	case "WebFetch":
+		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
+	case "WebSearch":
+		ua := nt.Web.UserAgent
+		run = func(c context.Context) (any, error) { return t.nativeWebSearch(c, in, ua, opts.Messages) }
 	default:
 		return nil, false, nil
 	}

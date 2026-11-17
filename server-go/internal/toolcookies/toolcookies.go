@@ -39,6 +39,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -482,4 +483,82 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	res.Set("clearedCount", float64(cleared))
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
+}
+
+// ErrDefer is returned by HeaderFor when the jar is one Node would read
+// differently: the caller leaves the request to Node.
+var ErrDefer = errDefer
+
+// HeaderFor is toolCookieJar.headerFor(url) for a URL already parsed the
+// WHATWG way: protocol "http:" or "https:", the lower-case hostname and the
+// pathname. "" when no cookie applies.
+func (s *Service) HeaderFor(protocol, host, pathname string) (string, error) {
+	if protocol != "http:" && protocol != "https:" {
+		return "", nil
+	}
+	s.mu.Lock()
+	all, err := s.load()
+	s.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	now := float64(s.now().UnixMilli()) / 1000
+	type sent struct {
+		pair string
+		plen int
+	}
+	var out []sent
+	for _, e := range all {
+		c := e.(*jsonx.Object)
+		d := bare(c.Val("domain").(string))
+		var hostOK bool
+		if jsonx.Truthy(c.Val("hostOnly")) {
+			hostOK = host == d
+		} else {
+			hostOK = host == d || strings.HasSuffix(host, "."+d)
+		}
+		if !hostOK {
+			continue
+		}
+		if jsonx.Truthy(c.Val("secure")) && protocol != "https:" {
+			continue
+		}
+		if exp := c.Val("expirationDate"); jsonx.Truthy(exp) && exp.(float64) <= now {
+			continue
+		}
+		p := pathOr(c)
+		prefix := p
+		if !strings.HasSuffix(p, "/") {
+			prefix = p + "/"
+		}
+		if pathname != p && !strings.HasPrefix(pathname, prefix) {
+			continue
+		}
+		// `${c.name}=${c.value}`: a value that is not a string is coerced
+		// by String(), which is not reproduced.
+		v, ok := c.Val("value").(string)
+		if !ok {
+			return "", errDefer
+		}
+		out = append(out, sent{c.Val("name").(string) + "=" + v, utf16Len(p)})
+	}
+	// RFC 6265: longer paths first (Array.prototype.sort is stable).
+	sort.SliceStable(out, func(i, j int) bool { return out[i].plen > out[j].plen })
+	parts := make([]string, len(out))
+	for i, o := range out {
+		parts[i] = o.pair
+	}
+	return strings.Join(parts, "; "), nil
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }

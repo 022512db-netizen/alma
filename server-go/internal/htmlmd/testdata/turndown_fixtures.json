@@ -1,0 +1,362 @@
+[
+ {
+  "html": "<p>Hello <b>world</b> and <i>you</i></p>",
+  "md": "Hello **world** and _you_",
+  "title": "",
+  "body": "<p>Hello <b>world</b> and <i>you</i></p>"
+ },
+ {
+  "html": "<h1>Title</h1><h2>Sub <em>emph</em></h2><h6>six</h6>",
+  "md": "# Title\n\n## Sub _emph_\n\n###### six",
+  "title": "",
+  "body": "<h1>Title</h1><h2>Sub <em>emph</em></h2><h6>six</h6>"
+ },
+ {
+  "html": "<ul><li>one</li><li>two <ul><li>nested</li></ul></li></ul>",
+  "md": "*   one\n*   two\n    *   nested",
+  "title": "",
+  "body": "<ul><li>one</li><li>two <ul><li>nested</li></ul></li></ul>"
+ },
+ {
+  "html": "<ol start=\"3\"><li>a</li><li><p>b para</p></li></ol>",
+  "md": "3.  a\n4.  b para",
+  "title": "",
+  "body": "<ol start=\"3\"><li>a</li><li><p>b para</p></li></ol>"
+ },
+ {
+  "html": "<ol start=\"abc\"><li>x</li></ol>",
+  "md": "NaN.  x",
+  "title": "",
+  "body": "<ol start=\"abc\"><li>x</li></ol>"
+ },
+ {
+  "html": "<ol start=\"0x10\"><li>x</li><li>y</li></ol>",
+  "md": "16.  x\n17.  y",
+  "title": "",
+  "body": "<ol start=\"0x10\"><li>x</li><li>y</li></ol>"
+ },
+ {
+  "html": "<pre><code class=\"language-js\">const a = 1;\n```\ninner\n</code></pre>",
+  "md": "````js\nconst a = 1;\n```\ninner\n````",
+  "title": "",
+  "body": "<pre><code class=\"language-js\">const a = 1;\n```\ninner\n</code></pre>"
+ },
+ {
+  "html": "<pre>plain pre\n  keep   spaces</pre>",
+  "md": "plain pre\n  keep   spaces",
+  "title": "",
+  "body": "<pre>plain pre\n  keep   spaces</pre>"
+ },
+ {
+  "html": "<p>Use <code>a`b</code> and <code> spaced </code> and <code>``x</code></p>",
+  "md": "Use ``a`b`` and `spaced` and ` ``x `",
+  "title": "",
+  "body": "<p>Use <code>a`b</code> and <code> spaced </code> and <code>``x</code></p>"
+ },
+ {
+  "html": "<blockquote><p>quoted</p><p>second</p></blockquote>",
+  "md": "> quoted\n>\n> second",
+  "title": "",
+  "body": "<blockquote><p>quoted</p><p>second</p></blockquote>"
+ },
+ {
+  "html": "<a href=\"https://ex.com/a(b)\" title=\"T &quot;q&quot;\">link text</a>",
+  "md": "[link text](https://ex.com/a\\(b\\) \"T \\\"q\\\"\")",
+  "title": "",
+  "body": "<a href=\"https://ex.com/a(b)\" title=\"T &quot;q&quot;\">link text</a>"
+ },
+ {
+  "html": "<a href=\"\">empty href</a> <a>no href</a>",
+  "md": "empty href no href",
+  "title": "",
+  "body": "<a href=\"\">empty href</a> <a>no href</a>"
+ },
+ {
+  "html": "<img src=\"x.png\" alt=\"alt",
+  "md": "",
+  "title": "",
+  "body": ""
+ },
+ {
+  "html": "  text\" title=\"ttl\"><img alt=\"nosrc\">",
+  "md": "text\" title=\"ttl\">",
+  "title": "",
+  "body": "text\" title=\"ttl\"&gt;<img alt=\"nosrc\">"
+ },
+ {
+  "html": "<hr><br>text after br<br/>more",
+  "md": "* * *\n\ntext after br\nmore",
+  "title": "",
+  "body": "<hr><br>text after br<br>more"
+ },
+ {
+  "html": "<table><thead><tr><th align=\"left\">A</th><th align=\"CENTER\">B</th><th>C</th></tr></thead><tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>",
+  "md": "| A | B | C |\n| :-- | :-: | --- |\n| 1 | 2 | 3 |",
+  "title": "",
+  "body": "<table><thead><tr><th align=\"left\">A</th><th align=\"CENTER\">B</th><th>C</th></tr></thead><tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>"
+ },
+ {
+  "html": "<table><tr><td>no</td><td>heading</td></tr></table>",
+  "md": "<table><tbody><tr><td>no</td><td>heading</td></tr></tbody></table>",
+  "title": "",
+  "body": "<table><tbody><tr><td>no</td><td>heading</td></tr></tbody></table>"
+ },
+ {
+  "html": "<table><tr><th>H1</th><th>H2</th></tr><tr><td>x</td><td>y</td></tr></table>",
+  "md": "| H1 | H2 |\n| --- | --- |\n| x | y |",
+  "title": "",
+  "body": "<table><tbody><tr><th>H1</th><th>H2</th></tr><tr><td>x</td><td>y</td></tr></tbody></table>"
+ },
+ {
+  "html": "<table></table>",
+  "err": "Cannot read properties of undefined (reading 'parentNode')",
+  "title": "",
+  "body": "<table></table>"
+ },
+ {
+  "html": "<ul><li><input type=\"checkbox\" checked> done</li><li><input type=\"CHECKBOX\"> todo</li></ul>",
+  "md": "*   [x]  done\n*   [ ]  todo",
+  "title": "",
+  "body": "<ul><li><input type=\"checkbox\" checked=\"\"> done</li><li><input type=\"CHECKBOX\"> todo</li></ul>"
+ },
+ {
+  "html": "<div class=\"highlight highlight-source-python\"><pre>print(\"hi\")</pre></div>",
+  "md": "```python\nprint(\"hi\")\n```",
+  "title": "",
+  "body": "<div class=\"highlight highlight-source-python\"><pre>print(\"hi\")</pre></div>"
+ },
+ {
+  "html": "<p>del: <del>gone</del> <s>s</s> <strike>st</strike></p>",
+  "md": "del: ~gone~ ~s~ ~st~",
+  "title": "",
+  "body": "<p>del: <del>gone</del> <s>s</s> <strike>st</strike></p>"
+ },
+ {
+  "html": "<p>Escapes: * _ ` [ ] \\ and 1. not list</p>",
+  "md": "Escapes: \\* \\_ \\` \\[ \\] \\\\ and 1. not list",
+  "title": "",
+  "body": "<p>Escapes: * _ ` [ ] \\ and 1. not list</p>"
+ },
+ {
+  "html": "<p>- dash start</p><p>+ plus start</p><p># not heading</p><p>=== eq</p><p>&gt; quote</p><p>~~~ tilde</p><p>12. numbered</p>",
+  "md": "\\- dash start\n\n\\+ plus start\n\n\\# not heading\n\n\\=== eq\n\n\\> quote\n\n\\~~~ tilde\n\n12\\. numbered",
+  "title": "",
+  "body": "<p>- dash start</p><p>+ plus start</p><p># not heading</p><p>=== eq</p><p>&gt; quote</p><p>~~~ tilde</p><p>12. numbered</p>"
+ },
+ {
+  "html": "<div>  lots   of\n   whitespace   <span> inner </span>  end </div>",
+  "md": "lots of whitespace inner end",
+  "title": "",
+  "body": "<div>  lots   of\n   whitespace   <span> inner </span>  end </div>"
+ },
+ {
+  "html": "<p>a<span> b </span>c</p><p>a <span> b </span> c</p>",
+  "md": "a b c\n\na b c",
+  "title": "",
+  "body": "<p>a<span> b </span>c</p><p>a <span> b </span> c</p>"
+ },
+ {
+  "html": "<p><strong> </strong><em></em>empty emph</p>",
+  "md": "empty emph",
+  "title": "",
+  "body": "<p><strong> </strong><em></em>empty emph</p>"
+ },
+ {
+  "html": "<script>var x = \"<b>\"; </script><style>p{}</style><noscript><p>nos</p></noscript>",
+  "md": "var x = \"<b>\"; p{}\n\nnos",
+  "title": "",
+  "body": ""
+ },
+ {
+  "html": "<html><head><title>T</title><meta name=\"x\"></head><body><article><p>Body text</p></article></body></html>",
+  "md": "T\n\nBody text",
+  "title": "T",
+  "body": "<article><p>Body text</p></article>"
+ },
+ {
+  "html": "<p>non&nbsp;breaking&nbsp; space</p>",
+  "md": "non breaking  space",
+  "title": "",
+  "body": "<p>non&nbsp;breaking&nbsp; space</p>"
+ },
+ {
+  "html": "<p>Unicode 中文 ✓ 😀 text</p>",
+  "md": "Unicode 中文 ✓ 😀 text",
+  "title": "",
+  "body": "<p>Unicode 中文 ✓ 😀 text</p>"
+ },
+ {
+  "html": "<dl><dt>term</dt><dd>def</dd></dl>",
+  "md": "term\n\ndef",
+  "title": "",
+  "body": "<dl><dt>term</dt><dd>def</dd></dl>"
+ },
+ {
+  "html": "<svg><a href=\"x\">svg link</a><foreignObject><p>fo</p></foreignObject></svg>",
+  "md": "svg link\n\nfo",
+  "title": "",
+  "body": "<svg><a href=\"x\">svg link</a><foreignObject><p>fo</p></foreignObject></svg>"
+ },
+ {
+  "html": "<p>line1<br>line2</p>",
+  "md": "line1\nline2",
+  "title": "",
+  "body": "<p>line1<br>line2</p>"
+ },
+ {
+  "html": "<div><p>p in div</p>text<div>nested div</div></div>",
+  "md": "p in div\n\ntext\n\nnested div",
+  "title": "",
+  "body": "<div><p>p in div</p>text<div>nested div</div></div>"
+ },
+ {
+  "html": "<pre><code>a</code><code>b</code></pre>",
+  "md": "```\na\n```",
+  "title": "",
+  "body": "<pre><code>a</code><code>b</code></pre>"
+ },
+ {
+  "html": "<p><a href=\"/rel\">rel</a> <a href=\"#frag\">frag</a></p>",
+  "md": "[rel](/rel) [frag](#frag)",
+  "title": "",
+  "body": "<p><a href=\"/rel\">rel</a> <a href=\"#frag\">frag</a></p>"
+ },
+ {
+  "html": "<p>tab\tsep</p><p> em space</p>",
+  "md": "tab sep\n\n em space",
+  "title": "",
+  "body": "<p>tab\tsep</p><p> em space</p>"
+ },
+ {
+  "html": "<table><thead><tr><th>only head</th></tr></thead></table>",
+  "md": "| only head |\n| --- |",
+  "title": "",
+  "body": "<table><thead><tr><th>only head</th></tr></thead></table>"
+ },
+ {
+  "html": "<table><tbody><tr><th>a</th><td>b</td></tr></tbody></table>",
+  "md": "<table><tbody><tr><th>a</th><td>b</td></tr></tbody></table>",
+  "title": "",
+  "body": "<table><tbody><tr><th>a</th><td>b</td></tr></tbody></table>"
+ },
+ {
+  "html": "<ul><li>a</li>\n<li>b</li>\n</ul>",
+  "md": "*   a\n*   b",
+  "title": "",
+  "body": "<ul><li>a</li>\n<li>b</li>\n</ul>"
+ },
+ {
+  "html": "<p><b>bold <i>both</i></b></p>",
+  "md": "**bold _both_**",
+  "title": "",
+  "body": "<p><b>bold <i>both</i></b></p>"
+ },
+ {
+  "html": "<h3>  spaced heading  </h3>",
+  "md": "### spaced heading",
+  "title": "",
+  "body": "<h3>  spaced heading  </h3>"
+ },
+ {
+  "html": "<p>trailing spaces   <br>   x</p>",
+  "md": "trailing spaces\nx",
+  "title": "",
+  "body": "<p>trailing spaces   <br>   x</p>"
+ },
+ {
+  "html": "<blockquote>multi<br>line</blockquote>",
+  "md": "> multi\n> line",
+  "title": "",
+  "body": "<blockquote>multi<br>line</blockquote>"
+ },
+ {
+  "html": "<ol><li><p>p1</p><p>p2</p></li><li>x</li></ol>",
+  "md": "1.  p1\n\n    p2\n\n2.  x",
+  "title": "",
+  "body": "<ol><li><p>p1</p><p>p2</p></li><li>x</li></ol>"
+ },
+ {
+  "html": "<code>top-level code</code>",
+  "md": "`top-level code`",
+  "title": "",
+  "body": "<code>top-level code</code>"
+ },
+ {
+  "html": "<p><img src=\"a.png\"> image inline</p>",
+  "md": "![](a.png) image inline",
+  "title": "",
+  "body": "<p><img src=\"a.png\"> image inline</p>"
+ },
+ {
+  "html": "<!-- comment --><p>after comment</p>",
+  "md": "after comment",
+  "title": "",
+  "body": "<p>after comment</p>"
+ },
+ {
+  "html": "<p>   </p><div></div><span></span>",
+  "md": "",
+  "title": "",
+  "body": "<p>   </p><div></div><span></span>"
+ },
+ {
+  "html": "<iframe src=\"x\"></iframe><video></video><audio></audio>",
+  "md": "",
+  "title": "",
+  "body": "<iframe src=\"x\"></iframe><video></video><audio></audio>"
+ },
+ {
+  "html": "<table><caption>cap</caption><tr><th>h</th></tr><tr><td>d</td></tr></table>",
+  "md": "<table><caption>cap</caption><tbody><tr><th>h</th></tr><tr><td>d</td></tr></tbody></table>",
+  "title": "",
+  "body": "<table><caption>cap</caption><tbody><tr><th>h</th></tr><tr><td>d</td></tr></tbody></table>"
+ },
+ {
+  "html": "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>x<br>y</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot></table>",
+  "md": "| A |\n| --- |\n| x\ny |\n| f |",
+  "title": "",
+  "body": "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>x<br>y</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot></table>"
+ },
+ {
+  "html": "<p>&lt;tag&gt; &amp; entities &copy;</p>",
+  "md": "<tag> & entities ©",
+  "title": "",
+  "body": "<p>&lt;tag&gt; &amp; entities ©</p>"
+ },
+ {
+  "html": "<pre><code class=\"lang-x language-ts extra\">let x</code></pre>",
+  "md": "```ts\nlet x\n```",
+  "title": "",
+  "body": "<pre><code class=\"lang-x language-ts extra\">let x</code></pre>"
+ },
+ {
+  "html": "<p>a<code>`</code>b</p>",
+  "md": "a`` ` ``b",
+  "title": "",
+  "body": "<p>a<code>`</code>b</p>"
+ },
+ {
+  "html": "<em> lead</em>trail <em>trail </em>lead",
+  "md": "_lead_trail _trail_ lead",
+  "title": "",
+  "body": "<em> lead</em>trail <em>trail </em>lead"
+ },
+ {
+  "html": "<a href=\"u\"><img src=\"i.png\" alt=\"a\"></a>",
+  "md": "[![a](i.png)](u)",
+  "title": "",
+  "body": "<a href=\"u\"><img src=\"i.png\" alt=\"a\"></a>"
+ },
+ {
+  "html": "<button>Click</button><select><option>o</option></select><textarea>ta</textarea>",
+  "md": "Clickota",
+  "title": "",
+  "body": "<button>Click</button><select><option>o</option></select><textarea>ta</textarea>"
+ },
+ {
+  "html": "<p>a</p>\n\n<p>b</p>",
+  "md": "a\n\nb",
+  "title": "",
+  "body": "<p>a</p>\n\n<p>b</p>"
+ }
+]

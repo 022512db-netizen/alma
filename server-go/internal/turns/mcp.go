@@ -565,7 +565,34 @@ var mcpCleanProfile = func() cleanProfile {
 	return p
 }()
 
-// grepProfile in toolResultCleaner.ts.
+// derivedCleanProfile is `{ ...defaultProfile, maxSerializedChars, stringLimits:
+// { ...defaultProfile.stringLimits, ...strs }, lineLimits: { ..., ...lines } }`.
+func derivedCleanProfile(maxSerialized int, strs, lines map[string]int) cleanProfile {
+	p := defaultCleanProfile
+	p.maxSerialized = maxSerialized
+	p.stringLimits = map[string]int{}
+	for k, v := range defaultCleanProfile.stringLimits {
+		p.stringLimits[k] = v
+	}
+	for k, v := range strs {
+		p.stringLimits[k] = v
+	}
+	p.lineLimits = map[string]int{}
+	for k, v := range defaultCleanProfile.lineLimits {
+		p.lineLimits[k] = v
+	}
+	for k, v := range lines {
+		p.lineLimits[k] = v
+	}
+	return p
+}
+
+// pageReadProfile (WebFetch) and webSearchProfile in toolResultCleaner.ts.
+var (
+	pageReadCleanProfile  = derivedCleanProfile(25000, map[string]int{"markdown": 20000, "summary": 240}, map[string]int{"markdown": 1500})
+	webSearchCleanProfile = derivedCleanProfile(3400, map[string]int{"snippet": 220, "summary": 220, "markdown": 500}, map[string]int{"markdown": 60})
+)
+
 // grepProfile and globProfile in toolResultCleaner.ts.
 var globCleanProfile = func() cleanProfile {
 	p := defaultCleanProfile
@@ -653,6 +680,10 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = globCleanProfile
 	} else if c.tool == "Bash" || c.tool == "BashOutput" {
 		profile = bashCleanProfile
+	} else if c.tool == "WebFetch" {
+		profile = pageReadCleanProfile
+	} else if c.tool == "WebSearch" {
+		profile = webSearchCleanProfile
 	} else if compactTools[c.tool] || c.tool == "Read" {
 		// Read's compaction marker carries a hint Go doesn't write.
 		// Not an MCP tool's profile; Node owns those.
@@ -781,10 +812,12 @@ func (c *resultCleaner) compactionMarker(leaf string, removed int, spill *spillR
 	if spill != nil {
 		return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) + " bytes) saved to " + spill.path + ". For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
 	}
-	// The Read / WebSearch hints never apply to the tools Go cleans.
+	// The Read hint never applies to the tools Go cleans.
 	hint := ""
 	if (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") {
 		hint = "; rerun narrower commands or use BashOutput filter"
+	} else if c.tool == "WebSearch" && leaf == "markdown" {
+		hint = "; reduce max_results or disable include_markdown"
 	}
 	return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim" + hint + "]...\n"
 }

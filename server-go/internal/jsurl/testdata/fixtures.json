@@ -1,0 +1,1918 @@
+{
+ "resolve": [
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "",
+   "out": "https://html.duckduckgo.com/html/?q=go"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "#top",
+   "out": "https://html.duckduckgo.com/html/?q=go#top"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "?q=2",
+   "out": "https://html.duckduckgo.com/html/?q=2"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/abs",
+   "out": "https://html.duckduckgo.com/abs"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "rel",
+   "out": "https://html.duckduckgo.com/html/rel"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "./rel",
+   "out": "https://html.duckduckgo.com/html/rel"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "../up",
+   "out": "https://html.duckduckgo.com/up"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "../../../x",
+   "out": "https://html.duckduckgo.com/x"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/a/./b/../c",
+   "out": "https://html.duckduckgo.com/a/c"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "//other.test/p",
+   "out": "https://other.test/p"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "//other.test",
+   "out": "https://other.test"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "  /trim  ",
+   "out": "https://html.duckduckgo.com/trim"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "https://html.duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "a/b/..",
+   "out": "https://html.duckduckgo.com/html/a/"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": ".",
+   "out": "https://html.duckduckgo.com/html/"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "..",
+   "out": "https://html.duckduckgo.com/"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/..",
+   "out": "https://html.duckduckgo.com/"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/.",
+   "out": "https://html.duckduckgo.com/"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "x#a\nb",
+   "out": "https://html.duckduckgo.com/html/?q=go"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "p?x#y",
+   "out": "https://html.duckduckgo.com/html/p?x#y"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "//u:p@h:99/z",
+   "out": "https://u:p@h:99/z"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "//h:abc/z",
+   "out": "https://h:abc/z"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "/%2e%2e/x",
+   "out": "https://html.duckduckgo.com/%2e%2e/x"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "///triple",
+   "out": "https://html.duckduckgo.com/triple"
+  },
+  {
+   "base": "https://html.duckduckgo.com/html/?q=go",
+   "rel": "g;x=1/../y",
+   "out": "https://html.duckduckgo.com/html/y"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "",
+   "out": "https://www.bing.com/search?q=a%20b"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "#top",
+   "out": "https://www.bing.com/search?q=a%20b#top"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "?q=2",
+   "out": "https://www.bing.com/search?q=2"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/abs",
+   "out": "https://www.bing.com/abs"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "rel",
+   "out": "https://www.bing.com/rel"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "./rel",
+   "out": "https://www.bing.com/rel"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "../up",
+   "out": "https://www.bing.com/up"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "../../../x",
+   "out": "https://www.bing.com/x"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/a/./b/../c",
+   "out": "https://www.bing.com/a/c"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "//other.test/p",
+   "out": "https://other.test/p"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "//other.test",
+   "out": "https://other.test"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "  /trim  ",
+   "out": "https://www.bing.com/trim"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "https://www.bing.com/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "a/b/..",
+   "out": "https://www.bing.com/a/"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": ".",
+   "out": "https://www.bing.com/"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "..",
+   "out": "https://www.bing.com/"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/..",
+   "out": "https://www.bing.com/"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/.",
+   "out": "https://www.bing.com/"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "x#a\nb",
+   "out": "https://www.bing.com/search?q=a%20b"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "p?x#y",
+   "out": "https://www.bing.com/p?x#y"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "//u:p@h:99/z",
+   "out": "https://u:p@h:99/z"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "//h:abc/z",
+   "out": "https://h:abc/z"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "/%2e%2e/x",
+   "out": "https://www.bing.com/%2e%2e/x"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "///triple",
+   "out": "https://www.bing.com/triple"
+  },
+  {
+   "base": "https://www.bing.com/search?q=a%20b",
+   "rel": "g;x=1/../y",
+   "out": "https://www.bing.com/y"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "",
+   "out": "http://example.com"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "#top",
+   "out": "http://example.com#top"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "?q=2",
+   "out": "http://example.com?q=2"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/abs",
+   "out": "http://example.com/abs"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "rel",
+   "out": "http://example.com/rel"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "./rel",
+   "out": "http://example.com/rel"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "../up",
+   "out": "http://example.com/up"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "../../../x",
+   "out": "http://example.com/x"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/a/./b/../c",
+   "out": "http://example.com/a/c"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "//other.test/p",
+   "out": "http://other.test/p"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "//other.test",
+   "out": "http://other.test"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "  /trim  ",
+   "out": "http://example.com/trim"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "http://example.com/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "a/b/..",
+   "out": "http://example.com/a/"
+  },
+  {
+   "base": "http://example.com",
+   "rel": ".",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "..",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/..",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/.",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "x#a\nb",
+   "out": "http://example.com"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "p?x#y",
+   "out": "http://example.com/p?x#y"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "//u:p@h:99/z",
+   "out": "http://u:p@h:99/z"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "//h:abc/z",
+   "out": "http://h:abc/z"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "/%2e%2e/x",
+   "out": "http://example.com/%2e%2e/x"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "///triple",
+   "out": "http://example.com/triple"
+  },
+  {
+   "base": "http://example.com",
+   "rel": "g;x=1/../y",
+   "out": "http://example.com/y"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "",
+   "out": "http://example.com/a/b/c?x=1"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "#top",
+   "out": "http://example.com/a/b/c?x=1#top"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "?q=2",
+   "out": "http://example.com/a/b/c?q=2"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/abs",
+   "out": "http://example.com/abs"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "rel",
+   "out": "http://example.com/a/b/rel"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "./rel",
+   "out": "http://example.com/a/b/rel"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "../up",
+   "out": "http://example.com/a/up"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "../../../x",
+   "out": "http://example.com/x"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/a/./b/../c",
+   "out": "http://example.com/a/c"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "//other.test/p",
+   "out": "http://other.test/p"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "//other.test",
+   "out": "http://other.test"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "  /trim  ",
+   "out": "http://example.com/trim"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "http://example.com/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "a/b/..",
+   "out": "http://example.com/a/b/a/"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": ".",
+   "out": "http://example.com/a/b/"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "..",
+   "out": "http://example.com/a/"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/..",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/.",
+   "out": "http://example.com/"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "x#a\nb",
+   "out": "http://example.com/a/b/c?x=1"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "p?x#y",
+   "out": "http://example.com/a/b/p?x#y"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "//u:p@h:99/z",
+   "out": "http://u:p@h:99/z"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "//h:abc/z",
+   "out": "http://h:abc/z"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "/%2e%2e/x",
+   "out": "http://example.com/%2e%2e/x"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "///triple",
+   "out": "http://example.com/triple"
+  },
+  {
+   "base": "http://example.com/a/b/c?x=1#f",
+   "rel": "g;x=1/../y",
+   "out": "http://example.com/a/b/y"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "",
+   "out": "https://h.test/dir/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "#top",
+   "out": "https://h.test/dir/#top"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "?q=2",
+   "out": "https://h.test/dir/?q=2"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/abs",
+   "out": "https://h.test/abs"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "rel",
+   "out": "https://h.test/dir/rel"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "./rel",
+   "out": "https://h.test/dir/rel"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "../up",
+   "out": "https://h.test/up"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "../../../x",
+   "out": "https://h.test/x"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/a/./b/../c",
+   "out": "https://h.test/a/c"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "//other.test/p",
+   "out": "https://other.test/p"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "//other.test",
+   "out": "https://other.test"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "  /trim  ",
+   "out": "https://h.test/trim"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "https://h.test/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "a/b/..",
+   "out": "https://h.test/dir/a/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": ".",
+   "out": "https://h.test/dir/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "..",
+   "out": "https://h.test/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/..",
+   "out": "https://h.test/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/.",
+   "out": "https://h.test/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "x#a\nb",
+   "out": "https://h.test/dir/"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "p?x#y",
+   "out": "https://h.test/dir/p?x#y"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "//u:p@h:99/z",
+   "out": "https://u:p@h:99/z"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "//h:abc/z",
+   "out": "https://h:abc/z"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "/%2e%2e/x",
+   "out": "https://h.test/%2e%2e/x"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "///triple",
+   "out": "https://h.test/triple"
+  },
+  {
+   "base": "https://h.test/dir/",
+   "rel": "g;x=1/../y",
+   "out": "https://h.test/dir/y"
+  },
+  {
+   "base": "about:blank",
+   "rel": "",
+   "out": "about://blank"
+  },
+  {
+   "base": "about:blank",
+   "rel": "#top",
+   "out": "about://blank#top"
+  },
+  {
+   "base": "about:blank",
+   "rel": "?q=2",
+   "out": "about://blank?q=2"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/abs",
+   "out": "about:///abs"
+  },
+  {
+   "base": "about:blank",
+   "rel": "rel",
+   "out": "about://rel"
+  },
+  {
+   "base": "about:blank",
+   "rel": "./rel",
+   "out": "about://rel"
+  },
+  {
+   "base": "about:blank",
+   "rel": "../up",
+   "out": "about://up"
+  },
+  {
+   "base": "about:blank",
+   "rel": "../../../x",
+   "out": "about://x"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/a/./b/../c",
+   "out": "about:///a/c"
+  },
+  {
+   "base": "about:blank",
+   "rel": "//other.test/p",
+   "out": "about://other.test/p"
+  },
+  {
+   "base": "about:blank",
+   "rel": "//other.test",
+   "out": "about://other.test"
+  },
+  {
+   "base": "about:blank",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "about:blank",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "about:blank",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "about:blank",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "about:blank",
+   "rel": "  /trim  ",
+   "out": "about:///trim"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "about:///l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "about:blank",
+   "rel": "a/b/..",
+   "out": "about://a/"
+  },
+  {
+   "base": "about:blank",
+   "rel": ".",
+   "out": "about://"
+  },
+  {
+   "base": "about:blank",
+   "rel": "..",
+   "out": "about://"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/..",
+   "out": "about:///"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/.",
+   "out": "about:///"
+  },
+  {
+   "base": "about:blank",
+   "rel": "x#a\nb",
+   "out": "about://blank"
+  },
+  {
+   "base": "about:blank",
+   "rel": "p?x#y",
+   "out": "about://p?x#y"
+  },
+  {
+   "base": "about:blank",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "about:blank",
+   "rel": "//u:p@h:99/z",
+   "out": "about://u:p@h:99/z"
+  },
+  {
+   "base": "about:blank",
+   "rel": "//h:abc/z",
+   "out": "about://h:abc/z"
+  },
+  {
+   "base": "about:blank",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "about:blank",
+   "rel": "/%2e%2e/x",
+   "out": "about:///%2e%2e/x"
+  },
+  {
+   "base": "about:blank",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "about:blank",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "about:blank",
+   "rel": "///triple",
+   "out": "about:///triple"
+  },
+  {
+   "base": "about:blank",
+   "rel": "g;x=1/../y",
+   "out": "about:///y"
+  },
+  {
+   "base": "/",
+   "rel": "",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "#top",
+   "out": "/#top"
+  },
+  {
+   "base": "/",
+   "rel": "?q=2",
+   "out": "/?q=2"
+  },
+  {
+   "base": "/",
+   "rel": "/abs",
+   "out": "/abs"
+  },
+  {
+   "base": "/",
+   "rel": "rel",
+   "out": "/rel"
+  },
+  {
+   "base": "/",
+   "rel": "./rel",
+   "out": "/rel"
+  },
+  {
+   "base": "/",
+   "rel": "../up",
+   "out": "/up"
+  },
+  {
+   "base": "/",
+   "rel": "../../../x",
+   "out": "/x"
+  },
+  {
+   "base": "/",
+   "rel": "/a/./b/../c",
+   "out": "/a/c"
+  },
+  {
+   "base": "/",
+   "rel": "//other.test/p",
+   "out": "/p"
+  },
+  {
+   "base": "/",
+   "rel": "//other.test",
+   "out": ""
+  },
+  {
+   "base": "/",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "/",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "/",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "/",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "/",
+   "rel": "  /trim  ",
+   "out": "/trim"
+  },
+  {
+   "base": "/",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "/",
+   "rel": "a/b/..",
+   "out": "/a/"
+  },
+  {
+   "base": "/",
+   "rel": ".",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "..",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "/..",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "/.",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "x#a\nb",
+   "out": "/"
+  },
+  {
+   "base": "/",
+   "rel": "p?x#y",
+   "out": "/p?x#y"
+  },
+  {
+   "base": "/",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "/",
+   "rel": "//u:p@h:99/z",
+   "out": ":99/z"
+  },
+  {
+   "base": "/",
+   "rel": "//h:abc/z",
+   "out": "/z"
+  },
+  {
+   "base": "/",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "/",
+   "rel": "/%2e%2e/x",
+   "out": "/%2e%2e/x"
+  },
+  {
+   "base": "/",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "/",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "/",
+   "rel": "///triple",
+   "out": "/triple"
+  },
+  {
+   "base": "/",
+   "rel": "g;x=1/../y",
+   "out": "/y"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "",
+   "out": "https://user:pw@h.test:8080/p"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "#top",
+   "out": "https://user:pw@h.test:8080/p#top"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "?q=2",
+   "out": "https://user:pw@h.test:8080/p?q=2"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/abs",
+   "out": "https://user:pw@h.test:8080/abs"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "rel",
+   "out": "https://user:pw@h.test:8080/rel"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "./rel",
+   "out": "https://user:pw@h.test:8080/rel"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "../up",
+   "out": "https://user:pw@h.test:8080/up"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "../../../x",
+   "out": "https://user:pw@h.test:8080/x"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/a/./b/../c",
+   "out": "https://user:pw@h.test:8080/a/c"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "//other.test/p",
+   "out": "https://other.test/p"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "//other.test",
+   "out": "https://other.test"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "https://x.test",
+   "out": "https://x.test"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "https://x.test/a/../b",
+   "out": "https://x.test/b"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "javascript:void(0)",
+   "out": "javascript://void(0)"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "mailto:a@b.c",
+   "out": "mailto://a@b.c"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "  /trim  ",
+   "out": "https://user:pw@h.test:8080/trim"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1",
+   "out": "https://user:pw@h.test:8080/l/?uddg=https%3A%2F%2Fexample.org%2Fpage&rut=1"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "a/b/..",
+   "out": "https://user:pw@h.test:8080/a/"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": ".",
+   "out": "https://user:pw@h.test:8080/"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "..",
+   "out": "https://user:pw@h.test:8080/"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/..",
+   "out": "https://user:pw@h.test:8080/"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/.",
+   "out": "https://user:pw@h.test:8080/"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "x#a\nb",
+   "out": "https://user:pw@h.test:8080/p"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "p?x#y",
+   "out": "https://user:pw@h.test:8080/p?x#y"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "http:rel",
+   "out": "http://rel"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "//u:p@h:99/z",
+   "out": "https://u:p@h:99/z"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "//h:abc/z",
+   "out": "https://h:abc/z"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "a:b:c",
+   "out": "a://b:c"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "/%2e%2e/x",
+   "out": "https://user:pw@h.test:8080/%2e%2e/x"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "tel:+1",
+   "out": "tel://+1"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "https://x.test?y",
+   "out": "https://x.test?y"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "///triple",
+   "out": "https://user:pw@h.test:8080/triple"
+  },
+  {
+   "base": "https://user:pw@h.test:8080/p",
+   "rel": "g;x=1/../y",
+   "out": "https://user:pw@h.test:8080/y"
+  }
+ ],
+ "parse": [
+  {
+   "input": "https://Example.COM/A b?x=1 2#f g",
+   "ok": true,
+   "href": "https://example.com/A%20b?x=1%202#f%20g",
+   "protocol": "https:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/A%20b",
+   "search": "?x=1%202",
+   "get": {
+    "x": "1 2"
+   }
+  },
+  {
+   "input": "https://example.com",
+   "ok": true,
+   "href": "https://example.com/",
+   "protocol": "https:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "http://example.com:80/",
+   "ok": true,
+   "href": "http://example.com/",
+   "protocol": "http:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://example.com:443",
+   "ok": true,
+   "href": "https://example.com/",
+   "protocol": "https:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "http://example.com:8080/x",
+   "ok": true,
+   "href": "http://example.com:8080/x",
+   "protocol": "http:",
+   "hostname": "example.com",
+   "port": "8080",
+   "pathname": "/x",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "http://example.com:0080/",
+   "ok": true,
+   "href": "http://example.com/",
+   "protocol": "http:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://example.com:99999",
+   "ok": false
+  },
+  {
+   "input": "https://example.com:12a",
+   "ok": false
+  },
+  {
+   "input": "https://ex ample.com/",
+   "ok": false
+  },
+  {
+   "input": "HTTPS://www.Example.com/path",
+   "ok": true,
+   "href": "https://www.example.com/path",
+   "protocol": "https:",
+   "hostname": "www.example.com",
+   "port": "",
+   "pathname": "/path",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://www.example.com.",
+   "ok": true,
+   "href": "https://www.example.com./",
+   "protocol": "https:",
+   "hostname": "www.example.com.",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "http:\\\\example.com\\a\\b",
+   "ok": true,
+   "href": "http://example.com/a/b",
+   "protocol": "http:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/a/b",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https:example.com/x",
+   "ok": true,
+   "href": "https://example.com/x",
+   "protocol": "https:",
+   "hostname": "example.com",
+   "port": "",
+   "pathname": "/x",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https:///x/y",
+   "ok": true,
+   "href": "https://x/y",
+   "protocol": "https:",
+   "hostname": "x",
+   "port": "",
+   "pathname": "/y",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "  https://e.com/  ",
+   "ok": true,
+   "href": "https://e.com/",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/\ta\nb",
+   "ok": true,
+   "href": "https://e.com/ab",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/ab",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/a\"<>`{}",
+   "ok": true,
+   "href": "https://e.com/a%22%3C%3E%60%7B%7D",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/a%22%3C%3E%60%7B%7D",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/?q='\"<>`{}",
+   "ok": true,
+   "href": "https://e.com/?q=%27%22%3C%3E`{}",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "?q=%27%22%3C%3E`{}",
+   "get": {
+    "q": "'\"<>`{}"
+   }
+  },
+  {
+   "input": "https://e.com/#a\"<>`{}",
+   "ok": true,
+   "href": "https://e.com/#a%22%3C%3E%60{}",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/中文?中=文#中",
+   "ok": true,
+   "href": "https://e.com/%E4%B8%AD%E6%96%87?%E4%B8%AD=%E6%96%87#%E4%B8%AD",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/%E4%B8%AD%E6%96%87",
+   "search": "?%E4%B8%AD=%E6%96%87",
+   "get": {
+    "中": "文"
+   }
+  },
+  {
+   "input": "https://192.168.1.1/x",
+   "ok": true,
+   "href": "https://192.168.1.1/x",
+   "protocol": "https:",
+   "hostname": "192.168.1.1",
+   "port": "",
+   "pathname": "/x",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://1.2.3/x",
+   "ok": true,
+   "href": "https://1.2.0.3/x",
+   "protocol": "https:",
+   "hostname": "1.2.0.3",
+   "port": "",
+   "pathname": "/x",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://0x7f.1/",
+   "ok": true,
+   "href": "https://127.0.0.1/",
+   "protocol": "https:",
+   "hostname": "127.0.0.1",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e_x.com/",
+   "ok": true,
+   "href": "https://e_x.com/",
+   "protocol": "https:",
+   "hostname": "e_x.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/?",
+   "ok": true,
+   "href": "https://e.com/?",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/#",
+   "ok": true,
+   "href": "https://e.com/#",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/a/./b",
+   "ok": true,
+   "href": "https://e.com/a/b",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/a/b",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/a/../b",
+   "ok": true,
+   "href": "https://e.com/b",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/b",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://u@e.com/",
+   "ok": true,
+   "href": "https://u@e.com/",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://[::1]/",
+   "ok": true,
+   "href": "https://[::1]/",
+   "protocol": "https:",
+   "hostname": "[::1]",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://xn--fiq228c.com/",
+   "ok": true,
+   "href": "https://xn--fiq228c.com/",
+   "protocol": "https:",
+   "hostname": "xn--fiq228c.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e%41.com/",
+   "ok": true,
+   "href": "https://ea.com/",
+   "protocol": "https:",
+   "hostname": "ea.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://例子.com/",
+   "ok": true,
+   "href": "https://xn--fsqu00a.com/",
+   "protocol": "https:",
+   "hostname": "xn--fsqu00a.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "mailto:x@y.z",
+   "ok": true,
+   "href": "mailto:x@y.z",
+   "protocol": "mailto:",
+   "hostname": "",
+   "port": "",
+   "pathname": "x@y.z",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "javascript:void(0)",
+   "ok": true,
+   "href": "javascript:void(0)",
+   "protocol": "javascript:",
+   "hostname": "",
+   "port": "",
+   "pathname": "void(0)",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "ftp://e.com/",
+   "ok": true,
+   "href": "ftp://e.com/",
+   "protocol": "ftp:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "file:///etc",
+   "ok": true,
+   "href": "file:///etc",
+   "protocol": "file:",
+   "hostname": "",
+   "port": "",
+   "pathname": "/etc",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "not a url",
+   "ok": false
+  },
+  {
+   "input": "/relative",
+   "ok": false
+  },
+  {
+   "input": "https://",
+   "ok": false
+  },
+  {
+   "input": "https://e.com:/x",
+   "ok": true,
+   "href": "https://e.com/x",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/x",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/a%2fb%zz",
+   "ok": true,
+   "href": "https://e.com/a%2fb%zz",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/a%2fb%zz",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.test%2Fp%3Fx%3D1&rut=abc",
+   "ok": true,
+   "href": "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.test%2Fp%3Fx%3D1&rut=abc",
+   "protocol": "https:",
+   "hostname": "duckduckgo.com",
+   "port": "",
+   "pathname": "/l/",
+   "search": "?uddg=https%3A%2F%2Fa.test%2Fp%3Fx%3D1&rut=abc",
+   "get": {
+    "uddg": "https://a.test/p?x=1"
+   }
+  },
+  {
+   "input": "https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl&ntb=1",
+   "ok": true,
+   "href": "https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl&ntb=1",
+   "protocol": "https:",
+   "hostname": "www.bing.com",
+   "port": "",
+   "pathname": "/ck/a",
+   "search": "?!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl&ntb=1",
+   "get": {
+    "u": "a1aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl"
+   }
+  },
+  {
+   "input": "https://e.com/?a=1&a=2&b=x+y&c=%E4%B8%AD&d=%ZZ&=e&f",
+   "ok": true,
+   "href": "https://e.com/?a=1&a=2&b=x+y&c=%E4%B8%AD&d=%ZZ&=e&f",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "?a=1&a=2&b=x+y&c=%E4%B8%AD&d=%ZZ&=e&f",
+   "get": {
+    "a": "1",
+    "b": "x y",
+    "c": "中",
+    "d": "%ZZ",
+    "": "e",
+    "f": ""
+   }
+  },
+  {
+   "input": "https://e.com/?u=%FF%FE",
+   "ok": true,
+   "href": "https://e.com/?u=%FF%FE",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "?u=%FF%FE",
+   "get": {
+    "u": "��"
+   }
+  },
+  {
+   "input": "https://e.com/x^y",
+   "ok": true,
+   "href": "https://e.com/x^y",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/x^y",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/x|y",
+   "ok": true,
+   "href": "https://e.com/x|y",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/x|y",
+   "search": "",
+   "get": {}
+  },
+  {
+   "input": "https://e.com/?x^y|z#^|",
+   "ok": true,
+   "href": "https://e.com/?x^y|z#^|",
+   "protocol": "https:",
+   "hostname": "e.com",
+   "port": "",
+   "pathname": "/",
+   "search": "?x^y|z",
+   "get": {}
+  }
+ ],
+ "decodeURIComponent": [
+  {
+   "s": "plain",
+   "ok": true,
+   "out": "plain"
+  },
+  {
+   "s": "a%20b",
+   "ok": true,
+   "out": "a b"
+  },
+  {
+   "s": "%E4%B8%AD",
+   "ok": true,
+   "out": "中"
+  },
+  {
+   "s": "%",
+   "ok": false
+  },
+  {
+   "s": "%2",
+   "ok": false
+  },
+  {
+   "s": "%zz",
+   "ok": false
+  },
+  {
+   "s": "%FF",
+   "ok": false
+  },
+  {
+   "s": "%ED%A0%80",
+   "ok": false
+  },
+  {
+   "s": "https%3A%2F%2Fx.test%2F%3Fa%3D1",
+   "ok": true,
+   "out": "https://x.test/?a=1"
+  },
+  {
+   "s": "100%",
+   "ok": false
+  }
+ ],
+ "base64url": [
+  {
+   "s": "aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl",
+   "out": "https://example.org/page"
+  },
+  {
+   "s": "aHR0cHM6Ly9leGFtcGxlLm9yZy8_cT0x",
+   "out": "https://example.org/?q=1"
+  },
+  {
+   "s": "aHR0cHM6Ly_kuK3mlocuY29t",
+   "out": "https://中文.com"
+  },
+  {
+   "s": "5Lit5paH",
+   "out": "中文"
+  },
+  {
+   "s": "YQ",
+   "out": "a"
+  },
+  {
+   "s": "YWI",
+   "out": "ab"
+  },
+  {
+   "s": "YWJj",
+   "out": "abc"
+  }
+ ]
+}

@@ -1,0 +1,474 @@
+[
+ {
+  "name": "ddg basic with markdown",
+  "tool": "WebSearch",
+  "input": {
+   "query": "node.js runtime",
+   "include_markdown": true
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=node.js%20runtime": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"result results_links result--ad\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fads.example%2Fx&amp;rut=abc\">Sponsored thing</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fads.example%2Fx&amp;rut=abc\">Buy now</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fnodejs.org%2Fen%2Fabout&amp;rut=abc\">About <b>Node.js</b></a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fnodejs.org%2Fen%2Fabout&amp;rut=abc\">Node.js is a JavaScript   runtime.</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FNode.js&amp;rut=abc\">Node.js - Wikipedia</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FNode.js&amp;rut=abc\">Cross-platform <i>runtime</i> environment.</a></div></div></div></body></html>"
+   },
+   "https://nodejs.org/en/about": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><head><title>About Node.js</title><script>var x = 1;</script></head><body>\n  <nav><a href=\"/\">Home</a> <a href=\"/docs\">Docs</a></nav>\n  <article><h1>About Node.js</h1><p>Node.js is an asynchronous event-driven JavaScript runtime. It is designed to build scalable network applications! Many connections can be handled concurrently? Yes.</p><p>More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. </p></article>\n  <footer>Copyright</footer>\n</body></html>"
+   },
+   "https://en.wikipedia.org/wiki/Node.js": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><head><title>Node.js</title><script>var x = 1;</script></head><body>\n  <nav><a href=\"/\">Home</a> <a href=\"/docs\">Docs</a></nav>\n  <article><h1>Node.js</h1><p>Node.js is a cross-platform runtime.</p><p>More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. </p><p>See <a href=\"https://example.org/x\">the docs</a> and <img src=\"a.png\">.</p><div class=\"reflist\">refs</div></article>\n  <footer>Copyright</footer>\n</body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"node.js runtime\",\"results\":[{\"title\":\"About Node.js\",\"url\":\"https://nodejs.org/en/about\",\"markdown\":\"# About Node.js\\n\\nNode.js is an asynchronous event-driven JavaScript runtime. It is designed to build scalable network applications! Many connections can be handled concurrently? Yes.\\n\\nMore detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic.\",\"summary\":\"# About Node.js Node.js is an asynchronous event-driven JavaScript runtime. It is designed to build scalable network applications!\",\"snippet\":\"Node.js is a JavaScript runtime.\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":125,\"citationIndex\":1},{\"title\":\"Node.js\",\"url\":\"https://en.wikipedia.org/wiki/Node.js\",\"markdown\":\"# Node.js\\n\\nNode.js is a cross-platform runtime.\\n\\nMore detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic.\\n\\nSee [the docs](https://example.org/x) and .\",\"summary\":\"# Node.js Node.js is a cross-platform runtime. More detail about the topic.\",\"snippet\":\"Cross-platform runtime environment.\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":112,\"citationIndex\":2}]}"
+  }
+ },
+ {
+  "name": "bing fallback projected",
+  "tool": "WebSearch",
+  "input": {
+   "query": "rust borrow checker"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=rust%20borrow%20checker": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"no-results\">No results.</div></div></body></html>"
+   },
+   "https://www.bing.com/search?q=rust%20borrow%20checker": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\">\n  <li class=\"b_algo\"><h2><a href=\"https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=a1aHR0cHM6Ly9iaW5nLXJlc3VsdC5leGFtcGxlL3BhZ2U&amp;ntb=1\">Bing   Result</a></h2><div class=\"b_caption\"><p>A result found by Bing.</p></div></li>\n  <li class=\"b_algo\"><h2><a href=\"https://direct.example/a?b=1#frag\">Direct link</a></h2><div class=\"b_snippet\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word </div></li>\n  <li class=\"b_algo\"><a data-bm=\"1\" href=\"https://www.bing.com/aclick?x\">Bing internal</a></li>\n  <li class=\"b_algo\"><h2><a href=\"https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=a1aHR0cHM6Ly9iaW5nLXJlc3VsdC5leGFtcGxlL3BhZ2U&amp;ntb=1\">Dup</a></h2></li>\n</ol></body></html>"
+   },
+   "https://bing-result.example/page": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/plain",
+    "body": "plain text body. Second sentence here."
+   },
+   "https://direct.example/a?b=1#frag": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<html><head><title>  Direct  </title></head><body><main>short</main><p>Body text that is long enough x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x </p></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"rust borrow checker\",\"results\":[{\"title\":\"Bing Result\",\"url\":\"https://bing-result.example/page\",\"snippet\":\"A result found by Bing.\",\"summary\":\"plain text body. Second sentence here.\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":6,\"citationIndex\":1},{\"title\":\"Direct\",\"url\":\"https://direct.example/a?b=1#frag\",\"snippet\":\"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wo…\",\"summary\":\"short Body text that is long enough x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":157,\"citationIndex\":2}]}"
+  }
+ },
+ {
+  "name": "both engines fail",
+  "tool": "WebSearch",
+  "input": {
+   "query": "both engines fail"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=both%20engines%20fail": {
+    "status": 503,
+    "statusText": "Service Unavailable",
+    "contentType": "text/html; charset=utf-8",
+    "body": "busy"
+   },
+   "https://www.bing.com/search?q=both%20engines%20fail": {
+    "status": 500,
+    "statusText": "Internal Server Error",
+    "contentType": "text/html; charset=utf-8",
+    "body": "err"
+   }
+  },
+  "expected": {
+   "error": "Web search failed (DuckDuckGo: HTTP 503 Service Unavailable; Bing: HTTP 500 Internal Server Error)."
+  }
+ },
+ {
+  "name": "no results anywhere",
+  "tool": "WebSearch",
+  "input": {
+   "query": "nothing anywhere"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=nothing%20anywhere": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"no-results\">No results.</div></div></body></html>"
+   },
+   "https://www.bing.com/search?q=nothing%20anywhere": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\"></ol></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"nothing anywhere\",\"results\":[]}"
+  }
+ },
+ {
+  "name": "ddg fails bing empty",
+  "tool": "WebSearch",
+  "input": {
+   "query": "mixed failure"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=mixed%20failure": {
+    "status": 429,
+    "statusText": "Too Many Requests",
+    "contentType": "text/html; charset=utf-8",
+    "body": "x"
+   },
+   "https://www.bing.com/search?q=mixed%20failure": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\"></ol></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"mixed failure\",\"results\":[]}"
+  }
+ },
+ {
+  "name": "allowed blocked max",
+  "tool": "WebSearch",
+  "input": {
+   "query": "filter domains",
+   "allowed_domains": [
+    "https://www.Example.com/path",
+    "docs.rs"
+   ],
+   "blocked_domains": [
+    "bad.example.com"
+   ],
+   "max_results": 2
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=filter%20domains": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.reddit.com%2Fr%2Fx&amp;rut=abc\">Reddit</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.reddit.com%2Fr%2Fx&amp;rut=abc\">skip</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fbad.example.com%2Fa&amp;rut=abc\">Bad</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fbad.example.com%2Fa&amp;rut=abc\">blocked</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fother.org%2Fa&amp;rut=abc\">Other</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fother.org%2Fa&amp;rut=abc\">not allowed</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fsub.example.com%2Fa&amp;rut=abc\">Sub</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fsub.example.com%2Fa&amp;rut=abc\">ok one</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.rs%2Fserde&amp;rut=abc\">Docs</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.rs%2Fserde&amp;rut=abc\">ok two</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fthird&amp;rut=abc\">Third</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fthird&amp;rut=abc\">over max</a></div></div></div></body></html>"
+   },
+   "https://sub.example.com/a": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<html><head><title>Sub</title></head><body><p>Please enable JavaScript to view this page.</p></body></html>"
+   },
+   "https://docs.rs/serde": {
+    "status": 404,
+    "statusText": "Not Found",
+    "contentType": "text/html; charset=utf-8",
+    "body": "nope"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"filter domains\",\"results\":[{\"title\":\"Sub\",\"url\":\"https://sub.example.com/a\",\"snippet\":\"ok one\",\"fetchedAt\":\"<t>\",\"error\":\"Blocked/compatibility interstitial — no article content extracted\",\"citationIndex\":1},{\"title\":\"Docs\",\"url\":\"https://docs.rs/serde\",\"snippet\":\"ok two\",\"error\":\"HTTP 404 Not Found\",\"citationIndex\":2}]}"
+  }
+ },
+ {
+  "name": "ddg testid layout and sponsored",
+  "tool": "WebSearch",
+  "input": {
+   "query": "testid layout",
+   "include_markdown": true
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=testid%20layout": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><section>\n  <article data-testid=\"result\" data-layout=\"ad\"><a data-testid=\"result-title-a\" href=\"https://ad.example/\">Ad</a></article>\n  <article data-testid=\"result\"><h2><a data-testid=\"result-title-a\" href=\"https://site.example/one\">One   title</a></h2><div data-testid=\"result-snippet\">Snippet <b>one</b></div></article>\n  <article data-nrn=\"result\"><a class=\"result__a\" href=\"https://site.example/two\">Two</a><span class=\"result__snippet\">Two snip</span></article>\n  <div id=\"ads\"><div data-testid=\"result\"><a href=\"https://ad2.example/\">Ad2</a></div></div>\n</section></body></html>"
+   },
+   "https://site.example/one": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<html><head><title>One</title></head><body><div role=\"main\">Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. Long text with a [bracket](x) link. </div></body></html>"
+   },
+   "https://site.example/two": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "application/json",
+    "body": "{\"json\": true}"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"testid layout\",\"results\":[{\"title\":\"One\",\"url\":\"https://site.example/one\",\"markdown\":\"Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) li\\n…\",\"summary\":\"Long text with a \\\\[bracket\\\\](x) link. Long text with a \\\\[bracket\\\\](x) link.\",\"snippet\":\"Snippet one\",\"fetchedAt\":\"<t>\",\"truncated\":true,\"wordCount\":949,\"citationIndex\":1},{\"title\":\"Two\",\"url\":\"https://site.example/two\",\"markdown\":\"{\\\"json\\\": true}\",\"summary\":\"{\\\"json\\\": true}\",\"snippet\":\"Two snip\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":2,\"citationIndex\":2}]}"
+  }
+ },
+ {
+  "name": "ddg links article fallback with base",
+  "tool": "WebSearch",
+  "input": {
+   "query": "links article fallback"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=links%20article%20fallback": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><head><base href=\"https://mirror.example/sub/\"></head><body><div id=\"links\">\n  <article><a href=\"rel/page\">Relative page</a><p>no snippet selector</p></article>\n  <div id=\"ads\"><article><a href=\"https://adz.example/\">Ad</a></article></div>\n  <article><a href=\"https://duckduckgo.com/about\">DDG internal</a></article>\n</div></body></html>"
+   },
+   "https://mirror.example/sub/rel/page": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<html><head><title>验证码</title></head><body><p>请完成人机验证后继续访问</p></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"links article fallback\",\"results\":[{\"title\":\"验证码\",\"url\":\"https://mirror.example/sub/rel/page\",\"fetchedAt\":\"<t>\",\"error\":\"Blocked/compatibility interstitial — no article content extracted\",\"citationIndex\":1}]}"
+  }
+ },
+ {
+  "name": "time sensitive adds year",
+  "tool": "WebSearch",
+  "input": {
+   "query": "latest AI news"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=latest%20AI%20news%202026": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"no-results\">No results.</div></div></body></html>"
+   },
+   "https://www.bing.com/search?q=latest%20AI%20news%202026": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\"></ol></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"latest AI news 2026\",\"results\":[]}"
+  }
+ },
+ {
+  "name": "time sensitive replaces years",
+  "tool": "WebSearch",
+  "input": {
+   "query": "最新 新闻 2024 2023"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=%E6%9C%80%E6%96%B0%20%E6%96%B0%E9%97%BB%202026%202026": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"no-results\">No results.</div></div></body></html>"
+   },
+   "https://www.bing.com/search?q=%E6%9C%80%E6%96%B0%20%E6%96%B0%E9%97%BB%202026%202026": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\"></ol></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"最新 新闻 2026 2026\",\"results\":[]}"
+  }
+ },
+ {
+  "name": "historical keeps query",
+  "tool": "WebSearch",
+  "input": {
+   "query": "  history of news 2020  "
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=history%20of%20news%202020": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"no-results\">No results.</div></div></body></html>"
+   },
+   "https://www.bing.com/search?q=history%20of%20news%202020": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><ol id=\"b_results\"></ol></body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"query\":\"history of news 2020\",\"results\":[]}"
+  }
+ },
+ {
+  "name": "citation index after history",
+  "tool": "WebSearch",
+  "input": {
+   "query": "citations"
+  },
+  "routes": {
+   "https://html.duckduckgo.com/html/?q=citations": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><body><div id=\"links\" class=\"results\"><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fc.example%2F1&amp;rut=abc\">C1</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fc.example%2F1&amp;rut=abc\">s1</a></div></div><div class=\"result results_links results_links_deep web-result\"><div class=\"links_main result__body\">\n      <h2 class=\"result__title\"><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fc.example%2F2&amp;rut=abc\">C2</a></h2>\n      <a class=\"result__snippet\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fc.example%2F2&amp;rut=abc\">s2</a></div></div></div></body></html>"
+   },
+   "https://c.example/1": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><head><title>C1</title><script>var x = 1;</script></head><body>\n  <nav><a href=\"/\">Home</a> <a href=\"/docs\">Docs</a></nav>\n  <article><h1>C1</h1><p>First.</p><p>More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. </p></article>\n  <footer>Copyright</footer>\n</body></html>"
+   },
+   "https://c.example/2": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<html><body></body></html>"
+   }
+  },
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "a",
+      "toolName": "WebSearch",
+      "output": {
+       "type": "json",
+       "value": {
+        "query": "x",
+        "results": [
+         {
+          "title": "a"
+         },
+         {
+          "title": "b"
+         },
+         {
+          "title": "c"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "tool-result",
+      "toolCallId": "b",
+      "toolName": "WebFetch",
+      "output": {
+       "type": "json",
+       "value": {
+        "results": [
+         1
+        ]
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expected": {
+   "output": "{\"query\":\"citations\",\"results\":[{\"title\":\"C1\",\"url\":\"https://c.example/1\",\"snippet\":\"s1\",\"summary\":\"# C1 First. More detail about the topic.\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"wordCount\":103,\"citationIndex\":4},{\"title\":\"C2\",\"url\":\"https://c.example/2\",\"snippet\":\"s2\",\"fetchedAt\":\"<t>\",\"truncated\":false,\"citationIndex\":5}]}"
+  }
+ },
+ {
+  "name": "empty query",
+  "tool": "WebSearch",
+  "input": {
+   "query": "   "
+  },
+  "routes": {},
+  "expected": {
+   "error": "Search query cannot be empty."
+  }
+ },
+ {
+  "name": "webfetch html",
+  "tool": "WebFetch",
+  "input": {
+   "url": "https://page.example/a",
+   "prompt": "explain the runtime events"
+  },
+  "routes": {
+   "https://page.example/a": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html><html><head><title>Runtime</title><script>var x = 1;</script></head><body>\n  <nav><a href=\"/\">Home</a> <a href=\"/docs\">Docs</a></nav>\n  <article><h1>Runtime</h1><p>The runtime handles events. Events are queued.</p><p>More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. </p></article>\n  <footer>Copyright</footer>\n</body></html>"
+   }
+  },
+  "expected": {
+   "output": "{\"url\":\"https://page.example/a\",\"contentType\":\"text/html; charset=utf-8\",\"markdown\":\"Runtimevar x = 1;\\n\\n[Home](/) [Docs](/docs)\\n\\n# Runtime\\n\\nThe runtime handles events. Events are queued.\\n\\nMore detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic.\\n\\nCopyright\",\"truncated\":false,\"summary\":\"Runtimevar x = 1; [Home](/) [Docs](/docs) # Runtime The runtime handles events. Events are queued. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic. More detail about the topic.\",\"highlights\":[\"(runtime) Runtimevar x = 1;\",\"(events) The runtime handles events. Events are queued.\"],\"retrievedAt\":\"<t>\"}"
+  }
+ },
+ {
+  "name": "webfetch text",
+  "tool": "WebFetch",
+  "input": {
+   "url": "https://page.example/t.txt",
+   "prompt": "x"
+  },
+  "routes": {
+   "https://page.example/t.txt": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": "text/plain",
+    "body": "tiny"
+   }
+  },
+  "expected": {
+   "output": "{\"url\":\"https://page.example/t.txt\",\"contentType\":\"text/plain\",\"markdown\":\"[Warning: This page appears to require JavaScript rendering. The extracted content may be incomplete.]\\n\\ntiny\",\"truncated\":false,\"summary\":\"[Warning: This page appears to require JavaScript rendering. The extracted content may be incomplete.] tiny\",\"highlights\":[],\"retrievedAt\":\"<t>\"}"
+  }
+ },
+ {
+  "name": "webfetch 404",
+  "tool": "WebFetch",
+  "input": {
+   "url": "https://page.example/missing",
+   "prompt": "x"
+  },
+  "routes": {
+   "https://page.example/missing": {
+    "status": 404,
+    "statusText": "Not Found",
+    "contentType": "text/html; charset=utf-8",
+    "body": "gone"
+   }
+  },
+  "expected": {
+   "error": "Failed to fetch https://page.example/missing: 404 Not Found"
+  }
+ },
+ {
+  "name": "webfetch no content type",
+  "tool": "WebFetch",
+  "input": {
+   "url": "https://page.example/raw",
+   "prompt": "raw content please"
+  },
+  "routes": {
+   "https://page.example/raw": {
+    "status": 200,
+    "statusText": "OK",
+    "contentType": null,
+    "body": "line one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\nline one raw\nline two content\n"
+   }
+  },
+  "expected": {
+   "output": "{\"url\":\"https://page.example/raw\",\"contentType\":null,\"markdown\":\"line one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\nline one raw\\nline two content\\n\",\"truncated\":false,\"summary\":\"line one raw line two content line one raw line two content line one raw\",\"highlights\":[\"(content) line two content\"],\"retrievedAt\":\"<t>\"}"
+  }
+ }
+]

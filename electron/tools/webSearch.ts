@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { tagNativeTool } from './nativeTool';
 import { applyProxyToSession, networkFetch, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
@@ -1766,3 +1767,5 @@ export const webSearchTool = tool({
         };
     },
 });
+
+tagNativeTool(webSearchTool, 'WebSearch'); // go-bridge(turns): native_websearch.go (headless)

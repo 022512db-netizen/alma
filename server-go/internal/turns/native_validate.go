@@ -16,6 +16,8 @@ import (
 	"math"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/htmlmd"
+	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 type nvKind int
@@ -25,6 +27,8 @@ const (
 	nvInt
 	nvBool      // coercedBoolean()
 	nvPlainBool // z.boolean()
+	nvURL       // z.string().url(): only URLs Go and WHATWG read alike
+	nvStrArray  // z.array(z.string())
 )
 
 type nvField struct {
@@ -47,7 +51,8 @@ func nvDef(f nvField, d any) nvField {
 }
 
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
-// glob.ts, bash.ts, bashOutput.ts and killShell.ts's input schemas, keys in
+// glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts and webSearch.ts's
+// input schemas, keys in
 // their order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
@@ -102,6 +107,18 @@ var nativeSchemas = map[string][]nvField{
 	"KillShell": {
 		nvStr("shell_id"),
 	},
+	"WebFetch": {
+		{name: "url", kind: nvURL},
+		{name: "prompt", kind: nvString, minLen: 1},
+		nvDef(nvField{name: "max_bytes", kind: nvInt, positive: true, max: 2_000_000}, float64(200_000)),
+	},
+	"WebSearch": {
+		{name: "query", kind: nvString, minLen: 2},
+		nvOpt(nvField{name: "allowed_domains", kind: nvStrArray}),
+		nvOpt(nvField{name: "blocked_domains", kind: nvStrArray}),
+		nvDef(nvField{name: "max_results", kind: nvInt, positive: true, max: 10}, float64(5)),
+		nvDef(nvField{name: "include_markdown", kind: nvPlainBool}, false),
+	},
 }
 
 // nativeValidate returns zod's parsed value for a native tool's input, or
@@ -141,7 +158,7 @@ func (f nvField) check(x any) (any, bool) {
 	switch f.kind {
 	case nvString:
 		s, ok := x.(string)
-		if !ok || len(s) < f.minLen {
+		if !ok || htmlmd.UTF16Len(s) < f.minLen {
 			return nil, false
 		}
 		if f.enum != nil {
@@ -181,6 +198,29 @@ func (f nvField) check(x any) (any, bool) {
 	case nvPlainBool:
 		b, ok := x.(bool)
 		return b, ok
+	case nvURL:
+		s, ok := x.(string)
+		if !ok {
+			return nil, false
+		}
+		if _, ok := providers.ParseFetchURL(s); !ok {
+			return nil, false
+		}
+		return s, true
+	case nvStrArray:
+		a, ok := x.([]any)
+		if !ok {
+			return nil, false
+		}
+		out := make([]any, len(a))
+		for i, e := range a {
+			s, ok := e.(string)
+			if !ok {
+				return nil, false
+			}
+			out[i] = s
+		}
+		return out, true
 	}
 	return nil, false
 }

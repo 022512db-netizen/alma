@@ -91,6 +91,10 @@ type Runner struct {
 	// ACP (B102), when it returns non-nil, runs ACP turns' agents in Go
 	// (acphost.Host); a prepared turn with an ACP config needs it.
 	ACP func() ACPHost
+	// ToolCookies is toolCookieJar.headerFor for the native WebFetch and
+	// WebSearch (protocol, lower-case hostname, pathname); an error leaves
+	// the call to Node. nil: no cookies are sent.
+	ToolCookies func(protocol, host, pathname string) (string, error)
 
 	mu    sync.Mutex
 	turns map[string]*turn

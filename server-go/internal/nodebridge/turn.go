@@ -105,6 +105,14 @@ type TurnNativeTools struct {
 	// Bash is set when Go may run Bash, BashOutput and KillShell itself: a
 	// local bash shell and no stored secrets (Node injects and redacts those).
 	Bash *TurnNativeBash `json:"bash,omitempty"`
+	// Web is set where WebFetch and WebSearch fetch over HTTP (headless):
+	// Go runs them with Node's user agent. They need no workspace root.
+	Web *TurnNativeWeb `json:"web,omitempty"`
+}
+
+// TurnNativeWeb is what the web tools need from Node.
+type TurnNativeWeb struct {
+	UserAgent string `json:"userAgent"`
 }
 
 // TurnNativeBash is shellManager.ts buildShellSpawn's local branch as Node

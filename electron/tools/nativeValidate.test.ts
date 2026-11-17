@@ -11,6 +11,8 @@ import { globTool } from './glob';
 import { grepTool } from './grep';
 import { killShellTool } from './killShell';
 import { readTool } from './read';
+import { webFetchTool } from './webFetch';
+import { webSearchTool } from './webSearch';
 import { writeTool } from './write';
 
 // server-go/internal/turns/native_validate.go validates the native tools'
@@ -30,6 +32,8 @@ const tools = {
     Bash: bashTool,
     BashOutput: bashOutputTool,
     KillShell: killShellTool,
+    WebFetch: webFetchTool,
+    WebSearch: webSearchTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {
