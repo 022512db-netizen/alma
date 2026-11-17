@@ -213,6 +213,7 @@ var movedSearchCases = []searchCase{
 	{"system caret", "ui", "settings-ui-system-caret", ""},
 	{"persist terminals", "ui", "settings-ui-persist-terminal", ""},
 	{"cursor blink", "ui", "settings-ui-cursor-blink", ""},
+	{"closing a running terminal", "ui", "settings-ui-confirm-close", ""},
 	{"streaming", "chat", "settings-chat-streaming", ""},
 	{"markdown", "chat", "settings-chat-markdown", ""},
 	{"token usage", "chat", "settings-chat-token-usage", ""},

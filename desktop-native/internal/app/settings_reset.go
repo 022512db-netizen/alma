@@ -59,6 +59,7 @@ var settingsResetPaths = map[string][]string{
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarWidth", "ui.artifactPanelWidth",
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
+		"terminal.confirmClose",
 	},
 	"chat": {
 		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "chat.autoCollapseReasoning",

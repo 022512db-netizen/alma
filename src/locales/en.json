@@ -1490,6 +1490,7 @@
             "persistTerminals": "Persist Terminals",
             "persistTerminalsDesc": "Keep terminal sessions alive when switching between chats",
             "terminalCursorBlink": "Blink Cursor",
+            "terminalConfirmClose": "Ask before closing a running terminal",
             "terminalCursorBlinkDesc": "Make the terminal cursor blink",
             "selectFont": "Select a font...",
             "searchFonts": "Search fonts...",
@@ -4473,6 +4474,20 @@
         "noProject": "Open a chat in a project first"
     },
     "artifactsUi": {
+        "changeKind": {
+            "code": "Code",
+            "tests": "Tests",
+            "mocks": "Mocks",
+            "generated": "Generated",
+            "docs": "Docs",
+            "total": "Total"
+        },
+        "closeTerminalAsk": {
+            "title": "Close terminal?",
+            "description": "“{{process}}” is still running in “{{name}}”. Closing the terminal stops it.",
+            "descriptionIdle": "“{{name}}” may still be running something. Closing it ends it.",
+            "confirm": "Close Terminal"
+        },
         "resizeColumn": "Drag to resize, double-click to fit",
         "railPin": "Keep toolbar open",
         "dockPin": "Keep open in this chat",

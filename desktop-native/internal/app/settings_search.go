@@ -118,6 +118,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-haptics-strength", "settings.ui.hapticsStrength", "Strength", "haptics trackpad strength", "darwin"},
 	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font Size", "font size text", ""},
 	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show Edit Diff Preview", "diff edit preview", ""},
+	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
 	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font Size", "terminal font size", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process", "reasoning thinking collapse", ""},

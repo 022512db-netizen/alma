@@ -1488,6 +1488,7 @@
             "persistTerminals": "终端持久化",
             "persistTerminalsDesc": "切换聊天时保持终端会话不被关闭",
             "terminalCursorBlink": "光标闪烁",
+            "terminalConfirmClose": "关闭正在运行的终端前询问",
             "terminalCursorBlinkDesc": "让终端光标闪烁",
             "selectFont": "选择字体...",
             "searchFonts": "搜索字体...",
@@ -4469,6 +4470,20 @@
         "noProject": "请先打开一个项目里的对话"
     },
     "artifactsUi": {
+        "changeKind": {
+            "code": "代码",
+            "tests": "测试",
+            "mocks": "Mock",
+            "generated": "生成文件",
+            "docs": "文档",
+            "total": "合计"
+        },
+        "closeTerminalAsk": {
+            "title": "关闭终端？",
+            "description": "“{{process}}”仍在“{{name}}”中运行。关闭终端会停止它。",
+            "descriptionIdle": "“{{name}}”中可能仍有程序在运行。关闭后它会结束。",
+            "confirm": "关闭终端"
+        },
         "resizeColumn": "拖动调整宽度，双击恢复自动宽度",
         "railPin": "固定工具栏",
         "dockPin": "固定在这个对话里",

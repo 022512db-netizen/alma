@@ -64,7 +64,19 @@ func TestE2EHdcChangedFiles(t *testing.T) {
 				}
 			}
 			shot(t, tt, "hdc-changed-"+scheme)
-			r := e.find(t, "Chat.tsx")
+			// The totals break down by kind: Chat.test.tsx is tests, the rest code.
+			r := e.find(t, "+44")
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
+			for _, s := range []string{"Code", "Tests", "Total", "+42", "−0"} {
+				if !tt.HasText(s) {
+					t.Errorf("no %q in the breakdown: %s", s, strings.Join(tt.Texts(), " | "))
+				}
+			}
+			shot(t, tt, "hdc-changed-kinds-"+scheme)
+			tt.Move(2, 2)
+			e.idle(300 * time.Millisecond)
+			r = e.find(t, "Chat.tsx")
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.idle(300 * time.Millisecond)
 			if len(opened) != 1 || opened[0] != (call{"/Users/me/alma/src/pages/Chat.tsx", 2}) {

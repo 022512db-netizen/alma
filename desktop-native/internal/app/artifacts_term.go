@@ -68,6 +68,7 @@ type artTermState struct {
 	copyReq    bool
 	pasteReq   bool
 	metrics    artTermMetrics
+	close      artTermCloseAsk // ux60_term_close.go
 }
 
 func (st *artTermState) bind(a *App, s *artState) {
@@ -444,6 +445,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 	}
 	ui.Column(c.Key("art-term")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.artTermToolbar(c, p, s, ss)
+		a.artTermCloseDialog(c, p, s) // ux60_term_close.go
 		ui.Column(c.Key("art-term-area")).Grow(1).FillWidth().MinHeight(0).Background(p.Background).Clip().Children(func() {
 			if ss == nil {
 				a.artTermEmpty(c, p, s)
@@ -475,7 +477,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 				}
 			}
 			if kill != "" {
-				a.artTermKill(s, kill)
+				a.artTermAskClose(s, kill) // ux60_term_close.go
 			}
 			label := i18n.T("artifactsUi.newTerminal", "New Terminal")
 			if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label) {

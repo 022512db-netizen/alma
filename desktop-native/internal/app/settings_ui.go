@@ -45,6 +45,7 @@ func init() {
 		"terminal.fontSize":         float64(13),
 		"terminal.persistTerminals": true,
 		"terminal.cursorBlink":      true,
+		"terminal.confirmClose":     true,
 	} {
 		settingsDefaults[k] = v
 	}
@@ -93,6 +94,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-system-caret":     true,
 	"settings-ui-persist-terminal": true,
 	"settings-ui-cursor-blink":     true,
+	"settings-ui-confirm-close":    true,
 }
 
 func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
@@ -255,6 +257,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			switchRow("settings-ui-persist-terminal", "terminal.persistTerminals", T("settings.ui.persistTerminals", "Persist Terminals"),
 				T("settings.ui.persistTerminalsDesc", ""))
 			switchRow("settings-ui-cursor-blink", "terminal.cursorBlink", T("settings.ui.terminalCursorBlink", "Blink Cursor"), "")
+			switchRow("settings-ui-confirm-close", "terminal.confirmClose", T("settings.ui.terminalConfirmClose", "Ask before closing a running terminal"), "")
 		})
 	})
 	a.uiSLabelDialog(c, p, st)

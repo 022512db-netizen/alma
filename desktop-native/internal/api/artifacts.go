@@ -188,6 +188,10 @@ type ArtTerminalSession struct {
 	ThreadID    *string `json:"threadId"`
 	Name        string  `json:"name"`
 	CreatedAt   string  `json:"createdAt"`
+	// Busy is whether a program other than the shell holds the terminal;
+	// nil where the server cannot tell (Windows). Process names it.
+	Busy    *bool  `json:"busy,omitempty"`
+	Process string `json:"process,omitempty"`
 }
 
 // ArtFileWrite is one /api/threads/:id/file-writes entry.

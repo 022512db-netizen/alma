@@ -1385,6 +1385,7 @@
             "persistTerminals": "ターミナルの永続化",
             "persistTerminalsDesc": "チャット切り替え時にターミナルセッションを維持する",
             "terminalCursorBlink": "カーソル点滅",
+            "terminalConfirmClose": "実行中のターミナルを閉じる前に確認",
             "terminalCursorBlinkDesc": "ターミナルのカーソルを点滅させる",
             "selectFont": "フォントを選択...",
             "searchFonts": "フォントを検索...",
@@ -4317,6 +4318,20 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
+        "changeKind": {
+            "code": "コード",
+            "tests": "テスト",
+            "mocks": "モック",
+            "generated": "生成ファイル",
+            "docs": "ドキュメント",
+            "total": "合計"
+        },
+        "closeTerminalAsk": {
+            "title": "ターミナルを閉じますか？",
+            "description": "「{{name}}」で「{{process}}」がまだ実行中です。ターミナルを閉じると停止します。",
+            "descriptionIdle": "「{{name}}」で何かが実行中の可能性があります。閉じると終了します。",
+            "confirm": "ターミナルを閉じる"
+        },
         "resizeColumn": "ドラッグで幅を調整、ダブルクリックで自動幅に戻す",
         "railPin": "ツールバーを固定",
         "dockPin": "このチャットで開いたままにする",

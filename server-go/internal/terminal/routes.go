@@ -225,6 +225,18 @@ func (m *Manager) routeSessions(q map[string]any) (int, any) {
 		o.Set("createdAt", s.createdAt)
 		o.Set("cols", s.cols)
 		o.Set("rows", s.rows)
+		// busy/process: what the close button asks about (T3Code #35305).
+		// Left out where the terminal cannot say (Windows).
+		if f, ok := s.proc.(interface {
+			foreground() (bool, string, bool)
+		}); ok {
+			if busy, name, known := f.foreground(); known {
+				o.Set("busy", busy)
+				if name != "" {
+					o.Set("process", name)
+				}
+			}
+		}
 		sessions = append(sessions, o)
 	}
 	m.mu.Unlock()

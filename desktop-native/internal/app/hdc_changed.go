@@ -185,7 +185,11 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 			ui.Icon(c, luFileDiff).Size(12.2, 12.2).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, i18n.T("herdr.chat.changedFiles", "Changed files")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
 			ui.Text(c, strconv.Itoa(len(files))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			ui.Row(c).Gap(4.875).Children(func() { stats(add, del) })
+			totals := ui.Row(c.Key("totals")).Gap(4.875).Children(func() { stats(add, del) })
+			// the breakdown by kind, when more than one kind changed (ux62_change_kinds.go)
+			if b := chgSummarize(files); b.mixed() {
+				a.mrTooltip(c, p, totals, key, mrTop, 0, true, func() { chgBreakdownGrid(c, p, b, add, del) })
+			}
 			ui.Box(c).Grow(1)
 			ic := luChevronDown
 			if !open {

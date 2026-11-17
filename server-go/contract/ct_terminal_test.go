@@ -11,7 +11,7 @@ import (
 
 var terminalSessionShape = obj{
 	"id": "string", "workspaceId": "string", "threadId": "string|null", "name": "string",
-	"createdAt": "string", "cols": "number", "rows": "number",
+	"createdAt": "string", "cols": "number", "rows": "number", "busy?": "bool", "process?": "string",
 }
 
 // ctTermWorkspace creates a workspace over a fresh temp dir and removes

@@ -35264,6 +35264,8 @@ ${result.logs}
                 // its socket reports `terminal_resize`.
                 cols: s.pty.cols,
                 rows: s.pty.rows,
+                // What the close button asks about (busy, process).
+                ...terminalManager.foreground(s),
             }));
             res.json({ sessions });
         } catch (error) {

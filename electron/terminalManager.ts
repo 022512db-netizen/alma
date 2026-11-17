@@ -15,6 +15,8 @@ export interface TerminalSession {
     clientSizes: Map<WebSocket, TerminalGrid>;
     createdAt: string;
     scrollbackBuffer: string;
+    /** Name of the program the PTY started (the shell), for foreground(); '' when unknown (a remote ssh). */
+    shellName: string;
 }
 
 const SCROLLBACK_BUFFER_MAX_SIZE = 100_000;
@@ -94,6 +96,7 @@ class TerminalManager {
             clientSizes: new Map(),
             createdAt: new Date().toISOString(),
             scrollbackBuffer: '',
+            shellName: remote ? '' : shell.split(/[\\/]/).pop() || '',
         };
 
         // Handle data from PTY
@@ -370,6 +373,24 @@ class TerminalManager {
                 console.error('[terminal] session-end listener failed:', e);
             }
         }
+    }
+
+    /**
+     * What holds the terminal: busy when the foreground program is not the
+     * shell the session started (a running command, an editor, a server).
+     * Undefined where node-pty cannot tell (Windows, a remote ssh shell).
+     */
+    foreground(session: TerminalSession): { busy: boolean; process?: string } | undefined {
+        if (process.platform === 'win32' || !session.shellName) return undefined;
+        let fg = '';
+        try {
+            fg = session.pty.process || '';
+        } catch {
+            return undefined;
+        }
+        if (!fg) return undefined;
+        const name = fg.split(/[\\/]/).pop() || fg;
+        return name === session.shellName ? { busy: false } : { busy: true, process: name };
     }
 
     getAllSessions(): TerminalSession[] {
