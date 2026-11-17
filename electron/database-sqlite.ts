@@ -1653,6 +1653,15 @@ export class DatabaseService {
 
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
+        // What the user removed from the Gallery: single images by id, and a
+        // "Clear all" cutoff (gallery_cache_meta 'cleared_before', the newest
+        // created_at cleared). gallery_images is derived and rebuilt, so the
+        // removal has to live beside it, or a rebuild/re-sync brings it back.
+        try {
+            this.sqlite.exec('CREATE TABLE IF NOT EXISTS gallery_hidden (id TEXT PRIMARY KEY, hidden_at TEXT NOT NULL)');
+            this.sqlite.exec('CREATE TABLE IF NOT EXISTS gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        } catch {}
+
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
         try {
             const columns = this.sqlite.prepare("PRAGMA table_info('gallery_images')").all() as { name: string }[];
@@ -3153,7 +3162,9 @@ export class DatabaseService {
         const version = (this.sqlite.prepare("SELECT value FROM gallery_cache_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
             ?.value;
         const probe = this.sqlite.prepare('SELECT 1 FROM gallery_images LIMIT 1').get();
-        if (!probe || version !== DatabaseService.GALLERY_CACHE_SCHEMA_VERSION) {
+        // A Gallery the user cleared is empty on purpose: no rebuild scan for it.
+        const cleared = this.galleryClearedBefore() !== undefined;
+        if ((!probe && !cleared) || version !== DatabaseService.GALLERY_CACHE_SCHEMA_VERSION) {
             this.rebuildGalleryImagesCache();
             this.sqlite
                 .prepare("INSERT OR REPLACE INTO gallery_cache_meta (key, value) VALUES ('schema_version', ?)")
@@ -3189,6 +3200,7 @@ export class DatabaseService {
                   }>)
                 : [];
         const priorById = new Map(priorRows.map(r => [r.id, r]));
+        const isHidden = this.galleryHiddenFilter();
 
         const tx = this.sqlite.transaction(() => {
             deleteStmt.run(message.id);
@@ -3236,6 +3248,10 @@ export class DatabaseService {
                 }
 
                 const id = `${message.id}-${imageIndex}`;
+                if (isHidden(id, message.createdAt)) {
+                    imageIndex++;
+                    continue;
+                }
                 const meta = this.computeImageMetadataForPart(id, url, mediaType, priorById.get(id));
                 insertStmt.run(
                     id,
@@ -3281,6 +3297,70 @@ export class DatabaseService {
             return { mediaType, filename, url: `http://localhost/api/gallery/cache/${output.image_cache_file}` };
         }
         return null;
+    }
+
+    /** The Gallery's "Clear all" cutoff: images created at or before it stay out. */
+    private galleryClearedBefore(): string | undefined {
+        try {
+            const row = this.sqlite!.prepare("SELECT value FROM gallery_cache_meta WHERE key = 'cleared_before'").get() as { value?: string } | undefined;
+            return row?.value || undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /** Whether a gallery row was removed by the user (one image, or Clear all). */
+    private galleryHiddenFilter(): (id: string, createdAt: string) => boolean {
+        const clearedBefore = this.galleryClearedBefore();
+        let hiddenStmt: Database.Statement | undefined;
+        try {
+            hiddenStmt = this.sqlite!.prepare('SELECT 1 FROM gallery_hidden WHERE id = ?');
+        } catch {
+            hiddenStmt = undefined;
+        }
+        return (id, createdAt) => {
+            if (clearedBefore !== undefined && String(createdAt) <= clearedBefore) return true;
+            return !!hiddenStmt?.get(id);
+        };
+    }
+
+    /**
+     * Remove one image from the Gallery. The message (and the image in its
+     * conversation) stays; the id is remembered so a re-sync or rebuild of the
+     * derived index does not bring it back. Returns whether a row was removed.
+     */
+    hideGalleryImage(id: string): boolean {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.ensureGalleryCacheReady();
+        let removed = false;
+        this.sqlite.transaction(() => {
+            this.sqlite!.prepare('INSERT OR IGNORE INTO gallery_hidden (id, hidden_at) VALUES (?, ?)').run(id, new Date().toISOString());
+            removed = this.sqlite!.prepare('DELETE FROM gallery_images WHERE id = ?').run(id).changes > 0;
+        })();
+        return removed;
+    }
+
+    /**
+     * Clear the Gallery: every image listed now leaves it (conversations keep
+     * theirs); images made afterwards show as before. Returns how many left.
+     */
+    clearGalleryImages(): number {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.ensureGalleryCacheReady();
+        let deleted = 0;
+        this.sqlite.transaction(() => {
+            const newest = (this.sqlite!.prepare('SELECT MAX(created_at) AS v FROM gallery_images').get() as { v?: string | null } | undefined)?.v;
+            const prev = this.galleryClearedBefore();
+            if (newest && (prev === undefined || String(newest) > prev)) {
+                this.sqlite!.prepare("INSERT OR REPLACE INTO gallery_cache_meta (key, value) VALUES ('cleared_before', ?)").run(String(newest));
+            }
+            deleted = this.sqlite!.prepare('DELETE FROM gallery_images').run().changes;
+        })();
+        return deleted;
     }
 
     private removeGalleryImagesForMessage(messageId: string): void {

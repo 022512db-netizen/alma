@@ -3507,7 +3507,13 @@
     "gallery": {
         "title": "图库",
         "empty": "暂无图片",
-        "openGallery": "打开图库"
+        "openGallery": "打开图库",
+        "remove": "从图库移除",
+        "clearAll": "全部清除",
+        "clearAllTitle": "清空图库？",
+        "clearAllDesc": "{{count}} 张图片将全部从图库移除，对话中的图片仍会保留。",
+        "clear": "清空",
+        "removeFailed": "无法从图库移除"
     },
     "capture": {
         "title": "截取窗口",

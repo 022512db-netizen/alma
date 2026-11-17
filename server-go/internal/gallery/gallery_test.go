@@ -74,3 +74,48 @@ func TestByIDFallback(t *testing.T) {
 		t.Fatal("null message must defer")
 	}
 }
+
+func TestRemoveAndClear(t *testing.T) {
+	reg, db := setup(t)
+	// An older database (before Node's migration) defers to Node.
+	if _, err := routetest.Do(t, reg, "DELETE", "/api/gallery/images/m1-0", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatal("no gallery_hidden table must defer")
+	}
+	db.Exec(`CREATE TABLE gallery_hidden (id TEXT PRIMARY KEY, hidden_at TEXT NOT NULL); CREATE TABLE gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+	db.Exec(`INSERT INTO gallery_images VALUES ('m1-0','m1','t','T',0,'image/png',NULL,NULL,NULL,NULL,NULL,'2024-01-01'),
+		('m1-1','m1','t','T',1,'image/png',NULL,NULL,NULL,NULL,NULL,'2024-01-01'),
+		('m2-0','m2','t','T',0,'image/png',NULL,NULL,NULL,NULL,NULL,'2024-01-03')`)
+
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "DELETE", "/api/gallery/images/m1-0", "", 200)); got != `{"success":true,"removed":true}` {
+		t.Fatal(got)
+	}
+	var hidden int
+	db.QueryRow(`SELECT COUNT(1) FROM gallery_hidden WHERE id = 'm1-0'`).Scan(&hidden)
+	if hidden != 1 {
+		t.Fatal("removed id not remembered")
+	}
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "DELETE", "/api/gallery/images/m1-0", "", 200)); got != `{"success":true,"removed":false}` {
+		t.Fatal(got)
+	}
+	if n := len(routetest.Want(t, reg, "GET", "/api/gallery/images", "", 200).([]any)); n != 2 {
+		t.Fatal(n)
+	}
+
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "DELETE", "/api/gallery/images", "", 200)); got != `{"success":true,"deleted":2}` {
+		t.Fatal(got)
+	}
+	var cutoff string
+	db.QueryRow(`SELECT value FROM gallery_cache_meta WHERE key = 'cleared_before'`).Scan(&cutoff)
+	if cutoff != "2024-01-03" {
+		t.Fatalf("cutoff %q", cutoff)
+	}
+	if n := len(routetest.Want(t, reg, "GET", "/api/gallery/images", "", 200).([]any)); n != 0 {
+		t.Fatal(n)
+	}
+	// Clearing an empty gallery keeps the cutoff.
+	routetest.Obj(t, reg, "DELETE", "/api/gallery/images", "", 200)
+	db.QueryRow(`SELECT value FROM gallery_cache_meta WHERE key = 'cleared_before'`).Scan(&cutoff)
+	if cutoff != "2024-01-03" {
+		t.Fatalf("cutoff after empty clear %q", cutoff)
+	}
+}

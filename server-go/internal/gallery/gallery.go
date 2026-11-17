@@ -1,6 +1,9 @@
 // Package gallery is the Go port of GET /api/gallery/images and GET
 // /api/gallery/images/:id (getGalleryImages / getGalleryImageById in
-// electron/server.ts) over the gallery_images index.
+// electron/server.ts) over the gallery_images index, and of the removals
+// DELETE /api/gallery/images[/:id] (clearGalleryImages /
+// deleteGalleryImage: hideGalleryImage / clearGalleryImages in
+// database-sqlite.ts).
 //
 // Node backfills that index once, synchronously, when it opens the
 // database (ensureGalleryCacheReady), before Go's DB handle exists; after
@@ -20,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -36,6 +40,8 @@ func Register(r *router.Registry, db func() *sql.DB) {
 	s := &service{db: db}
 	r.Handle(http.MethodGet, "/api/gallery/images", Group, false, s.list)
 	r.Handle(http.MethodGet, "/api/gallery/images/:id", Group, false, s.byID)
+	r.Handle(http.MethodDelete, "/api/gallery/images", Group, false, s.clear)
+	r.Handle(http.MethodDelete, "/api/gallery/images/:id", Group, false, s.remove)
 }
 
 type service struct{ db func() *sql.DB }
@@ -421,4 +427,91 @@ func ImageAt(parts []any, index float64) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// removalTables reports whether Node's migration made the tables a removal
+// writes (gallery_hidden, gallery_cache_meta); an older database defers.
+func removalTables(r *http.Request, db *sql.DB) bool {
+	var n int
+	err := db.QueryRowContext(r.Context(), `SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name IN ('gallery_hidden', 'gallery_cache_meta')`).Scan(&n)
+	return err == nil && n == 2
+}
+
+// remove is deleteGalleryImage: the image leaves the Gallery (its message
+// keeps it) and its id is remembered so Node's re-sync or rebuild of the
+// index does not bring it back.
+func (s *service) remove(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	id := router.Param(r, "id")
+	db, err := s.handle()
+	if err != nil {
+		return err
+	}
+	if !removalTables(r, db) {
+		return httpx.ErrDefer
+	}
+	tx, err := db.BeginTx(r.Context(), nil)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(r.Context(), `INSERT OR IGNORE INTO gallery_hidden (id, hidden_at) VALUES (?, ?)`, id, time.Now().UTC().Format("2006-01-02T15:04:05.000Z")); err != nil {
+		return httpx.ErrDefer
+	}
+	res, err := tx.ExecContext(r.Context(), `DELETE FROM gallery_images WHERE id = ?`, id)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	n, _ := res.RowsAffected()
+	if tx.Commit() != nil {
+		return httpx.ErrDefer
+	}
+	o := jsonx.NewObject()
+	o.Set("success", true)
+	o.Set("removed", n > 0)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// clear is clearGalleryImages: every listed image leaves the Gallery, and
+// the newest created_at becomes the 'cleared_before' cutoff Node's sync
+// keeps out; images made afterwards show as before.
+func (s *service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	db, err := s.handle()
+	if err != nil {
+		return err
+	}
+	if !removalTables(r, db) {
+		return httpx.ErrDefer
+	}
+	tx, err := db.BeginTx(r.Context(), nil)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	defer tx.Rollback()
+	var newest, prev sql.NullString
+	if err := tx.QueryRowContext(r.Context(), `SELECT MAX(created_at) FROM gallery_images`).Scan(&newest); err != nil {
+		return httpx.ErrDefer
+	}
+	err = tx.QueryRowContext(r.Context(), `SELECT value FROM gallery_cache_meta WHERE key = 'cleared_before'`).Scan(&prev)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return httpx.ErrDefer
+	}
+	if newest.Valid && newest.String != "" && (!prev.Valid || prev.String == "" || newest.String > prev.String) {
+		if _, err := tx.ExecContext(r.Context(), `INSERT OR REPLACE INTO gallery_cache_meta (key, value) VALUES ('cleared_before', ?)`, newest.String); err != nil {
+			return httpx.ErrDefer
+		}
+	}
+	res, err := tx.ExecContext(r.Context(), `DELETE FROM gallery_images`)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	n, _ := res.RowsAffected()
+	if tx.Commit() != nil {
+		return httpx.ErrDefer
+	}
+	o := jsonx.NewObject()
+	o.Set("success", true)
+	o.Set("deleted", float64(n))
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
 }

@@ -3396,7 +3396,13 @@
     "gallery": {
         "title": "ギャラリー",
         "empty": "画像がありません",
-        "openGallery": "ギャラリーを開く"
+        "openGallery": "ギャラリーを開く",
+        "remove": "ギャラリーから削除",
+        "clearAll": "すべてクリア",
+        "clearAllTitle": "ギャラリーをクリアしますか？",
+        "clearAllDesc": "{{count}} 枚の画像がすべてギャラリーから削除されます。会話内の画像はそのまま残ります。",
+        "clear": "クリア",
+        "removeFailed": "ギャラリーから削除できませんでした"
     },
     "capture": {
         "title": "ウィンドウをキャプチャ",

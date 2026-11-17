@@ -7580,6 +7580,8 @@ export class APIServer {
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
+        this.app.delete('/api/gallery/images', this.clearGalleryImages.bind(this));
+        this.app.delete('/api/gallery/images/:id', this.deleteGalleryImage.bind(this));
         // Resolve a gallery-cache attachment URL to its on-disk absolute path so the
         // renderer can preview input attachments in the Artifact Sidebar (path-based).
         this.app.get('/api/attachments/resolve-path', this.resolveAttachmentPath.bind(this));
@@ -31470,6 +31472,28 @@ Never:
         } catch (error) {
             console.error('Error getting gallery images:', error);
             res.status(500).json({ error: `Failed to get gallery images: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Gallery API - Remove one image from the Gallery (its conversation keeps it)
+    private deleteGalleryImage(req: express.Request, res: express.Response) {
+        try {
+            const removed = databaseService.hideGalleryImage(req.params.id);
+            res.json({ success: true, removed });
+        } catch (error) {
+            console.error('Error removing gallery image:', error);
+            res.status(500).json({ error: `Failed to remove gallery image: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Gallery API - Clear the Gallery (conversations keep their images)
+    private clearGalleryImages(_req: express.Request, res: express.Response) {
+        try {
+            const deleted = databaseService.clearGalleryImages();
+            res.json({ success: true, deleted });
+        } catch (error) {
+            console.error('Error clearing gallery images:', error);
+            res.status(500).json({ error: `Failed to clear gallery images: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

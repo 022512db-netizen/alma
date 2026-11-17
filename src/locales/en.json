@@ -3509,7 +3509,13 @@
     "gallery": {
         "title": "Gallery",
         "empty": "No images yet",
-        "openGallery": "Open Gallery"
+        "openGallery": "Open Gallery",
+        "remove": "Remove from Gallery",
+        "clearAll": "Clear All",
+        "clearAllTitle": "Clear the Gallery?",
+        "clearAllDesc": "All {{count}} images leave the Gallery. They stay in their conversations.",
+        "clear": "Clear",
+        "removeFailed": "Couldn't remove from the Gallery"
     },
     "capture": {
         "title": "Capture Window",

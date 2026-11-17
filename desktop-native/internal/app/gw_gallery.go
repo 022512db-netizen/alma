@@ -28,6 +28,9 @@ type gwGal struct {
 	err         string
 	gen         int // a new window starts a new list
 
+	clearOpen bool // the Clear All confirmation
+	clearPres presence
+
 	sc ui.ScrollState
 	// The masonry's layout, kept while the width and the list stay.
 	layW   float32
@@ -130,6 +133,53 @@ func (a *App) gwGalleryLoadMore() {
 	}
 }
 
+// gwGalleryRemove takes one image out of the Gallery (its conversation
+// keeps it): gone from the grid at once, back with the list if the server
+// refuses.
+func (a *App) gwGalleryRemove(id string) {
+	g := &a.gw().gal
+	for i := range g.images {
+		if g.images[i].ID == id {
+			g.images = append(g.images[:i:i], g.images[i+1:]...)
+			g.total = max(0, g.total-1)
+			g.layout = nil
+			break
+		}
+	}
+	a.gwGalleryWrite(func(c *api.Client) error { return c.GwGalleryRemove(a.ctx, id) })
+}
+
+// gwGalleryClear empties the Gallery after its confirmation.
+func (a *App) gwGalleryClear() {
+	g := &a.gw().gal
+	g.gen++ // a page in flight lists what was cleared
+	g.busy, g.loading, g.loadingMore = false, false, false
+	g.images, g.total, g.hasMore, g.layout = nil, 0, false, nil
+	a.gwGalleryWrite(func(c *api.Client) error { return c.GwGalleryClear(a.ctx) })
+}
+
+// gwGalleryWrite runs a removal; a failure says so and reloads the list.
+func (a *App) gwGalleryWrite(fn func(*api.Client) error) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
+		err := fn(client)
+		if err == nil {
+			return
+		}
+		a.update(func() {
+			a.showError(i18n.T("gallery.removeFailed", "Couldn't remove from the Gallery") + ": " + err.Error())
+			if g := &a.gw().gal; g.win != nil {
+				g.gen++
+				g.busy = false
+				a.gwGalleryFetch(0, false)
+			}
+		})
+	}()
+}
+
 // gwAspect is the card's height over its width: width/height, else
 // aspectRatio, else square; the thumbnail's own size once it is known.
 func gwAspect(img *api.GwImage, pic *gwPic) float32 {
@@ -213,6 +263,18 @@ func (a *App) gwGalleryView(c *ui.Context) {
 	if !mac {
 		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Border(1, p.Border).PassThrough()
 	}
+	g3AlertDialog(c, p, "gw-gal-clear-dlg", &g.clearPres, g.clearOpen, func() { g.clearOpen = false },
+		i18n.T("gallery.clearAllTitle", "Clear the Gallery?"),
+		i18n.T("gallery.clearAllDesc", "All {{count}} images leave the Gallery. They stay in their conversations.", "count", g.total),
+		func() {
+			if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				g.clearOpen = false
+			}
+			if g3AlertButton(c.Key("clear"), p, true, i18n.T("gallery.clear", "Clear")).Clicked() && g.clearOpen {
+				g.clearOpen = false
+				a.gwGalleryClear()
+			}
+		})
 }
 
 func gwCenter(c *ui.Context, fn func()) {
@@ -244,6 +306,11 @@ func (a *App) gwGalleryHeader(c *ui.Context, p *theme.Palette, mac bool) {
 			}
 		})
 		ui.Spacer(c)
+		if !g.loading && g.total > 0 {
+			if gwTextGhost(c.Key("gw-gal-clear"), p, i18n.T("gallery.clearAll", "Clear All")).Clicked() {
+				g.clearOpen = true
+			}
+		}
 		if mac {
 			if gwGhost(c.Key("gw-gal-close"), p, gwiX, i18n.T("common.close", "Close")).Clicked() {
 				a.gwCloseGallery()
@@ -255,17 +322,30 @@ func (a *App) gwGalleryHeader(c *ui.Context, p *theme.Palette, mac bool) {
 	wxGalHeadH = head.LayoutBounds().H
 }
 
+// gwTextGhost is a ghost text button in the header's muted tone.
+func gwTextGhost(c *ui.Context, p *theme.Palette, label string) ui.Element {
+	b := ui.ButtonBase(c).Height(iconBtn).Padding(0, 9.75).Margin(0, 6.5, 0, 0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	fg := p.MutedForeground
+	bg := ui.Color{}
+	if b.Hovered() {
+		fg, bg = p.Foreground, p.Muted
+	}
+	b.Background(fadeColor(b, "bg", bg, hoverDuration))
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg).MaxLines(1)
+	})
+}
+
 // gwGhost is Button variant="ghost" size="icon" with
 // text-muted-foreground hover:text-foreground.
 func gwGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
 	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
 	fg := p.MutedForeground
+	bg := ui.Color{}
 	if b.Hovered() {
-		fg = p.Foreground
-		b.Background(p.Muted)
+		fg, bg = p.Foreground, p.Muted
 	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Background(fadeColor(b, "bg", bg, hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
 }
 
@@ -334,10 +414,7 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 	if ring > 0.001 {
 		card.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5*ring))
 	}
-	if card.Clicked() {
-		a.gwOpenLightboxFull(g.images, i, g.total, g.hasMore, false)
-		a.gw().lb.fromGallery = true
-	}
+	removed := false
 	card.Children(func() {
 		switch {
 		case pic != nil && pic.src != nil:
@@ -355,8 +432,33 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 					ui.Text(c, img.ThreadTitle).FontSize(textXs).LineHeight(lhXs).TextColor(ui.RGB(255, 255, 255)).MaxLines(1).FillWidth().TextAlign(ui.Start)
 				})
 			}
+			removed = gwCardRemove(c, ring)
 		}
 	})
+	if removed {
+		a.gwGalleryRemove(img.ID)
+		return
+	}
+	if card.Clicked() {
+		a.gwOpenLightboxFull(g.images, i, g.total, g.hasMore, false)
+		a.gw().lb.fromGallery = true
+	}
+}
+
+// gwCardRemove is the hovered card's Remove from Gallery: a small trash
+// button in its top-right corner, on a black/50 disc like the title's
+// gradient, fading in with the hover.
+func gwCardRemove(c *ui.Context, ring float32) bool {
+	label := i18n.T("gallery.remove", "Remove from Gallery")
+	b := ui.ButtonBase(c.Key("gw-gal-rm")).Absolute().Top(6.5).Right(6.5).Size(iconBtn, iconBtn).Radius(radiusMd).
+		Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Opacity(ring)
+	bg := ui.RGBA(0, 0, 0, 0.5)
+	if b.Hovered() {
+		bg = ui.RGBA(0, 0, 0, 0.7)
+	}
+	b.Background(fadeColor(b, "bg", bg, hoverDuration))
+	b.Children(func() { ui.Icon(c, gwiTrash2).Size(13, 13).TextColor(ui.RGB(255, 255, 255)) })
+	return b.Clicked()
 }
 
 func gwB(b bool) float32 {

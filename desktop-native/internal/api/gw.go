@@ -58,6 +58,18 @@ func (c *Client) GwGalleryImageURL(ctx context.Context, id string) (string, erro
 	return out.URL, err
 }
 
+// GwGalleryRemove is DELETE /api/gallery/images/:id: the image leaves the
+// Gallery; its conversation keeps it.
+func (c *Client) GwGalleryRemove(ctx context.Context, id string) error {
+	return c.do(ctx, "DELETE", "/api/gallery/images/"+url.PathEscape(id), nil, nil)
+}
+
+// GwGalleryClear is DELETE /api/gallery/images: every listed image leaves
+// the Gallery; conversations keep theirs.
+func (c *Client) GwGalleryClear(ctx context.Context) error {
+	return c.do(ctx, "DELETE", "/api/gallery/images", nil, nil)
+}
+
 // GwUploaded is POST /api/attachments/image's answer, with the on-disk
 // filePath the edit instruction names.
 type GwUploaded struct {

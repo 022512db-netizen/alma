@@ -69,3 +69,13 @@ func TestGalleryImagesList(t *testing.T) {
 		t.Fatalf("gallery page past the end: %v", far)
 	}
 }
+
+// TestGalleryRemove: removing one image (an unknown id is a no-op) and
+// clearing the Gallery; conversations keep their images either way.
+func TestGalleryRemove(t *testing.T) {
+	c := newClient(t)
+	// route: DELETE /api/gallery/images/:id
+	assertShape(t, "remove unknown", c.del("/api/gallery/images/"+mcToken("nogal")+"-0").Want(200).Obj(), obj{"success": true, "removed": false})
+	// route: DELETE /api/gallery/images
+	assertShape(t, "clear", c.del("/api/gallery/images").Want(200).Obj(), obj{"success": true, "deleted": "number"})
+}
