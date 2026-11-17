@@ -52,6 +52,7 @@ type n3aMenuKey struct{}
 func (a *App) n3aRow(c *ui.Context, p *theme.Palette, ts *threadState, row ui.Element, msgs []api.Message, i int, streaming bool) {
 	m := &msgs[i]
 	s := a.n3aS()
+	ctKeepFocus(row) // ct_cite.go: a cite's jump may have focused the row
 	a.n3aFlashRow(c, p, ts, row, m.ID)
 	if msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") {
 		return
@@ -217,6 +218,9 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		on := b.H > 0 && b.Y+b.H > 0 && b.Y < wh
 		if on && f.haveY && math.Abs(float64(b.Y-f.lastY)) < 1 {
 			f.start = now
+			if f.cite != nil {
+				ctFocusSource(c, row) // ct_cite.go: screen readers follow the focus there
+			}
 		} else {
 			f.lastY, f.haveY = b.Y, b.H > 0
 			c.AnimationFrame()

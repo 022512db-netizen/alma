@@ -304,6 +304,25 @@ func (a *App) ctJump(c *ui.Context, ts *threadState, ct *msgCite) {
 	}
 }
 
+// ctFocusSource moves the keyboard focus to the cited response once its
+// jump lands (T3Code #37813): screen readers follow the focus, not the
+// scroll. Someone already typing keeps the focus where it is.
+func ctFocusSource(c *ui.Context, row ui.Element) {
+	if !c.Typing() {
+		row.Focusable().FocusRing(false).Focus()
+	}
+}
+
+// ctKeepFocus keeps a response the focus was moved to able to hold it,
+// with no ring: the jump's mark already shows where it is. Until then it
+// is no stop of Tab's. FocusWithin, as Focused, would let it go while
+// the window is behind another.
+func ctKeepFocus(row ui.Element) {
+	if row.FocusWithin() {
+		row.Focusable().FocusRing(false)
+	}
+}
+
 // The cite jump's mark: in fast (ease-out), held to be read, out fast.
 const (
 	ctMarkIn   = 160 * time.Millisecond

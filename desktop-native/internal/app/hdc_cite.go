@@ -59,6 +59,7 @@ type hdcCiteFlash struct {
 	scrolled bool
 	tries    int
 	groupB   ui.Rect // the source's group, for a passage nothing marked
+	focused  bool    // the focus moved to the source (ctFocusSource)
 }
 
 // hdcCiteNorm is s's letters and digits, as they are, with where each is
@@ -503,6 +504,7 @@ func hdcCiteMarkAt(text string, q []rune, occ int, seen *int) (start, end int, o
 // behind it, as Alma's chat's row; it notes where the group is, for a
 // passage no paragraph marked (in a code block).
 func hdcCiteRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, row ui.Element) {
+	ctKeepFocus(row) // ct_cite.go
 	f := ps.citeFlash
 	if f == nil || f.id != id {
 		return
@@ -510,6 +512,10 @@ func hdcCiteRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, row u
 	f.groupB = row.Bounds()
 	if f.start.IsZero() {
 		return
+	}
+	if !f.focused {
+		f.focused = true
+		ctFocusSource(c, row) // ct_cite.go: screen readers follow the focus there
 	}
 	if k, _ := ctMarkLevel(c.Now().Sub(f.start)); k > 0 {
 		row.Background(p.Primary.Alpha(.08 * k)).Radius(9.75)

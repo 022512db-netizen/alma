@@ -167,6 +167,18 @@ func (r Handle) FocusWithin(c *Context) bool {
 func (c *Context) Focused(ref Handle) bool     { return ref.Focused(c) }
 func (c *Context) FocusWithin(ref Handle) bool { return ref.FocusWithin(c) }
 
+// Typing reports whether the keyboard focus is in a field that takes
+// typing: an enabled input or editor that is not read only. A view moving
+// the focus on its own, as to what a link jumped to, leaves it there.
+func (c *Context) Typing() bool {
+	rt := c.runtime()
+	if rt == nil {
+		return false
+	}
+	s := rt.states[rt.focused]
+	return s != nil && s.flags&flagEditable != 0 && s.flags&flagDisabled == 0 && (s.editor == nil || !s.editor.readOnly)
+}
+
 // OnShortcut declares an action before or after Bind. A control omitted from
 // this pass takes no shortcut. Actions run once after bindings are complete.
 func (r *Handle) OnShortcut(c *Context, mods Modifiers, key Key, fn func()) {
