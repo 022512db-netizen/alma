@@ -1395,6 +1395,9 @@
             "persistTerminalsDesc": "チャット切り替え時にターミナルセッションを維持する",
             "terminalCursorBlink": "カーソル点滅",
             "terminalConfirmClose": "実行中のターミナルを閉じる前に確認",
+            "terminalShell": "シェル",
+            "terminalShellDefault": "デフォルト",
+            "terminalShellMissing": "見つからないか実行できません。新しいターミナルはデフォルトのシェルを使います",
             "terminalCursorBlinkDesc": "ターミナルのカーソルを点滅させる",
             "selectFont": "フォントを選択...",
             "searchFonts": "フォントを検索...",
@@ -1763,6 +1766,8 @@
             "shortcuts": "ショートカット",
             "resetAll": "すべてリセット",
             "none": "なし",
+            "unassigned": "未割り当て",
+            "unassign": "ショートカットの割り当てを解除",
             "clear": "ショートカットを削除",
             "resetToDefault": "デフォルトにリセット",
             "newChatThread": {

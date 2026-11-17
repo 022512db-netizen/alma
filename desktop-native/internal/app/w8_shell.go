@@ -170,8 +170,19 @@ func (a *App) w8PaErrText() string {
 // ---- Quick Chat ----
 
 // w8QcKeys is QuickChat.tsx's keydown: Shift with Ctrl or Cmd and Space
-// closes the panel.
+// closes the panel. It follows the quickChat binding: a changed one closes
+// with its own keys, an unassigned one with none.
 func (a *App) w8QcKeys(c *ui.Context) {
+	v, ok := a.palBinding("quickChat") // palette_keys.go
+	if !ok {
+		return
+	}
+	if def := (kbSConfig{mac: "Cmd+Shift+Space", other: "Ctrl+Shift+Space"}); !kbSSameKeys(v, def.def()) {
+		if mods, key, ok := kbSParse(v); ok && c.Shortcut(mods, key) {
+			a.qwQcClose()
+		}
+		return
+	}
 	if c.Shortcut(ui.Super|ui.Shift, ui.KeySpace) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeySpace) {
 		a.qwQcClose()
 	}

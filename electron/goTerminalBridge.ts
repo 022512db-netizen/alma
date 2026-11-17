@@ -28,6 +28,8 @@ export interface GoTerminalHost {
     getThreadById(id: any): { workspaceId?: string | null } | null | undefined;
     buildRemoteTerminalArgs(hostId: string, workspacePath: string): { file: string; args: string[] };
     getInteractiveShell(): string;
+    /** settings terminal.shell when it resolves, else getInteractiveShell: a tab a person opens. */
+    getTerminalShell?(): string;
     /** terminalEnv(process.env) */
     terminalEnv(): Record<string, string | undefined>;
     broadcastThreadSync(event: string, data: unknown): void;
@@ -93,7 +95,7 @@ export class GoTerminalBridge {
             if (body.for === 'create') {
                 const workspace = this.host.getWorkspaceById(body.workspaceId);
                 if (!workspace) return { notFound: true };
-                return this.spawn(body.workspaceId, workspace);
+                return this.spawn(body.workspaceId, workspace, true);
             }
             // execTerminal without a sessionId: the workspace directly, or the
             // thread's; then the agent's shared session in it.
@@ -117,10 +119,12 @@ export class GoTerminalBridge {
      * terminalManager.createSession's pty.spawn, after node-pty's own option
      * handling: Unix adds PWD and TERM to the env; Windows resolves the cwd.
      */
-    private spawn(workspaceId: unknown, workspace: GoTerminalWorkspace) {
+    private spawn(workspaceId: unknown, workspace: GoTerminalWorkspace, user = false) {
         const remote = workspace.remoteHostId ? this.host.buildRemoteTerminalArgs(workspace.remoteHostId, workspace.path) : undefined;
         const win = this.host.platform === 'win32';
-        const file = (remote ? remote.file : this.host.getInteractiveShell()) || (win ? 'cmd.exe' : 'sh');
+        // A tab the user opens runs terminal.shell; exec's agent session keeps the default.
+        const shell = user && this.host.getTerminalShell ? this.host.getTerminalShell() : this.host.getInteractiveShell();
+        const file = (remote ? remote.file : shell) || (win ? 'cmd.exe' : 'sh');
         const args = remote ? remote.args : [];
         const env: Record<string, string | undefined> = { ...this.host.terminalEnv() };
         let cwd = (remote ? this.host.home() || this.host.cwd() : workspace.path) || this.host.cwd();

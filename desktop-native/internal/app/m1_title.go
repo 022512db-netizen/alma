@@ -202,7 +202,8 @@ func m1TitleDecorate(c *ui.Context, p *theme.Palette, el ui.Element, id, title s
 		if m1ShimmerRuns(c) {
 			col = p.Foreground
 		}
-		m1ShimmerOn(c, el.TextColor(col))
+		w, _ := c.MeasureText(0, ui.Span{Text: shown, Size: textSm, Weight: 500})
+		m1ShimmerOnText(c, el.TextColor(col), w) // m1_shimmer.go: the band crosses the glyphs only
 		return
 	case m1TitleDeleting, m1TitleTyping:
 	default:

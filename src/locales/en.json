@@ -1498,6 +1498,9 @@
             "persistTerminalsDesc": "Keep terminal sessions alive when switching between chats",
             "terminalCursorBlink": "Blink Cursor",
             "terminalConfirmClose": "Ask before closing a running terminal",
+            "terminalShell": "Shell",
+            "terminalShellDefault": "Default",
+            "terminalShellMissing": "Not found or not executable; new terminals use the default shell",
             "terminalCursorBlinkDesc": "Make the terminal cursor blink",
             "selectFont": "Select a font...",
             "searchFonts": "Search fonts...",
@@ -1866,6 +1869,8 @@
             "shortcuts": "Shortcuts",
             "resetAll": "Reset All",
             "none": "None",
+            "unassigned": "Unassigned",
+            "unassign": "Unassign shortcut",
             "clear": "Clear shortcut",
             "resetToDefault": "Reset to default",
             "newChatThread": {

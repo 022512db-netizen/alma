@@ -116,7 +116,7 @@ import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-s
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
-import { getShellInfo, configureWindowsShellPreference, isPwsh, getInteractiveShell } from './shellDetector';
+import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, isPwsh, getInteractiveShell, getTerminalShell } from './shellDetector';
 import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
@@ -3720,6 +3720,7 @@ export class APIServer {
                     getThreadById: id => databaseService.getThreadById(id),
                     buildRemoteTerminalArgs: (hostId, workspacePath) => remoteHostService.buildRemoteTerminalArgs(hostId, workspacePath),
                     getInteractiveShell,
+                    getTerminalShell,
                     terminalEnv: () => terminalEnv(process.env),
                     broadcastThreadSync: (event, data) => this.broadcastThreadSync(event, data),
                     platform: process.platform,
@@ -16276,7 +16277,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Windows shell preference may have changed — re-resolve on next spawn.
         try {
             const raw = databaseService.getSettings();
-            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+            const parsed = raw ? JSON.parse(raw.settingsData) : undefined;
+            configureWindowsShellPreference(parsed?.general?.windowsShell);
+            configureTerminalShell(parsed?.terminal?.shell); // the shell a new terminal tab runs
         } catch {
             /* keep current preference */
         }
@@ -17901,7 +17904,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Windows shell preference may have changed — re-resolve on next spawn.
         try {
             const raw = databaseService.getSettings();
-            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+            const parsed = raw ? JSON.parse(raw.settingsData) : undefined;
+            configureWindowsShellPreference(parsed?.general?.windowsShell);
+            configureTerminalShell(parsed?.terminal?.shell); // the shell a new terminal tab runs
         } catch {
             /* keep current preference */
         }
@@ -30732,7 +30737,9 @@ Never:
         // the preference silently stayed 'auto' (Git Bash) until changed again.
         try {
             const raw = databaseService.getSettings();
-            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+            const parsed = raw ? JSON.parse(raw.settingsData) : undefined;
+            configureWindowsShellPreference(parsed?.general?.windowsShell);
+            configureTerminalShell(parsed?.terminal?.shell); // the shell a new terminal tab runs
         } catch (error) {
             // Unreadable settings row: keep the default 'auto'.
             console.warn('[APIServer] Failed to read Windows shell preference:', error);

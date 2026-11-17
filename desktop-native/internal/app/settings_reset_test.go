@@ -214,6 +214,7 @@ var movedSearchCases = []searchCase{
 	{"persist terminals", "ui", "settings-ui-persist-terminal", ""},
 	{"cursor blink", "ui", "settings-ui-cursor-blink", ""},
 	{"closing a running terminal", "ui", "settings-ui-confirm-close", ""},
+	{"terminal shell", "ui", "settings-ui-terminal-shell", ""},
 	{"streaming", "chat", "settings-chat-streaming", ""},
 	{"markdown", "chat", "settings-chat-markdown", ""},
 	{"token usage", "chat", "settings-chat-token-usage", ""},

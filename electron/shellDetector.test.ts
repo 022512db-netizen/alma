@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as path from 'node:path';
-import { clearShellCache, configureWindowsShellPreference, getInteractiveShell, getShellInfo, getWindowsPowerShellPath, isPwsh } from './shellDetector';
+import {
+    clearShellCache,
+    configureTerminalShell,
+    configureWindowsShellPreference,
+    getInteractiveShell,
+    getShellInfo,
+    getTerminalShell,
+    getWindowsPowerShellPath,
+    isPwsh,
+    resolveTerminalShell,
+} from './shellDetector';
 
 // Windows path semantics on any host: the resolver joins with the host's
 // `path`, so the fixtures are built the same way and compared by string.
@@ -68,5 +78,57 @@ describe('Windows shell preference', () => {
         Object.defineProperty(process, 'platform', { value: 'win32' });
         configureWindowsShellPreference('powershell');
         expect(getShellInfo().args).toEqual(['-Command']);
+    });
+});
+
+describe('terminal.shell (resolveTerminalShell)', () => {
+    const posix = (files: string[]) => (file: string) => files.includes(file);
+
+    it('takes an absolute path to an executable as is', () => {
+        expect(resolveTerminalShell('/opt/homebrew/bin/fish', { PATH: '/usr/bin' }, 'darwin', posix(['/opt/homebrew/bin/fish']))).toBe(
+            '/opt/homebrew/bin/fish'
+        );
+    });
+
+    it('finds a bare name on PATH, expands ~ and drops quotes', () => {
+        const env = { PATH: '/usr/bin:/opt/homebrew/bin', HOME: '/Users/u' };
+        expect(resolveTerminalShell('fish', env, 'darwin', posix(['/opt/homebrew/bin/fish']))).toBe('/opt/homebrew/bin/fish');
+        expect(resolveTerminalShell('~/bin/nu', env, 'linux', posix(['/Users/u/bin/nu']))).toBe('/Users/u/bin/nu');
+        expect(resolveTerminalShell('"/bin/zsh"', env, 'darwin', posix(['/bin/zsh']))).toBe('/bin/zsh');
+    });
+
+    it('is null for a missing, relative or empty shell', () => {
+        expect(resolveTerminalShell('/nope/zsh', { PATH: '/usr/bin' }, 'darwin', posix([]))).toBeNull();
+        expect(resolveTerminalShell('bin/zsh', { PATH: '/usr/bin' }, 'darwin', posix(['/usr/bin/bin/zsh']))).toBeNull();
+        expect(resolveTerminalShell('  ', { PATH: '/usr/bin' }, 'darwin', posix(['/usr/bin/']))).toBeNull();
+    });
+
+    it('resolves pwsh, cmd and Git Bash on Windows with PATHEXT', () => {
+        const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+        const cmd = 'C:\\Windows\\System32\\cmd.exe';
+        const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+        const env = { Path: 'C:\\Windows\\System32;C:\\Program Files\\PowerShell\\7', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+        const exists = (f: string) => [pwsh, cmd, bash].map(x => x.toLowerCase()).includes(f.toLowerCase());
+        expect(resolveTerminalShell('pwsh', env, 'win32', exists)?.toLowerCase()).toBe(pwsh.toLowerCase());
+        expect(resolveTerminalShell('cmd.exe', env, 'win32', exists)).toBe(cmd);
+        expect(resolveTerminalShell(bash, env, 'win32', exists)).toBe(bash);
+        expect(resolveTerminalShell('C:\\Program Files\\Git\\bin\\bash', env, 'win32', exists)?.toLowerCase()).toBe(bash.toLowerCase());
+        expect(resolveTerminalShell('powershell', env, 'win32', exists)).toBeNull();
+    });
+});
+
+describe('terminal.shell (getTerminalShell)', () => {
+    afterEach(() => configureTerminalShell(''));
+
+    it('falls back to the default shell when the configured one is missing', () => {
+        configureTerminalShell('/definitely/not/a/shell');
+        expect(getTerminalShell()).toBe(getInteractiveShell());
+    });
+
+    it('uses the configured shell when it is there', () => {
+        configureTerminalShell(process.execPath); // an executable on every host
+        expect(getTerminalShell()).toBe(process.execPath);
+        configureTerminalShell('');
+        expect(getTerminalShell()).toBe(getInteractiveShell());
     });
 });

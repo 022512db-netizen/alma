@@ -23,9 +23,15 @@ import (
 const m1ShimmerSrc = `package main
 
 var T float
+var W float
 
 func ColorEffect(pos vec2, color vec4) vec4 {
 	w := rectSize().x
+	if W > 0 {
+		if W < w {
+			w = W
+		}
+	}
 	u := (pos.x/w - (-0.5 + 1.75*T)) / 0.5
 	f := 0.0
 	if u > 0 && u < 1 {
@@ -84,4 +90,17 @@ func m1ShimmerOn(c *ui.Context, e ui.Element) ui.Element {
 	s, v := m1Shim()
 	v.Float(m1ShimT(), t)
 	return e.Effect(s.Effect(shader.Options{Values: v}))
+}
+
+// m1ShimmerOnText is m1ShimmerOn over the first w points of e, where its
+// glyphs are: a title that grows to fill its row (the sidebar's) sweeps
+// its text, as T3Code's overlay spans only the title, and not the empty
+// row after it, where most of the 2s would pass with nothing lit.
+func m1ShimmerOnText(c *ui.Context, e ui.Element, w float32) ui.Element {
+	t, ok := d1ShimmerPhase(c)
+	if !ok {
+		return e
+	}
+	s, _ := m1Shim()
+	return e.Effect(s.Effect(shader.Options{Uniforms: map[string]any{"T": t, "W": w}}))
 }

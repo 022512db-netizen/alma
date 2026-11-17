@@ -1,6 +1,6 @@
 import * as pty from 'node-pty';
 import { WebSocket } from 'ws';
-import { getInteractiveShell } from './shellDetector';
+import { getInteractiveShell, getTerminalShell } from './shellDetector';
 import { terminalEnv } from './terminalEnv';
 
 export interface TerminalSession {
@@ -64,7 +64,7 @@ class TerminalManager {
 
     createSession(workspaceId: string, workspacePath: string, threadId: string | null, name?: string, remote?: { file: string; args: string[] }): string {
         const sessionId = this.generateId();
-        const shell = getInteractiveShell();
+        const shell = name === 'agent' ? getInteractiveShell() : getTerminalShell(); // terminal.shell is for the tabs a person opens
 
         // Remote workspaces spawn `ssh -t` under the local pty — the pty IS the
         // local tty ssh needs, so the user gets a real interactive shell on the

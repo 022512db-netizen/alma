@@ -68,6 +68,11 @@ var kbSConfigs = []kbSConfig{
 	{"settleThread", "settleThread", "Mark Done and Next", "Mark the open thread Done and open the next one; again on a Done thread puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
 }
 
+// unassignable is whether the binding can be left with no keys: every
+// shortcut but Send Message, which the composer always needs (an empty
+// one sends with Enter, so "Unassigned" would read wrong).
+func (k kbSConfig) unassignable() bool { return k.id != "sendMessage" }
+
 func (k kbSConfig) def() string {
 	if runtime.GOOS == "darwin" {
 		return k.mac
@@ -111,11 +116,13 @@ func (a *App) settingsKeybindings(c *ui.Context, p *theme.Palette) {
 }
 
 // kbSValue is the binding id takes effect with: the stored one when the
-// key is present (an empty one is cleared), else its default, as
-// kbSShortcut reads it.
+// key is present (an empty one is unassigned, T3Code #28687), else its
+// default, as kbSShortcut reads it. A missing key is "use the default";
+// "" is the user's explicit "no shortcut", kept until Reset puts the
+// default back.
 func kbSValue(s *settingsWindow, k kbSConfig) (v string, custom bool) {
 	if kb, ok := s.get("keybindings").(map[string]any); ok {
-		if x, ok := kb[k.id].(string); ok {
+		if x, ok := kb[k.id].(string); ok && (x != "" || k.unassignable()) {
 			return x, !kbSSameKeys(x, k.def())
 		}
 	}
@@ -189,9 +196,11 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 	recording := st.recording == k.id
 	spec := sRowSpec{title: label, desc: desc}
 	if custom {
-		spec.badge = func() {
-			sBadge(c, p, T("settings.reset.custom", "Custom"), p.MutedForeground, p.Muted)
+		badge := T("settings.reset.custom", "Custom")
+		if value == "" {
+			badge = T("settings.keybindings.unassigned", "Unassigned")
 		}
+		spec.badge = func() { sBadge(c, p, badge, p.MutedForeground, p.Muted) }
 		spec.reset = func() { a.kbSSet(k.id, k.def()) }
 	}
 	for _, o := range kbSConfigs {
@@ -208,7 +217,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 			case recording:
 				shown = T("settings.keybindings.pressKeys", "Press keys...")
 			case value == "":
-				shown = T("settings.keybindings.none", "None")
+				shown = T("settings.keybindings.unassigned", "Unassigned")
 				fg = p.MutedForeground
 			}
 			f := ui.Box(c.Key("field")).Size(104, swControlH).Padding(0, 9.75).Radius(swCardRadius).Clip().
@@ -268,7 +277,9 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 						st.recording = ""
 						return true
 					case ui.KeyBackspace, ui.KeyDelete:
-						a.kbSSet(k.id, "")
+						if k.unassignable() {
+							a.kbSSet(k.id, "")
+						}
 						st.recording = ""
 						return true
 					}
@@ -284,9 +295,9 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 			f.Children(func() {
 				ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
 			})
-			// Clear keeps its place, so the field does not shift.
-			clear := kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.clear", "Clear shortcut"))
-			if value == "" {
+			// Unassign keeps its place, so the field does not shift.
+			clear := kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.unassign", "Unassign shortcut"))
+			if value == "" || !k.unassignable() {
 				clear.Opacity(0).IgnoreInput(true)
 			} else if clear.Clicked() {
 				a.kbSSet(k.id, "")

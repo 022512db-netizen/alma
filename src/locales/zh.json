@@ -1496,6 +1496,9 @@
             "persistTerminalsDesc": "切换聊天时保持终端会话不被关闭",
             "terminalCursorBlink": "光标闪烁",
             "terminalConfirmClose": "关闭正在运行的终端前询问",
+            "terminalShell": "Shell",
+            "terminalShellDefault": "默认",
+            "terminalShellMissing": "找不到或无法执行，新终端将使用默认 Shell",
             "terminalCursorBlinkDesc": "让终端光标闪烁",
             "selectFont": "选择字体...",
             "searchFonts": "搜索字体...",
@@ -1864,6 +1867,8 @@
             "shortcuts": "快捷键",
             "resetAll": "重置全部",
             "none": "无",
+            "unassigned": "未分配",
+            "unassign": "取消分配快捷键",
             "clear": "清除快捷键",
             "resetToDefault": "重置为默认值",
             "newChatThread": {

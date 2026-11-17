@@ -179,6 +179,90 @@ export function getInteractiveShell(): string {
     return process.env.SHELL || '/bin/bash';
 }
 
+/** settings terminal.shell: the program a new terminal tab runs, '' for the default. */
+let terminalShellPreference = '';
+
+/**
+ * Set the user's interactive shell (settings terminal.shell). Only the
+ * terminal tabs a person opens use it; tool commands and the agent's own
+ * exec sessions keep the detected shell, whose syntax they rely on.
+ */
+export function configureTerminalShell(pref: unknown): void {
+    terminalShellPreference = typeof pref === 'string' ? pref.trim() : '';
+}
+
+const isExecutableFile = (file: string, platform: NodeJS.Platform): boolean => {
+    try {
+        if (!fs.statSync(file).isFile()) return false;
+        if (platform !== 'win32') fs.accessSync(file, fs.constants.X_OK);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Where a configured shell is: an absolute (or ~) path that is an
+ * executable file, or a bare name (pwsh, cmd, fish) found on PATH, with
+ * PATHEXT on Windows. null when it is not there, so the caller falls back.
+ * The desktop app's Settings → Terminal note checks the same way.
+ */
+export function resolveTerminalShell(
+    pref: string,
+    env: NodeJS.ProcessEnv = process.env,
+    platform: NodeJS.Platform = process.platform,
+    isExec: (file: string) => boolean = file => isExecutableFile(file, platform)
+): string | null {
+    let p = pref.trim().replace(/^(["'])(.*)\1$/, '$2');
+    if (!p) return null;
+    const p2 = platform === 'win32' ? path.win32 : path.posix;
+    const home = env.HOME || env.USERPROFILE || '';
+    if (home && (p === '~' || p.startsWith('~/') || p.startsWith('~\\'))) p = home + p.slice(1);
+    const exts =
+        platform === 'win32' && !p2.extname(p)
+            ? [
+                  '',
+                  ...(env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+                      .split(';')
+                      .filter(Boolean)
+                      .map(e => e.toLowerCase()),
+              ]
+            : [''];
+    const tryFile = (file: string) => {
+        for (const ext of exts) if (isExec(file + ext)) return file + ext;
+        return null;
+    };
+    if (p2.isAbsolute(p) || p.includes('/') || (platform === 'win32' && p.includes('\\'))) {
+        return p2.isAbsolute(p) ? tryFile(p) : null;
+    }
+    const pathVar = env.PATH ?? env.Path ?? '';
+    for (const dir of pathVar.split(platform === 'win32' ? ';' : ':').filter(Boolean)) {
+        const hit = tryFile(p2.join(dir, p));
+        if (hit) return hit;
+    }
+    return null;
+}
+
+let warnedShell = '';
+
+/**
+ * The shell a terminal tab the user opens runs: settings terminal.shell
+ * when it resolves, else the default (getInteractiveShell), with a warning
+ * once per bad value.
+ */
+export function getTerminalShell(): string {
+    const pref = terminalShellPreference;
+    if (pref) {
+        const hit = resolveTerminalShell(pref);
+        if (hit) return hit;
+        if (warnedShell !== pref) {
+            warnedShell = pref;
+            console.warn(`[Terminal] terminal.shell "${pref}" was not found or is not executable; using the default shell`);
+        }
+    }
+    return getInteractiveShell();
+}
+
 /**
  * Clear the cached shell info (useful for testing or after installing Git)
  */
