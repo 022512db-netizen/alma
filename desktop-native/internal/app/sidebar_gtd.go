@@ -548,6 +548,9 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			} else {
 				a.gwcRedact(ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.generating[id] || a.unread[id]) {
+					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
+				}
 				a.sbDraftPen(c, p, id, 12)
 			}
 		})
