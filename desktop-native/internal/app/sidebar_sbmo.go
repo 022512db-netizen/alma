@@ -382,12 +382,19 @@ func (a *App) sbmoStickyFold(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 
 // ---- the footer badges ----
 
+// sbPluginBadgePref is Settings → General → Advanced "Show plugin update
+// badge in the sidebar", off by default: the badge could not be dismissed,
+// and the updates stay listed in Settings → Plugins either way.
+const sbPluginBadgePref = "sidebar.pluginUpdateBadge"
+
+func sbPluginBadgeOn() bool { return artPrefBool(sbPluginBadgePref, false) }
+
 // sbmoPluginBadge is PluginUpdatesBadge: compact (the count alone) while
 // the app update badge shows on a sidebar narrower than 300; in Project
 // mode with ProjectSidebar's rounded-full foreground/5 look.
 func (a *App) sbmoPluginBadge(c *ui.Context, p *theme.Palette) {
 	n := a.sb.proj.pluginN
-	if n == 0 {
+	if n == 0 || !sbPluginBadgeOn() {
 		return
 	}
 	upd, _ := a.cvUpdateBadge()

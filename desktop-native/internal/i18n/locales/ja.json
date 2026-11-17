@@ -834,6 +834,7 @@
             "providerSetupHint": "Provider プラグインをインストールしたら、{link} で設定を完了してください。",
             "providersPageLink": "Providers ページ",
             "updatesBadge": "プラグイン更新 ({{count}})",
+            "sidebarBadge": "サイドバーにプラグイン更新バッジを表示",
             "updatesAvailable": "{{count}} 件のプラグインに更新があります",
             "updateAll": "すべて更新"
         },

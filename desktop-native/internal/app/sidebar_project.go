@@ -1190,7 +1190,7 @@ func (a *App) sbFetchPluginUpdates() {
 // Settings → Plugins.
 func (a *App) sbPluginBadge(c *ui.Context, p *theme.Palette) {
 	n := a.sb.proj.pluginN
-	if n == 0 {
+	if n == 0 || !sbPluginBadgeOn() {
 		return
 	}
 	label := i18n.T("settings.plugins.updatesBadge", "Plugin updates ({{count}})", "count", n)

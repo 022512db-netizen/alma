@@ -858,6 +858,7 @@
             "providerSetupHint": "安装 Provider 插件后，请前往 {link} 完成后续配置。",
             "providersPageLink": "Providers 页面",
             "updatesBadge": "插件更新 ({{count}})",
+            "sidebarBadge": "在侧边栏显示插件更新徽标",
             "updatesAvailable": "{{count}} 个插件有可用更新",
             "updateAll": "全部更新"
         },
