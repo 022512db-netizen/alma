@@ -138,9 +138,11 @@ func (a *App) bpInspectPicked(t *bpTab, raw json.RawMessage) {
 	_ = json.Unmarshal(raw, &rep)
 	b.inspecting, b.inspectTab = false, ""
 	b.inspectSeq++
-	if rep.Cancelled || len(rep.Items) == 0 || a.current == "" {
+	if rep.Cancelled || len(rep.Items) == 0 {
 		return
 	}
+	// With no thread open the request still goes: cmpSubmit("") is the
+	// home composer's send, which creates the thread (cmpCreateAndSend).
 	a.x3InspectSubmit(t, rep.Items) // x3_inspect.go: CSS provenance and shots, then cmpSubmit
 }
 
