@@ -3267,6 +3267,10 @@
         "copy": "复制",
         "selectAll": "全选",
         "copied": "已复制",
+        "copyError": "复制错误信息",
+        "undo": "撤销",
+        "threadDeleted": "对话已删除",
+        "threadsDeleted": "已删除 {{count}} 个对话",
         "learnMore": "了解更多",
         "optional": "可选",
         "quote": "引用",
@@ -4122,6 +4126,7 @@
             "allSettings": "所有设置",
             "threads": "对话",
             "recent": "最近搜索",
+            "recentThreads": "最近对话",
             "projectFiles": "项目文件",
             "projectFilesIn": "{{name}} 中的文件",
             "actions": "操作"
@@ -4393,6 +4398,7 @@
         "taskFallback": "任务",
         "focus": {
             "workingFor": "已工作 {{seconds}} 秒",
+            "workingForDuration": "已工作 {{duration}}",
             "working": "工作中",
             "showSteps": "展开步骤",
             "hideSteps": "收起步骤",
@@ -4509,6 +4515,8 @@
         "remote": "远程",
         "noUncommitted": "没有未提交的变更",
         "failedCommitDetails": "加载提交详情失败",
+        "largeDiff": "差异较大，默认不显示。",
+        "loadDiff": "加载差异",
         "stageToCommit": "暂存变更以提交",
         "failedDiff": "加载差异失败",
         "noChanges": "无变更",
@@ -5350,7 +5358,9 @@
             "finished": "已完成",
             "open": "打开",
             "tab": "标签页 {{n}}",
-            "settingTitle": "智能体通知",
+            "settingTitle": "通知",
+            "sound": "通知提示音",
+            "soundDesc": "通知出现时播放提示音。",
             "setting": "智能体提问或完成时通知",
             "settingDesc": "herdr 中的智能体需要你回复或完成一轮任务时，显示桌面通知。如果智能体本身（例如 Claude Code）已经会通知你，可以关闭。"
         },
@@ -5380,6 +5390,7 @@
             "placeholder": "名称",
             "rename": "重命名",
             "tabTitle": "重命名标签页",
+            "sessionTitle": "会话标题",
             "workspaceTitle": "重命名工作区"
         },
         "newWorkspace": {
@@ -5453,6 +5464,7 @@
         },
         "newTab": {
             "button": "新标签页",
+            "terminal": "终端",
             "failed": "无法打开新标签页：{{error}}",
             "elsewhere": "在其他工作区"
         },
@@ -5521,6 +5533,17 @@
             "nothingWorkingDetail": "正在执行任务的 Agent 会出现在这里。",
             "noAgents": "还没有 Agent",
             "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
+        },
+        "remoteBrowser": {
+            "title": "远程浏览器",
+            "newTab": "新标签页",
+            "unavailable": "无法显示 {{name}} 的 Chrome",
+            "mute": "静音",
+            "unmute": "取消静音",
+            "wholeScreen": "显示整个屏幕",
+            "opening": "正在 {{name}} 上打开…",
+            "failed": "没能在 {{name}} 上打开链接：{{error}}",
+            "unsupported": "{{name}} 上的 Alma 版本太旧，还不能打开链接，已在本机打开。请更新那边的 Alma。"
         },
         "remoteScreen": {
             "title": "远程屏幕",
@@ -5592,6 +5615,7 @@
         },
         "chat": {
             "loadEarlier": "加载更早的消息",
+            "errorId": "错误 ID：{{id}}",
             "noTranscriptYet": "Agent 在这个会话里还没写下任何内容。",
             "remoteUnavailable": "Alma 读不到 {{name}} 所在那台电脑上的聊天记录。请改用终端视图查看。",
             "transcriptMissing": "在这台电脑上找不到这个会话的记录，所以聊天视图暂时无法显示。Alma 会继续查找；在此之前可以在终端里查看对话。（通过 SSH 或在容器里运行的 Claude 会把记录存在别处。）",
@@ -5637,8 +5661,7 @@
             "tooBig": "{{name}} 超过 30 MB。",
             "empty": "{{name}} 是空文件。",
             "suggestionHint": "点击发送，右键可先编辑。",
-            "interruptHint": "{{keys}} 打断当前任务并发送",
-            "answerFirst": "{{name}} 正在上方提问，请先选择，你的消息会保留在这里。"
+            "interruptHint": "{{keys}} 打断当前任务并发送"
         },
         "annotate": {
             "action": "标注",

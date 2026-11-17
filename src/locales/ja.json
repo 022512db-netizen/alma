@@ -3158,6 +3158,10 @@
         "copy": "コピー",
         "selectAll": "すべて選択",
         "copied": "コピーしました",
+        "copyError": "エラーをコピー",
+        "undo": "元に戻す",
+        "threadDeleted": "スレッドを削除しました",
+        "threadsDeleted": "{{count}} 件のスレッドを削除しました",
         "learnMore": "詳細を見る",
         "optional": "任意",
         "quote": "引用",
@@ -3964,6 +3968,7 @@
             "allSettings": "すべての設定",
             "threads": "スレッド",
             "recent": "最近の検索",
+            "recentThreads": "最近のスレッド",
             "projectFiles": "プロジェクトファイル",
             "projectFilesIn": "{{name}} のファイル",
             "actions": "アクション"
@@ -4249,6 +4254,7 @@
         "taskFallback": "タスク",
         "focus": {
             "workingFor": "{{seconds}}秒 作業中",
+            "workingForDuration": "{{duration}} 作業中",
             "working": "作業中",
             "showSteps": "ステップを表示",
             "hideSteps": "ステップを隠す",
@@ -4365,6 +4371,8 @@
         "remote": "リモート",
         "noUncommitted": "未コミットの変更はありません",
         "failedCommitDetails": "コミット詳細の読み込みに失敗",
+        "largeDiff": "大きな差分は既定では表示されません。",
+        "loadDiff": "差分を読み込む",
         "stageToCommit": "変更をステージしてコミット",
         "failedDiff": "差分の読み込みに失敗",
         "noChanges": "変更なし",
@@ -5234,7 +5242,9 @@
             "finished": "完了しました",
             "open": "開く",
             "tab": "タブ {{n}}",
-            "settingTitle": "エージェント通知",
+            "settingTitle": "通知",
+            "sound": "通知音",
+            "soundDesc": "通知が表示されたときにチャイムを鳴らします。",
             "setting": "エージェントが質問・完了したら通知",
             "settingDesc": "herdr のエージェントが入力を求めたり作業を終えたりしたときに、デスクトップ通知を表示します。エージェント自身（Claude Code など）が通知する場合はオフにしてください。"
         },
@@ -5264,6 +5274,7 @@
             "placeholder": "名前",
             "rename": "名前を変更",
             "tabTitle": "タブ名を変更",
+            "sessionTitle": "セッションのタイトル",
             "workspaceTitle": "ワークスペース名を変更"
         },
         "newWorkspace": {
@@ -5337,6 +5348,7 @@
         },
         "newTab": {
             "button": "新規タブ",
+            "terminal": "ターミナル",
             "failed": "新しいタブを開けませんでした：{{error}}",
             "elsewhere": "ほかのワークスペース"
         },
@@ -5405,6 +5417,17 @@
             "nothingWorkingDetail": "ターンを実行中のエージェントがここに表示されます。",
             "noAgents": "エージェントはまだありません",
             "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
+        },
+        "remoteBrowser": {
+            "title": "リモートブラウザ",
+            "newTab": "新しいタブ",
+            "unavailable": "{{name}} の Chrome を表示できません",
+            "mute": "ミュート",
+            "unmute": "ミュート解除",
+            "wholeScreen": "画面全体を表示",
+            "opening": "{{name}} で開いています…",
+            "failed": "{{name}} でリンクを開けませんでした：{{error}}",
+            "unsupported": "{{name}} の Alma はまだリンクを開けないため、こちらで開きました。あちらの Alma を更新してください。"
         },
         "remoteScreen": {
             "title": "リモート画面",
@@ -5476,6 +5499,7 @@
         },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",
+            "errorId": "エラー ID: {{id}}",
             "noTranscriptYet": "このセッションでエージェントはまだ何も書いていません。",
             "remoteUnavailable": "{{name}} が動いているコンピュータのチャットを Alma は読めません。画面表示を使ってください。",
             "transcriptMissing": "このセッションの記録がこのコンピュータで見つからないため、チャットに表示できません。引き続き探します。それまでは画面表示で会話を確認できます（SSH 先やコンテナで動く Claude は記録を別の場所に保存します）。",
@@ -5521,8 +5545,7 @@
             "tooBig": "{{name}} は 30 MB を超えています。",
             "empty": "{{name}} は空のファイルです。",
             "suggestionHint": "クリックで送信、右クリックで編集してから送信。",
-            "interruptHint": "{{keys}} でエージェントを止めて送信",
-            "answerFirst": "{{name}} が上で質問しています。先に答えてください。メッセージはここに残ります。"
+            "interruptHint": "{{keys}} でエージェントを止めて送信"
         },
         "annotate": {
             "action": "注釈",

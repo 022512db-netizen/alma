@@ -3269,6 +3269,10 @@
         "copy": "Copy",
         "selectAll": "Select All",
         "copied": "Copied",
+        "copyError": "Copy error",
+        "undo": "Undo",
+        "threadDeleted": "Thread deleted",
+        "threadsDeleted": "{{count}} threads deleted",
         "learnMore": "Learn more",
         "optional": "optional",
         "quote": "Quote",
@@ -4124,6 +4128,7 @@
             "allSettings": "All Settings",
             "threads": "Threads",
             "recent": "Recent Searches",
+            "recentThreads": "Recent Threads",
             "projectFiles": "Project Files",
             "projectFilesIn": "Files in {{name}}",
             "actions": "Actions"
@@ -4403,6 +4408,7 @@
         "taskFallback": "Task",
         "focus": {
             "workingFor": "Working for {{seconds}}s",
+            "workingForDuration": "Working for {{duration}}",
             "working": "Working",
             "showSteps": "Show steps",
             "hideSteps": "Hide steps",
@@ -4519,6 +4525,8 @@
         "remote": "Remote",
         "noUncommitted": "No uncommitted changes",
         "failedCommitDetails": "Failed to load commit details",
+        "largeDiff": "Large diffs are not rendered by default.",
+        "loadDiff": "Load diff",
         "stageToCommit": "Stage changes to commit",
         "failedDiff": "Failed to load diff",
         "noChanges": "No changes",
@@ -5365,7 +5373,9 @@
             "finished": "Finished",
             "open": "Open",
             "tab": "Tab {{n}}",
-            "settingTitle": "Agent notifications",
+            "settingTitle": "Notifications",
+            "sound": "Notification sound",
+            "soundDesc": "Play a chime when a notification appears.",
             "setting": "Notify when an agent asks or finishes",
             "settingDesc": "Show a desktop notification when a herdr agent needs your input or finishes a turn. Turn off if your agent (for example Claude Code) already notifies you."
         },
@@ -5395,6 +5405,7 @@
             "placeholder": "Name",
             "rename": "Rename",
             "tabTitle": "Rename tab",
+            "sessionTitle": "Session title",
             "workspaceTitle": "Rename workspace"
         },
         "newWorkspace": {
@@ -5469,6 +5480,7 @@
         },
         "newTab": {
             "button": "New tab",
+            "terminal": "Terminal",
             "failed": "Couldn't open a new tab: {{error}}",
             "elsewhere": "In another workspace"
         },
@@ -5537,6 +5549,17 @@
             "nothingWorkingDetail": "Agents busy with a turn show up here.",
             "noAgents": "No agents yet",
             "noAgentsDetail": "Start one with the new-tab button at the top of the sidebar."
+        },
+        "remoteBrowser": {
+            "title": "Remote Browser",
+            "newTab": "New Tab",
+            "unavailable": "Can't show {{name}}'s Chrome",
+            "mute": "Mute",
+            "unmute": "Unmute",
+            "wholeScreen": "Show the whole screen",
+            "opening": "Opening on {{name}}…",
+            "failed": "Couldn't open the link on {{name}}: {{error}}",
+            "unsupported": "{{name}}'s Alma can't open links yet, so it opened here. Update Alma there."
         },
         "remoteScreen": {
             "title": "Remote Screen",
@@ -5608,6 +5631,7 @@
         },
         "chat": {
             "loadEarlier": "Load earlier messages",
+            "errorId": "Error ID: {{id}}",
             "noTranscriptYet": "The agent hasn't written anything in this session yet.",
             "remoteUnavailable": "Alma can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.",
             "transcriptMissing": "Alma can't find this session's transcript on this computer, so the chat can't show it. It keeps looking; until then the screen view shows the conversation. (A Claude running over SSH or in a container keeps its transcript elsewhere.)",
@@ -5654,8 +5678,7 @@
             "tooBig": "{{name}} is over 30 MB.",
             "empty": "{{name}} is empty.",
             "suggestionHint": "Click to send. Right-click to edit first.",
-            "interruptHint": "{{keys}} stops the agent and sends",
-            "answerFirst": "{{name}} is asking a question above. Answer it first; your message stays here."
+            "interruptHint": "{{keys}} stops the agent and sends"
         },
         "annotate": {
             "action": "Annotate",
