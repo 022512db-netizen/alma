@@ -10383,5 +10383,14 @@ handed back to /turn/tool.
   an Object.prototype task status, a string step list, a non-ISO return
   date, a daily-note cut inside a surrogate pair) come back as
   `fallback`. Contract: ct_persona_go_test.go.
+- turn/prepare, fifth piece: the parent-thread, emotion and fatigue
+  prompts are built in Go (internal/mood, electron/mood-context.ts).
+  With ALMA_GO_MOOD_URL set (unless ALMA_NODE_MOOD=1) Node POSTs the
+  thread id to /__alma_go/turn/mood; Go reads the parent's title, the
+  base and per-chat emotions (decayed by age, the chat from the active
+  channel mapping) and the fatigue state. A date V8 reads by its own
+  rules, fatigueService's auto-wake write, an odd fatigue.json and a
+  Windows or HOME-less run come back as `fallback`. Contract:
+  ct_mood_go_test.go.
 - Next in turn/prepare: the rest of prepare; then finish and compact, the Node tool paths and tool
   approvals.

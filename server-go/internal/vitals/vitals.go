@@ -337,3 +337,16 @@ func (s *Service) vitals(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }
+
+// Fatigue is getFatigueStatus()'s fatigue and level for a turn's prompt;
+// errDefer where getVitals would defer (the auto-wake write included).
+func Fatigue(home string, now time.Time) (float64, string, error) {
+	if home == "" || runtime.GOOS == "windows" {
+		return 0, "", errDefer
+	}
+	f, err := fatigueStatus(home, now)
+	return f.value, f.level, err
+}
+
+// ParseISO is new Date(s).getTime() for the ISO forms; ok false for the rest.
+func ParseISO(s string, loc *time.Location) (float64, bool) { return parseISO(s, loc) }
