@@ -864,8 +864,8 @@ func (a *App) cmpPayload(key string, parts []api.Part, meta map[string]any) map[
 
 // cmpSend sends one turn (or a steer) with an optimistic bubble reconciled
 // through the ledger by its exact id. onErr runs on the main thread when
-// the socket write fails, after the bubble is gone again.
-func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func()) {
+// the socket write fails, after the bubble is gone again, with why.
+func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) {
 	parts := cmpParts(text, atts)
 	if len(parts) == 0 {
 		return
@@ -904,7 +904,7 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func()) {
 				// The bubble never reached the server: removal with proof.
 				a.removeMessages(ts, []string{oid}, "rollback")
 				if onErr != nil {
-					onErr()
+					onErr(err)
 				} else {
 					a.showToast("Couldn't send: " + err.Error())
 				}
@@ -1127,7 +1127,7 @@ func (a *App) cmpSteer(key, id string) {
 	}
 	a.cmpQueueRemove(key, id)
 	a.n3aReplyFromQueue(key, []*cmpQueued{row}) // n3a_state.go
-	a.cmpSend(key, "steer_generation", row.content, row.atts, func() {
+	a.cmpSend(key, "steer_generation", row.content, row.atts, func(err error) {
 		cur := a.cmp.queue[key]
 		for _, m := range cur {
 			if m.id == id {
@@ -1136,7 +1136,9 @@ func (a *App) cmpSteer(key, id string) {
 		}
 		i := min(idx, len(cur))
 		a.cmp.queue[key] = append(cur[:i:i], append([]*cmpQueued{row}, cur[i:]...)...)
-		a.showError(i18n.T("chat.queuedMessages.steerError", "Failed to steer the generation. The message is back in the queue."))
+		// Why, too (after T3Code #31283): "the connection closed" tells
+		// what to do next; the bare failure did not.
+		a.pushToast(toastError, i18n.T("chat.queuedMessages.steerError", "Failed to steer the generation. The message is back in the queue."), err.Error())
 	})
 }
 
