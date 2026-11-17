@@ -10318,5 +10318,18 @@ handed back to /turn/tool.
   Go dispatcher: Node tags the tool native and sends nativeTools
   .askUserQuestion {source} when user-question.ts is in Go mode; Go's zod
   copy validates it (native_validate.json pins it to the real schema).
-- Next: TaskOutput reads Node's task manager and running subagents and
-  moves with Task; then turn/prepare, finish and compact.
+- Task's built-in subagent runs its model loop in Go (turns/subagent.go,
+  electron/go-subagent-bridge.ts). executeAgent keeps the task, prompt,
+  tools, compaction step, traces and progress events; it POSTs
+  /__alma_go/subagent/run (ALMA_GO_SUBAGENT_URL, set when Go turns are on
+  and ALMA_NODE_SUBAGENT is not 1) and reads NDJSON: `call` (tool,
+  validate, compact; answered on /__alma_go/subagent/reply), `added`,
+  `delta`, `tool`, `step`, `stream_error`, `end`. An abort POSTs
+  `{runId, cancel:true}`: Go stops and still sends its end with the last
+  message (the transport is cut 10s later if it does not). Eligible: the
+  completions bridge's provider types and checks (custom, openai,
+  anthropic), functionCalling on, no provider-defined tools; anything
+  else, or a `fallback` event, runs the Node streamText loop as before.
+  Contract: ct_subagent_task_go_test.go (pinned and inherited model).
+- Next: TaskOutput and background tasks (Node's task manager); then
+  turn/prepare, finish and compact.

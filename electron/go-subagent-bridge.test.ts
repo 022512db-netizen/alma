@@ -1,0 +1,143 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { jsonSchema, tool } from 'ai';
+import { z } from 'zod';
+import { answerGoSubagentCall, goSubagentError, goSubagentFinalResult, resolveGoSubagentProvider, runSubagentInGo, useGoSubagents } from './go-subagent-bridge';
+
+const echo = tool({
+    description: 'echo',
+    inputSchema: jsonSchema<{ text: string }>({ type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }),
+    execute: async ({ text }) => `echo:${text}`,
+});
+
+const req = {
+    runId: 'r1',
+    threadId: 't',
+    providerId: 'p',
+    modelId: 'm',
+    provider: { id: 'p' },
+    systemPrompt: 's',
+    prompt: 'hi',
+    tools: [],
+    maxSteps: 3,
+    compaction: false,
+    progress: true,
+};
+
+type Replies = Array<Record<string, any>>;
+
+/** A fake Go server: `script` writes the run's NDJSON, replies are collected. */
+async function fakeGo(script: (res: http.ServerResponse, replies: Replies, waitReply: () => Promise<Record<string, any>>) => Promise<void>) {
+    const replies: Replies = [];
+    let waiters: Array<(r: Record<string, any>) => void> = [];
+    const server = http.createServer((rq, rs) => {
+        let body = '';
+        rq.on('data', c => (body += c));
+        rq.on('end', () => {
+            expect(rq.headers['x-alma-go-secret']).toBe('sec');
+            if (rq.url === '/__alma_go/subagent/reply') {
+                const r = JSON.parse(body);
+                replies.push(r);
+                const w = waiters;
+                waiters = [];
+                w.forEach(f => f(r));
+                rs.end('{}');
+                return;
+            }
+            rs.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+            void script(rs, replies, () => new Promise(resolve => waiters.push(resolve)));
+        });
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    useGoSubagents(base, 'sec', id => (id === 'p' ? { provider: { id }, providerType: 'custom' } : { blocker: 'nope' }));
+    return { replies, close: () => new Promise<void>(r => server.close(() => r())) };
+}
+
+const line = (res: http.ServerResponse, ev: unknown) => res.write(JSON.stringify(ev) + '\n');
+
+afterEach(() => useGoSubagents('', '', () => ({ blocker: 'off' })));
+
+describe('go-subagent-bridge', () => {
+    it('answers tool and validate calls, relays progress, returns the end', async () => {
+        const go = await fakeGo(async (res, _replies, waitReply) => {
+            line(res, { type: 'added', message: { id: 'm', parts: [] } });
+            res.write('\n'); // keepalive
+            line(res, { type: 'call', callId: 'c1', op: 'validate', req: { toolName: 'echo', input: { text: 'a' } } });
+            const v = await waitReply();
+            expect(v.result).toEqual({ success: true, value: { text: 'a' } });
+            line(res, { type: 'call', callId: 'c2', op: 'tool', req: { toolName: 'echo', toolCallId: 'tc', input: { text: 'a' } } });
+            const t = await waitReply();
+            expect(t.result.output).toBe('echo:a');
+            line(res, { type: 'delta', deltas: [{ d: 1 }] });
+            line(res, { type: 'tool', name: 'echo', state: 'output-available', input: '{"text":"a"}', output: 'echo:a' });
+            line(res, {
+                type: 'end',
+                text: 'done',
+                steps: { count: 2, toolNames: ['echo'], finishReason: 'stop', responseId: 'rid', usage: { inputTokens: 3, inputTokenDetails: {} } },
+                totalUsage: { inputTokens: 5 },
+                finalMessage: { id: 'm', parts: [{ type: 'text', text: 'done' }] },
+            });
+            res.end();
+        });
+        const seen: string[] = [];
+        const out = await runSubagentInGo(req, {
+            tools: { echo },
+            onAdded: () => seen.push('added'),
+            onDelta: d => seen.push(`delta:${d.length}`),
+            onTool: ev => seen.push(`tool:${ev.name}`),
+        });
+        await go.close();
+        expect(seen).toEqual(['added', 'delta:1', 'tool:echo']);
+        expect('end' in out && out.end.text).toBe('done');
+        const fr = goSubagentFinalResult((out as any).end);
+        const steps = await fr.steps;
+        expect(steps).toHaveLength(2);
+        expect(steps[1]).toMatchObject({ toolCalls: [{ toolName: 'echo' }], finishReason: 'stop', response: { id: 'rid' } });
+        expect(await fr.totalUsage).toEqual({ inputTokens: 5 });
+    });
+
+    it('returns a fallback without an end', async () => {
+        const go = await fakeGo(async res => {
+            line(res, { type: 'fallback', reason: 'no model' });
+            res.end();
+        });
+        const out = await runSubagentInGo(req, { tools: {} });
+        await go.close();
+        expect(out).toEqual({ fallback: 'no model' });
+    });
+
+    it('cancels the run in Go on abort and still reads its end', async () => {
+        const go = await fakeGo(async (res, _r, waitReply) => {
+            line(res, { type: 'added', message: { id: 'm', parts: [] } });
+            const r = await waitReply();
+            expect(r).toEqual({ runId: 'r1', cancel: true });
+            line(res, { type: 'end', aborted: true, error: { name: 'AbortError', message: 'aborted' }, finalMessage: { id: 'm', parts: [] } });
+            res.end();
+        });
+        const ac = new AbortController();
+        const out = await runSubagentInGo(req, { tools: {}, onAdded: () => ac.abort() }, ac.signal);
+        await go.close();
+        expect('end' in out && out.end.aborted).toBe(true);
+        expect(goSubagentError((out as any).end.error).name).toBe('AbortError');
+    });
+
+    it('reports a tool error as a string and an unknown tool as no-such-tool', async () => {
+        const bad = tool({ inputSchema: jsonSchema({ type: 'object' }), execute: async () => Promise.reject(new Error('boom')) });
+        expect(await answerGoSubagentCall('tool', { toolName: 'bad', input: {} }, { tools: { bad } })).toEqual({ error: 'boom', errorKind: 'execution' });
+        expect(await answerGoSubagentCall('tool', { toolName: 'x' }, { tools: {} })).toMatchObject({ errorKind: 'no-such-tool' });
+        const v = (await answerGoSubagentCall(
+            'validate',
+            { toolName: 'strict', input: { text: 1 } },
+            { tools: { strict: tool({ inputSchema: z.object({ text: z.string() }), execute: async () => '' }) } }
+        )) as any;
+        expect(v.success).toBe(false);
+    });
+
+    it('resolves the provider through the server hook', () => {
+        expect(resolveGoSubagentProvider('p')).toEqual({ blocker: 'off' });
+        useGoSubagents('http://x', 's', () => ({ blocker: 'plugin-provider' }));
+        expect(resolveGoSubagentProvider('p')).toEqual({ blocker: 'plugin-provider' });
+    });
+});

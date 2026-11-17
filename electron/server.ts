@@ -378,7 +378,8 @@ import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
-import { registerGoCompletionsBridge } from './go-completions-bridge';
+import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
+import { useGoSubagents } from './go-subagent-bridge';
 import { registerGoProxyBridge, type ProxyRouteResolution } from './go-proxy-bridge';
 import { registerB33GoBridge } from './go-b33-bridge';
 import { registerB35GoBridge } from './go-b35-bridge';
@@ -418,7 +419,7 @@ import {
     type GenerationChange,
     type SteeringChange,
 } from './generation-registry';
-import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersPortable, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
+import { GoTurnBridge, goClaimAgrees, goTurnCustomHeadersPortable, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRowRequest, type GoSteeringTake, type GoStreamSettings, type GoTurnHost } from './go-turn-bridge';
 import type {
     AdoptedTurn,
     GenerateChatResponseOptions,
@@ -3103,6 +3104,25 @@ if (GO_COPILOT_URL) copilotService.useGoServer(body => goBridgePost(GO_COPILOT_U
 const GO_QUESTIONS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_QUESTIONS_URL) || '';
 delete process.env.ALMA_GO_QUESTIONS_URL;
 if (GO_QUESTIONS_URL) useGoUserQuestions(GO_QUESTIONS_URL, GO_BRIDGE_SECRET);
+// go-bridge(subagent): the built-in Task subagent's model loop runs in Go
+// (go-subagent-bridge.ts); its tools still run here. The provider checks are
+// the completions bridge's: the same model construction in Go.
+const GO_SUBAGENT_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SUBAGENT_URL) || '';
+delete process.env.ALMA_GO_SUBAGENT_URL;
+if (GO_SUBAGENT_URL) {
+    useGoSubagents(GO_SUBAGENT_URL, GO_BRIDGE_SECRET, providerId => {
+        if (providerRegistry.isPluginProvider(providerId)) return { blocker: 'plugin-provider' };
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId) as any;
+        if (!provider || !provider.enabled) return { blocker: 'provider-unavailable' };
+        if (!GO_COMPLETION_PROVIDER_TYPES.has(provider.type)) return { blocker: `provider-type:${provider.type}` };
+        if (provider.type === 'custom' && !goTurnCustomHeadersPortable(provider.customHeaders)) return { blocker: 'custom-headers-shape' };
+        if (provider.type === 'custom' && !provider.baseURL) return { blocker: 'custom-no-base-url' };
+        const proxy = getNetworkSettings().proxy;
+        if (proxy.enabled && proxy.host && !Number.isInteger(proxy.port)) return { blocker: 'proxy-port' };
+        const config = publicProviderConfig(provider);
+        return config ? { provider: config, providerType: provider.type } : { blocker: 'provider-config' };
+    });
+}
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));

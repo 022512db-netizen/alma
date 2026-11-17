@@ -107,6 +107,10 @@ type Runner struct {
 	// Questions is the Go server's AskUserQuestion dispatcher. nil:
 	// AskUserQuestion stays in Node.
 	Questions *userquestion.Dispatcher
+	// SubagentModel replaces the subagent run's model (tests).
+	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
+
+	subRuns sync.Map // run id → *subagentRun
 
 	mu    sync.Mutex
 	turns map[string]*turn

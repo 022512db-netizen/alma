@@ -182,7 +182,8 @@ type Server struct {
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
 	termWS     *terminal.WS
-	goTurns    bool // Go streams chat turns (turnsChildEnv)
+	goTurns    bool          // Go streams chat turns (turnsChildEnv)
+	subagents  *turns.Runner // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -223,6 +224,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
+	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
 		s.openDB()
@@ -331,6 +333,9 @@ func New(cfg Config) *Server {
 			return s.ACP
 		}
 		s.Threads.Turns = tr
+		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
+			s.subagents = tr
+		}
 		// B24: the registry of running generations; stop / steer of a Go
 		// turn served in Go (threads/genctl.go).
 		gen := &genreg.Registry{}
@@ -874,6 +879,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.ClaudeSub != nil && r.Method == http.MethodPost && r.URL.Path == claudesub.NodeBridgePath && s.fromNode(r) {
 		s.openDB() // the network settings
 		s.ClaudeSub.ServeNode(w, r)
+		return
+	}
+	if s.subagents != nil && r.Method == http.MethodPost && (r.URL.Path == turns.SubagentRunPath || r.URL.Path == turns.SubagentReplyPath) && s.fromNode(r) {
+		s.openDB()
+		if r.URL.Path == turns.SubagentRunPath {
+			s.subagents.ServeSubagent(w, r)
+		} else {
+			s.subagents.ServeSubagentReply(w, r)
+		}
 		return
 	}
 	if s.Questions != nil && r.Method == http.MethodPost && r.URL.Path == userquestion.NodeBridgePath && s.fromNode(r) {

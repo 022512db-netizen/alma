@@ -1,0 +1,778 @@
+package turns
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+// The built-in subagent loop (agentExecutor.ts executeAgent's streamText) in
+// Go. Node keeps everything around the loop — the task record, the prompt,
+// the tools and their ALS contexts, tracing, hooks — and posts one run here;
+// the answer is an NDJSON event stream. A tool call, a schema validation or a
+// compaction step is a "call" event Node answers on SubagentReplyPath, from
+// inside executeAgent's own async context, so every tool runs exactly where
+// it ran before.
+const (
+	SubagentRunPath   = "/__alma_go/subagent/run"
+	SubagentReplyPath = "/__alma_go/subagent/reply"
+)
+
+// subagentKeepAlive is how often a quiet run writes an empty line: undici
+// drops a response body that stays silent for 300 s.
+var subagentKeepAlive = 25 * time.Second
+
+// finalReportNudge is emptySubagentResult.ts's FINAL_REPORT_NUDGE.
+const finalReportNudge = "You have reached the step limit for this task. Do not call any more tools. " +
+	"Write your final answer now: what you did, what you found, and anything left unfinished."
+
+// SubagentRequest is one run.
+type SubagentRequest struct {
+	RunID                 string                   `json:"runId"`
+	ThreadID              string                   `json:"threadId"`
+	ProviderID            string                   `json:"providerId"`
+	ModelID               string                   `json:"modelId"`
+	Provider              *nodebridge.TurnProvider `json:"provider"`
+	EffectiveProviderType string                   `json:"effectiveProviderType"`
+	SystemPrompt          string                   `json:"systemPrompt"`
+	Prompt                string                   `json:"prompt"`
+	Tools                 []nodebridge.TurnTool    `json:"tools"`
+	ProviderOptions       json.RawMessage          `json:"providerOptions"`
+	Headers               map[string]string        `json:"headers"`
+	VisionInput           *bool                    `json:"visionInput"`
+	MaxSteps              int                      `json:"maxSteps"`
+	// Compaction: Node built a compaction step for this run.
+	Compaction bool `json:"compaction"`
+	// Progress: Node streams the subagent's message (a subagent context and
+	// onStreamProgress exist); the snapshot events are sent only then.
+	Progress       bool   `json:"progress"`
+	DeltaThreadID  string `json:"deltaThreadId"`
+	DeltaMessageID string `json:"deltaMessageId"`
+}
+
+type subagentRun struct {
+	id     string
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	wmu sync.Mutex
+	w   io.Writer
+	rc  *http.ResponseController
+
+	next    atomic.Int64
+	pmu     sync.Mutex
+	pending map[string]chan json.RawMessage
+}
+
+func (s *subagentRun) emit(o *jsjson.Object) {
+	b, err := jsjson.Marshal(o)
+	if err != nil {
+		log.Printf("[subagent %s] event: %v", s.id, err)
+		return
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, _ = s.w.Write(append(b, '\n'))
+	if s.rc != nil {
+		_ = s.rc.Flush()
+	}
+}
+
+func (s *subagentRun) keepAlive() {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, _ = s.w.Write([]byte("\n"))
+	if s.rc != nil {
+		_ = s.rc.Flush()
+	}
+}
+
+// call asks Node and waits for its reply.
+func (s *subagentRun) call(ctx context.Context, op string, req any) (json.RawMessage, error) {
+	id := strconv.FormatInt(s.next.Add(1), 10)
+	ch := make(chan json.RawMessage, 1)
+	s.pmu.Lock()
+	s.pending[id] = ch
+	s.pmu.Unlock()
+	defer func() {
+		s.pmu.Lock()
+		delete(s.pending, id)
+		s.pmu.Unlock()
+	}()
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	s.emit(jsjson.Obj("type", "call", "callId", id, "op", op, "req", json.RawMessage(raw)))
+	select {
+	case res := <-ch:
+		return res, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	}
+}
+
+func (s *subagentRun) reply(callID string, res json.RawMessage) bool {
+	s.pmu.Lock()
+	ch := s.pending[callID]
+	s.pmu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case ch <- res:
+		return true
+	default:
+		return false
+	}
+}
+
+// subagentBridge is the Bridge of a subagent's synthetic turn: tools and
+// validation go to Node as calls; a subagent has no row, steering or finish.
+type subagentBridge struct{ run *subagentRun }
+
+func (b *subagentBridge) TurnRow(context.Context, nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error) {
+	return &nodebridge.TurnRowResponse{}, nil
+}
+
+func (b *subagentBridge) TurnSteering(context.Context, nodebridge.TurnSteeringRequest) (*nodebridge.TurnSteeringResponse, error) {
+	return &nodebridge.TurnSteeringResponse{}, nil
+}
+
+func (b *subagentBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	raw, err := b.run.call(ctx, "tool", req)
+	if err != nil {
+		return nil, err
+	}
+	var resp nodebridge.TurnToolResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (b *subagentBridge) TurnToolResult(context.Context, nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
+	return nil, errors.New("subagent runs have no direct MCP calls")
+}
+
+func (b *subagentBridge) TurnFinish(context.Context, nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
+	return &nodebridge.TurnFinishResponse{}, nil
+}
+
+func (b *subagentBridge) TurnValidate(ctx context.Context, req nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error) {
+	raw, err := b.run.call(ctx, "validate", req)
+	if err != nil {
+		return nil, err
+	}
+	var resp nodebridge.TurnValidateResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (b *subagentBridge) TurnTrace(context.Context, nodebridge.TurnTraceRequest) error { return nil }
+func (b *subagentBridge) TurnAbort(context.Context, nodebridge.TurnAbortRequest) error { return nil }
+
+func (r *Runner) subRun(id string) *subagentRun {
+	v, ok := r.subRuns.Load(id)
+	if !ok {
+		return nil
+	}
+	return v.(*subagentRun)
+}
+
+// ServeSubagentReply answers a call: {runId, callId, result}; {runId,
+// cancel: true} stops the run (the parent's abort), which still ends with its
+// end event, so Node settles the last message the run streamed.
+func (r *Runner) ServeSubagentReply(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		RunID  string          `json:"runId"`
+		CallID string          `json:"callId"`
+		Result json.RawMessage `json:"result"`
+		Cancel bool            `json:"cancel"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(req.Body, 256<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, &body)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err == nil && body.Cancel && body.RunID != "" {
+		if run := r.subRun(body.RunID); run != nil {
+			run.cancel()
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+		return
+	}
+	if err != nil || body.RunID == "" || body.CallID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"runId and callId are required"}`))
+		return
+	}
+	run := r.subRun(body.RunID)
+	if run == nil || !run.reply(body.CallID, body.Result) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+// ServeSubagent runs one subagent loop and streams its events:
+//
+//	{type:'fallback', reason}      Go cannot run it; Node runs its own loop
+//	{type:'call', callId, op, req} answer on SubagentReplyPath
+//	{type:'added', message}        the first snapshot (subagent_message_added)
+//	{type:'delta', deltas}         SubagentDeltaTracker's deltas
+//	{type:'tool', name, state, input?, output?} a tool call settled
+//	{type:'step', step}            a finished step (agentTracingService.recordStep)
+//	{type:'stream_error', error}   streamText's onError
+//	{type:'end', ...}              the result; error set when the run failed
+//
+// The request going away aborts the run.
+func (r *Runner) ServeSubagent(w http.ResponseWriter, req *http.Request) {
+	var in SubagentRequest
+	raw, err := io.ReadAll(io.LimitReader(req.Body, 64<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, &in)
+	}
+	if err != nil || in.RunID == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"runId is required"}`))
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	_ = rc.Flush()
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	run := &subagentRun{id: in.RunID, ctx: ctx, cancel: cancel, w: w, rc: rc, pending: map[string]chan json.RawMessage{}}
+	r.subRuns.Store(in.RunID, run)
+	defer r.subRuns.Delete(in.RunID)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		t := time.NewTicker(subagentKeepAlive)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				run.keepAlive()
+			}
+		}
+	}()
+	r.runSubagent(ctx, cancel, run, &in)
+}
+
+// subagentModel builds the run's model (getAIModelByProviderId's database
+// branch: getAIModel). Tests replace it.
+func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, error) {
+	if r.SubagentModel != nil {
+		return r.SubagentModel(in)
+	}
+	return r.CompletionModel(in.ProviderID, in.ModelID, in.Provider, nil)
+}
+
+func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run *subagentRun, in *SubagentRequest) {
+	model, err := r.subagentModel(in)
+	if err != nil {
+		run.emit(jsjson.Obj("type", "fallback", "reason", err.Error()))
+		return
+	}
+	// Every tool runs in Node, inside executeAgent's contexts.
+	defs := make([]nodebridge.TurnTool, len(in.Tools))
+	for i, d := range in.Tools {
+		d.Native, d.MCP = nil, nil
+		defs[i] = d
+	}
+	sub := &Runner{Bridge: &subagentBridge{run: run}, DB: r.DB, Fetch: r.Fetch}
+	p := &nodebridge.TurnPrepareResponse{TurnID: "subagent:" + in.RunID, ThreadID: in.ThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID,
+		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput}
+	t := &turn{r: sub, p: p, ctx: ctx, cancel: cancel, storageID: in.DeltaMessageID, uiMessageID: in.DeltaMessageID,
+		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
+		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
+		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}}
+	tools := t.toolSet()
+	var providerOptions provider.ProviderOptions
+	if len(in.ProviderOptions) > 0 && string(in.ProviderOptions) != "null" {
+		if err := json.Unmarshal(in.ProviderOptions, &providerOptions); err != nil {
+			providerOptions = nil
+		}
+	}
+	statelessKeys := statelessResponseProviderKeys(providerOptions)
+	maxSteps := in.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = 1
+	}
+	lastCompaction := -1 << 30
+
+	var streamErrMu sync.Mutex
+	var streamErr any
+	result := ai.StreamText(ctx, ai.StreamTextOptions{
+		Model: model,
+		PromptOptions: ai.PromptOptions{
+			Instructions: ai.InstructionsText(in.SystemPrompt),
+			Messages:     []ai.ModelMessage{ai.UserMessage(in.Prompt)},
+		},
+		Tools:           tools,
+		Headers:         in.Headers,
+		ProviderOptions: providerOptions,
+		StopWhen:        []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= maxSteps }},
+		RepairToolCall:  repairToolCall,
+		PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
+			base := o.Messages
+			compacted := false
+			if in.Compaction && o.StepNumber > 0 && o.StepNumber-lastCompaction >= minStepsBetweenCompactions {
+				if msgs, ok := subagentCompact(ctx, run, o); ok {
+					base, compacted = msgs, true
+					lastCompaction = o.StepNumber
+				}
+			}
+			messages := stripImagesForNonVisionModel(base, in.VisionInput)
+			stripped := len(messages) > 0 && len(base) > 0 && &messages[0] != &base[0]
+			stepMessages := messages
+			if len(statelessKeys) > 0 {
+				stepMessages = stripUnpersistedResponseItemIDs(messages, statelessKeys)
+			}
+			if msgs, ok := finalReportStep(o.StepNumber, maxSteps, stepMessages); ok {
+				return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
+			}
+			if len(statelessKeys) > 0 || compacted || stripped {
+				return &ai.PrepareStepResult{Messages: stepMessages}, nil
+			}
+			return nil, nil
+		},
+		OnError: func(err any) {
+			streamErrMu.Lock()
+			if streamErr == nil {
+				streamErr = err
+			}
+			streamErrMu.Unlock()
+			run.emit(jsjson.Obj("type", "stream_error", "error", toTurnError(err)))
+		},
+		OnStepFinish: func(s *ai.StepResult) {
+			if step := traceStepWire(s); step != nil {
+				run.emit(jsjson.Obj("type", "step", "step", step))
+			}
+		},
+	})
+
+	var (
+		readErr error
+		last    *ai.UIMessage
+		tr      = &subagentTracker{}
+		first   = true
+		settled = map[string]bool{}
+	)
+	snapshots := ai.ReadUIMessageStream(ai.ReadUIMessageStreamOptions{
+		Stream: repairUIMessageChunks(ai.ToUIMessageStream(result.Stream(), ai.UIMessageStreamOptions{
+			Tools:   tools,
+			OnError: uiErrorText,
+		})),
+		TerminateOnError: true,
+		OnError: func(err error) {
+			if readErr == nil {
+				readErr = err
+			}
+		},
+	})
+	for msg, err := range snapshots {
+		if err != nil {
+			if readErr == nil {
+				readErr = err
+			}
+			break
+		}
+		m := msg
+		last = &m
+		if !in.Progress {
+			continue
+		}
+		for i := range m.Parts {
+			if ev := settledToolEvent(&m.Parts[i], settled); ev != nil {
+				run.emit(ev)
+			}
+		}
+		if first {
+			first = false
+			run.emit(jsjson.Obj("type", "added", "message", m))
+			tr.init(m.Parts)
+			continue
+		}
+		if deltas := tr.deltas(in.DeltaThreadID, in.DeltaMessageID, m.Parts); len(deltas) > 0 {
+			run.emit(jsjson.Obj("type", "delta", "deltas", deltas))
+		}
+	}
+	end := jsjson.Obj("type", "end")
+	if ctx.Err() != nil {
+		end.Set("aborted", true)
+		end.Set("error", &nodebridge.TurnError{Message: "This operation was aborted", Name: "AbortError"})
+		if in.Progress && last != nil {
+			end.Set("finalMessage", *last)
+		}
+		run.emit(end)
+		return
+	}
+	failure := any(nil)
+	if readErr != nil {
+		failure = readErr
+	} else if err := result.Err(); err != nil {
+		failure = err
+	}
+	if failure != nil {
+		streamErrMu.Lock()
+		if streamErr != nil {
+			failure = streamErr
+		}
+		streamErrMu.Unlock()
+		end.Set("error", toTurnError(failure))
+		if in.Progress && last != nil {
+			end.Set("finalMessage", *last)
+		}
+		run.emit(end)
+		return
+	}
+	text, _ := result.Text()
+	steps := awaitSteps(result)
+	toolNames := []any{}
+	for _, s := range steps {
+		for _, c := range s.ToolCalls() {
+			toolNames = append(toolNames, c.ToolName)
+		}
+	}
+	summary := jsjson.Obj("count", len(steps), "toolNames", toolNames)
+	if n := len(steps); n > 0 {
+		ls := steps[n-1]
+		if ls.FinishReason != "" {
+			summary.Set("finishReason", ls.FinishReason)
+		}
+		if ls.RawFinishReason != "" {
+			summary.Set("rawFinishReason", ls.RawFinishReason)
+		}
+		if ls.Response.ID != "" {
+			summary.Set("responseId", ls.Response.ID)
+		}
+		summary.Set("usage", ls.Usage)
+	}
+	end.Set("text", text)
+	end.Set("steps", summary)
+	if total, ok := awaitUsage(result); ok {
+		end.Set("totalUsage", total)
+	}
+	if in.Progress && last != nil {
+		end.Set("finalMessage", *last)
+	}
+	run.emit(end)
+}
+
+// subagentCompact asks Node's compaction step (createSubagentCompactionStep)
+// for this step's messages; it sees only the last step, as Node's does.
+func subagentCompact(ctx context.Context, run *subagentRun, o ai.PrepareStepOptions) ([]ai.ModelMessage, bool) {
+	req := map[string]any{"stepNumber": o.StepNumber, "messages": o.Messages}
+	if n := len(o.Steps); n > 0 {
+		ls := o.Steps[n-1]
+		req["usage"] = ls.Usage
+		toolMsgs := []ai.ModelMessage{}
+		for _, m := range ls.Response.Messages {
+			if m.Role == "tool" {
+				toolMsgs = append(toolMsgs, m)
+			}
+		}
+		req["toolMessages"] = toolMsgs
+	}
+	raw, err := run.call(ctx, "compact", req)
+	if err != nil {
+		return nil, false
+	}
+	var resp struct {
+		Messages []ai.ModelMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || resp.Messages == nil {
+		return nil, false
+	}
+	return resp.Messages, true
+}
+
+// finalReportStep is emptySubagentResult.ts's: the last allowed step writes
+// the report, with tools defined but not callable.
+func finalReportStep(stepNumber, maxSteps int, msgs []ai.ModelMessage) ([]ai.ModelMessage, bool) {
+	if maxSteps < 2 || stepNumber != maxSteps-1 {
+		return nil, false
+	}
+	return append(append([]ai.ModelMessage{}, msgs...), ai.UserMessage(finalReportNudge)), true
+}
+
+// brief is recordToolProgress's: a string, or its JSON, cut at max UTF-16
+// units with an ellipsis; nil for undefined / null.
+func brief(v any, max int) any {
+	if v == nil || ai.IsJSNull(v) || jsjson.IsUndefined(v) {
+		return nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		b, err := jsjson.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		s = string(b)
+	}
+	if utf16Len(s) > max {
+		u := utf16.Encode([]rune(s))
+		return string(utf16.Decode(u[:max])) + "…"
+	}
+	return s
+}
+
+// settledToolEvent is recordToolProgress for one part: the first time a tool
+// call reaches a terminal state.
+func settledToolEvent(p *ai.UIMessagePart, seen map[string]bool) *jsjson.Object {
+	if !strings.HasPrefix(p.Type, "tool-") || p.ToolCallID == "" {
+		return nil
+	}
+	if (p.State != "output-available" && p.State != "output-error") || seen[p.ToolCallID] {
+		return nil
+	}
+	seen[p.ToolCallID] = true
+	ev := jsjson.Obj("type", "tool", "name", strings.TrimPrefix(p.Type, "tool-"), "state", p.State)
+	if in := brief(p.Input, 400); in != nil {
+		ev.Set("input", in)
+	}
+	var out any
+	if p.State == "output-error" {
+		if p.ErrorText != nil {
+			out = brief(*p.ErrorText, 400)
+		}
+	} else {
+		out = brief(p.Output, 400)
+	}
+	if out != nil {
+		ev.Set("output", out)
+	}
+	return ev
+}
+
+// traceStepWire is a finished step as Node's tracing reads it.
+func traceStepWire(s *ai.StepResult) json.RawMessage {
+	if s == nil {
+		return nil
+	}
+	calls := []any{}
+	for _, c := range s.ToolCalls() {
+		calls = append(calls, jsjson.Obj("toolCallId", c.ToolCallID, "toolName", c.ToolName))
+	}
+	o := jsjson.Obj("stepNumber", s.StepNumber, "finishReason", s.FinishReason, "usage", s.Usage,
+		"toolCalls", calls, "text", s.Text())
+	if s.RawFinishReason != "" {
+		o.Set("rawFinishReason", s.RawFinishReason)
+	}
+	if s.Response.ID != "" {
+		o.Set("response", jsjson.Obj("id", s.Response.ID))
+	}
+	if len(s.Warnings) > 0 {
+		o.Set("warnings", s.Warnings)
+	}
+	if s.ProviderMetadata != nil {
+		o.Set("providerMetadata", s.ProviderMetadata)
+	}
+	b, err := jsjson.Marshal(o)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// subagentTracker is agentExecutor.ts's SubagentDeltaTracker. Node compares
+// a part with its snapshot by identity first; Go's snapshots are deep
+// copies, so an output counts as changed when the part's state changes or a
+// preliminary output's value does (outputs only change that way), and a
+// non-string input while it is still streaming.
+type subagentTracker struct {
+	seq   int
+	parts []subSnap
+}
+
+type subSnap struct {
+	typ, state, toolCallID string
+	textLen                int
+	inputLens              map[string]int
+	inputFP                int
+	hasOutput              bool
+	outputFP               int
+}
+
+func valueFP(v any) int {
+	if v == nil || jsjson.IsUndefined(v) {
+		return 0
+	}
+	b, err := jsjson.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return djb2(b)
+}
+
+func nonStringInputFP(input any) int {
+	o := inputObject(input)
+	if o == nil {
+		return valueFP(input)
+	}
+	rest := jsjson.NewObject()
+	for _, k := range o.Keys() {
+		v, _ := o.Get(k)
+		if _, isStr := v.(string); isStr {
+			continue
+		}
+		rest.Set(k, v)
+	}
+	if rest.Len() == 0 {
+		return 0
+	}
+	return valueFP(rest)
+}
+
+func isPreliminary(p *ai.UIMessagePart) bool { return p.Preliminary != nil && *p.Preliminary }
+
+func (t *subagentTracker) snap(p *ai.UIMessagePart) subSnap {
+	s := subSnap{typ: p.Type, state: p.State, toolCallID: p.ToolCallID, textLen: utf16Len(p.Text), inputLens: map[string]int{}}
+	if o := inputObject(p.Input); o != nil {
+		for _, k := range o.Keys() {
+			if v, _ := o.Get(k); v != nil {
+				if str, ok := v.(string); ok {
+					s.inputLens[k] = utf16Len(str)
+				}
+			}
+		}
+	}
+	if p.State == "input-streaming" {
+		s.inputFP = nonStringInputFP(p.Input)
+	}
+	s.hasOutput = p.Output != nil
+	if isPreliminary(p) {
+		s.outputFP = valueFP(p.Output)
+	}
+	return s
+}
+
+func (t *subagentTracker) init(parts []ai.UIMessagePart) {
+	t.parts = make([]subSnap, len(parts))
+	for i := range parts {
+		t.parts[i] = t.snap(&parts[i])
+	}
+}
+
+func (t *subagentTracker) outputChanged(prev subSnap, c *ai.UIMessagePart) bool {
+	if prev.hasOutput != (c.Output != nil) {
+		return true
+	}
+	if isPreliminary(c) {
+		return prev.outputFP != valueFP(c.Output)
+	}
+	return false
+}
+
+func (t *subagentTracker) unchanged(prev subSnap, c *ai.UIMessagePart) bool {
+	if prev.typ != c.Type || prev.state != c.State || prev.toolCallID != c.ToolCallID || prev.textLen != utf16Len(c.Text) {
+		return false
+	}
+	if o := inputObject(c.Input); o != nil {
+		for _, k := range o.Keys() {
+			if v, _ := o.Get(k); v != nil {
+				if s, ok := v.(string); ok && prev.inputLens[k] != utf16Len(s) {
+					return false
+				}
+			}
+		}
+	}
+	if c.State == "input-streaming" && prev.inputFP != nonStringInputFP(c.Input) {
+		return false
+	}
+	return !t.outputChanged(prev, c)
+}
+
+func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessagePart) []any {
+	var out []any
+	base := func(typ string) *jsjson.Object {
+		t.seq++
+		return jsjson.Obj("type", typ, "messageId", messageID, "threadId", threadID, "seq", t.seq)
+	}
+	for i := len(t.parts); i < len(parts); i++ {
+		o := base("part_add")
+		o.Set("part", parts[i])
+		out = append(out, o)
+		t.parts = append(t.parts, t.snap(&parts[i]))
+	}
+	n := min(len(t.parts), len(parts))
+	for i := 0; i < n; i++ {
+		prev := t.parts[i]
+		c := &parts[i]
+		if t.unchanged(prev, c) {
+			continue
+		}
+		if (c.Type == "text" || c.Type == "reasoning") && prev.typ == c.Type {
+			if utf16Len(c.Text) > prev.textLen {
+				o := base("text_append")
+				o.Set("partIndex", i)
+				o.Set("partType", c.Type)
+				o.Set("text", utf16From(c.Text, prev.textLen))
+				out = append(out, o)
+			}
+			if prev.state == "streaming" && c.State != "streaming" {
+				o := base("text_done")
+				o.Set("partIndex", i)
+				o.Set("partType", c.Type)
+				out = append(out, o)
+			}
+		}
+		if strings.HasPrefix(c.Type, "tool-") && prev.typ == c.Type {
+			if in := inputObject(c.Input); in != nil {
+				for _, k := range in.Keys() {
+					v, _ := in.Get(k)
+					s, _ := v.(string)
+					if utf16Len(s) > prev.inputLens[k] {
+						o := base("tool_input_append")
+						o.Set("partIndex", i)
+						o.Set("inputKey", k)
+						o.Set("text", utf16From(s, prev.inputLens[k]))
+						out = append(out, o)
+					}
+				}
+			}
+			if prev.state != c.State || (t.outputChanged(prev, c) && c.Output != nil) {
+				o := base("tool_output_set")
+				o.Set("partIndex", i)
+				setUIValue(o, "output", c.Output)
+				if c.State != "" {
+					o.Set("state", c.State)
+				}
+				if c.ErrorText != nil {
+					o.Set("errorText", *c.ErrorText)
+				}
+				out = append(out, o)
+			}
+		}
+		t.parts[i] = t.snap(c)
+	}
+	return out
+}
