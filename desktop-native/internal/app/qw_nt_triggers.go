@@ -41,6 +41,12 @@ func (a *App) qwNtOnEvent(ev api.Event) {
 		if json.Unmarshal(ev.Data, &d) != nil || d.ThreadID == "" || d.AssistantMessageID == "" || d.Quiet || d.ChannelMapped {
 			return
 		}
+		// A snoozed thread is "not now": its reply waits, unread, for the
+		// time it comes back, without a notification (after T3Code
+		// #27458). A failure or a question still wakes it (ux28OnEvent).
+		if t := a.threadByID(d.ThreadID); t != nil && ux28Snoozed(t, time.Now()) {
+			return
+		}
 		if !a.qwNtClaim() {
 			return
 		}
