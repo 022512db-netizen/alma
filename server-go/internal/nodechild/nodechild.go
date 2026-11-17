@@ -13,7 +13,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -21,9 +20,11 @@ import (
 	"time"
 )
 
-// watchdog is loaded into the child with --import: the child exits when
-// its stdin closes, which happens when the Go server dies in any way.
-const watchdog = `process.stdin.on('end',()=>process.exit(0));process.stdin.on('error',()=>process.exit(0));process.stdin.resume();`
+// watchdogEnv asks the child (electron/headless/server-entry.ts) to exit when
+// its stdin closes, which happens when the Go server dies in any way. It used
+// to be an --import=data:text/javascript,... argument, and an inline script
+// on node's command line is what antivirus heuristics (Bitdefender) flag.
+const watchdogEnv = "ALMA_STDIN_WATCHDOG=1"
 
 // Config says how to run the child.
 type Config struct {
@@ -197,9 +198,9 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 		}
 		port = p
 	}
-	args := append([]string{"--import=data:text/javascript," + url.PathEscape(watchdog), s.cfg.Script}, s.cfg.Args...)
+	args := append([]string{s.cfg.Script}, s.cfg.Args...)
 	cmd := exec.Command(s.cfg.Node, args...)
-	cmd.Env = append(append([]string{}, s.cfg.Env...), "ALMA_LISTEN_PORT="+strconv.Itoa(port))
+	cmd.Env = append(append([]string{}, s.cfg.Env...), watchdogEnv, "ALMA_LISTEN_PORT="+strconv.Itoa(port))
 	cmd.Stdout, cmd.Stderr = s.cfg.Stdout, s.cfg.Stderr
 	setProcAttr(cmd)
 	stdin, err := cmd.StdinPipe() // held open for the child's lifetime

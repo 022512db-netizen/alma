@@ -23,6 +23,18 @@ import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, type CliOptions } 
 // Mark as headless BEFORE any other imports
 process.env.ALMA_HEADLESS = '1';
 
+// Run under the Go alma-server, exit when it dies: it holds our stdin open
+// for our lifetime, so its end means the parent is gone. (This used to be an
+// `--import=data:text/javascript,...` on the command line, which antivirus
+// heuristics such as Bitdefender flag as malware.) Removed from the env at
+// once, so our own children, whose stdin is not that pipe, don't inherit it.
+if (process.env.ALMA_STDIN_WATCHDOG === '1') {
+    delete process.env.ALMA_STDIN_WATCHDOG;
+    process.stdin.on('end', () => process.exit(0));
+    process.stdin.on('error', () => process.exit(0));
+    process.stdin.resume();
+}
+
 declare const __ALMA_VERSION__: string | undefined;
 const version = typeof __ALMA_VERSION__ === 'string' ? __ALMA_VERSION__ : process.env.ALMA_VERSION || '0.0.0-dev';
 if (!process.env.ALMA_VERSION) process.env.ALMA_VERSION = version;

@@ -29,7 +29,7 @@ func fakeNode() {
 	if err != nil {
 		os.Exit(3)
 	}
-	fmt.Println("fake node up", os.Args[1:])
+	fmt.Println("fake node up", os.Args[1:], "watchdog="+os.Getenv("ALMA_STDIN_WATCHDOG"))
 	if sessionInfo != nil {
 		fmt.Println(sessionInfo())
 	}
@@ -87,9 +87,11 @@ func TestRestartAfterCrash(t *testing.T) {
 	if !s.Ready() || s.Addr() != fmt.Sprintf("127.0.0.1:%d", p1) {
 		t.Fatalf("ready=%v addr=%q", s.Ready(), s.Addr())
 	}
-	// The script and its arguments follow node's own flags.
-	if !strings.Contains(out.String(), "server.mjs serve") {
-		t.Fatalf("child output not forwarded or args wrong: %q", out.String())
+	// Just the script and its arguments: no inline --import=data: script on
+	// the command line (antivirus heuristics flag it); the stdin watchdog is
+	// asked for through the env instead.
+	if !strings.Contains(out.String(), "fake node up [server.mjs serve] watchdog=1") {
+		t.Fatalf("child output not forwarded, args or watchdog env wrong: %q", out.String())
 	}
 
 	_, _ = http.Get("http://" + s.Addr() + "/crash")
