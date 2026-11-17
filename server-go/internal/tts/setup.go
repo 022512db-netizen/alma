@@ -385,6 +385,9 @@ func (s *Service) setupSteps(ctx context.Context, u *setupRun, p appPaths, setti
 	}
 
 	env := setEnv(s.proxyEnv(settings), "HF_HUB_ENABLE_HF_TRANSFER", "0")
+	// The bundled uv must not read the user's uv.toml: a setting this uv
+	// can't parse (a relative exclude-newer like "0 days") fails the install.
+	env = setEnv(env, "UV_NO_CONFIG", "1")
 
 	python, err := s.ensurePython(ctx, ttsDir, p, u.progress, env)
 	if err != nil {

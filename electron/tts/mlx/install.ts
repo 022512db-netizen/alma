@@ -82,7 +82,9 @@ async function ensureRuntime(env: NodeJS.ProcessEnv, signal: AbortSignal): Promi
     if (!uv) throw new Error('uv is missing from the app bundle');
     const res = mlxResourceDir();
     if (!res) throw new Error('speech runtime files are missing from the app bundle');
-    const uvEnv = { ...env, UV_PYTHON_INSTALL_DIR: path.join(mlxRoot(), 'python') };
+    // UV_NO_CONFIG: the bundled uv must not read the user's uv.toml — a setting
+    // it can't parse (a relative exclude-newer like "0 days") fails the install.
+    const uvEnv = { ...env, UV_NO_CONFIG: '1', UV_PYTHON_INSTALL_DIR: path.join(mlxRoot(), 'python') };
     fs.mkdirSync(mlxRoot(), { recursive: true });
     if (!fs.existsSync(python)) {
         await run(uv, ['venv', '--python', '3.12', '--python-preference', 'only-managed', venv], uvEnv, signal);
