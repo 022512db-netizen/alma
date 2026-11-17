@@ -10373,5 +10373,15 @@ handed back to /turn/tool.
   JS does) and streams analyzing/selecting/ready. A plugin provider, a
   skill field Node would print as undefined, or a sigma in a skill name
   stays in Node. Contract: ct_skill_analysis_go_test.go.
+- turn/prepare, fourth piece: a turn's persona context (USER.md, SOUL.md,
+  SECURITY.md, MEMORY.md and the daily notes, the selfie album, the
+  active tasks and the travel status) is read in Go (internal/persona,
+  electron/persona-context.ts). With ALMA_GO_PERSONA_URL set (unless
+  ALMA_NODE_PERSONA=1) Node POSTs the workspace and its local
+  today/yesterday to /__alma_go/turn/persona and gets the prompt pieces.
+  Values whose JS reading Go does not reproduce (a `$` in a destination,
+  an Object.prototype task status, a string step list, a non-ISO return
+  date, a daily-note cut inside a surrogate pair) come back as
+  `fallback`. Contract: ct_persona_go_test.go.
 - Next in turn/prepare: the rest of prepare; then finish and compact, the Node tool paths and tool
   approvals.
