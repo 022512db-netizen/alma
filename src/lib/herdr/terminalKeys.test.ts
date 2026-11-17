@@ -65,7 +65,14 @@ describe('the wheel on a full-screen Claude Code (Discord: ferock)', () => {
         expect(wheelGoesToApp({ agent: 'claude', scrollback: 120 })).toBe(false);
         expect(wheelGoesToApp({ agent: 'claude' })).toBe(false);
         expect(wheelGoesToApp({ agent: null, scrollback: 0 })).toBe(false);
-        expect(wheelGoesToApp({ agent: 'pi', scrollback: 0 })).toBe(false);
+        expect(wheelGoesToApp({ agent: 'codex', scrollback: 0 })).toBe(false);
+    });
+
+    it('goes to pi and omp full-screen views too, which scroll themselves', () => {
+        expect(wheelGoesToApp({ agent: 'pi', scrollback: 0 })).toBe(true);
+        expect(wheelGoesToApp({ agent: 'omp', scrollback: 0 })).toBe(true);
+        expect(wheelGoesToApp({ agent: 'pi', scrollback: 40 })).toBe(false);
+        expect(wheelGoesToApp({ agent: 'omp', scrollback: 40 })).toBe(false);
     });
 
     it('is sent as SGR mouse wheel notches, a few at most per event', () => {

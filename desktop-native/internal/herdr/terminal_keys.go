@@ -153,9 +153,16 @@ func PastedText(text string) string {
 // WheelGoesToApp says whether the wheel belongs to the app in the pane
 // rather than to the view. Claude Code's full-screen renderer keeps no lines
 // above the screen for herdr: it scrolls its own transcript on the mouse
-// wheel, as herdr's window passes it on.
+// wheel, as herdr's window passes it on. pi's full-screen mode (its default)
+// is the same, and omp's full-screen pages (/changelog, the selectors) too;
+// without the wheel their conversations could not be scrolled back. An app
+// that tracks no mouse drops the report, as omp's inline prompt does.
 func WheelGoesToApp(agent string, scrollback *int) bool {
-	return agent == "claude" && scrollback != nil && *scrollback == 0
+	switch agent {
+	case "claude", "pi", "omp":
+		return scrollback != nil && *scrollback == 0
+	}
+	return false
 }
 
 // WheelNotchPx is the pixels of wheel that make one notch sent to the app.

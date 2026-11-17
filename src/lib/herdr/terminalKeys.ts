@@ -94,7 +94,8 @@ export function pastedText(text: string): string {
  * tab never scrolled (Discord: ferock).
  */
 export function wheelGoesToApp(pane: { agent: string | null; scrollback?: number | null }): boolean {
-    return pane.agent === 'claude' && pane.scrollback === 0;
+    // pi's full-screen mode and omp's full-screen pages scroll themselves too.
+    return (pane.agent === 'claude' || pane.agent === 'pi' || pane.agent === 'omp') && pane.scrollback === 0;
 }
 
 /**

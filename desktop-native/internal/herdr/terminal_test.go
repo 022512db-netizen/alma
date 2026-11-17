@@ -159,7 +159,12 @@ func TestTerminalInput(t *testing.T) {
 		t.Error("pastedText")
 	}
 	zero, some := 0, 120
-	if !WheelGoesToApp("claude", &zero) || WheelGoesToApp("claude", &some) || WheelGoesToApp("claude", nil) || WheelGoesToApp("", &zero) || WheelGoesToApp("pi", &zero) {
+	if !WheelGoesToApp("claude", &zero) || WheelGoesToApp("claude", &some) || WheelGoesToApp("claude", nil) || WheelGoesToApp("", &zero) || WheelGoesToApp("codex", &zero) {
+		t.Error("wheelGoesToApp")
+	}
+	// pi and omp scroll their full-screen views themselves; with lines above
+	// the screen the view scrolls herdr's history instead.
+	if !WheelGoesToApp("pi", &zero) || !WheelGoesToApp("omp", &zero) || WheelGoesToApp("pi", &some) || WheelGoesToApp("omp", &some) || WheelGoesToApp("omp", nil) {
 		t.Error("wheelGoesToApp")
 	}
 	if WheelInput(-2) != "\x1b[<64;1;1M\x1b[<64;1;1M" || WheelInput(1) != "\x1b[<65;1;1M" || WheelInput(0) != "" || len(WheelInput(50)) != 10*len("\x1b[<65;1;1M") {
