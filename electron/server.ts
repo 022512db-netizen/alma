@@ -3382,7 +3382,24 @@ const GO_REMOTE_TOOL_SWITCHES: ReadonlyArray<[string, string]> = [
 function goNativeRemoteConfig(root: string | undefined, hostId: string | null): { remote?: { root: string; hostId: string; kinds: string[] } } {
     if (!root || !hostId || !root.startsWith('/') || process.env.ALMA_NODE_REMOTE_TOOLS === '1') return {};
     const kinds = GO_REMOTE_TOOL_SWITCHES.filter(([, env]) => process.env[env] !== '1').map(([kind]) => kind);
-    return kinds.length ? { remote: { root, hostId, kinds } } : {};
+    const bash = goNativeRemoteBashConfig();
+    if (bash) kinds.push('Bash', 'BashOutput', 'KillShell');
+    return kinds.length ? { remote: { root, hostId, kinds, ...(bash ? { bash } : {}) } } : {};
+}
+// go-bridge(remote tools): remote Bash, BashOutput and KillShell run in Go too (server-go/internal/turns/native_remote_bash.go):
+// Go spawns buildRemoteShellArgs's ssh with shellManager's remote cwd (almaScratchDir()) and env (process.env, which also finds
+// ssh on PATH). Not on Windows, not with stored secrets (their output is redacted here), not with ALMA_GO_NATIVE_BASH=0 or
+// ALMA_NODE_REMOTE_BASH=1.
+function goNativeRemoteBashConfig(): { scratchDir: string; env: Record<string, string> } | undefined {
+    if (process.platform === 'win32' || process.env.ALMA_GO_NATIVE_BASH === '0' || process.env.ALMA_NODE_REMOTE_BASH === '1') return undefined;
+    try {
+        if (secretsService.list().length > 0) return undefined;
+        const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+        return { scratchDir: almaScratchDir(), env };
+    } catch (error) {
+        console.warn('[GoTurn] native remote bash config failed:', error);
+        return undefined;
+    }
 }
 function goNativeRemoteAllows(kind: string, cfg: Record<string, unknown>): boolean {
     const remote = cfg.remote as { kinds?: unknown } | undefined;
@@ -16963,6 +16980,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         ...(root ? {} : goNativeSkillsConfig(turn.threadId)),
                         ...goNativeToolSearchConfig(),
                         ...goNativeRemoteConfig(root, hostId),
+                        // A remote Bash's gate runs in Go as a local one's does (bash_gate.go).
+                        ...(GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
+                            ? { bashGate: typeof turn.opts?.source === 'string' ? { source: turn.opts.source } : {} }
+                            : {}),
                     };
                 return {
                     root,

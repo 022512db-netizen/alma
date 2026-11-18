@@ -1057,8 +1057,17 @@ func (t *turn) messageStorageID() string {
 	return t.storageID
 }
 
-// nativeBash is bash.ts execute.
-func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.TurnNativeBash, root string, in *jsjson.Object, toolCallID string) (any, error) {
+// nativeBash is bash.ts execute. remote is set in a remote (ssh) workspace
+// (native_remote_bash.go): it builds the ssh spawn, and cfg is nil.
+func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.TurnNativeBash, root string, in *jsjson.Object, toolCallID string,
+	remote func(command string) bashSpawn) (any, error) {
+	spawn := func(command string, extra map[string]string) bashSpawn {
+		return newBashSpawn(cfg, root, command, extra)
+	}
+	if remote != nil {
+		// buildShellSpawn's remote branch forwards no ALMA_* extras.
+		spawn = func(command string, _ map[string]string) bashSpawn { return remote(command) }
+	}
 	command := in.GetString("command")
 	description := in.GetString("description")
 	var explicit float64
@@ -1080,7 +1089,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 
 	if bg == true {
-		s, err := startBashBackground(newBashSpawn(cfg, root, command, nil), command, description, threadID, b, time.Duration(explicit)*time.Millisecond)
+		s, err := startBashBackground(spawn(command, nil), command, description, threadID, b, time.Duration(explicit)*time.Millisecond)
 		if err != nil {
 			return nil, err
 		}
@@ -1091,7 +1100,8 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 
 	extra := map[string]string{}
-	if envThread != "" {
+	effective := command
+	if remote == nil && envThread != "" {
 		extra["ALMA_THREAD_ID"] = envThread
 		if envMessage != "" {
 			extra["ALMA_MESSAGE_ID"] = envMessage
@@ -1103,9 +1113,12 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			extra["ALMA_CHAT_ID"] = cfg.ChatID
 		}
 	}
-	effective := rtkApply(cfg.Rtk, command)
-	if rtkPrefixed(cfg.Rtk, effective) {
-		extra["RTK_DB_PATH"] = cfg.Rtk.DBPath
+	// RTK is off in a remote workspace (rtkBridge.ts: getWorkspaceHostId()).
+	if remote == nil {
+		effective = rtkApply(cfg.Rtk, command)
+		if rtkPrefixed(cfg.Rtk, effective) {
+			extra["RTK_DB_PATH"] = cfg.Rtk.DBPath
+		}
 	}
 	timeout := float64(bashDefaultTimeoutMs)
 	if explicit > 0 {
@@ -1117,7 +1130,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		defer cancel()
 		_, _ = b.TurnBash(c, nodebridge.TurnBashRequest{Op: "stream", TurnID: t.p.TurnID, ToolCallID: toolCallID, Stdout: stdout, Stderr: stderr})
 	})
-	res, err := runBashForeground(ctx, newBashSpawn(cfg, root, effective, extra), bashFgOpts{
+	res, err := runBashForeground(ctx, spawn(effective, extra), bashFgOpts{
 		timeout: time.Duration(timeout) * time.Millisecond, explicit: explicit > 0, command: effective, threadID: threadID, notify: b,
 		onStream: streamer.push,
 	})
@@ -1133,7 +1146,8 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			"only report completion once BashOutput shows the process has actually exited. "+
 			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout` — an explicit timeout is honoured in the foreground and is not promoted."), nil
 	}
-	if res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
+	// No PR detection in a remote workspace: gh would run locally against a local cwd.
+	if remote == nil && res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
 		bashNotify(b, nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread})
 	}
 	stdout, outElided := clipOutputForModel(res.stdout)

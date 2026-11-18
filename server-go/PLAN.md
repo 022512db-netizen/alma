@@ -11649,10 +11649,8 @@ daemon and keeps its own error text for:
 
 ### Kept in Node
 
-- **Bash, BashOutput, KillShell** in a remote workspace: shellManager's
-  remote shells (buildRemoteShellArgs, the pty over ssh, the output
-  buffer the UI reads, kill by remote pid) are one piece with the local
-  shells Node still owns for Windows; they move with shellManager.
+- **Bash, BashOutput, KillShell** in a remote workspace: moved to Go
+  later (next entry), except on Windows and with stored secrets.
 - **Image Read** in a remote workspace (read.ts's image branch, the
   resize pipeline): the local image path is Node's too.
 - Subagents in a remote workspace: their gate (useGoSubagentNativeTools)
@@ -11721,3 +11719,80 @@ case is back in the golden (re-recorded in node mode on mac2: ENOENT, no
 `nodir/`). Before the fix node mode went red on exactly those lines.
 Node, go (Go's daemon), go-proxy and `ALMA_NODE_REMOTE_TOOLS=1` are green
 on WSL (mac1 and mac2 were over their load limits).
+
+## Remote-workspace Bash, BashOutput and KillShell in Go
+
+Ported from Node 09f97c7dd (electron/tools/shellManager.ts buildShellSpawn,
+electron/remote/remoteHostService.ts buildRemoteShellArgs, tools/bash.ts,
+bashOutput.ts, killShell.ts, rtkBridge.ts).
+
+### What runs in Go
+
+shellManager runs a remote workspace's command through the LOCAL ssh, so
+everything after the spawn (streaming, the caps, timeouts, the process
+group kill, auto-promotion, background shells, BashOutput, KillShell) is
+the local native Bash Go already has. Node's goNativeRemoteConfig adds
+Bash, BashOutput and KillShell to `nativeTools.remote.kinds` and sends
+`remote.bash = {scratchDir, env}` (almaScratchDir() and process.env), plus
+the bash gate. Go (internal/turns/native_remote_bash.go,
+internal/remotehosts/shell.go):
+
+- spawns `ssh <buildSshArgs> <target> "sh -c <script>"`, the script being
+  `export CI=1 DEBIAN_FRONTEND=noninteractive GIT_TERMINAL_PROMPT=0;
+  <remoteCdExpr(root)> || { echo 'alma: remote working directory is
+  missing: <root>' >&2; exit 97; }; sh -lc <command>`;
+- with cwd the scratch dir and env Node's process.env as sent: no ALMA_*
+  extras, no RTK, and ssh looked up on that env's PATH (libuv's execvp),
+  not the Go server's;
+- skips PR detection (bash.ts skips it when a host is set);
+- spawns every shell (local too) in its own session, as libuv's
+  `detached` (setsid). Go used Setpgid before: the shell kept the
+  server's controlling terminal, which ssh and ps can reach (ps under a
+  Go-spawned shell printed "screen size is bogus" on Linux).
+
+### Kept in Node
+
+- Windows (Node sends no `remote.bash` there);
+- stored secrets (Node's env would carry them; it sends no config);
+- a `~` or relative root, a host Go cannot find, ssh not on the sent
+  PATH, or a relative PATH entry before it;
+- BashOutput / KillShell for a shell Go did not start.
+
+### Kill switches
+
+`ALMA_NODE_REMOTE_BASH=1` (Bash only), `ALMA_NODE_REMOTE_TOOLS=1` (every
+remote tool), `ALMA_GO_NATIVE_BASH=0` (every native Bash).
+
+### Tests
+
+**Contract test.** `TestCtRemoteBash` (ct_remote_bash_test.go, golden
+testdata/remote_bash.golden, recorded in node mode on WSL), using
+ct_remote_tools_test.go's fake ssh. Turns: foreground (output and
+stderr, exit 3, the host env: the three exports set and ALMA_THREAD_ID,
+ALMA_TOOL_CALL_ID and RTK_DB_PATH unset, quoting, a 1.5 s timeout), two
+background shells, BashOutput and KillShell on missing ids, BashOutput
+after completion, KillShell, BashOutput on the killed shell and with a
+filter, and Bash in a workspace whose root is missing (exit 97). The
+recent-shells list in BashOutput's not-found error and the host sh's own
+cd complaint are normalized (scheduling and dash vs bash).
+
+| Mode | WSL (ubuntu-wsl) | macOS (mac2) |
+| --- | --- | --- |
+| node | green (recorded) | green |
+| go | green; the Go server spawned all 8 ssh | green; 8 |
+| go-proxy | green; Node spawned all | green |
+| `ALMA_NODE_REMOTE_BASH=1` / `ALMA_NODE_REMOTE_TOOLS=1` / `ALMA_GO_NATIVE_BASH=0` | green; Node spawned all | |
+
+TestCtNativeBash and TestCtRemoteTools stay green in go mode with the
+setsid change.
+
+**Sabotage** (each turned the contract test or the unit tests red):
+ALMA_* extras forwarded to ssh, RTK applied, cwd the root instead of the
+scratch dir, the Go server's env instead of Node's, the exit-97 clause
+dropped, the command quoted wrongly, the remote branch skipped (0 Go
+spawns), the exports dropped, Setpgid instead of setsid, ssh looked up
+on the Go server's PATH, the `sh -c` wrapper dropped.
+
+**Unit tests.** shell_test.go pins the script and the argv;
+native_remote_bash_test.go covers the gate, the spawn (sent env, PATH
+lookup, scratch cwd) and every hand-back case.

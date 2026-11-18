@@ -93,7 +93,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return nil, false, nil
 	}
 	remote := nativeRemoteFor(nt, t.r.Remote, kind)
-	if !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) && remote == nil {
+	remoteBash := nativeRemoteBashFor(nt, t.r.Remote, kind)
+	if !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) && remote == nil && remoteBash == nil {
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
@@ -154,11 +155,24 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		switch kind {
 		case "Bash":
+			if remoteBash != nil {
+				spawn, ok := remoteBashSpawner(t.r.Remote, remoteBash)
+				if !ok {
+					return nil, false, nil
+				}
+				root := remoteBash.Root
+				run = func(c context.Context) (any, error) {
+					return t.nativeBash(c, bb, nil, root, in, opts.ToolCallID, spawn)
+				}
+				break
+			}
 			cfg := nt.Bash
 			if cfg == nil || !bashWinCertain(cfg, nt.Root, in.GetString("command")) {
 				return nil, false, nil
 			}
-			run = func(c context.Context) (any, error) { return t.nativeBash(c, bb, cfg, nt.Root, in, opts.ToolCallID) }
+			run = func(c context.Context) (any, error) {
+				return t.nativeBash(c, bb, cfg, nt.Root, in, opts.ToolCallID, nil)
+			}
 		case "BashOutput":
 			if getBashShell(in.GetString("bash_id")) == nil {
 				return nil, false, nil

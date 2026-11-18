@@ -1233,6 +1233,16 @@ type TurnNativeRemote struct {
 	Root   string   `json:"root"`
 	HostID string   `json:"hostId"`
 	Kinds  []string `json:"kinds"`
+	// Bash is set when Bash, BashOutput and KillShell are in Kinds: what
+	// shellManager spawns ssh with (its cwd, almaScratchDir(), and Node's
+	// process.env, which also finds ssh on PATH).
+	Bash *TurnNativeRemoteBash `json:"bash,omitempty"`
+}
+
+// TurnNativeRemoteBash is goNativeRemoteBashConfig in server.ts.
+type TurnNativeRemoteBash struct {
+	ScratchDir string            `json:"scratchDir"`
+	Env        map[string]string `json:"env"`
 }
 
 // TurnFinalizeRequest (turn-finalize) opens finalizeTurn's write window for a

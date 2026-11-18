@@ -15,9 +15,10 @@ import (
 
 const bashNativeSupported = true
 
-// The shell leads its own process group (spawn's detached), so a kill
-// reaches what it started.
-func bashSysProcAttr(bashSpawn) *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+// The shell leads its own session and process group, as spawn's detached
+// (libuv: setsid()) makes it, so a kill reaches what it started and nothing
+// it runs (ssh, ps, a password prompt) finds the server's controlling tty.
+func bashSysProcAttr(bashSpawn) *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
 
 func bashAfterStart(*os.Process) {}
 
