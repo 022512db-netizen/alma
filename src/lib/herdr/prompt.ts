@@ -194,9 +194,14 @@ function promptContext(raw: string[], q: number): PromptContext | null {
 
 const BARS = new Set('│┃║');
 
-/** The display column of a vertical divider that most rows cross with text on its left, such as a side panel's edge. */
+/**
+ * The display column of a vertical divider that most rows cross, such as a side panel's edge (Claude Code's /diff
+ * panel). The panel draws its edge down rows left blank too, so a mostly empty screen still counts them; at least two
+ * rows need text on its left, so a box's left edge never counts.
+ */
 export function dividerColumn(lines: string[]): number | null {
-    const counts = new Map<number, number>();
+    const hits = new Map<number, number>();
+    const texted = new Map<number, number>();
     let rows = 0;
     for (const line of lines) {
         if (!/\S/.test(line)) continue;
@@ -205,13 +210,17 @@ export function dividerColumn(lines: string[]): number | null {
         let text = false;
         for (const ch of graphemes(line)) {
             if (BARS.has(ch)) {
-                if (text) counts.set(col, (counts.get(col) ?? 0) + 1);
+                if (col > 0) hits.set(col, (hits.get(col) ?? 0) + 1);
+                if (text) texted.set(col, (texted.get(col) ?? 0) + 1);
             } else if (/\S/.test(ch)) text = true;
             col += cellWidth(ch);
         }
     }
     let top: [number, number] | null = null;
-    for (const e of counts) if (!top || e[1] > top[1]) top = e;
+    for (const e of hits) {
+        if ((texted.get(e[0]) ?? 0) < 2) continue;
+        if (!top || e[1] > top[1] || (e[1] === top[1] && e[0] < top[0])) top = e;
+    }
     if (rows < 4 || !top || top[1] * 2 < rows) return null;
     return top[0];
 }

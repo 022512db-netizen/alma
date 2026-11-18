@@ -336,6 +336,10 @@ struct PendingPrompt: Equatable, Sendable {
             out.context = nil
             return out
         }
+        // A permission's own choices aren't in the transcript: what a panel
+        // beside them left on their rows, past a wide gap, goes.
+        for i in out.options.indices { out.options[i].label = Self.ownColumn(out.options[i].label) }
+        out.question = out.question.map(Self.ownColumn)
         // A command waiting for permission: the call has it whole.
         if var context, let seen = context.command.map(Self.squeezed), !seen.isEmpty {
             for call in calls.reversed() where call.name == "Bash" {
@@ -614,12 +618,15 @@ struct PendingPrompt: Equatable, Sendable {
 
     private static let bars: Set<Character> = ["│", "┃", "║"]
 
-    /// The display column of a vertical divider that most rows cross with
-    /// text on its left, such as a side panel's edge. A box's left edge has
-    /// nothing before it, so it never counts; its right edge may, and
-    /// cutting there only drops the frame.
+    /// The display column of a vertical divider that most rows cross, such
+    /// as a side panel's edge (Claude Code's /diff panel). The panel draws
+    /// its edge down rows left blank too, so a mostly empty screen still
+    /// counts them; at least two rows need text on its left, so a box's
+    /// left edge never counts. Its right edge may, and cutting there only
+    /// drops the frame.
     static func dividerColumn(_ lines: [String]) -> Int? {
-        var counts: [Int: Int] = [:]
+        var hits: [Int: Int] = [:]
+        var texted: [Int: Int] = [:]
         var rows = 0
         for line in lines where line.contains(where: { !$0.isWhitespace }) {
             rows += 1
@@ -627,14 +634,16 @@ struct PendingPrompt: Equatable, Sendable {
             var text = false
             for ch in line {
                 if bars.contains(ch) {
-                    if text { counts[col, default: 0] += 1 }
+                    if col > 0 { hits[col, default: 0] += 1 }
+                    if text { texted[col, default: 0] += 1 }
                 } else if !ch.isWhitespace {
                     text = true
                 }
                 col += TerminalCells.width(of: ch)
             }
         }
-        guard rows >= 4, let top = counts.max(by: { $0.value < $1.value }), top.value * 2 >= rows else { return nil }
+        let top = hits.filter { (texted[$0.key] ?? 0) >= 2 }.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
+        guard rows >= 4, let top, top.value * 2 >= rows else { return nil }
         return top.key
     }
 

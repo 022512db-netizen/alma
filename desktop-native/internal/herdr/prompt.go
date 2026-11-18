@@ -369,7 +369,8 @@ func promptContext(raw []string, q int) *PromptContext {
 
 // DividerColumn is dividerColumn.
 func DividerColumn(lines []string) (int, bool) {
-	counts := map[int]int{}
+	hits := map[int]int{}
+	texted := map[int]int{}
 	order := []int{}
 	rows := 0
 	for _, line := range lines {
@@ -381,11 +382,14 @@ func DividerColumn(lines []string) (int, bool) {
 		text := false
 		for _, ch := range promptGraphemes(line) {
 			if ch == "│" || ch == "┃" || ch == "║" {
-				if text {
-					if _, ok := counts[col]; !ok {
+				if col > 0 {
+					if _, ok := hits[col]; !ok {
 						order = append(order, col)
 					}
-					counts[col]++
+					hits[col]++
+				}
+				if text {
+					texted[col]++
 				}
 			} else if strings.TrimSpace(ch) != "" {
 				text = true
@@ -395,8 +399,8 @@ func DividerColumn(lines []string) (int, bool) {
 	}
 	top, topN := -1, 0
 	for _, c := range order {
-		if counts[c] > topN {
-			top, topN = c, counts[c]
+		if texted[c] >= 2 && (hits[c] > topN || hits[c] == topN && c < top) {
+			top, topN = c, hits[c]
 		}
 	}
 	if rows < 4 || top < 0 || topN*2 < rows {

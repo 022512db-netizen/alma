@@ -16,7 +16,19 @@ import {
     type HerdrSnapshot,
 } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
-import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, rowKeys, screenBackground, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
+import {
+    ansiLines,
+    cursorFrom,
+    fittingRules,
+    parseAnsi,
+    reflow,
+    rowKeys,
+    screenBackground,
+    stripAnsi,
+    textWidth,
+    trimTrailingBlankLines,
+    withCursor,
+} from './terminal';
 import { nerdFallbacks, terminalFontStack } from './terminalFace';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
 
@@ -102,6 +114,32 @@ Which features should ship?
         expect(p.submit).toEqual({ label: 'Submit', row: 3 });
         expect(isFreeText(p, 2)).toBe(true);
         expect(isFreeText(p, 0)).toBe(false);
+    });
+
+    it('cuts off the /diff panel beside a mostly empty screen', () => {
+        const s = [
+            '                                                            │1 file changed +1',
+            '                                                            │',
+            '                                                            │new.ts       (untracked)',
+            '                                                            │──────────────────────',
+            '                                                            │new.ts         [ ask ]',
+            '                                                            │──────────────────────',
+            '                                                            │New file not yet staged.',
+            '                                                            │',
+            '                                                            │',
+            ' Do you want to proceed?                                    │',
+            ' ❯ 1. Yes                                                   │bun',
+            '   2. No                                                    │',
+            '                                                            │',
+            ' Esc to cancel                                              │',
+            '                                                            │',
+            '                                                            │',
+            '                                                            │',
+            '                                                            │',
+        ].join('\n');
+        const p = parsePrompt(s);
+        expect(p?.question).toBe('Do you want to proceed?');
+        expect(p?.options.map(o => o.label)).toEqual(['Yes', 'No']);
     });
 
     it('cuts off a side panel', () => {
@@ -529,7 +567,7 @@ describe('screenBackground', () => {
         const got = screenBackground(ansiLines([row('~/projects'), row('你好'), '', row('Thought for 0.3s'), row('Worked')].join('\n')));
         expect(got).toEqual({ background: 'rgb(20 20 20)', color: 'rgb(230 230 230)' });
     });
-    it('leaves a plain shell, and a few highlighted rows, on the view\'s own background', () => {
+    it("leaves a plain shell, and a few highlighted rows, on the view's own background", () => {
         expect(screenBackground(ansiLines('$ ls\na b c\n$ '))).toBeUndefined();
         expect(screenBackground(ansiLines(`$ git status\n${E}[41mhighlight${E}[0m\nfile1\nfile2\n$ `))).toBeUndefined();
     });

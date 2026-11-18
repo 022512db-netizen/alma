@@ -164,6 +164,34 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.options.map(\.label), ["Yes", "Yes, allow all edits", "No"])
     }
 
+    /// Claude Code's /diff panel draws its edge down rows left blank, so on
+    /// a mostly empty screen few rows have text left of it; it is still cut.
+    func testDiffPanelBesideAnEmptyScreenIsCutOff() throws {
+        let screen = """
+                                                                    │1 file changed +1
+                                                                    │
+                                                                    │new.ts       (untracked)
+                                                                    │──────────────────────
+                                                                    │new.ts         [ ask ]
+                                                                    │──────────────────────
+                                                                    │New file not yet staged.
+                                                                    │
+                                                                    │
+         Do you want to proceed?                                    │
+         ❯ 1. Yes                                                   │bun
+           2. No                                                    │
+                                                                    │
+         Esc to cancel                                              │
+                                                                    │
+                                                                    │
+                                                                    │
+                                                                    │
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Do you want to proceed?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes", "No"])
+    }
+
     // The transcript's words over the screen's.
 
     private func call(_ json: String) throws -> HerdrToolCall {
