@@ -49,3 +49,18 @@ func TestHeadingNamedRepeated(t *testing.T) {
 		}
 	}
 }
+
+// A link whose anchor is percent-encoded, as a CJK heading's often is,
+// reaches the heading.
+func TestHeadingNamedEncoded(t *testing.T) {
+	st := newState()
+	st.doc = parser.New(parser.Default)
+	st.doc.Set("# 简介\n\ntext\n\n## 安装 步骤\n\nmore")
+	want := st.headingNamed("安装-步骤")
+	if want < 0 {
+		t.Fatal("no plain match")
+	}
+	if got := st.headingNamed("%E5%AE%89%E8%A3%85-%E6%AD%A5%E9%AA%A4"); got != want {
+		t.Fatalf("encoded = %d, want %d", got, want)
+	}
+}

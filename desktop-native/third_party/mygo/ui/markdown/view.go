@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -754,6 +755,9 @@ func linkAllowed(dest string, router bool) bool {
 // as soon as it has streamed in.
 func (st *viewState) headingNamed(name string) int {
 	d := st.doc
+	if u, err := url.PathUnescape(name); err == nil {
+		name = u // a link written #%E5%AE%89%E8%A3%85 names the heading 安装
+	}
 	name = strings.ToLower(name)
 	seen := map[string]int{}
 	for i := 1; i < d.Len(); i++ {
