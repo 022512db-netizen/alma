@@ -577,6 +577,7 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 		}),
 	)
 	a.c4WireTab(w, t, refresh) // c4_browser.go: in-page navigation, downloads
+	a.bpWireCert(t)            // bp_cert.go: a local server's self-signed certificate
 	pg.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		u := req.URL
 		a.update(func() {
