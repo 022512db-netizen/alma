@@ -28,6 +28,28 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
                 AgentCommand("model", "Choose the model"),
                 AgentCommand("review", "Review the current changes"),
             )
+            // omp's own; those that open a full-screen view in its TUI are left out.
+            "omp" -> listOf(
+                AgentCommand("model", "Switch model for this session"),
+                AgentCommand("new", "Start a new session"),
+                AgentCommand("clear", "Clear the conversation context in place, keeping the session"),
+                AgentCommand("compact", "Manually compact the session context"),
+                AgentCommand("handoff", "Summarize the session into a handoff document and compact in place", "[focus instructions]"),
+                AgentCommand("resume", "Resume a different session", "[session id]"),
+                AgentCommand("retry", "Retry the last failed agent turn"),
+                AgentCommand("plan", "Toggle plan mode (agent plans before executing)", "[prompt]"),
+                AgentCommand("goal", "Toggle goal mode (persistent autonomous objective for this session)"),
+                AgentCommand("btw", "Ask a side question", "[question]"),
+                AgentCommand("queue", "Queue a message for after the agent yields", "<message>"),
+                AgentCommand("fast", "Toggle fast service"),
+                AgentCommand("context", "Show estimated context usage breakdown"),
+                AgentCommand("usage", "Show provider usage and limits"),
+                AgentCommand("todo", "View or modify the agent's todo list"),
+                AgentCommand("rename", "Rename the current session (omit title to generate)", "[title]"),
+                AgentCommand("export", "Export session to HTML file", "[path]"),
+                AgentCommand("restart", "Restart omp with the same launch flags, resuming this session"),
+                AgentCommand("quit", "Quit omp"),
+            )
             else -> emptyList()
         }
 

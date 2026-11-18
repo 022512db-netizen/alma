@@ -44,6 +44,14 @@ final class HerdrChatDesignTests: XCTestCase {
         XCTAssertTrue(AgentCommand.matching("zzz", in: all).isEmpty)
     }
 
+    func testOmpBuiltIns() {
+        let omp = AgentCommand.builtIn("omp").map(\.name)
+        XCTAssertEqual(Array(omp.prefix(5)), ["model", "new", "clear", "compact", "handoff"])
+        XCTAssertEqual(omp.last, "quit")
+        XCTAssertFalse(omp.contains("tree"))
+        XCTAssertEqual(AgentCommand.builtIn("omp").first { $0.name == "plan" }?.hint, "[prompt]")
+    }
+
     func testCommandFromTheMac() {
         let c = AgentCommand(.object(["name": "ship", "description": "Release it", "hint": "[version]", "source": "command"]))
         XCTAssertEqual(c?.name, "ship")

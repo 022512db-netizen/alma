@@ -2456,6 +2456,28 @@ struct AgentCommand: Identifiable, Equatable {
             AgentCommand("model", String(localized: "Choose the model")),
             AgentCommand("review", String(localized: "Review the current changes")),
         ]
+        // omp's own; those that open a full-screen view in its TUI are left out.
+        case "omp": [
+            AgentCommand("model", String(localized: "Switch model for this session")),
+            AgentCommand("new", String(localized: "Start a new session")),
+            AgentCommand("clear", String(localized: "Clear the conversation context in place, keeping the session")),
+            AgentCommand("compact", String(localized: "Manually compact the session context")),
+            AgentCommand("handoff", String(localized: "Summarize the session into a handoff document and compact in place"), hint: "[focus instructions]"),
+            AgentCommand("resume", String(localized: "Resume a different session"), hint: "[session id]"),
+            AgentCommand("retry", String(localized: "Retry the last failed agent turn")),
+            AgentCommand("plan", String(localized: "Toggle plan mode (agent plans before executing)"), hint: "[prompt]"),
+            AgentCommand("goal", String(localized: "Toggle goal mode (persistent autonomous objective for this session)")),
+            AgentCommand("btw", String(localized: "Ask a side question"), hint: "[question]"),
+            AgentCommand("queue", String(localized: "Queue a message for after the agent yields"), hint: "<message>"),
+            AgentCommand("fast", String(localized: "Toggle fast service")),
+            AgentCommand("context", String(localized: "Show estimated context usage breakdown")),
+            AgentCommand("usage", String(localized: "Show provider usage and limits")),
+            AgentCommand("todo", String(localized: "View or modify the agent's todo list")),
+            AgentCommand("rename", String(localized: "Rename the current session (omit title to generate)"), hint: "[title]"),
+            AgentCommand("export", String(localized: "Export session to HTML file"), hint: "[path]"),
+            AgentCommand("restart", String(localized: "Restart omp with the same launch flags, resuming this session")),
+            AgentCommand("quit", String(localized: "Quit omp")),
+        ]
         default: []
         }
     }

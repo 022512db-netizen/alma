@@ -19,9 +19,13 @@ class AgentCommandTest {
         assertEquals(all, AgentCommand.matching("", all))
     }
 
-    @Test fun builtInsAreClaudesAndCodexs() {
+    @Test fun builtInsAreTheAgents() {
         assertEquals("clear", AgentCommand.builtIn("claude")[1].name)
         assertEquals("new", AgentCommand.builtIn("codex")[1].name)
-        assertEquals(emptyList<AgentCommand>(), AgentCommand.builtIn("omp"))
+        val omp = AgentCommand.builtIn("omp").map { it.name }
+        assertEquals(listOf("model", "new", "clear", "compact", "handoff"), omp.take(5))
+        assertEquals("quit", omp.last())
+        assertEquals(false, "tree" in omp)
+        assertEquals(emptyList<AgentCommand>(), AgentCommand.builtIn("pi"))
     }
 }

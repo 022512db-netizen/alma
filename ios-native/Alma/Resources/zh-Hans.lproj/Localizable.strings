@@ -1021,6 +1021,25 @@
 "Review the current changes" = "审查当前改动";
 "Show how much context is used" = "查看上下文用量";
 "Resume an earlier conversation" = "继续之前的对话";
+"Switch model for this session" = "切换本会话的模型";
+"Start a new session" = "开始新会话";
+"Clear the conversation context in place, keeping the session" = "清空对话上下文，保留会话";
+"Manually compact the session context" = "手动压缩会话上下文";
+"Summarize the session into a handoff document and compact in place" = "把会话总结成交接文档并就地压缩";
+"Resume a different session" = "切换到另一个会话";
+"Retry the last failed agent turn" = "重试上一轮失败的回合";
+"Toggle plan mode (agent plans before executing)" = "切换计划模式（先计划再执行）";
+"Toggle goal mode (persistent autonomous objective for this session)" = "切换目标模式（为本会话设定持续的自主目标）";
+"Ask a side question" = "问一个旁支问题";
+"Queue a message for after the agent yields" = "排一条消息，等 agent 停下后发送";
+"Toggle fast service" = "切换快速服务";
+"Show estimated context usage breakdown" = "查看上下文用量明细";
+"Show provider usage and limits" = "查看服务商用量和额度";
+"View or modify the agent's todo list" = "查看或修改 agent 的待办";
+"Rename the current session (omit title to generate)" = "重命名当前会话（不填标题则自动生成）";
+"Export session to HTML file" = "把会话导出为 HTML 文件";
+"Restart omp with the same launch flags, resuming this session" = "用相同参数重启 omp 并继续本会话";
+"Quit omp" = "退出 omp";
 
 /* Batch 3: New Replies, ⌘K, the menu bar */
 "New Replies" = "新回复";
