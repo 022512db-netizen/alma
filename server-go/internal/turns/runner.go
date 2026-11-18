@@ -68,6 +68,11 @@ type Runner struct {
 	Bridge  Bridge
 	Threads Broadcaster
 	DB      func() *sql.DB
+	// DataDir and PublicPort place the gallery cache (<DataDir>/gallery_cache)
+	// and its URLs (http://localhost:<PublicPort>/api/gallery/cache/…) for a
+	// row with images (rowimages.go); unset, Node writes such rows.
+	DataDir    string
+	PublicPort int
 	// Fetch is the network fetch under Node's wrappers (default: the
 	// proxy-aware global client).
 	Fetch providerutils.FetchFunc
@@ -611,6 +616,7 @@ type turn struct {
 	pendingTimer *time.Timer
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
+	imageRowLogged  bool
 	// trace (turn-trace): the op Go starts, steps and finalizes when the
 	// begin answer said traceByGo (trace.go); nil: Node's.
 	trace *opTrace

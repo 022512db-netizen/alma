@@ -14,10 +14,9 @@
 //
 // Everything else stays Node's `stream` op, unchanged:
 //   - reasoningEnded (the reasoningDuration metadata write);
-//   - a file part (persistUIMessageImages may move a data: URL to the
-//     gallery cache, and an image file part is a gallery row);
-//   - a tool part whose output holds image_base64 / image_cache_file
-//     (externalizeToolImages, gallery rows);
+//   - a row with images (a file part, or a tool output holding
+//     image_base64 / image_cache_file) that rowimages.go cannot reproduce
+//     (it handles the rest: persistUIMessageImages and the gallery rows);
 //   - a tool-* output (computer-use excepted) whose JSON is over 50,000
 //     bytes: truncateFieldForStorage may cut it. UTF-8 bytes are never fewer
 //     than UTF-16 units, so under that bound none of its cuts can apply;
@@ -57,11 +56,23 @@ var negZero = regexp.MustCompile(`[:,\[]-0(?:\.0*)?(?:[eE][+-]?\d+)?[,\]}]`)
 // streamRowBytes is the text Node's stream op would store for body, or nil
 // when the snapshot needs one of Node's transforms (see the file comment).
 func streamRowBytes(body []byte) []byte {
+	norm, images := streamRowPlan(body)
+	if images {
+		return nil
+	}
+	return norm
+}
+
+// streamRowPlan is the normalized snapshot and whether it carries images
+// (a file part, or a tool output with image_base64 / image_cache_file), which
+// persistUIMessageImages and the gallery sync handle (rowimages.go). nil:
+// Node's stream op writes it.
+func streamRowPlan(body []byte) (norm []byte, images bool) {
 	var msg struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
 	if json.Unmarshal(body, &msg) != nil {
-		return nil
+		return nil, false
 	}
 	for _, raw := range msg.Parts {
 		var p struct {
@@ -69,10 +80,11 @@ func streamRowBytes(body []byte) []byte {
 			Output json.RawMessage `json:"output"`
 		}
 		if json.Unmarshal(raw, &p) != nil {
-			return nil
+			return nil, false
 		}
 		if p.Type == "file" {
-			return nil
+			images = true
+			continue
 		}
 		isTool := strings.HasPrefix(p.Type, "tool-")
 		if !isTool && p.Type != "dynamic-tool" {
@@ -82,27 +94,28 @@ func streamRowBytes(body []byte) []byte {
 		if len(out) == 0 || string(out) == "null" {
 			continue
 		}
+		// truncateFieldForStorage leaves an image output whole.
+		exempt := false
 		if out[0] == '{' {
 			var o map[string]json.RawMessage
 			if json.Unmarshal(out, &o) != nil {
-				return nil
+				return nil, false
 			}
-			if _, ok := o["image_base64"]; ok {
-				return nil
+			b64, hasB64 := o["image_base64"]
+			if _, ok := o["image_cache_file"]; ok || hasB64 {
+				images = true
 			}
-			if _, ok := o["image_cache_file"]; ok {
-				return nil
-			}
+			exempt = hasB64 && len(b64) > 0 && b64[0] == '"' && string(o["is_image"]) == "true"
 		}
-		if isTool && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax {
-			return nil
+		if isTool && !exempt && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax {
+			return nil, false
 		}
 	}
 	norm, err := jsjson.Normalize(body)
 	if err != nil || negZero.Match(norm) {
-		return nil
+		return nil, false
 	}
-	return norm
+	return norm, images
 }
 
 var errRowNotWritten = errors.New("row not written in Go")
@@ -117,8 +130,11 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 	if db == nil {
 		return false
 	}
-	stored := streamRowBytes(body)
+	stored, images := streamRowPlan(body)
 	if stored == nil {
+		return false
+	}
+	if images && !rowImagesInGo() {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
@@ -132,6 +148,15 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 		// Node's stream op answers the same without writing.
 		t.abort()
 		return true
+	}
+	// The cache files are written once the turn is known live, as Node's op
+	// does after its abort gate; a row Go cannot reproduce goes to Node.
+	var img *imageRow
+	if images {
+		if img = t.r.prepareImageRow(stored); img == nil {
+			return false
+		}
+		stored = img.stored
 	}
 	id := t.p.ThreadID + "--" + msgID
 	err = func() error {
@@ -148,7 +173,11 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return errRowNotWritten
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM gallery_images WHERE message_id = ?`, id); err != nil {
+		if img != nil {
+			if err := img.syncGallery(ctx, tx, t.p.ThreadID, id); err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, `DELETE FROM gallery_images WHERE message_id = ?`, id); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -158,6 +187,10 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 			log.Printf("[turns] turn %s: stream row in Go: %v (Node writes it)", t.p.TurnID, err)
 		}
 		return false
+	}
+	if img != nil && !t.imageRowLogged {
+		t.imageRowLogged = true
+		log.Printf("[turn-row] thread %s: image row %s written in Go", t.p.ThreadID, id)
 	}
 	if !t.streamRowLogged {
 		t.streamRowLogged = true

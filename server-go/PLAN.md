@@ -11252,6 +11252,44 @@ handed back to /turn/tool.
   truncated stream with the traced fallback, stop; node golden, go,
   go-proxy and kill switch green; dropping the step reason's normalization
   ⇒ red in go mode).
+- Turn finish, images (streamed rows): a Go turn's streamed row that
+  carries an image is Go's write too (internal/turns/rowimages.go, called
+  from streamrow.go; ALMA_NODE_ROW_IMAGES=1, or ALMA_NODE_TURN_ROW=1, keeps
+  it in Node). Node's stream op stored such a row through
+  persistUIMessageImages(truncateMessageForStorage(msg)) and addMessage's
+  update branch (UPDATE + syncGalleryImagesForMessage). After the `touch`
+  gate Go now: writes an image file part's base64 data: URL and a flat tool
+  image output's image_base64 (tool-* / dynamic-tool, state unset or
+  output-available, 16+ chars) to gallery_cache as
+  inline-<sha256[:16]>.<ext> (kept if present), rewrites the url to
+  http://localhost:<PublicPort>/api/gallery/cache/<name> and the output to
+  {...rest without image_base64, image_cache_file} (jsonx, so key order is
+  the spread's); then, in the row's transaction, syncs gallery_images:
+  delete, and for an assistant row one INSERT OR REPLACE per image (file
+  parts with an "image" mediaType and tool images share one index; a hidden
+  id, from gallery_hidden or created_at <= cleared_before, is skipped but
+  counted), with the thread title, the row's created_at, the input's
+  file_path basename, and for a gallery-cache url the file's dimensions
+  (a prior row for the same path with dimensions is reused; a missing file
+  keeps the path with null dimensions). An image output with is_image
+  over 50,000 bytes is no longer sent to Node (truncateFieldForStorage
+  leaves it whole). Node keeps: a data: file part that is not image/png,
+  image/jpeg, image/jpg or image/gif (PDF, audio, text-like, DOCX: Node's
+  isPersistableInlineFilePart / isTextLikeAttachment), a tool image of any
+  other image/ type, base64 Go's strict decoder rejects (Buffer.from is
+  lenient), a cache file image.DecodeConfig cannot size (image-size reads
+  more formats) or whose name is not a plain file name, and a snapshot
+  jsonx does not round-trip byte for byte (lone surrogates). Not
+  reproduced on purpose: persistInlineDataUrlToCache's memo, keyed by the
+  data URL's length + first/last 64 characters, maps two different images
+  that agree there to the first one's file; Go writes each image's own
+  file. Still Node's: the final (ended) and stopped writes and finalize's
+  content+metadata write (persistUIMessageImages there moves with
+  message_updated in step 2), and extractAndPersistImages for broadcasts.
+  Contract: ct_row_images_go_test.go (Read on a PNG, the row read while the
+  reply is held: stored tool output, gallery row with typeof()s, cache
+  file bytes; node golden, go, go-proxy and the kill switch green; Go
+  dropping the tool image's filename ⇒ red in go mode).
 - Plugin-provider account routes: POST /api/providers/:id/authenticate and
   /logout, GET /api/providers/:id/accounts, DELETE .../accounts/:accountId
   and POST .../refresh-quotas are Go's for an id that is not a plugin

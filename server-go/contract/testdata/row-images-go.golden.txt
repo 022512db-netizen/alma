@@ -1,0 +1,12 @@
+row <id3>
+  part step-start
+  part tool-Read state="output-error" input=
+    output=
+  part step-start
+  part tool-Read state="output-available" input={"file_path":"shot.png","offset":1}
+    output={"content":"Image <dir>/shot.png: 1×1, image/png, 0.1KB.","is_image":true,"mime_type":"image/png","width":1,"height":1,"image_cache_file":"inline-6b7fa434f92a8b80.png"}
+  part step-start
+  part text
+  gallery <id3>-0 message=<id3> thread=<id1> title=ct row images index=0/integer media=image/png filename=shot.png
+    width=1 height=1 (integer) aspect=1 (real) file=<data>/gallery_cache/inline-6b7fa434f92a8b80.png created=row: true
+  cache file inline-6b7fa434f92a8b80.png: read true, the PNG's bytes true

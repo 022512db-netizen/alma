@@ -334,6 +334,7 @@ func New(cfg Config) *Server {
 	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
+		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		tr.Questions = s.Questions
