@@ -50,7 +50,15 @@ func (a *App) qwNtOnEvent(ev api.Event) {
 		if !a.qwNtClaim() {
 			return
 		}
-		a.qwNtReplyNotification(d.ThreadID, d.AssistantMessageID, d.Overview)
+		a.qwNtHoldReply(d.ThreadID, d.AssistantMessageID, d.Overview)
+	case "thread_generating":
+		var d struct {
+			ID           string `json:"id"`
+			IsGenerating bool   `json:"isGenerating"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.IsGenerating {
+			qwNtDropHeld(d.ID) // the work went on: its end will say so
+		}
 	case "inbox_item_new":
 		var d struct {
 			AccountID   string  `json:"accountId"`
@@ -64,6 +72,47 @@ func (a *App) qwNtOnEvent(ev api.Event) {
 		a.qwNtQueueMail(d.AccountID, d.AccountName, qwNtDeref(d.From), qwNtDeref(d.Subject))
 	case "inbox_mail_batch":
 		a.qwNtMailBatchEvent(ev.Data)
+	}
+}
+
+// A reply that finishes doesn't notify at once: as T3Code's inbox, a
+// thread is only "done" when it has gone quiet. A background task's wake,
+// a queued message or a continuation starts the next run moments later,
+// and each step notifying would pull the user out of what they are
+// thinking about for work the agent carries on by itself. The reply waits
+// qwNtSettleGrace; a new run in the thread drops it, and the last run's
+// end notifies once, with its own summary. Approvals and questions
+// (ux31_approval_notify.go) still notify at once: they do need the user.
+var qwNtSettleGrace = 5 * time.Second
+
+// qwNtHeld is a reply waiting out the grace, by thread.
+var qwNtHeld = map[string]*time.Timer{}
+
+// qwNtFireReply raises a held reply's notification (a test replaces it).
+var qwNtFireReply = (*App).qwNtReplyNotification
+
+func (a *App) qwNtHoldReply(threadID, messageID, overview string) {
+	qwNtDropHeld(threadID)
+	var tm *time.Timer
+	tm = time.AfterFunc(qwNtSettleGrace, func() {
+		a.update(func() {
+			if qwNtHeld[threadID] != tm {
+				return // dropped, or replaced by a newer reply
+			}
+			delete(qwNtHeld, threadID)
+			if a.generating[threadID] {
+				return // running again: this run's end notifies
+			}
+			qwNtFireReply(a, threadID, messageID, overview)
+		})
+	})
+	qwNtHeld[threadID] = tm
+}
+
+func qwNtDropHeld(threadID string) {
+	if tm := qwNtHeld[threadID]; tm != nil {
+		tm.Stop()
+		delete(qwNtHeld, threadID)
 	}
 }
 
