@@ -23,6 +23,7 @@ const bpInspectScript = `(() => {
   document.documentElement.style.cursor = 'crosshair';
   let current = null;   // element under the cursor (pick phase)
   let picked = null;    // element being annotated right now
+  let pickedRect = null; // where it was when picked (snapRect)
   let editIndex = -1;   // queue index the panel is editing, or -1 for a new one
   let phase = 'pick';   // 'pick' = choosing an element · 'edit' = writing a note
   const queue = [];     // [{ el, message }] — the batch of changes to send
@@ -294,6 +295,7 @@ const bpInspectScript = `(() => {
   function enterEdit(el) {
     phase = 'edit';
     picked = el;
+    pickedRect = snapRect(el);
     current = el;
     editIndex = queue.findIndex(function (q) { return q.el === el; });
     badge.style.display = 'none';
@@ -431,9 +433,18 @@ const bpInspectScript = `(() => {
     };
   }
 
-  function payloadFor(el) {
-    if (el.__almaRegion) return regionPayload(el);
+  // Where a picked element was: a page that re-renders before Attach
+  // drops it from the document, and its own rect is then all zeros.
+  function snapRect(el) {
     const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height, sx: scrollX, sy: scrollY };
+  }
+
+  function payloadFor(el, saved) {
+    if (el.__almaRegion) return regionPayload(el);
+    let r = el.getBoundingClientRect();
+    let sx = scrollX, sy = scrollY;
+    if (el.isConnected === false && saved) { r = saved; sx = saved.sx; sy = saved.sy; }
     const attrs = {};
     try {
       for (const a of el.attributes) {
@@ -451,7 +462,7 @@ const bpInspectScript = `(() => {
       text: (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200),
       html: el.outerHTML.slice(0, 600),
       rect: { x: r.x, y: r.y, width: r.width, height: r.height },
-      pageRect: { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height },
+      pageRect: { x: r.x + sx, y: r.y + sy, width: r.width, height: r.height },
       attrs,
       react: reactInfo(el),
     };
@@ -486,8 +497,13 @@ const bpInspectScript = `(() => {
   function commitCurrent() {
     const msg = ta.value.trim();
     if (!msg || !picked) return false;
-    if (editIndex >= 0) queue[editIndex].message = msg;
-    else { queue.push({ el: picked, message: msg }); editIndex = queue.length - 1; }
+    if (editIndex >= 0) {
+      queue[editIndex].message = msg;
+      if (queue[editIndex].el.isConnected !== false) queue[editIndex].rect = snapRect(queue[editIndex].el);
+    } else {
+      queue.push({ el: picked, message: msg, rect: picked.isConnected === false ? pickedRect : snapRect(picked) });
+      editIndex = queue.length - 1;
+    }
     renderList();
     return true;
   }
@@ -508,7 +524,7 @@ const bpInspectScript = `(() => {
     // Stash the element refs by index so the main process can pull CSS
     // provenance for each; then report the whole batch.
     window.__almaIabInspectPickedEls = queue.map(function (q) { return q.el; });
-    const items = queue.map(function (q) { const p = payloadFor(q.el); p.message = q.message; return p; });
+    const items = queue.map(function (q) { const p = payloadFor(q.el, q.rect); p.message = q.message; return p; });
     cleanup();
     report({ items: items });
   }
