@@ -182,7 +182,10 @@ func gd1AutoDownload() bool {
 		} `json:"general"`
 	}
 	js := gd1ReadDirect()
-	return js != "" && json.Unmarshal([]byte(js), &data) == nil && data.General.AutoDownloadUpdates == true
+	if js == "" || json.Unmarshal([]byte(js), &data) != nil {
+		return true // ux_autoupd.go: unset is on
+	}
+	return uxAutoDownload(data.General.AutoDownloadUpdates)
 }
 
 // gd1ClientOnlySystem is the client-only menu and the Dock click / second

@@ -306,7 +306,7 @@ export function AboutSettings(props: AboutSettingsProps) {
                                 <p className="mt-1 text-xs text-muted-foreground">{t('settings.about.autoDownloadDesc')}</p>
                             </div>
                             <Switch
-                                checked={settings.general.autoDownloadUpdates ?? false}
+                                checked={settings.general.autoDownloadUpdates ?? true}
                                 onCheckedChange={checked => onUpdate({ general: { ...settings.general, autoDownloadUpdates: checked } })}
                             />
                         </div>

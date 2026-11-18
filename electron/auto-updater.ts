@@ -714,7 +714,8 @@ function readGeneralSettings(): { autoDownloadUpdates?: boolean; language?: stri
 }
 
 function isAutoDownloadEnabled(): boolean {
-    return readGeneralSettings().autoDownloadUpdates === true;
+    // Unset is on (as T3Code): only an explicit "off" keeps updates waiting for a click.
+    return readGeneralSettings().autoDownloadUpdates !== false;
 }
 
 function startBackgroundDownload(): void {

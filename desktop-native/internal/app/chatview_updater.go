@@ -213,9 +213,9 @@ func (a *App) cvUpdaterCheck() {
 		return
 	}
 	st.updChecking = true
-	auto := false
+	auto := true // ux_autoupd.go: unset is on
 	if g, ok := a.settingsTree["general"].(map[string]any); ok {
-		auto = truthy(g["autoDownloadUpdates"])
+		auto = uxAutoDownload(g["autoDownloadUpdates"])
 	}
 	direct := a.settingsTree == nil && a.gd1IsClientOnly() // gd1_launch.go: no backend, the settings row
 	go func() {
